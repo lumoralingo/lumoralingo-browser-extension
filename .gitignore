@@ -1,0 +1,16 @@
+node_modules/
+.pnpm-store/
+
+dist/
+build/
+coverage/
+reports/
+test-results/
+playwright-report/
+
+.env
+.env.*
+!.env.example
+
+*.log
+
