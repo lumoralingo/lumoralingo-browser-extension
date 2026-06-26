@@ -3,9 +3,12 @@
   border-bottom: 2px solid #0f766e;
   border-radius: 2px;
   box-decoration-break: clone;
-  color: inherit;
+  color: #111827 !important;
   cursor: help;
+  opacity: 1 !important;
   padding: 0 1px;
+  text-shadow: none !important;
+  -webkit-text-fill-color: #111827 !important;
 }
 
 .owh-highlight:focus,

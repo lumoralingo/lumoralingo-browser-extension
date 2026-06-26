@@ -1194,9 +1194,12 @@
         background: #ffe66d !important;
         border-bottom: 2px solid #0f766e !important;
         border-radius: 2px !important;
-        color: inherit !important;
+        color: #111827 !important;
         cursor: help !important;
+        opacity: 1 !important;
         padding: 0 1px !important;
+        text-shadow: none !important;
+        -webkit-text-fill-color: #111827 !important;
       }
     `;
     root.append(style);
