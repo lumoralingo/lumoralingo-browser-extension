@@ -42,6 +42,8 @@ pnpm bench:compare reports/benchmark-current.json reports/benchmark-current.json
 pnpm bench:history reports/benchmark-current.json
 pnpm security:audit
 pnpm package:extension
+pnpm completion:audit
+pnpm completion:audit:strict
 pnpm verify
 pnpm release:check
 pnpm env:check
@@ -51,9 +53,13 @@ Run `pnpm test:e2e` and `pnpm bench` sequentially. Both rebuild `apps/extension/
 
 `pnpm verify` is the release-oriented local gate: typecheck, unit tests, provider/text-source contracts, E2E, then benchmark.
 
-`pnpm release:check` runs `verify`, saves benchmark history, then builds and audits the production extension package.
+`pnpm release:check` runs `verify`, saves benchmark history, builds and audits the production extension package, then writes the completion audit.
 
 `pnpm security:audit` builds a production extension and fails on remote-code-equivalent APIs, remote scripts, broad required host permissions, or packaged test secrets.
+
+`pnpm completion:audit` writes `reports/completion-audit.json` and `reports/completion-audit.txt`, mapping the V0.1 plan requirements to current scripts, files, benchmark artifacts, package validation, and remaining owner decisions. Use `pnpm completion:audit:strict` before public release; it fails when owner decisions such as license selection are still pending.
+
+CI runs `pnpm release:check` and uploads `reports/`, `test-results/`, and `artifacts/` as workflow artifacts for failure triage and package inspection.
 
 ## Build Modes
 
@@ -77,6 +83,8 @@ The default `test` build enables diagnostics and localhost benchmark pages. The 
 - `reports/<case>/backend-requests.json`
 - `reports/<case>/screenshot.png`
 - `reports/<case>/trace.zip`
+- `reports/completion-audit.json`
+- `reports/completion-audit.txt`
 
 Backend request artifacts redact authorization and API-key headers.
 

@@ -16,8 +16,10 @@
     "bench:history": "tsx tools/benchmark-history.ts",
     "security:audit": "tsx tools/security-audit.ts",
     "package:extension": "tsx tools/package-extension.ts",
+    "completion:audit": "tsx tools/completion-audit.ts",
+    "completion:audit:strict": "tsx tools/completion-audit.ts --strict",
     "verify": "pnpm run typecheck && pnpm run test:unit && pnpm run test:provider && pnpm run test:e2e && pnpm run bench",
-    "release:check": "pnpm run verify && pnpm run bench:history && pnpm run security:audit && pnpm run package:extension"
+    "release:check": "pnpm run verify && pnpm run bench:history && pnpm run security:audit && pnpm run package:extension && pnpm run completion:audit"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",

@@ -27,3 +27,19 @@ jobs:
       - run: pnpm exec playwright install chromium
 
       - run: pnpm release:check
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-reports
+          path: |
+            reports/
+            test-results/
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extension-package
+          path: artifacts/
+          if-no-files-found: ignore

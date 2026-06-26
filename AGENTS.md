@@ -17,6 +17,7 @@ Recommended local checks:
 7. For benchmark regressions, compare reports with `pnpm bench:compare <baseline.json> <current.json>`.
 8. Before release-oriented changes, run `pnpm verify`.
 9. Before packaging/release handoff, run `pnpm release:check`.
+10. To audit plan coverage directly, run `pnpm completion:audit`; use `pnpm completion:audit:strict` before public release.
 
 Run `pnpm test:e2e` and `pnpm bench` sequentially because both rebuild `apps/extension/dist`.
 
@@ -42,3 +43,7 @@ Benchmark request artifacts must keep authorization and API-key headers redacted
 Production package artifacts are generated under `artifacts/` and must pass `pnpm package:extension` validation before handoff.
 
 Security-sensitive changes must pass `pnpm security:audit`; do not add eval/new Function, remote scripts, or required broad host permissions.
+
+Completion audit reports are generated at `reports/completion-audit.json` and `reports/completion-audit.txt`. A `needs-owner-decision` result is expected until the repository owner selects a public license.
+
+CI runs `pnpm release:check` and uploads `reports/`, `test-results/`, and `artifacts/` as workflow artifacts.
