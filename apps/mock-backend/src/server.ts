@@ -168,6 +168,15 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       return;
     }
 
+    if (requestUrl.pathname === "/translate" && request.method === "POST") {
+      const translateBody = body as { text?: string };
+      writeJson(response, 200, {
+        code: 200,
+        data: `translated: ${translateBody.text ?? ""}`
+      });
+      return;
+    }
+
     if (!isAuthorized(request, token)) {
       writeJson(response, 401, {
         error: "unauthorized",

@@ -11,11 +11,45 @@ export interface NormalizedDefinition {
   translation?: string;
 }
 
+export interface NormalizedTranslation {
+  text: string;
+  provider: string;
+  sourceLang?: string;
+  targetLang?: string;
+}
+
+export interface NormalizedContextExplanation {
+  text: string;
+  source: string;
+  model?: string;
+  english?: string;
+  simpleEnglish?: string;
+  chinese?: string;
+  stages?: NormalizedContextExplanationStage[];
+}
+
+export interface NormalizedContextExplanationStage {
+  id: "english" | "simple-english" | "chinese" | string;
+  label: string;
+  text: string;
+  lang?: string;
+}
+
+export interface NormalizedProviderIssue {
+  source: string;
+  message: string;
+  status?: number | string;
+}
+
 export interface NormalizedLookupResult {
   word: string;
   phonetic?: string;
   definitions: NormalizedDefinition[];
   examples?: string[];
+  translations?: NormalizedTranslation[];
+  contextExplanation?: NormalizedContextExplanation;
+  providerResults?: NormalizedLookupResult[];
+  errors?: NormalizedProviderIssue[];
   source: string;
 }
 
@@ -29,6 +63,50 @@ export interface DictionaryProvider {
 export interface FreeDictionaryProviderOptions {
   baseUrl?: string;
   timeoutMs?: number;
+}
+
+export interface DatamuseProviderOptions {
+  baseUrl?: string;
+  timeoutMs?: number;
+  maxResults?: number;
+}
+
+export interface TranslationProviderOptions {
+  baseUrl?: string;
+  timeoutMs?: number;
+  apiKey?: string;
+  sourceLang?: string;
+  targetLang?: string;
+  region?: string;
+  email?: string;
+  useFreeApi?: boolean;
+}
+
+export interface DeepLXProviderOptions extends TranslationProviderOptions {
+  endpoint?: string;
+}
+
+export interface ContextExplanationInput extends LookupInput {
+  targetLang?: string;
+}
+
+export interface ContextExplanationProvider {
+  id: string;
+  displayName: string;
+  requiresAuth: boolean;
+  explain(input: ContextExplanationInput): Promise<NormalizedContextExplanation>;
+}
+
+export interface LlmProviderOptions {
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+  prompt?: string;
+  targetLang?: string;
+  timeoutMs?: number;
+  temperature?: number;
+  maxTokens?: number;
+  anthropicVersion?: string;
 }
 
 export interface HttpProviderConfig {
@@ -171,6 +249,432 @@ export function createFreeDictionaryProvider(
   };
 }
 
+export function createDatamuseProvider(
+  fetchImpl: typeof fetch = fetch,
+  options: DatamuseProviderOptions = {}
+): DictionaryProvider {
+  const baseUrl = options.baseUrl ?? "https://api.datamuse.com/words";
+
+  return {
+    id: "datamuse",
+    displayName: "Datamuse",
+    requiresAuth: false,
+    async lookup(input) {
+      const word = input.word.trim().toLocaleLowerCase("en-US");
+      const url = new URL(baseUrl);
+      url.searchParams.set("sp", word);
+      url.searchParams.set("qe", "sp");
+      url.searchParams.set("md", "dpr");
+      url.searchParams.set("ipa", "1");
+      url.searchParams.set("max", String(options.maxResults ?? 5));
+
+      const response = await fetchWithTimeout(fetchImpl, url, { method: "GET" }, options.timeoutMs, input.signal);
+      const body = await readResponseBody(response);
+      if (!response.ok) {
+        throw new ProviderHttpError(readErrorMessage(body, response.statusText), response.status);
+      }
+      return normalizeDatamuseResult(body, word);
+    }
+  };
+}
+
+export function createMyMemoryTranslationProvider(
+  fetchImpl: typeof fetch = fetch,
+  options: TranslationProviderOptions = {}
+): DictionaryProvider {
+  const baseUrl = options.baseUrl ?? "https://api.mymemory.translated.net/get";
+
+  return {
+    id: "mymemory-translate",
+    displayName: "MyMemory Translate",
+    requiresAuth: false,
+    async lookup(input) {
+      const sourceLang = normalizeSourceLang(options.sourceLang ?? input.lang, "mymemory");
+      const targetLang = normalizeTargetLang(options.targetLang, "mymemory");
+      const url = new URL(baseUrl);
+      url.searchParams.set("q", input.word);
+      url.searchParams.set("langpair", `${sourceLang}|${targetLang}`);
+      if (options.apiKey) {
+        url.searchParams.set("key", options.apiKey);
+      }
+      if (options.email) {
+        url.searchParams.set("de", options.email);
+      }
+
+      const response = await fetchWithTimeout(fetchImpl, url, { method: "GET" }, options.timeoutMs, input.signal);
+      const body = await readResponseBody(response);
+      if (!response.ok) {
+        throw new ProviderHttpError(readErrorMessage(body, response.statusText), response.status);
+      }
+      return normalizedTranslationResult({
+        word: input.word,
+        text: optionalString(readJsonPathOrUndefined(body, "$.responseData.translatedText")),
+        provider: "mymemory-translate",
+        sourceLang,
+        targetLang
+      });
+    }
+  };
+}
+
+export function createGoogleTranslateProvider(
+  fetchImpl: typeof fetch = fetch,
+  options: TranslationProviderOptions = {}
+): DictionaryProvider {
+  const baseUrl = options.baseUrl ?? "https://translation.googleapis.com/language/translate/v2";
+
+  return {
+    id: "google-translate",
+    displayName: "Google Cloud Translation",
+    requiresAuth: true,
+    async lookup(input) {
+      if (!options.apiKey) {
+        throw new ProviderHttpError("Google Cloud Translation API key is required.", 401);
+      }
+      const sourceLang = normalizeSourceLang(options.sourceLang ?? input.lang, "google");
+      const targetLang = normalizeTargetLang(options.targetLang, "google");
+      const url = new URL(baseUrl);
+      url.searchParams.set("key", options.apiKey);
+      url.searchParams.set("q", input.word);
+      url.searchParams.set("source", sourceLang);
+      url.searchParams.set("target", targetLang);
+      url.searchParams.set("format", "text");
+
+      const response = await fetchWithTimeout(fetchImpl, url, { method: "POST" }, options.timeoutMs, input.signal);
+      const body = await readResponseBody(response);
+      if (!response.ok) {
+        throw new ProviderHttpError(readGoogleErrorMessage(body, response.statusText), response.status);
+      }
+      return normalizedTranslationResult({
+        word: input.word,
+        text: optionalString(readJsonPathOrUndefined(body, "$.data.translations.0.translatedText")),
+        provider: "google-translate",
+        sourceLang,
+        targetLang
+      });
+    }
+  };
+}
+
+export function createMicrosoftTranslatorProvider(
+  fetchImpl: typeof fetch = fetch,
+  options: TranslationProviderOptions = {}
+): DictionaryProvider {
+  const baseUrl = options.baseUrl ?? "https://api.cognitive.microsofttranslator.com/translate";
+
+  return {
+    id: "microsoft-translator",
+    displayName: "Microsoft Translator",
+    requiresAuth: true,
+    async lookup(input) {
+      if (!options.apiKey) {
+        throw new ProviderHttpError("Microsoft Translator API key is required.", 401);
+      }
+      const sourceLang = normalizeSourceLang(options.sourceLang ?? input.lang, "microsoft");
+      const targetLang = normalizeTargetLang(options.targetLang, "microsoft");
+      const url = new URL(baseUrl);
+      url.searchParams.set("api-version", "3.0");
+      url.searchParams.set("from", sourceLang);
+      url.searchParams.set("to", targetLang);
+      const headers = new Headers({
+        "content-type": "application/json",
+        "ocp-apim-subscription-key": options.apiKey
+      });
+      if (options.region) {
+        headers.set("ocp-apim-subscription-region", options.region);
+      }
+
+      const response = await fetchWithTimeout(
+        fetchImpl,
+        url,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify([{ text: input.word }])
+        },
+        options.timeoutMs,
+        input.signal
+      );
+      const body = await readResponseBody(response);
+      if (!response.ok) {
+        throw new ProviderHttpError(readMicrosoftErrorMessage(body, response.statusText), response.status);
+      }
+      return normalizedTranslationResult({
+        word: input.word,
+        text: optionalString(readJsonPathOrUndefined(body, "$.0.translations.0.text")),
+        provider: "microsoft-translator",
+        sourceLang,
+        targetLang
+      });
+    }
+  };
+}
+
+export function createDeepLProvider(
+  fetchImpl: typeof fetch = fetch,
+  options: TranslationProviderOptions = {}
+): DictionaryProvider {
+  const baseUrl =
+    options.baseUrl ?? (options.useFreeApi ? "https://api-free.deepl.com/v2/translate" : "https://api.deepl.com/v2/translate");
+
+  return {
+    id: "deepl",
+    displayName: "DeepL",
+    requiresAuth: true,
+    async lookup(input) {
+      if (!options.apiKey) {
+        throw new ProviderHttpError("DeepL API key is required.", 401);
+      }
+      const sourceLang = normalizeSourceLang(options.sourceLang ?? input.lang, "deepl").toUpperCase();
+      const targetLang = normalizeTargetLang(options.targetLang, "deepl");
+      const response = await fetchWithTimeout(
+        fetchImpl,
+        baseUrl,
+        {
+          method: "POST",
+          headers: {
+            authorization: `DeepL-Auth-Key ${options.apiKey}`,
+            "content-type": "application/json"
+          },
+          body: JSON.stringify({
+            text: [input.word],
+            source_lang: sourceLang,
+            target_lang: targetLang,
+            ...(input.context ? { context: input.context } : {})
+          })
+        },
+        options.timeoutMs,
+        input.signal
+      );
+      const body = await readResponseBody(response);
+      if (!response.ok) {
+        throw new ProviderHttpError(readDeepLErrorMessage(body, response.statusText), response.status);
+      }
+      return normalizedTranslationResult({
+        word: input.word,
+        text: optionalString(readJsonPathOrUndefined(body, "$.translations.0.text")),
+        provider: "deepl",
+        sourceLang,
+        targetLang
+      });
+    }
+  };
+}
+
+export function createDeepLXProvider(
+  fetchImpl: typeof fetch = fetch,
+  options: DeepLXProviderOptions = {}
+): DictionaryProvider {
+  const baseUrl = options.baseUrl ?? "http://127.0.0.1:1188";
+  const endpoint = options.endpoint ?? "translate";
+
+  return {
+    id: "deeplx",
+    displayName: "DeepLX",
+    requiresAuth: Boolean(options.apiKey),
+    async lookup(input) {
+      const sourceLang = normalizeSourceLang(options.sourceLang ?? input.lang, "deeplx").toUpperCase();
+      const targetLang = normalizeTargetLang(options.targetLang, "deeplx");
+      const headers = new Headers({ "content-type": "application/json" });
+      if (options.apiKey) {
+        headers.set("authorization", `Bearer ${options.apiKey}`);
+        headers.set("x-api-key", options.apiKey);
+      }
+      const response = await fetchWithTimeout(
+        fetchImpl,
+        deepLXTranslateUrl(baseUrl, endpoint),
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            text: input.word,
+            source_lang: sourceLang,
+            target_lang: targetLang
+          })
+        },
+        options.timeoutMs,
+        input.signal
+      );
+      const body = await readResponseBody(response);
+      if (!response.ok) {
+        throw new ProviderHttpError(readErrorMessage(body, response.statusText), response.status);
+      }
+      const bodyStatusCode = Number(readJsonPathOrUndefined(body, "$.code"));
+      if (bodyStatusCode && bodyStatusCode !== 200) {
+        throw new ProviderHttpError(readErrorMessage(body, "DeepLX request failed."), bodyStatusCode);
+      }
+      const translatedText = readDeepLXTranslationText(body);
+      if (isUnexpectedDeepLXNotice(translatedText, input.word)) {
+        throw new ProviderHttpError("DeepLX returned a service notice instead of translated text. Check the DeepLX endpoint and API key.", 502);
+      }
+      return normalizedTranslationResult({
+        word: input.word,
+        text: translatedText,
+        provider: "deeplx",
+        sourceLang,
+        targetLang
+      });
+    }
+  };
+}
+
+export function createOpenAICompatibleContextProvider(
+  fetchImpl: typeof fetch = fetch,
+  options: LlmProviderOptions = {}
+): ContextExplanationProvider {
+  const baseUrl = options.baseUrl ?? "https://api.openai.com/v1";
+  const model = options.model ?? "gpt-4.1-mini";
+
+  return {
+    id: "openai-compatible",
+    displayName: "OpenAI-compatible LLM",
+    requiresAuth: true,
+    async explain(input) {
+      if (!options.apiKey) {
+        throw new ProviderHttpError("LLM API key is required.", 401);
+      }
+      const response = await fetchWithTimeout(
+        fetchImpl,
+        new URL("chat/completions", ensureTrailingSlash(baseUrl)),
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${options.apiKey}`,
+            "content-type": "application/json"
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: "system", content: contextSystemPrompt(options.targetLang) },
+              { role: "user", content: renderContextPrompt(input, options.prompt) }
+            ],
+            temperature: options.temperature ?? 0.2,
+            max_tokens: options.maxTokens ?? 700
+          })
+        },
+        options.timeoutMs,
+        input.signal
+      );
+      const body = await readResponseBody(response);
+      if (!response.ok) {
+        throw new ProviderHttpError(readOpenAIErrorMessage(body, response.statusText), response.status);
+      }
+      return {
+        ...normalizeContextExplanation(readOpenAIText(body)),
+        source: "openai-compatible",
+        model
+      };
+    }
+  };
+}
+
+export function createAnthropicContextProvider(
+  fetchImpl: typeof fetch = fetch,
+  options: LlmProviderOptions = {}
+): ContextExplanationProvider {
+  const baseUrl = options.baseUrl ?? "https://api.anthropic.com/v1";
+  const model = options.model ?? "claude-3-5-haiku-latest";
+
+  return {
+    id: "anthropic",
+    displayName: "Anthropic Claude",
+    requiresAuth: true,
+    async explain(input) {
+      if (!options.apiKey) {
+        throw new ProviderHttpError("Anthropic API key is required.", 401);
+      }
+      const response = await fetchWithTimeout(
+        fetchImpl,
+        new URL("messages", ensureTrailingSlash(baseUrl)),
+        {
+          method: "POST",
+          headers: {
+            "anthropic-dangerous-direct-browser-access": "true",
+            "anthropic-version": options.anthropicVersion ?? "2023-06-01",
+            "content-type": "application/json",
+            "x-api-key": options.apiKey
+          },
+          body: JSON.stringify({
+            model,
+            max_tokens: options.maxTokens ?? 700,
+            temperature: options.temperature ?? 0.2,
+            system: contextSystemPrompt(options.targetLang),
+            messages: [{ role: "user", content: renderContextPrompt(input, options.prompt) }]
+          })
+        },
+        options.timeoutMs,
+        input.signal
+      );
+      const body = await readResponseBody(response);
+      if (!response.ok) {
+        throw new ProviderHttpError(readAnthropicErrorMessage(body, response.statusText), response.status);
+      }
+      return {
+        ...normalizeContextExplanation(readAnthropicText(body)),
+        source: "anthropic",
+        model
+      };
+    }
+  };
+}
+
+export function createGeminiContextProvider(
+  fetchImpl: typeof fetch = fetch,
+  options: LlmProviderOptions = {}
+): ContextExplanationProvider {
+  const baseUrl = options.baseUrl ?? "https://generativelanguage.googleapis.com/v1beta";
+  const model = options.model ?? "gemini-2.0-flash";
+
+  return {
+    id: "gemini",
+    displayName: "Google Gemini",
+    requiresAuth: true,
+    async explain(input) {
+      if (!options.apiKey) {
+        throw new ProviderHttpError("Gemini API key is required.", 401);
+      }
+      const url = new URL(`models/${encodeURIComponent(model)}:generateContent`, ensureTrailingSlash(baseUrl));
+      url.searchParams.set("key", options.apiKey);
+      const response = await fetchWithTimeout(
+        fetchImpl,
+        url,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json"
+          },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: contextSystemPrompt(options.targetLang) }]
+            },
+            contents: [
+              {
+                role: "user",
+                parts: [{ text: renderContextPrompt(input, options.prompt) }]
+              }
+            ],
+            generationConfig: {
+              temperature: options.temperature ?? 0.2,
+              maxOutputTokens: options.maxTokens ?? 700
+            }
+          })
+        },
+        options.timeoutMs,
+        input.signal
+      );
+      const body = await readResponseBody(response);
+      if (!response.ok) {
+        throw new ProviderHttpError(readGoogleErrorMessage(body, response.statusText), response.status);
+      }
+      return {
+        ...normalizeContextExplanation(readGeminiText(body)),
+        source: "gemini",
+        model
+      };
+    }
+  };
+}
+
 function normalizeLookupResult(body: unknown, config: HttpProviderConfig, fallbackWord: string): NormalizedLookupResult {
   const mapping = config.lookup.responseMapping ?? {};
   const word = String(readMappedValue(body, mapping.word, "word") ?? fallbackWord);
@@ -248,6 +752,357 @@ function normalizeFreeDictionaryResult(body: unknown, fallbackWord: string): Nor
     examples,
     source: "free-dictionary-api"
   };
+}
+
+function normalizeDatamuseResult(body: unknown, fallbackWord: string): NormalizedLookupResult {
+  if (!Array.isArray(body)) {
+    throw new Error("Datamuse returned a malformed response.");
+  }
+
+  const lowerWord = fallbackWord.toLocaleLowerCase("en-US");
+  const entry =
+    body.find((item) => item && typeof item === "object" && optionalString((item as Record<string, unknown>).word)?.toLocaleLowerCase("en-US") === lowerWord) ??
+    body[0];
+  if (!entry || typeof entry !== "object") {
+    return {
+      word: fallbackWord,
+      definitions: [],
+      examples: [],
+      source: "datamuse"
+    };
+  }
+
+  const record = entry as Record<string, unknown>;
+  const rawDefinitions = Array.isArray(record.defs) ? record.defs : [];
+  const definitions = rawDefinitions
+    .map((value) => parseDatamuseDefinition(optionalString(value)))
+    .filter((definition): definition is NormalizedDefinition => Boolean(definition));
+
+  return {
+    word: optionalString(record.word) ?? fallbackWord,
+    phonetic: readDatamusePhonetic(record.tags),
+    definitions,
+    examples: [],
+    source: "datamuse"
+  };
+}
+
+function parseDatamuseDefinition(value: string | undefined): NormalizedDefinition | null {
+  if (!value) {
+    return null;
+  }
+  const [rawPos, ...meaningParts] = value.split("\t");
+  const meaning = meaningParts.join("\t").trim();
+  if (!meaning) {
+    return null;
+  }
+  return {
+    pos: normalizeDatamusePartOfSpeech(rawPos),
+    meaning
+  };
+}
+
+function normalizeDatamusePartOfSpeech(value: string | undefined): string | undefined {
+  const normalized = value?.trim();
+  if (!normalized) {
+    return undefined;
+  }
+  const map: Record<string, string> = {
+    adj: "adjective",
+    adv: "adverb",
+    n: "noun",
+    u: "unknown",
+    v: "verb"
+  };
+  return map[normalized] ?? normalized;
+}
+
+function readDatamusePhonetic(value: unknown): string | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const tag = value.map((item) => optionalString(item)).find((item): item is string => Boolean(item?.startsWith("pron:")));
+  return tag ? tag.slice("pron:".length) : undefined;
+}
+
+function normalizedTranslationResult(input: {
+  word: string;
+  text?: string;
+  provider: string;
+  sourceLang?: string;
+  targetLang?: string;
+}): NormalizedLookupResult {
+  const text = input.text?.trim();
+  return {
+    word: input.word,
+    definitions: text
+      ? [
+          {
+            pos: "translation",
+            meaning: "Translation",
+            translation: text
+          }
+        ]
+      : [],
+    examples: [],
+    translations: text
+      ? [
+          {
+            text,
+            provider: input.provider,
+            sourceLang: input.sourceLang,
+            targetLang: input.targetLang
+          }
+        ]
+      : [],
+    source: input.provider
+  };
+}
+
+async function fetchWithTimeout(
+  fetchImpl: typeof fetch,
+  input: RequestInfo | URL,
+  init: RequestInit,
+  timeoutMs?: number,
+  signal?: AbortSignal
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = timeoutMs ? setTimeout(() => controller.abort(new Error("Provider lookup timed out.")), timeoutMs) : null;
+  const abortInput = () => controller.abort(signal?.reason);
+  signal?.addEventListener("abort", abortInput, { once: true });
+
+  try {
+    return await fetchImpl(input, {
+      ...init,
+      signal: timeoutMs || signal ? controller.signal : init.signal
+    });
+  } finally {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+    signal?.removeEventListener("abort", abortInput);
+  }
+}
+
+function normalizeSourceLang(value: string | undefined, provider: string): string {
+  const normalized = String(value || "en").trim();
+  if (provider === "deepl" || provider === "deeplx") {
+    return normalized.toUpperCase().replace(/^EN-.+$/i, "EN");
+  }
+  if (provider === "microsoft" && normalized.toLocaleLowerCase("en-US") === "zh-cn") {
+    return "zh-Hans";
+  }
+  return normalized;
+}
+
+function normalizeTargetLang(value: string | undefined, provider: string): string {
+  const normalized = String(value || "zh-Hans").trim();
+  const lower = normalized.toLocaleLowerCase("en-US");
+  if (provider === "deeplx") {
+    if (lower === "zh" || lower === "zh-cn" || lower === "zh-hans") {
+      return "ZH";
+    }
+    if (lower === "zh-tw" || lower === "zh-hant") {
+      return "ZH-HANT";
+    }
+    return normalized.toUpperCase();
+  }
+  if (provider === "deepl") {
+    if (lower === "zh" || lower === "zh-cn" || lower === "zh-hans") {
+      return "ZH-HANS";
+    }
+    if (lower === "zh-tw" || lower === "zh-hant") {
+      return "ZH-HANT";
+    }
+    return normalized.toUpperCase();
+  }
+  if (provider === "google" || provider === "mymemory") {
+    if (lower === "zh" || lower === "zh-hans") {
+      return "zh-CN";
+    }
+    if (lower === "zh-hant") {
+      return "zh-TW";
+    }
+  }
+  if (provider === "microsoft") {
+    if (lower === "zh" || lower === "zh-cn") {
+      return "zh-Hans";
+    }
+    if (lower === "zh-tw") {
+      return "zh-Hant";
+    }
+  }
+  return normalized;
+}
+
+function readJsonPathOrUndefined(value: unknown, path: string): unknown {
+  try {
+    return readJsonPath(value, path);
+  } catch {
+    return undefined;
+  }
+}
+
+function readGoogleErrorMessage(body: unknown, fallback: string): string {
+  return optionalString(readJsonPathOrUndefined(body, "$.error.message")) ?? readErrorMessage(body, fallback);
+}
+
+function readMicrosoftErrorMessage(body: unknown, fallback: string): string {
+  return optionalString(readJsonPathOrUndefined(body, "$.error.message")) ?? readErrorMessage(body, fallback);
+}
+
+function readDeepLErrorMessage(body: unknown, fallback: string): string {
+  return optionalString(readJsonPathOrUndefined(body, "$.message")) ?? readErrorMessage(body, fallback);
+}
+
+function readDeepLXTranslationText(body: unknown): string | undefined {
+  return (
+    optionalString(readJsonPathOrUndefined(body, "$.data")) ??
+    optionalString(readJsonPathOrUndefined(body, "$.data.translation")) ??
+    optionalString(readJsonPathOrUndefined(body, "$.data.translatedText")) ??
+    optionalString(readJsonPathOrUndefined(body, "$.data.text")) ??
+    optionalString(readJsonPathOrUndefined(body, "$.alternatives.0")) ??
+    optionalString(readJsonPathOrUndefined(body, "$.translations.0.text")) ??
+    optionalString(readJsonPathOrUndefined(body, "$.translation")) ??
+    optionalString(readJsonPathOrUndefined(body, "$.translatedText"))
+  );
+}
+
+function isUnexpectedDeepLXNotice(text: string | undefined, inputText: string): boolean {
+  if (!text || !/^https?:\/\//i.test(text.trim())) {
+    return false;
+  }
+  return !/^https?:\/\//i.test(inputText.trim());
+}
+
+function deepLXTranslateUrl(baseUrl: string, endpoint: string): URL {
+  const url = new URL(baseUrl);
+  const endpointPath = endpoint.replace(/^\/+/, "");
+  if (/\/(?:v2\/)?translate\/?$/i.test(url.pathname)) {
+    return url;
+  }
+  return new URL(endpointPath, ensureTrailingSlash(baseUrl));
+}
+
+function readOpenAIErrorMessage(body: unknown, fallback: string): string {
+  return optionalString(readJsonPathOrUndefined(body, "$.error.message")) ?? readErrorMessage(body, fallback);
+}
+
+function readAnthropicErrorMessage(body: unknown, fallback: string): string {
+  return optionalString(readJsonPathOrUndefined(body, "$.error.message")) ?? readErrorMessage(body, fallback);
+}
+
+function readOpenAIText(body: unknown): string {
+  const text = optionalString(readJsonPathOrUndefined(body, "$.choices.0.message.content"));
+  if (!text) {
+    throw new Error("OpenAI-compatible provider returned no message content.");
+  }
+  return text.trim();
+}
+
+function readAnthropicText(body: unknown): string {
+  const content = readJsonPathOrUndefined(body, "$.content");
+  if (!Array.isArray(content)) {
+    throw new Error("Anthropic returned no content blocks.");
+  }
+  const text = content.map((item) => optionalString((item as Record<string, unknown>)?.text)).filter(Boolean).join("\n").trim();
+  if (!text) {
+    throw new Error("Anthropic returned no text content.");
+  }
+  return text;
+}
+
+function readGeminiText(body: unknown): string {
+  const parts = readJsonPathOrUndefined(body, "$.candidates.0.content.parts");
+  if (!Array.isArray(parts)) {
+    throw new Error("Gemini returned no content parts.");
+  }
+  const text = parts.map((item) => optionalString((item as Record<string, unknown>)?.text)).filter(Boolean).join("\n").trim();
+  if (!text) {
+    throw new Error("Gemini returned no text content.");
+  }
+  return text;
+}
+
+function contextSystemPrompt(targetLang = "zh-Hans"): string {
+  return [
+    "You explain English vocabulary in context for a learner.",
+    "Choose only the meaning that fits the sentence.",
+    "Return strictly valid JSON with these exact fields:",
+    '{ "english": "...", "simple_english": "...", "chinese": "..." }',
+    "english: natural English explanation with the contextual meaning and one short usage note.",
+    "simple_english: easier English using common words and short sentences.",
+    `chinese: ${targetLang} explanation that clarifies why this meaning fits the context.`,
+    "Do not include markdown fences, preamble, or unrelated dictionary meanings."
+  ].join("\n");
+}
+
+function renderContextPrompt(input: ContextExplanationInput, overridePrompt?: string): string {
+  const basePrompt = overridePrompt?.trim();
+  const fields = `Word: ${input.word}\nContext: ${input.context ?? ""}`;
+  return basePrompt ? `${basePrompt}\n\n${fields}` : fields;
+}
+
+function normalizeContextExplanation(rawText: string): Omit<NormalizedContextExplanation, "source" | "model"> {
+  const parsed = parseContextExplanationJson(rawText);
+  const english = optionalString(parsed?.english) ?? rawText.trim();
+  const simpleEnglish =
+    optionalString(parsed?.simple_english) ?? optionalString(parsed?.simpleEnglish) ?? optionalString(parsed?.simple);
+  const chinese = optionalString(parsed?.chinese) ?? optionalString(parsed?.zh) ?? optionalString(parsed?.translation);
+  const stages: NormalizedContextExplanationStage[] = [
+    {
+      id: "english",
+      label: "English",
+      text: english,
+      lang: "en"
+    }
+  ];
+  if (simpleEnglish) {
+    stages.push({
+      id: "simple-english",
+      label: "Simple English",
+      text: simpleEnglish,
+      lang: "en"
+    });
+  }
+  if (chinese) {
+    stages.push({
+      id: "chinese",
+      label: "中文",
+      text: chinese,
+      lang: "zh"
+    });
+  }
+
+  return {
+    text: stages.map((stage) => `${stage.label}: ${stage.text}`).join("\n\n"),
+    english,
+    simpleEnglish,
+    chinese,
+    stages
+  };
+}
+
+function parseContextExplanationJson(rawText: string): Record<string, unknown> | null {
+  const text = rawText.trim();
+  const candidates = [text];
+  const firstBrace = text.indexOf("{");
+  const lastBrace = text.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    candidates.push(text.slice(firstBrace, lastBrace + 1));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return null;
 }
 
 function firstPhoneticText(value: unknown): string | undefined {

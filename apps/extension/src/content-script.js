@@ -8,6 +8,8 @@
   const TOKEN_RE = /[A-Za-z]+(?:'[A-Za-z]+)?/g;
   const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION", "CODE", "PRE"]);
   const MUTATION_DEBOUNCE_MS = 40;
+  const SELECTION_LOOKUP_DEBOUNCE_MS = 80;
+  const MAX_SELECTION_LOOKUP_CHARS = 500;
   const WRAP_CHUNK_TEXT_NODE_COUNT = 100;
 
   let diagnosticsEnabled = false;
@@ -18,6 +20,12 @@
   let latestPopupRequestId = 0;
   let activePopupTarget = null;
   let activeLookupTrigger = null;
+  let activeLookupTriggerSignature = "";
+  let highlightingDisabled = false;
+  let hoverHandlersInstalled = false;
+  let doubleClickLookupInstalled = false;
+  let popupDismissHandlersInstalled = false;
+  let selectionLookupTimer = 0;
 
   const pendingMutationRoots = new Set();
   const scannedTextNodes = new WeakSet();
@@ -59,48 +67,43 @@
     errors: []
   };
 
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === "OWH_SITE_HIGHLIGHTING_DISABLED") {
+      disableHighlightingForCurrentPage();
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (message?.type === "OWH_SITE_HIGHLIGHTING_ENABLED") {
+      void enableHighlightingForCurrentPage();
+      sendResponse({ ok: true });
+      return false;
+    }
+    return false;
+  });
+
+  chrome.storage?.onChanged?.addListener((changes, areaName) => {
+    if (areaName !== "local" || !changes.siteBlocklist) {
+      return;
+    }
+    const blocklist = arrayOfStrings(changes.siteBlocklist.newValue);
+    if (blocklist.includes(location.hostname)) {
+      disableHighlightingForCurrentPage();
+    } else if (highlightingDisabled) {
+      void enableHighlightingForCurrentPage();
+    }
+  });
+
   void initialize();
 
   async function initialize() {
     const totalStartedAt = performance.now();
     try {
-      const wordbookResponse = await sendMessage({
-        type: "OWH_GET_WORDBOOK",
-        site: location.href
-      });
-
-      diagnosticsEnabled = Boolean(wordbookResponse.diagnosticsEnabled);
-      diagnostics.timing.wordbookFetchMs = Number(wordbookResponse.wordbookFetchMs ?? 0);
-
-      if (!wordbookResponse.ok) {
-        if (wordbookResponse.disabled) {
-          return;
-        }
-        diagnostics.errors.push({
-          phase: "wordbook",
-          message: wordbookResponse.error ?? "Unable to fetch wordbook.",
-          status: wordbookResponse.status ?? null
-        });
-        refreshDiagnostics();
-        writeDiagnostics();
-        return;
-      }
-
-      diagnostics.revision = wordbookResponse.wordbook.revision;
-      const vocabStartedAt = performance.now();
-      vocabulary = buildVocabulary(wordbookResponse.wordbook.words ?? []);
-      diagnostics.timing.vocabBuildMs = performance.now() - vocabStartedAt;
-
-      await scanRoot(document.body, "initial");
       installMutationObserver();
       installOpenShadowRootObservers(document.body);
-      diagnostics.timing.totalMs = performance.now() - totalStartedAt;
-
-      refreshDiagnostics();
-      writeDiagnostics();
-      installHoverHandlers();
       installDoubleClickLookup();
       installPopupDismissHandlers();
+
+      await loadAndApplyWordbook(totalStartedAt);
     } catch (error) {
       diagnostics.errors.push({
         phase: "initialize",
@@ -110,6 +113,46 @@
       refreshDiagnostics();
       writeDiagnostics();
     }
+  }
+
+  async function loadAndApplyWordbook(totalStartedAt = performance.now()) {
+    const wordbookResponse = await sendMessage({
+      type: "OWH_GET_WORDBOOK",
+      site: location.href
+    });
+
+    diagnosticsEnabled = Boolean(wordbookResponse.diagnosticsEnabled);
+    diagnostics.timing.wordbookFetchMs = Number(wordbookResponse.wordbookFetchMs ?? 0);
+
+    if (!wordbookResponse.ok) {
+      if (wordbookResponse.disabled) {
+        highlightingDisabled = true;
+        return;
+      }
+      diagnostics.errors.push({
+        phase: "wordbook",
+        message: wordbookResponse.error ?? "Unable to fetch wordbook.",
+        status: wordbookResponse.status ?? null
+      });
+      refreshDiagnostics();
+      writeDiagnostics();
+      return;
+    }
+
+    highlightingDisabled = false;
+    diagnostics.revision = wordbookResponse.wordbook.revision;
+    const vocabStartedAt = performance.now();
+    vocabulary = buildVocabulary(wordbookResponse.wordbook.words ?? []);
+    diagnostics.timing.vocabBuildMs = performance.now() - vocabStartedAt;
+
+    await scanRoot(document.body, "initial", { force: true });
+    installMutationObserver();
+    installOpenShadowRootObservers(document.body);
+    diagnostics.timing.totalMs = performance.now() - totalStartedAt;
+
+    refreshDiagnostics();
+    writeDiagnostics();
+    installHoverHandlers();
   }
 
   function sendMessage(message) {
@@ -238,8 +281,14 @@
   }
 
   function scheduleMutationScan() {
+    if (highlightingDisabled) {
+      return;
+    }
     window.clearTimeout(mutationTimer);
     mutationTimer = window.setTimeout(async () => {
+      if (highlightingDisabled) {
+        return;
+      }
       const roots = Array.from(pendingMutationRoots);
       pendingMutationRoots.clear();
       const startedAt = performance.now();
@@ -266,9 +315,12 @@
     }, MUTATION_DEBOUNCE_MS);
   }
 
-  async function scanRoot(root, phase) {
+  async function scanRoot(root, phase, options = {}) {
+    if (highlightingDisabled) {
+      return;
+    }
     const scanStartedAt = performance.now();
-    const textNodes = collectTextNodes(root, { observeShadowRoots: phase !== "initial" });
+    const textNodes = collectTextNodes(root, { force: Boolean(options.force), observeShadowRoots: phase !== "initial" });
     const scanElapsedMs = performance.now() - scanStartedAt;
     if (phase === "initial") {
       diagnostics.timing.initialScanMs += scanElapsedMs;
@@ -366,6 +418,9 @@
   }
 
   async function highlightTextNodes(textNodes, onlyCanonical = null) {
+    if (highlightingDisabled) {
+      return 0;
+    }
     let elapsedMs = 0;
     let chunkStartedAt = performance.now();
 
@@ -424,6 +479,9 @@
   }
 
   function findMatches(text, onlyCanonical = null) {
+    if (highlightingDisabled) {
+      return [];
+    }
     const matches = [];
     const canonicalFilter = onlyCanonical ? normalize(onlyCanonical) : null;
     TOKEN_RE.lastIndex = 0;
@@ -582,6 +640,10 @@
   }
 
   function installHoverHandlers() {
+    if (hoverHandlersInstalled) {
+      return;
+    }
+    hoverHandlersInstalled = true;
     document.addEventListener(
       "mouseover",
       (event) => {
@@ -606,6 +668,10 @@
   }
 
   function installDoubleClickLookup() {
+    if (doubleClickLookupInstalled) {
+      return;
+    }
+    doubleClickLookupInstalled = true;
     document.addEventListener(
       "dblclick",
       (event) => {
@@ -618,19 +684,45 @@
       true
     );
 
+    document.addEventListener("selectionchange", scheduleSelectionLookupTrigger, true);
+
+    document.addEventListener(
+      "mouseup",
+      () => {
+        scheduleSelectionLookupTrigger();
+      },
+      true
+    );
+
     document.addEventListener(
       "keydown",
       (event) => {
         if (event.key === "Escape") {
+          window.clearTimeout(selectionLookupTimer);
           closeLookupTrigger();
           closePopup();
         }
       },
       true
     );
+
+    document.addEventListener(
+      "keyup",
+      (event) => {
+        if (event.key === "Escape") {
+          return;
+        }
+        scheduleSelectionLookupTrigger();
+      },
+      true
+    );
   }
 
   function installPopupDismissHandlers() {
+    if (popupDismissHandlersInstalled) {
+      return;
+    }
+    popupDismissHandlersInstalled = true;
     document.addEventListener(
       "pointerdown",
       (event) => {
@@ -691,39 +783,71 @@
       return null;
     }
 
-    const text = selection.toString().trim();
-    if (!isSingleToken(text)) {
+    const text = normalizeSelectedText(selection.toString());
+    if (!isLookupSelectionText(text)) {
       return null;
     }
 
     const range = selection.getRangeAt(0);
-    const rect = range.getBoundingClientRect();
+    if (range.collapsed || shouldSkipNode(range.commonAncestorContainer)) {
+      return null;
+    }
+
+    const rect = rectForSelectionRange(range);
+    if (!rect) {
+      return null;
+    }
+    const isWord = isSingleToken(text);
     return {
       word: text,
+      kind: isWord ? "word" : "selection",
       rect,
-      context: textContextForNode(range.commonAncestorContainer)
+      context: isWord ? textContextForNode(range.commonAncestorContainer) : text,
+      allowAdd: isWord
     };
   }
 
   function showLookupTrigger(target) {
+    const signature = lookupTriggerSignature(target);
+    if (activeLookupTrigger?.isConnected && activeLookupTriggerSignature === signature) {
+      positionLookupTrigger(activeLookupTrigger, target.rect);
+      return;
+    }
+
     closeLookupTrigger();
     ensureLiquidGlassFilter();
     const button = document.createElement("button");
     button.type = "button";
     button.replaceChildren(lookupTriggerSheen(), lookupTriggerIcon());
     button.setAttribute("data-owh-lookup-trigger", "");
-    button.setAttribute("aria-label", `Look up ${target.word}`);
-    button.title = `Look up ${target.word}`;
+    button.dataset.owhLookupKind = target.kind ?? "word";
+    const label = target.kind === "selection" ? "Translate selection" : `Look up ${target.word}`;
+    button.setAttribute("aria-label", label);
+    button.title = label;
     applyLookupTriggerStyle(button);
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
+      window.clearTimeout(selectionLookupTimer);
       closeLookupTrigger();
       void showManualLookupPopup(target);
     });
     document.documentElement.append(button);
     activeLookupTrigger = button;
+    activeLookupTriggerSignature = signature;
     positionLookupTrigger(button, target.rect);
+  }
+
+  function lookupTriggerSignature(target) {
+    const rect = target.rect ?? {};
+    return [
+      target.kind ?? "word",
+      target.word,
+      Math.round(rect.left ?? 0),
+      Math.round(rect.top ?? 0),
+      Math.round(rect.width ?? 0),
+      Math.round(rect.height ?? 0)
+    ].join("|");
   }
 
   function lookupTriggerIcon() {
@@ -810,7 +934,8 @@
       type: "OWH_LOOKUP",
       word: target.word,
       canonical: normalize(target.word),
-      context: target.context
+      context: target.context,
+      lookupKind: target.kind ?? "word"
     });
     hoverLookupDurations.push(performance.now() - lookupStartedAt);
     diagnostics.timing.hoverLookupP95Ms = percentile(hoverLookupDurations, 95);
@@ -837,7 +962,7 @@
     popup.dataset.state = "success";
     popup.replaceChildren(
       resultNode(response.result, {
-        allowAdd: true,
+        allowAdd: Boolean(target.allowAdd ?? isSingleToken(target.word)),
         surface: target.word,
         onAdd: async (button) => {
           await addLookupResultToUnknown(target.word, response.result, button);
@@ -930,6 +1055,33 @@
   function closeLookupTrigger() {
     activeLookupTrigger?.remove();
     activeLookupTrigger = null;
+    activeLookupTriggerSignature = "";
+  }
+
+  function disableHighlightingForCurrentPage() {
+    highlightingDisabled = true;
+    vocabulary = new Map();
+    pendingMutationRoots.clear();
+    window.clearTimeout(mutationTimer);
+    closeLookupTrigger();
+    closePopup();
+    unwrapHighlights();
+    document.getElementById(DIAGNOSTICS_ID)?.remove();
+  }
+
+  async function enableHighlightingForCurrentPage() {
+    if (!highlightingDisabled) {
+      return;
+    }
+    highlightingDisabled = false;
+    await loadAndApplyWordbook(performance.now());
+  }
+
+  function unwrapHighlights() {
+    const highlights = collectMatchingElements(`.${HIGHLIGHT_CLASS}`);
+    for (const highlight of highlights) {
+      highlight.replaceWith(document.createTextNode(highlight.textContent ?? ""));
+    }
   }
 
   async function addLookupResultToUnknown(surface, result, button) {
@@ -972,6 +1124,9 @@
   }
 
   async function rescanForCanonical(canonical) {
+    if (highlightingDisabled) {
+      return;
+    }
     const normalized = normalize(canonical);
     if (!normalized) {
       return;
@@ -999,24 +1154,26 @@
 
   function resultNode(result, options = {}) {
     const wrapper = document.createElement("div");
-    const title = document.createElement("strong");
-    title.textContent = result.word ?? "lookup";
-    if (result.phonetic) {
-      title.textContent = `${title.textContent} ${result.phonetic}`;
+    wrapper.style.setProperty("display", "grid", "important");
+    wrapper.style.setProperty("gap", "8px", "important");
+    wrapper.style.setProperty("width", "100%", "important");
+
+    if (result.contextExplanation?.text) {
+      wrapper.append(contextExplanationNode(result.contextExplanation));
     }
-    const definition = document.createElement("p");
-    const firstDefinition = result.definitions?.[0];
-    definition.textContent = firstDefinition
-      ? `${firstDefinition.pos ? `${firstDefinition.pos}: ` : ""}${firstDefinition.meaning}${
-          firstDefinition.translation ? ` / ${firstDefinition.translation}` : ""
-        }`
-      : "No definition returned.";
-    const source = document.createElement("small");
-    source.textContent = `source: ${result.source ?? "unknown"}`;
-    wrapper.append(title, definition, source);
+
+    const providerResults = Array.isArray(result.providerResults) && result.providerResults.length > 0 ? result.providerResults : [result];
+    for (const providerResult of providerResults) {
+      wrapper.append(singleProviderResultNode(providerResult));
+    }
+
+    if (Array.isArray(result.errors) && result.errors.length > 0) {
+      wrapper.append(providerErrorsNode(result.errors));
+    }
+
     if (options.allowAdd) {
       const row = document.createElement("div");
-      row.style.setProperty("margin-top", "8px", "important");
+      row.style.setProperty("margin-top", "2px", "important");
       const addButton = document.createElement("button");
       addButton.type = "button";
       addButton.textContent = "Add to unknown words";
@@ -1028,6 +1185,76 @@
       wrapper.append(row);
     }
     return wrapper;
+  }
+
+  function contextExplanationNode(explanation) {
+    const section = document.createElement("section");
+    const title = document.createElement("strong");
+    title.textContent = "Context";
+    const stages = Array.isArray(explanation.stages) && explanation.stages.length > 0 ? explanation.stages : null;
+    if (stages) {
+      for (const stage of stages) {
+        const stageNode = document.createElement("div");
+        const stageTitle = document.createElement("b");
+        stageTitle.textContent = stage.label;
+        const stageText = document.createElement("p");
+        stageText.textContent = stage.text;
+        stageNode.append(stageTitle, stageText);
+        applyPopupStageStyle(stageNode);
+        section.append(stageNode);
+      }
+    } else {
+      const text = document.createElement("p");
+      text.textContent = explanation.text;
+      section.append(text);
+    }
+    const source = document.createElement("small");
+    source.textContent = `source: ${explanation.source}${explanation.model ? ` / ${explanation.model}` : ""}`;
+    section.prepend(title);
+    section.append(source);
+    applyPopupSectionStyle(section);
+    return section;
+  }
+
+  function singleProviderResultNode(result) {
+    const section = document.createElement("section");
+    const title = document.createElement("strong");
+    title.textContent = result.word ?? "lookup";
+    if (result.phonetic) {
+      title.textContent = `${title.textContent} ${result.phonetic}`;
+    }
+    const definition = document.createElement("p");
+    const firstTranslation = result.translations?.[0];
+    const firstDefinition = result.definitions?.find((item) => item.meaning !== "Translation") ?? result.definitions?.[0];
+    if (firstTranslation) {
+      definition.textContent = firstTranslation.text;
+    } else if (firstDefinition) {
+      definition.textContent = `${firstDefinition.pos ? `${firstDefinition.pos}: ` : ""}${firstDefinition.meaning}${
+        firstDefinition.translation ? ` / ${firstDefinition.translation}` : ""
+      }`;
+    } else {
+      definition.textContent = "No definition returned.";
+    }
+    const source = document.createElement("small");
+    source.textContent = `source: ${result.source ?? "unknown"}`;
+    section.append(title, definition, source);
+    applyPopupSectionStyle(section);
+    return section;
+  }
+
+  function providerErrorsNode(errors) {
+    const section = document.createElement("section");
+    const title = document.createElement("strong");
+    title.textContent = "Provider issues";
+    const list = document.createElement("ul");
+    for (const error of errors.slice(0, 3)) {
+      const item = document.createElement("li");
+      item.textContent = `${error.source}: ${error.message}`;
+      list.append(item);
+    }
+    section.append(title, list);
+    applyPopupSectionStyle(section);
+    return section;
   }
 
   function errorNode(response, onRetry, onClose) {
@@ -1055,7 +1282,11 @@
     actions.style.setProperty("gap", "8px", "important");
     actions.append(retry);
     wrapper.append(close);
-    wrapper.append(message, actions);
+    wrapper.append(message);
+    if (Array.isArray(response.errors) && response.errors.length > 0) {
+      wrapper.append(providerErrorsNode(response.errors));
+    }
+    wrapper.append(actions);
     return wrapper;
   }
 
@@ -1087,7 +1318,7 @@
     style.setProperty("justify-content", "center", "important");
     style.setProperty("position", "fixed", "important");
     style.setProperty("z-index", "2147483647", "important");
-    style.setProperty("width", "min(320px, calc(100vw - 16px))", "important");
+    style.setProperty("width", "min(420px, calc(100vw - 16px))", "important");
     style.setProperty("min-height", "44px", "important");
     style.setProperty("padding", "10px 34px 10px 12px", "important");
     style.setProperty("border", "1px solid #0f172a", "important");
@@ -1096,6 +1327,36 @@
     style.setProperty("box-shadow", "0 10px 28px rgba(15, 23, 42, 0.24)", "important");
     style.setProperty("color", "#0f172a", "important");
     style.setProperty("font", "13px/1.45 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+  }
+
+  function applyPopupSectionStyle(section) {
+    const style = section.style;
+    style.setProperty("display", "grid", "important");
+    style.setProperty("gap", "3px", "important");
+    style.setProperty("margin", "0", "important");
+    style.setProperty("padding", "0", "important");
+    style.setProperty("border", "0", "important");
+    style.setProperty("color", "#0f172a", "important");
+    for (const paragraph of section.querySelectorAll("p, ul")) {
+      paragraph.style.setProperty("margin", "0", "important");
+      paragraph.style.setProperty("padding", "0", "important");
+    }
+    for (const list of section.querySelectorAll("ul")) {
+      list.style.setProperty("padding-left", "16px", "important");
+    }
+  }
+
+  function applyPopupStageStyle(stage) {
+    const style = stage.style;
+    style.setProperty("display", "grid", "important");
+    style.setProperty("gap", "2px", "important");
+    style.setProperty("margin", "0", "important");
+    style.setProperty("padding", "0", "important");
+    const title = stage.querySelector("b");
+    if (title) {
+      title.style.setProperty("font", "600 12px/1.35 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+      title.style.setProperty("color", "#334155", "important");
+    }
   }
 
   function applyButtonStyle(button) {
@@ -1253,6 +1514,15 @@
     };
   }
 
+  function rectForSelectionRange(range) {
+    const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0 || rect.height > 0);
+    const rect = rects[rects.length - 1] ?? range.getBoundingClientRect();
+    if (!rect.width && !rect.height) {
+      return null;
+    }
+    return rect;
+  }
+
   function tokenAtOffset(text, offset) {
     TOKEN_RE.lastIndex = 0;
     for (let match = TOKEN_RE.exec(text); match; match = TOKEN_RE.exec(text)) {
@@ -1277,6 +1547,29 @@
     return matched;
   }
 
+  function scheduleSelectionLookupTrigger() {
+    window.clearTimeout(selectionLookupTimer);
+    selectionLookupTimer = window.setTimeout(() => {
+      const target = lookupTargetFromSelection();
+      if (target) {
+        showLookupTrigger(target);
+        return;
+      }
+      closeLookupTrigger();
+    }, SELECTION_LOOKUP_DEBOUNCE_MS);
+  }
+
+  function isLookupSelectionText(text) {
+    if (!text || text.length > MAX_SELECTION_LOOKUP_CHARS || !/[A-Za-z]/.test(text)) {
+      return false;
+    }
+    return isSingleToken(text) || /\s/.test(text);
+  }
+
+  function normalizeSelectedText(value) {
+    return String(value ?? "").replace(/\s+/g, " ").trim();
+  }
+
   function textContextForNode(node) {
     const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
     const text = element?.closest?.("p, li, article, section, main")?.textContent ?? element?.textContent ?? "";
@@ -1299,5 +1592,9 @@
 
   function normalize(value) {
     return String(value ?? "").toLocaleLowerCase("en-US");
+  }
+
+  function arrayOfStrings(value) {
+    return Array.isArray(value) ? value.map((item) => String(item).trim()).filter(Boolean) : [];
   }
 })();

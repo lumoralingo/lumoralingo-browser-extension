@@ -183,6 +183,7 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
       storage: {
         ...baseStorage,
         providerId: "free-dictionary-api",
+        enabledDictionaryProviderIds: ["free-dictionary-api"],
         importedWordList: importedWordListFixture(["resilient", "context", "before"]),
         unknownWordList: null,
         lookupCacheByWord: {},
@@ -198,7 +199,7 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
       scenarioAction: "double-click-lookup-add",
       storage: {
         ...baseStorage,
-        providerId: "mock",
+        providerId: "backend",
         importedWordList: null,
         unknownWordList: null,
         lookupCacheByWord: {},
@@ -215,7 +216,7 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
       scenarioAction: "export-unknown",
       storage: {
         ...baseStorage,
-        providerId: "mock",
+        providerId: "backend",
         importedWordList: null,
         unknownWordList,
         lookupCacheByWord: {},
@@ -230,7 +231,7 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
     scenarioAction: scenarioActionFor(caseId),
     storage: {
       ...baseStorage,
-      providerId: "mock",
+      providerId: "backend",
       importedWordList: null,
       unknownWordList: null,
       lookupCacheByWord: {},
@@ -243,6 +244,8 @@ function baseExtensionStorage(backendBaseUrl: string): Record<string, unknown> {
   return {
     backendBaseUrl,
     authToken: "test-token",
+    enabledDictionaryProviderIds: ["backend"],
+    enabledTranslationProviderIds: [],
     diagnosticsEnabled: true,
     enableAllSites: false,
     sendContext: true

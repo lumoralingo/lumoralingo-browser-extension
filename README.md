@@ -9,17 +9,17 @@ The implementation plan is tracked in `browser_word_highlighter_agent_validation
 - MV3 Chrome/Edge extension skeleton with content script, service worker, options page, span highlighting, hover popup, and diagnostics.
 - Local offline wordbook storage in `chrome.storage.local`, with one imported TXT/CSV word list, one global unknown-word list, local lookup cache, TXT/JSON unknown-word export, and local wordbook priority over backend wordbooks.
 - Double-click lookup flow in content pages: token extraction, floating lookup trigger, lookup popup, add-to-unknown action, immediate current-page re-highlight, and cached hover definitions.
-- Free Dictionary API provider normalizer for the default public dictionary path, with deterministic unit tests that use fake fetch instead of the real public API.
+- Built-in provider normalizers for Free Dictionary API, Datamuse, MyMemory, Google Cloud Translation, Microsoft Translator, DeepL, DeepLX, and LLM context explanations via OpenAI-compatible chat completions, Anthropic Messages, and Gemini generateContent request shapes. Provider tests use fake fetch instead of real public APIs.
 - Deterministic mock backend with `/v1/wordbook`, `/v1/lookup`, auth handling, request logs, timeout behavior, and cache-friendly responses.
 - Deterministic bench site cases for basic article, punctuation boundaries, skip zones, large static content, generated large-static-100k content, dynamic SPA, open shadow DOM, hostile CSS, infinite scroll, long page scroll, same-origin iframe, mock YouTube captions, and timeout lookup.
 - Offline benchmark scenarios for imported local wordbooks, double-click lookup/add, and unknown-word export.
 - Dynamic DOM coverage through MutationObserver, including appended nodes, edited text, and scroll-triggered feed items.
 - Core highlighter unit tests for English token boundaries, case-insensitive matching, backend variants, and disabled words.
 - Provider SDK contract tests for declarative HTTP providers without remote JavaScript execution.
-- MV3 service worker support for declarative custom HTTP provider lookup, covered by E2E with mock provider requests.
+- MV3 service worker support for multi-provider lookup aggregation, declarative custom HTTP provider lookup, optional translation providers, and optional staged LLM context explanations shown before dictionary results in the popup. Custom provider requests are covered by E2E with mock provider requests.
 - Text source adapter contract tests for mock YouTube captions.
 - Access token refresh flow covered by mock backend and E2E.
-- Site activation coverage for disabled, allowlisted, and revoked states.
+- Site activation coverage for disabled, allowlisted, revoked, and blocklisted states. The context menu can block highlighting on the current site while leaving double-click lookup available.
 - Security audit for remote-code-equivalent APIs, remote scripts, broad required host permissions, and packaged test secrets.
 - Playwright E2E loading the real unpacked MV3 extension in bundled Chromium.
 - Benchmark command writing JSON, text, screenshot, Playwright trace, per-case diff, stability, backend request, CDP performance, and baseline artifacts under `reports/`.

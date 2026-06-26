@@ -1,0 +1,101 @@
+# MV3 Playwright Automation Pitfalls
+
+This playbook records automation issues seen while validating the MV3 extension with Playwright, benchmark runs, and provider configuration changes.
+
+Use it when E2E, benchmark, or manual extension automation behaves differently from normal product usage.
+
+## Extension Startup And Storage
+
+MV3 startup can race with test setup. The extension `onInstalled` handler writes default `chrome.storage.local` values asynchronously. If a test writes storage immediately after launch, `onInstalled` may overwrite those values afterward.
+
+Symptoms:
+
+- The first few highlighter cases show no highlights.
+- Diagnostics report a local/default provider instead of the intended internal backend provider.
+- Behavior changes depending on test ordering or machine speed.
+
+Mitigation:
+
+- Wait until extension defaults exist before writing test storage.
+- Prefer the shared test harness helper for storage setup.
+- Keep test-only provider ids explicit, for example `backend`, instead of relying on defaults.
+
+## Avoid Opening Options For Every Test Setup
+
+Repeatedly opening `chrome-extension://<id>/options.html` only to set storage can become flaky in long E2E runs.
+
+Symptoms:
+
+- `browserContext.newPage: Protocol error (Target.createTarget): Failed to open a new tab`
+- Failures happen during cleanup rather than at the real assertion.
+
+Mitigation:
+
+- Write `chrome.storage.local` through the extension service worker for test setup.
+- Use the Options page only when the test is explicitly validating Options UI behavior.
+
+## Service Worker Evaluate And tsx
+
+When test code is executed through `tsx`/esbuild, callback functions passed to `worker.evaluate` may be transformed with helper references such as `__name(...)`. Those helpers do not exist inside the extension service worker execution context.
+
+Symptoms:
+
+- Benchmark fails with `worker.evaluate: ReferenceError: __name is not defined`.
+- The same helper may work in Playwright tests but fail in a `tsx` benchmark script.
+
+Mitigation:
+
+- Keep service worker evaluate snippets free of transformed local callback code.
+- For test harness setup code, use a string expression when necessary so the snippet runs as-is in the service worker context.
+
+## Hidden Diagnostics Text Can Break Selection Helpers
+
+The diagnostics node contains JSON with benchmark words. A broad `TreeWalker` over all text nodes can find words inside hidden diagnostics data instead of visible page text.
+
+Symptoms:
+
+- A helper tries to double-click `resilient`, but the generated trigger says `Look up A` or another unrelated visible token.
+- Coordinates resolve near a hidden script/diagnostics node rather than the expected paragraph.
+
+Mitigation:
+
+- Skip `script`, `style`, `noscript`, form controls, code/pre blocks, and `#__owh_diagnostics__`.
+- Require the selected range to have a visible client rect before dispatching mouse events.
+
+## Selection Trigger Stability
+
+Selection and double-click lookup triggers can be affected by `selectionchange` debounce. If the same target is repeatedly rediscovered, destroying and recreating the trigger can detach the element while Playwright is trying to click it.
+
+Symptoms:
+
+- Playwright reports the trigger element was detached from the DOM.
+- A visible lookup trigger cannot be clicked reliably after selection or double click.
+
+Mitigation:
+
+- Reuse the active trigger for the same lookup target and only reposition it.
+- Close and recreate the trigger only when the lookup target changes.
+
+## DeepLX Error Classification
+
+DeepLX failures should be classified carefully because network failures and service responses require different debugging paths.
+
+Symptoms and meaning:
+
+- `Failed to fetch`: the request failed before the provider responded. Check host permissions, URL shape, CORS behavior, or local network reachability.
+- `DeepLX returned a service notice instead of translated text`: the request reached DeepLX, but the endpoint/key returned a service notice rather than a translation payload.
+
+Mitigation:
+
+- Do not treat service notices as extension network failures.
+- Verify the endpoint and key separately before debugging extension fetch behavior.
+
+## Mock Backend Boundary
+
+The deterministic mock backend is required by E2E, benchmark, provider, token refresh, and report-redaction coverage. It should remain an internal validation fixture, not a user-facing provider option.
+
+Guidance:
+
+- Keep `apps/mock-backend` available for automated validation.
+- Do not expose `mock` in the extension Options UI or default user configuration.
+- Use explicit internal ids such as `backend` in tests and benchmarks when routing to the fixture backend.

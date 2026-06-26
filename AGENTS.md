@@ -21,6 +21,10 @@ Recommended local checks:
 
 Run `pnpm test:e2e` and `pnpm bench` sequentially because both rebuild `apps/extension/dist`.
 
+Automation playbooks:
+
+- `docs/playbook/mv3-playwright-automation-pitfalls.md`: MV3 extension and Playwright automation pitfalls observed in this repo, including startup storage races, service worker storage setup, `worker.evaluate` serialization issues, selection trigger flakiness, DeepLX error classification, and the boundary between the internal mock backend and user-facing providers.
+
 Planned workspace layout:
 
 - `apps/extension`: Chrome/Edge MV3 extension.

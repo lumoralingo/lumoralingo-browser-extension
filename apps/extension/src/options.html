@@ -42,6 +42,8 @@
       input[type="text"],
       input[type="password"],
       input[type="file"],
+      input[type="number"],
+      select,
       textarea {
         min-height: 34px;
         box-sizing: border-box;
@@ -61,6 +63,8 @@
 
       input[type="text"]:focus,
       input[type="password"]:focus,
+      input[type="number"]:focus,
+      select:focus,
       textarea:focus {
         border-color: rgba(15, 118, 110, 0.52);
         outline: 2px solid rgba(20, 184, 166, 0.18);
@@ -97,6 +101,64 @@
         border-top: 1px solid rgba(148, 163, 184, 0.34);
         margin-top: 18px;
         padding-top: 16px;
+      }
+
+      .section-toggle {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+        color: inherit;
+        padding: 0;
+        text-align: left;
+      }
+
+      .section-toggle:hover {
+        background: transparent;
+      }
+
+      .section-toggle::after {
+        content: "^";
+        color: #64748b;
+        font-size: 16px;
+        line-height: 1;
+        transition: transform 120ms ease;
+      }
+
+      [data-collapsed="true"] .section-toggle::after {
+        transform: rotate(180deg);
+      }
+
+      [data-section-body] {
+        margin-top: 14px;
+      }
+
+      fieldset {
+        border: 1px solid rgba(148, 163, 184, 0.34);
+        border-radius: 8px;
+        margin: 0 0 14px;
+        padding: 12px;
+      }
+
+      legend {
+        color: #334155;
+        font-weight: 650;
+        padding: 0 4px;
+      }
+
+      .check-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 8px 14px;
+      }
+
+      .check-grid label {
+        display: block;
+        margin: 0;
       }
 
       dl {
@@ -138,8 +200,13 @@
   <body>
     <h1>LumoraLingo Word Highlighter</h1>
     <form id="options-form">
-      <section aria-labelledby="wordlist-heading">
-        <h2 id="wordlist-heading">Offline word lists</h2>
+      <section aria-labelledby="wordlist-heading" data-section-id="wordlists">
+        <h2 id="wordlist-heading">
+          <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
+            Offline word lists
+          </button>
+        </h2>
+        <div data-section-body>
         <dl id="wordlist-status">
           <dt>Imported list</dt>
           <dd id="imported-status">None</dd>
@@ -153,16 +220,27 @@
           <input id="wordListFile" name="wordListFile" type="file" accept=".txt,.csv,text/plain,text/csv">
         </label>
         <div class="row">
+          <button id="import-wordlist" type="button">Import</button>
           <button id="export-unknown-txt" type="button">Export TXT</button>
           <button id="export-unknown-json" type="button">Export JSON</button>
           <button id="clear-unknown" type="button">Clear unknown words</button>
         </div>
+        </div>
       </section>
-      <section aria-labelledby="site-heading">
-        <h2 id="site-heading">Site activation</h2>
+      <section aria-labelledby="site-heading" data-section-id="sites">
+        <h2 id="site-heading">
+          <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
+            Site activation
+          </button>
+        </h2>
+        <div data-section-body>
         <label>
           Allowed hosts
           <textarea id="siteAllowlist" name="siteAllowlist" rows="4" spellcheck="false"></textarea>
+        </label>
+        <label>
+          Blocked hosts
+          <textarea id="siteBlocklist" name="siteBlocklist" rows="4" spellcheck="false"></textarea>
         </label>
         <label>
           <span>
@@ -176,12 +254,64 @@
             Enable localhost automatically
           </span>
         </label>
+        </div>
       </section>
-      <section aria-labelledby="provider-heading">
-        <h2 id="provider-heading">Provider settings</h2>
+      <section aria-labelledby="provider-heading" data-section-id="providers">
+        <h2 id="provider-heading">
+          <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
+            Provider settings
+          </button>
+        </h2>
+        <div data-section-body>
+        <fieldset>
+          <legend>Dictionaries</legend>
+          <div class="check-grid">
+            <label>
+              <input name="dictionaryProvider" type="checkbox" value="free-dictionary-api">
+              Free Dictionary API
+            </label>
+            <label>
+              <input name="dictionaryProvider" type="checkbox" value="datamuse">
+              Datamuse
+            </label>
+            <label>
+              <input name="dictionaryProvider" type="checkbox" value="custom-http">
+              Custom HTTP
+            </label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Translations</legend>
+          <div class="check-grid">
+            <label>
+              <input name="translationProvider" type="checkbox" value="mymemory-translate">
+              MyMemory
+            </label>
+            <label>
+              <input name="translationProvider" type="checkbox" value="microsoft-translator">
+              Microsoft Translator
+            </label>
+            <label>
+              <input name="translationProvider" type="checkbox" value="google-translate">
+              Google Translate
+            </label>
+            <label>
+              <input name="translationProvider" type="checkbox" value="deepl">
+              DeepL
+            </label>
+            <label>
+              <input name="translationProvider" type="checkbox" value="deeplx">
+              DeepLX
+            </label>
+          </div>
+        </fieldset>
         <label>
           Provider ID
           <input id="providerId" name="providerId" type="text" autocomplete="off">
+        </label>
+        <label>
+          Target language
+          <input id="targetLanguage" name="targetLanguage" type="text" autocomplete="off">
         </label>
         <label>
           Backend URL
@@ -200,6 +330,79 @@
           <textarea id="customHttpProviderConfig" name="customHttpProviderConfig" rows="9" spellcheck="false"></textarea>
         </label>
         <label>
+          MyMemory email
+          <input id="myMemoryEmail" name="myMemoryEmail" type="text" autocomplete="off">
+        </label>
+        <label>
+          Google Translate API key
+          <input id="googleTranslateApiKey" name="googleTranslateApiKey" type="password" autocomplete="off">
+        </label>
+        <label>
+          Microsoft Translator API key
+          <input id="microsoftTranslatorApiKey" name="microsoftTranslatorApiKey" type="password" autocomplete="off">
+        </label>
+        <label>
+          Microsoft Translator region
+          <input id="microsoftTranslatorRegion" name="microsoftTranslatorRegion" type="text" autocomplete="off">
+        </label>
+        <label>
+          DeepL API key
+          <input id="deepLApiKey" name="deepLApiKey" type="password" autocomplete="off">
+        </label>
+        <label>
+          DeepL API URL
+          <input id="deepLApiBaseUrl" name="deepLApiBaseUrl" type="text" autocomplete="off">
+        </label>
+        <label>
+          DeepLX URL
+          <input id="deepLXBaseUrl" name="deepLXBaseUrl" type="text" autocomplete="off">
+        </label>
+        <label>
+          DeepLX API key
+          <input id="deepLXApiKey" name="deepLXApiKey" type="password" autocomplete="off">
+        </label>
+        <label>
+          Lookup timeout ms
+          <input id="lookupTimeoutMs" name="lookupTimeoutMs" type="number" min="500" step="100">
+        </label>
+        <fieldset>
+          <legend>LLM context</legend>
+          <label>
+            <span>
+              <input id="llmEnabled" name="llmEnabled" type="checkbox">
+              Enable LLM context
+            </span>
+          </label>
+          <label>
+            LLM provider
+            <select id="llmProviderType" name="llmProviderType">
+              <option value="openai-compatible">OpenAI compatible</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="gemini">Gemini</option>
+            </select>
+          </label>
+          <label>
+            LLM API URL
+            <input id="llmBaseUrl" name="llmBaseUrl" type="text" autocomplete="off">
+          </label>
+          <label>
+            LLM API key
+            <input id="llmApiKey" name="llmApiKey" type="password" autocomplete="off">
+          </label>
+          <label>
+            LLM model
+            <input id="llmModel" name="llmModel" type="text" autocomplete="off">
+          </label>
+          <label>
+            LLM timeout ms
+            <input id="llmTimeoutMs" name="llmTimeoutMs" type="number" min="500" step="100">
+          </label>
+          <label>
+            LLM prompt
+            <textarea id="llmPrompt" name="llmPrompt" rows="4" spellcheck="false"></textarea>
+          </label>
+        </fieldset>
+        <label>
           <span>
             <input id="sendContext" name="sendContext" type="checkbox">
             Send sentence context on lookup
@@ -211,6 +414,7 @@
             Enable diagnostics in dev/test builds
           </span>
         </label>
+        </div>
       </section>
       <div class="row">
         <button type="submit">Save</button>

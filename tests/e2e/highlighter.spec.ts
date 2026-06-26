@@ -8,7 +8,7 @@ import {
   waitForCleanDiagnostics,
   waitForCleanDiagnosticsCount
 } from "../../packages/test-harness/src/diagnostics.js";
-import { getExtensionId, launchExtensionContext } from "../../packages/test-harness/src/extension.js";
+import { getExtensionId, launchExtensionContext, setExtensionStorage } from "../../packages/test-harness/src/extension.js";
 
 let benchSite: StartedBenchSite;
 let mockBackend: StartedMockBackend;
@@ -19,6 +19,7 @@ test.beforeAll(async () => {
   mockBackend = await startMockBackend();
   const launched = await launchExtensionContext();
   context = launched.context;
+  await saveOptions({ providerId: "backend", enableLocalhostByDefault: true });
 });
 
 test.afterAll(async () => {
@@ -144,6 +145,68 @@ test("hover lookup shows popup result and reuses cache", async () => {
   expect(lookupRequests[0].headers.authorization).toBe("Bearer test-token");
 });
 
+test("selected sentence shows a translate trigger", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await clearLookupCache();
+  await saveOptions({
+    providerId: "backend",
+    sendContext: true,
+    enabledTranslationProviderIds: ["deeplx"],
+    deepLXBaseUrl: `${mockBackend.baseUrl}/translate`
+  });
+  const page = await context.newPage();
+  await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+  await readDiagnostics(page);
+
+  await selectParagraphText(page, "[data-owh-container-id='basic-p1']");
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAttribute("aria-label", "Translate selection");
+  await trigger.click();
+
+  const popup = page.locator("[data-owh-popup]");
+  await expect(popup).toHaveAttribute("data-state", "success");
+  await expect(popup).toContainText("translated: a resilient team studies context before each release.");
+  await expect(popup.getByRole("button", { name: "Add to unknown words" })).toHaveCount(0);
+
+  const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
+  const log = (await logResponse.json()) as { requests: Array<{ path: string; body: { text?: string } }> };
+  const translateRequest = log.requests.find((request) => request.path === "/translate");
+  expect(translateRequest?.body.text).toBe("a resilient team studies context before each release.");
+  await page.close();
+});
+
+test("selected sentence uses translation providers without dictionary lookup", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await clearLookupCache();
+  await saveOptions({
+    providerId: "backend",
+    sendContext: true,
+    enabledDictionaryProviderIds: ["backend"],
+    enabledTranslationProviderIds: ["deeplx"],
+    deepLXBaseUrl: `${mockBackend.baseUrl}/translate`
+  });
+  const page = await context.newPage();
+  await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+  await readDiagnostics(page);
+
+  await selectParagraphText(page, "[data-owh-container-id='basic-p1']");
+  await page.locator("[data-owh-lookup-trigger]").click();
+
+  const popup = page.locator("[data-owh-popup]");
+  await expect(popup).toHaveAttribute("data-state", "success");
+  await expect(popup).toContainText("translated: a resilient team studies context before each release.");
+  await expect(popup).toContainText("source: deeplx");
+  await expect(popup).not.toContainText("mock definition for a resilient team studies context before each release.");
+  await expect(popup).not.toContainText("Provider issues");
+
+  const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
+  const log = (await logResponse.json()) as { requests: Array<{ path: string }> };
+  expect(log.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(0);
+  expect(log.requests.filter((request) => request.path === "/translate")).toHaveLength(1);
+  await page.close();
+});
+
 test("hover lookup shows authentication error on 401", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   const page = await context.newPage();
@@ -189,7 +252,7 @@ test("service worker refreshes expired access token and retries wordbook", async
 
 test("hover lookup can retry after timeout", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
-  await saveOptions({ authToken: "test-token" });
+  await saveOptions({ authToken: "test-token", lookupTimeoutMs: 900 });
   const page = await context.newPage();
   await page.goto(`${benchSite.baseUrl}/cases/timeout.html`);
   await readDiagnostics(page);
@@ -215,14 +278,20 @@ test("options page saves backend configuration", async () => {
   await page.goto(`chrome-extension://${extensionId}/options.html`);
   await page.locator("#backendBaseUrl").fill("http://127.0.0.1:5123/v1");
   await page.locator("#authToken").fill("test-token");
-  await page.locator("#providerId").fill("mock");
+  await page.locator("#providerId").fill("free-dictionary-api");
   await page.locator("#siteAllowlist").fill("example.com\nlearning.test");
+  await page.locator("#lookupTimeoutMs").fill("6200");
   await page.locator("#diagnosticsEnabled").setChecked(true);
   await page.locator("#enableLocalhostByDefault").setChecked(false);
   await page.locator("#sendContext").setChecked(false);
   await page.locator("button[type='submit']").click();
 
   await expect(page.locator("#status")).toHaveText("Saved.");
+  const providerSection = page.locator("[data-section-id='providers']");
+  await providerSection.locator("[data-section-toggle]").click();
+  await expect(providerSection.locator("[data-section-body]")).toBeHidden();
+  await providerSection.locator("[data-section-toggle]").click();
+  await expect(providerSection.locator("[data-section-body]")).toBeVisible();
   const saved = await page.evaluate(() => {
     const extensionChrome = (globalThis as typeof globalThis & {
       chrome: {
@@ -234,12 +303,13 @@ test("options page saves backend configuration", async () => {
       };
     }).chrome;
     return new Promise<Record<string, unknown>>((resolve) => {
-      extensionChrome.storage.local.get(["providerId", "siteAllowlist", "sendContext", "enableLocalhostByDefault"], resolve);
+      extensionChrome.storage.local.get(["providerId", "siteAllowlist", "lookupTimeoutMs", "sendContext", "enableLocalhostByDefault"], resolve);
     });
   });
   expect(saved).toEqual({
-    providerId: "mock",
+    providerId: "free-dictionary-api",
     siteAllowlist: ["example.com", "learning.test"],
+    lookupTimeoutMs: 6200,
     sendContext: false,
     enableLocalhostByDefault: false
   });
@@ -277,6 +347,128 @@ test("site activation supports disabled, allowlisted, and revoked states", async
   }
 });
 
+test("site blocklist disables highlighting while double-click lookup still works", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await clearLookupCache();
+  let optionsPage: Page | null = null;
+  let page: Page | null = null;
+  try {
+    await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, siteBlocklist: [] });
+    const extensionId = await getExtensionId(context);
+    optionsPage = await context.newPage();
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+
+    page = await context.newPage();
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await waitForCleanDiagnostics(page);
+    await expect(page.locator("[data-owh-canonical]")).toHaveCount(5);
+
+    const disabled = await optionsPage.evaluate((site) => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: {
+          runtime: {
+            lastError?: { message: string };
+            sendMessage: (
+              message: unknown,
+              callback: (response: { ok: boolean; host?: string; siteBlocklist?: string[]; error?: string }) => void
+            ) => void;
+          };
+        };
+      }).chrome;
+      return new Promise<{ ok: boolean; host?: string; siteBlocklist?: string[]; error?: string }>((resolve, reject) => {
+        extensionChrome.runtime.sendMessage({ type: "OWH_DISABLE_HIGHLIGHTING_FOR_SITE", site }, (response) => {
+          const error = extensionChrome.runtime.lastError;
+          if (error) {
+            reject(new Error(error.message));
+            return;
+          }
+          resolve(response);
+        });
+      });
+    }, `${benchSite.baseUrl}/cases/basic-article.html`);
+    expect(disabled).toMatchObject({
+      ok: true,
+      action: "disabled",
+      host: "127.0.0.1",
+      siteBlocklist: ["127.0.0.1"]
+    });
+    await expect(page.locator("[data-owh-canonical]")).toHaveCount(0);
+
+    await doubleClickWord(page, "resilient");
+    await page.locator("[data-owh-lookup-trigger]").click();
+    const popup = page.locator("[data-owh-popup]");
+    await expect(popup).toBeVisible();
+    await expect(popup).toHaveAttribute("data-state", "success");
+    await expect(popup).toContainText("source: mock");
+    await page.keyboard.press("Escape");
+
+    const enabled = await optionsPage.evaluate((site) => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: {
+          runtime: {
+            lastError?: { message: string };
+            sendMessage: (
+              message: unknown,
+              callback: (response: { ok: boolean; action?: string; host?: string; siteBlocklist?: string[]; error?: string }) => void
+            ) => void;
+          };
+        };
+      }).chrome;
+      return new Promise<{ ok: boolean; action?: string; host?: string; siteBlocklist?: string[]; error?: string }>((resolve, reject) => {
+        extensionChrome.runtime.sendMessage({ type: "OWH_TOGGLE_HIGHLIGHTING_FOR_SITE", site }, (response) => {
+          const error = extensionChrome.runtime.lastError;
+          if (error) {
+            reject(new Error(error.message));
+            return;
+          }
+          resolve(response);
+        });
+      });
+    }, `${benchSite.baseUrl}/cases/basic-article.html`);
+    expect(enabled).toMatchObject({
+      ok: true,
+      action: "enabled",
+      host: "127.0.0.1",
+      siteBlocklist: []
+    });
+    await expect(page.locator("[data-owh-canonical]")).toHaveCount(5);
+  } finally {
+    try {
+      if (!optionsPage || optionsPage.isClosed()) {
+        await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, siteBlocklist: [] });
+      } else {
+        await optionsPage.evaluate(() => {
+        const extensionChrome = (globalThis as typeof globalThis & {
+          chrome: {
+            storage: {
+              local: {
+                set: (values: Record<string, unknown>, callback?: () => void) => void;
+              };
+            };
+          };
+        }).chrome;
+        return new Promise<void>((resolve) => {
+          extensionChrome.storage.local.set(
+            {
+              providerId: "backend",
+              enableLocalhostByDefault: true,
+              siteBlocklist: []
+            },
+            resolve
+          );
+        });
+      });
+        await optionsPage.close();
+      }
+    } catch {
+      await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, siteBlocklist: [] });
+    }
+    if (page && !page.isClosed()) {
+      await page.close();
+    }
+  }
+});
+
 test("runtime public config does not expose access or refresh tokens", async () => {
   try {
     await saveOptions({
@@ -287,6 +479,29 @@ test("runtime public config does not expose access or refresh tokens", async () 
     const extensionId = await getExtensionId(context);
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/options.html`);
+    await page.evaluate(() => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: {
+          storage: {
+            local: {
+              set: (values: Record<string, unknown>, callback?: () => void) => void;
+            };
+          };
+        };
+      }).chrome;
+      return new Promise<void>((resolve) => {
+        extensionChrome.storage.local.set(
+          {
+            googleTranslateApiKey: "secret-google-key",
+            microsoftTranslatorApiKey: "secret-microsoft-key",
+            deepLApiKey: "secret-deepl-key",
+            deepLXApiKey: "secret-deeplx-key",
+            llmApiKey: "secret-llm-key"
+          },
+          resolve
+        );
+      });
+    });
     const response = await page.evaluate(() => {
       const extensionChrome = (globalThis as typeof globalThis & {
         chrome: {
@@ -312,8 +527,40 @@ test("runtime public config does not expose access or refresh tokens", async () 
     expect(response.config.authToken).toBeUndefined();
     expect(response.config.authRefreshToken).toBeUndefined();
     expect(response.config.customHttpProviderConfig).toBeUndefined();
+    expect(response.config.googleTranslateApiKey).toBeUndefined();
+    expect(response.config.microsoftTranslatorApiKey).toBeUndefined();
+    expect(response.config.deepLApiKey).toBeUndefined();
+    expect(response.config.deepLXApiKey).toBeUndefined();
+    expect(response.config.llmApiKey).toBeUndefined();
     await page.close();
   } finally {
+    const cleanupPage = await context.newPage();
+    const extensionId = await getExtensionId(context);
+    await cleanupPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await cleanupPage.evaluate(() => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: {
+          storage: {
+            local: {
+              set: (values: Record<string, unknown>, callback?: () => void) => void;
+            };
+          };
+        };
+      }).chrome;
+      return new Promise<void>((resolve) => {
+        extensionChrome.storage.local.set(
+          {
+            googleTranslateApiKey: "",
+            microsoftTranslatorApiKey: "",
+            deepLApiKey: "",
+            deepLXApiKey: "",
+            llmApiKey: ""
+          },
+          resolve
+        );
+      });
+    });
+    await cleanupPage.close();
     await saveOptions({ authToken: "test-token", authRefreshToken: "" });
   }
 });
@@ -349,14 +596,14 @@ test("custom HTTP provider lookup uses declarative mapping without remote code",
     expect(customRequest?.body.sentence).toContain("resilient");
     await page.close();
   } finally {
-    await saveOptions({ providerId: "mock", customHttpProviderConfig: "", sendContext: true });
+    await saveOptions({ providerId: "backend", customHttpProviderConfig: "", sendContext: true });
   }
 });
 
 test("lookup request respects provider and context options", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   try {
-    await saveOptions({ providerId: "custom-http", sendContext: false });
+    await saveOptions({ providerId: "backend", sendContext: false });
     const page = await context.newPage();
     await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
     await readDiagnostics(page);
@@ -366,11 +613,11 @@ test("lookup request respects provider and context options", async () => {
     const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
     const log = (await logResponse.json()) as { requests: Array<{ path: string; body: { provider?: string; sentence?: string } }> };
     const lookupRequest = log.requests.find((request) => request.path === "/v1/lookup");
-    expect(lookupRequest?.body.provider).toBe("custom-http");
+    expect(lookupRequest?.body.provider).toBe("backend");
     expect(lookupRequest?.body.sentence).toBe("");
     await page.close();
   } finally {
-    await saveOptions({ providerId: "mock", sendContext: true });
+    await saveOptions({ providerId: "backend", sendContext: true });
   }
 });
 
@@ -452,7 +699,7 @@ test("double-click lookup can add a word to unknown list and highlight it immedi
   await resetLocalWordbook();
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   try {
-    await saveOptions({ providerId: "mock", sendContext: true });
+    await saveOptions({ providerId: "backend", sendContext: true });
     const page = await context.newPage();
     await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
     await readDiagnostics(page);
@@ -483,7 +730,7 @@ test("unknown words export as txt and json with definitions and metadata", async
   await resetLocalWordbook();
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   try {
-    await saveOptions({ providerId: "mock", sendContext: true });
+    await saveOptions({ providerId: "backend", sendContext: true });
     const page = await context.newPage();
     await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
     await readDiagnostics(page);
@@ -544,24 +791,46 @@ async function saveOptions(overrides: {
   customHttpProviderConfig?: string;
   sendContext?: boolean;
   siteAllowlist?: string[];
+  siteBlocklist?: string[];
   enableLocalhostByDefault?: boolean;
+  lookupTimeoutMs?: number;
+  enabledDictionaryProviderIds?: string[];
+  enabledTranslationProviderIds?: string[];
+  deepLXBaseUrl?: string;
 }): Promise<void> {
-  const extensionId = await getExtensionId(context);
-  const page = await context.newPage();
-  await page.goto(`chrome-extension://${extensionId}/options.html`);
-  await page.locator("#backendBaseUrl").fill(overrides.backendBaseUrl ?? "http://127.0.0.1:5123/v1");
-  await page.locator("#authToken").fill(overrides.authToken ?? "test-token");
-  await page.locator("#authRefreshToken").fill(overrides.authRefreshToken ?? "");
-  await page.locator("#providerId").fill(overrides.providerId ?? "mock");
-  await page.locator("#customHttpProviderConfig").fill(overrides.customHttpProviderConfig ?? "");
-  await page.locator("#siteAllowlist").fill((overrides.siteAllowlist ?? []).join("\n"));
-  await page.locator("#diagnosticsEnabled").setChecked(true);
-  await page.locator("#enableAllSites").setChecked(false);
-  await page.locator("#enableLocalhostByDefault").setChecked(overrides.enableLocalhostByDefault ?? true);
-  await page.locator("#sendContext").setChecked(overrides.sendContext ?? true);
-  await page.locator("button[type='submit']").click();
-  await expect(page.locator("#status")).toHaveText("Saved.");
-  await page.close();
+  const providerId = overrides.providerId ?? "backend";
+  await setExtensionStorage(context, {
+    backendBaseUrl: overrides.backendBaseUrl ?? "http://127.0.0.1:5123/v1",
+    authToken: overrides.authToken ?? "test-token",
+    authRefreshToken: overrides.authRefreshToken ?? "",
+    providerId,
+    enabledDictionaryProviderIds: overrides.enabledDictionaryProviderIds ?? [providerId],
+    enabledTranslationProviderIds: overrides.enabledTranslationProviderIds ?? [],
+    customHttpProviderConfig: overrides.customHttpProviderConfig ?? "",
+    targetLanguage: "zh-Hans",
+    myMemoryEmail: "",
+    googleTranslateApiKey: "",
+    microsoftTranslatorApiKey: "",
+    microsoftTranslatorRegion: "",
+    deepLApiKey: "",
+    deepLApiBaseUrl: "https://api-free.deepl.com/v2/translate",
+    deepLXBaseUrl: overrides.deepLXBaseUrl ?? "http://127.0.0.1:1188",
+    deepLXApiKey: "",
+    llmEnabled: false,
+    llmProviderType: "openai-compatible",
+    llmBaseUrl: "https://api.openai.com/v1",
+    llmApiKey: "",
+    llmModel: "gpt-4.1-mini",
+    llmPrompt: "",
+    llmTimeoutMs: 3500,
+    lookupTimeoutMs: overrides.lookupTimeoutMs ?? 5000,
+    siteAllowlist: overrides.siteAllowlist ?? [],
+    siteBlocklist: overrides.siteBlocklist ?? [],
+    diagnosticsEnabled: true,
+    enableAllSites: false,
+    enableLocalhostByDefault: overrides.enableLocalhostByDefault ?? true,
+    sendContext: overrides.sendContext ?? true
+  });
 }
 
 async function clearLookupCache(): Promise<void> {
@@ -697,6 +966,10 @@ async function doubleClickWord(page: Page, word: string): Promise<void> {
   await page.evaluate((targetWord) => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest("script, style, noscript, textarea, input, select, option, code, pre, #__owh_diagnostics__")) {
+        continue;
+      }
       const index = node.nodeValue?.indexOf(targetWord) ?? -1;
       if (index < 0) {
         continue;
@@ -704,10 +977,13 @@ async function doubleClickWord(page: Page, word: string): Promise<void> {
       const range = document.createRange();
       range.setStart(node, index);
       range.setEnd(node, index + targetWord.length);
+      const rect = range.getBoundingClientRect();
+      if (!rect.width && !rect.height) {
+        continue;
+      }
       const selection = window.getSelection();
       selection?.removeAllRanges();
       selection?.addRange(range);
-      const rect = range.getBoundingClientRect();
       const target = document.elementFromPoint(rect.left + 1, rect.top + 1) ?? document.body;
       target.dispatchEvent(
         new MouseEvent("dblclick", {
@@ -721,6 +997,29 @@ async function doubleClickWord(page: Page, word: string): Promise<void> {
     }
     throw new Error(`Unable to find word: ${targetWord}`);
   }, word);
+}
+
+async function selectParagraphText(page: Page, selector: string): Promise<void> {
+  await page.evaluate((targetSelector) => {
+    const target = document.querySelector(targetSelector);
+    if (!target) {
+      throw new Error(`Unable to find selector: ${targetSelector}`);
+    }
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const rect = range.getBoundingClientRect();
+    target.dispatchEvent(
+      new MouseEvent("mouseup", {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.right - 1,
+        clientY: rect.bottom - 1
+      })
+    );
+  }, selector);
 }
 
 async function expectNoBackendRequests(path: string): Promise<void> {

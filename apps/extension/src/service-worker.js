@@ -8,7 +8,19 @@ import {
   normalizeWord,
   parseWordListText
 } from "./local-wordbook.js";
-import { createFreeDictionaryProvider, ProviderHttpError } from "./provider-sdk.js";
+import {
+  createAnthropicContextProvider,
+  createDatamuseProvider,
+  createDeepLProvider,
+  createDeepLXProvider,
+  createFreeDictionaryProvider,
+  createGeminiContextProvider,
+  createGoogleTranslateProvider,
+  createMicrosoftTranslatorProvider,
+  createMyMemoryTranslationProvider,
+  createOpenAICompatibleContextProvider,
+  ProviderHttpError
+} from "./provider-sdk.js";
 
 const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
 
@@ -16,18 +28,46 @@ const DEFAULT_CONFIG = {
   backendBaseUrl: "http://127.0.0.1:5123/v1",
   authToken: BUILD_CONFIG.authTokenDefault ?? "",
   authRefreshToken: BUILD_CONFIG.authRefreshTokenDefault ?? "",
-  providerId: BUILD_CONFIG.mode === "test" ? "mock" : "free-dictionary-api",
+  providerId: "free-dictionary-api",
+  enabledDictionaryProviderIds: ["free-dictionary-api", "datamuse"],
+  enabledTranslationProviderIds: BUILD_CONFIG.mode === "test" ? [] : ["mymemory-translate"],
   customHttpProviderConfig: "",
+  targetLanguage: "zh-Hans",
+  myMemoryEmail: "",
+  googleTranslateApiKey: "",
+  microsoftTranslatorApiKey: "",
+  microsoftTranslatorRegion: "",
+  deepLApiKey: "",
+  deepLApiBaseUrl: "https://api-free.deepl.com/v2/translate",
+  deepLXBaseUrl: "http://127.0.0.1:1188",
+  deepLXApiKey: "",
+  llmEnabled: false,
+  llmProviderType: "openai-compatible",
+  llmBaseUrl: "https://api.openai.com/v1",
+  llmApiKey: "",
+  llmModel: "gpt-4.1-mini",
+  llmPrompt: "",
+  llmTimeoutMs: 3500,
   sendContext: true,
   diagnosticsEnabled: Boolean(BUILD_CONFIG.diagnosticsEnabledDefault),
   enableLocalhostByDefault: Boolean(BUILD_CONFIG.enableLocalhostByDefaultDefault),
   enableAllSites: false,
   siteAllowlist: [],
-  lookupTimeoutMs: 900
+  siteBlocklist: [],
+  lookupTimeoutMs: 5000
 };
 
 const lookupCache = new Map();
 const LOCAL_WORDLIST_STORAGE_KEYS = ["importedWordList", "unknownWordList", "lookupCacheByWord", "wordbookRevision"];
+const CONTEXT_MENU_DISABLE_SITE_ID = "owh-disable-highlighting-site";
+const BUILTIN_DICTIONARY_PROVIDER_IDS = new Set(["free-dictionary-api", "datamuse"]);
+const BUILTIN_TRANSLATION_PROVIDER_IDS = new Set([
+  "mymemory-translate",
+  "google-translate",
+  "microsoft-translator",
+  "deepl",
+  "deeplx"
+]);
 
 chrome.runtime.onInstalled.addListener(async () => {
   const existing = await chrome.storage.local.get(Object.keys(DEFAULT_CONFIG));
@@ -40,7 +80,25 @@ chrome.runtime.onInstalled.addListener(async () => {
   if (Object.keys(nextConfig).length > 0) {
     await chrome.storage.local.set(nextConfig);
   }
+  registerContextMenus();
 });
+
+chrome.runtime.onStartup?.addListener(() => {
+  registerContextMenus();
+});
+
+chrome.contextMenus?.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== CONTEXT_MENU_DISABLE_SITE_ID) {
+    return;
+  }
+  void toggleHighlightingForSite(info.pageUrl ?? tab?.url ?? "", tab?.id);
+});
+
+chrome.contextMenus?.onShown?.addListener((info, tab) => {
+  void updateContextMenuForSite(info.pageUrl ?? tab?.url ?? "");
+});
+
+registerContextMenus();
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   handleMessage(message, sender)
@@ -60,6 +118,12 @@ async function handleMessage(message, sender) {
       return { ok: true, config: publicConfig(await getConfig()) };
     case "OWH_GET_WORDBOOK":
       return getWordbook(message.site ?? sender.tab?.url ?? "");
+    case "OWH_DISABLE_HIGHLIGHTING_FOR_SITE":
+      return disableHighlightingForSite(message.site ?? sender.tab?.url ?? "", sender.tab?.id);
+    case "OWH_ENABLE_HIGHLIGHTING_FOR_SITE":
+      return enableHighlightingForSite(message.site ?? sender.tab?.url ?? "", sender.tab?.id);
+    case "OWH_TOGGLE_HIGHLIGHTING_FOR_SITE":
+      return toggleHighlightingForSite(message.site ?? sender.tab?.url ?? "", sender.tab?.id);
     case "OWH_LOOKUP":
       return lookupWord(message);
     case "OWH_ADD_UNKNOWN_WORD":
@@ -92,11 +156,20 @@ function publicConfig(config) {
   return {
     backendBaseUrl: config.backendBaseUrl,
     providerId: config.providerId,
+    enabledDictionaryProviderIds: arrayOfStrings(config.enabledDictionaryProviderIds),
+    enabledTranslationProviderIds: arrayOfStrings(config.enabledTranslationProviderIds),
+    targetLanguage: config.targetLanguage,
+    llmEnabled: Boolean(config.llmEnabled),
+    llmProviderType: config.llmProviderType,
+    llmBaseUrl: config.llmBaseUrl,
+    llmModel: config.llmModel,
+    lookupTimeoutMs: Number(config.lookupTimeoutMs),
     sendContext: Boolean(config.sendContext),
     diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
     enableLocalhostByDefault: Boolean(config.enableLocalhostByDefault),
     enableAllSites: Boolean(config.enableAllSites),
-    siteAllowlist: Array.isArray(config.siteAllowlist) ? config.siteAllowlist : []
+    siteAllowlist: Array.isArray(config.siteAllowlist) ? config.siteAllowlist : [],
+    siteBlocklist: Array.isArray(config.siteBlocklist) ? config.siteBlocklist : []
   };
 }
 
@@ -164,8 +237,18 @@ async function getBackendWordbook(site, config, startedAt) {
 async function lookupWord(message) {
   const config = await getConfig();
   const canonical = normalizeWord(String(message.canonical ?? message.word ?? ""));
-  const provider = String(message.provider ?? config.providerId ?? "mock");
-  const cacheKey = `${canonical}|${provider}|${hashString(config.customHttpProviderConfig ?? "")}`;
+  const provider = String(message.provider ?? config.providerId ?? "free-dictionary-api");
+  const context = config.sendContext === false ? "" : String(message.context ?? "");
+  const isSelectionLookup = message.lookupKind === "selection";
+  const dictionaryProviderIds = isSelectionLookup ? [] : resolveEnabledDictionaryProviderIds(config, provider);
+  const translationProviderIds = resolveEnabledTranslationProviderIds(config);
+  const cacheKey = lookupCacheKey({
+    canonical,
+    context,
+    config,
+    dictionaryProviderIds,
+    translationProviderIds
+  });
 
   if (lookupCache.has(cacheKey)) {
     return {
@@ -175,7 +258,9 @@ async function lookupWord(message) {
     };
   }
 
-  const storedCacheHit = await getStoredLookupCacheHit(canonical, cacheKey);
+  const storedCacheHit = await getStoredLookupCacheHit(canonical, cacheKey, {
+    allowUnknownFallback: !isSelectionLookup && !shouldIncludeContextExplanation(config, context)
+  });
   if (storedCacheHit) {
     lookupCache.set(cacheKey, storedCacheHit);
     return {
@@ -185,23 +270,16 @@ async function lookupWord(message) {
     };
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Number(config.lookupTimeoutMs));
   const startedAt = performance.now();
 
   try {
     const input = {
       word: canonical,
       lang: "en",
-      context: config.sendContext === false ? "" : message.context ?? "",
+      context,
       provider
     };
-    const lookupResponse =
-      provider === "free-dictionary-api"
-        ? await lookupFreeDictionaryProvider(config, input, controller.signal)
-        : provider === "custom-http" && config.customHttpProviderConfig
-        ? await lookupCustomHttpProvider(config, input, controller.signal)
-        : await lookupBackendProvider(config, input, controller.signal);
+    const lookupResponse = await lookupConfiguredProviders(config, input, dictionaryProviderIds, translationProviderIds);
     const elapsedMs = performance.now() - startedAt;
 
     if (!lookupResponse.ok) {
@@ -231,9 +309,321 @@ async function lookupWord(message) {
       elapsedMs: performance.now() - startedAt,
       error: error instanceof Error ? error.message : String(error)
     };
+  }
+}
+
+async function lookupConfiguredProviders(config, input, dictionaryProviderIds, translationProviderIds) {
+  const providerResults = [];
+  const errors = [];
+  let contextExplanation = null;
+
+  if (shouldIncludeContextExplanation(config, input.context)) {
+    const explanationResponse = await explainContext(config, input);
+    if (explanationResponse.ok) {
+      contextExplanation = explanationResponse.result;
+    } else {
+      errors.push({
+        source: `llm:${config.llmProviderType ?? "openai-compatible"}`,
+        status: explanationResponse.status,
+        message: explanationResponse.error
+      });
+    }
+  }
+
+  for (const providerId of dictionaryProviderIds) {
+    const response = await lookupDictionaryProviderById(config, providerId, input);
+    if (response.ok) {
+      providerResults.push(response.result);
+    } else {
+      errors.push({
+        source: providerId,
+        status: response.status,
+        message: response.error
+      });
+    }
+  }
+
+  for (const providerId of translationProviderIds) {
+    const response = await lookupTranslationProviderById(config, providerId, input);
+    if (response.ok) {
+      providerResults.push(response.result);
+    } else {
+      errors.push({
+        source: providerId,
+        status: response.status,
+        message: response.error
+      });
+    }
+  }
+
+  if (providerResults.length === 0 && !contextExplanation) {
+    const primaryError = primaryProviderError(errors);
+    return {
+      ok: false,
+      status: primaryError?.status ?? "provider-error",
+      error: summarizeProviderErrors(errors),
+      errors
+    };
+  }
+
+  return {
+    ok: true,
+    result: aggregateLookupResults(input.word, providerResults, {
+      contextExplanation,
+      errors
+    })
+  };
+}
+
+async function explainContext(config, input) {
+  const provider = createContextExplanationProvider(config);
+  if (!provider) {
+    return {
+      ok: false,
+      status: "unsupported-provider",
+      error: `Unsupported LLM provider: ${config.llmProviderType}`
+    };
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), Number(config.llmTimeoutMs || 3500));
+  try {
+    return {
+      ok: true,
+      result: await provider.explain({
+        word: input.word,
+        lang: input.lang,
+        context: input.context,
+        targetLang: config.targetLanguage,
+        signal: controller.signal
+      })
+    };
+  } catch (error) {
+    return providerErrorResponse(error);
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function lookupDictionaryProviderById(config, providerId, input) {
+  if (providerId === "free-dictionary-api") {
+    return lookupSdkProvider(
+      createFreeDictionaryProvider(fetch, {
+        timeoutMs: Number(config.lookupTimeoutMs)
+      }),
+      input,
+      {
+        context: ""
+      }
+    );
+  }
+  if (providerId === "datamuse") {
+    return lookupSdkProvider(
+      createDatamuseProvider(fetch, {
+        timeoutMs: Number(config.lookupTimeoutMs)
+      }),
+      input,
+      {
+        context: ""
+      }
+    );
+  }
+  if (providerId === "custom-http" && config.customHttpProviderConfig) {
+    return lookupCustomHttpProvider(config, input, timeoutSignal(config.lookupTimeoutMs));
+  }
+  if (providerId === "backend") {
+    return lookupBackendProvider(
+      config,
+      {
+        ...input,
+        provider: providerId
+      },
+      timeoutSignal(config.lookupTimeoutMs)
+    );
+  }
+  return {
+    ok: false,
+    status: "unsupported-provider",
+    error: `Unsupported dictionary provider: ${providerId}`
+  };
+}
+
+async function lookupTranslationProviderById(config, providerId, input) {
+  const common = {
+    timeoutMs: Number(config.lookupTimeoutMs),
+    sourceLang: input.lang,
+    targetLang: config.targetLanguage
+  };
+  if (providerId === "mymemory-translate") {
+    return lookupSdkProvider(
+      createMyMemoryTranslationProvider(fetch, {
+        ...common,
+        email: config.myMemoryEmail
+      }),
+      input,
+      { context: "" }
+    );
+  }
+  if (providerId === "google-translate") {
+    return lookupSdkProvider(
+      createGoogleTranslateProvider(fetch, {
+        ...common,
+        apiKey: config.googleTranslateApiKey
+      }),
+      input,
+      { context: "" }
+    );
+  }
+  if (providerId === "microsoft-translator") {
+    return lookupSdkProvider(
+      createMicrosoftTranslatorProvider(fetch, {
+        ...common,
+        apiKey: config.microsoftTranslatorApiKey,
+        region: config.microsoftTranslatorRegion
+      }),
+      input,
+      { context: "" }
+    );
+  }
+  if (providerId === "deepl") {
+    return lookupSdkProvider(
+      createDeepLProvider(fetch, {
+        ...common,
+        apiKey: config.deepLApiKey,
+        baseUrl: config.deepLApiBaseUrl,
+        useFreeApi: String(config.deepLApiBaseUrl ?? "").includes("api-free.deepl.com")
+      }),
+      input
+    );
+  }
+  if (providerId === "deeplx") {
+    return lookupSdkProvider(
+      createDeepLXProvider(fetch, {
+        ...common,
+        apiKey: config.deepLXApiKey,
+        baseUrl: config.deepLXBaseUrl
+      }),
+      input,
+      { context: "" }
+    );
+  }
+  return {
+    ok: false,
+    status: "unsupported-provider",
+    error: `Unsupported translation provider: ${providerId}`
+  };
+}
+
+async function lookupSdkProvider(provider, input, overrides = {}) {
+  try {
+    return {
+      ok: true,
+      result: await provider.lookup({
+        word: input.word,
+        lang: input.lang,
+        context: overrides.context ?? input.context,
+        signal: overrides.signal
+      })
+    };
+  } catch (error) {
+    return providerErrorResponse(error);
+  }
+}
+
+function createContextExplanationProvider(config) {
+  const options = {
+    apiKey: config.llmApiKey,
+    baseUrl: config.llmBaseUrl,
+    model: config.llmModel,
+    prompt: config.llmPrompt,
+    targetLang: config.targetLanguage,
+    timeoutMs: Number(config.llmTimeoutMs || 3500)
+  };
+  if (config.llmProviderType === "anthropic") {
+    return createAnthropicContextProvider(fetch, options);
+  }
+  if (config.llmProviderType === "gemini") {
+    return createGeminiContextProvider(fetch, options);
+  }
+  if (config.llmProviderType === "openai-compatible" || config.llmProviderType === "openai") {
+    return createOpenAICompatibleContextProvider(fetch, options);
+  }
+  return null;
+}
+
+function providerErrorResponse(error) {
+  if (error instanceof ProviderHttpError) {
+    return {
+      ok: false,
+      status: error.status,
+      error: error.message
+    };
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  if (message === "Failed to fetch") {
+    return {
+      ok: false,
+      status: "network-error",
+      error: "Network request failed before the provider responded. Check the provider URL, host permission, CORS, or local network."
+    };
+  }
+  return {
+    ok: false,
+    status: error?.name === "AbortError" ? "timeout" : "provider-error",
+    error: message
+  };
+}
+
+function primaryProviderError(errors) {
+  if (!Array.isArray(errors) || errors.length === 0) {
+    return null;
+  }
+  return (
+    errors.find((error) => error.status !== "network-error" && error.status !== "timeout") ??
+    errors.find((error) => error.status === "timeout") ??
+    errors[0]
+  );
+}
+
+function summarizeProviderErrors(errors) {
+  if (!Array.isArray(errors) || errors.length === 0) {
+    return "No lookup providers are enabled.";
+  }
+  return `All lookup providers failed. ${errors
+    .slice(0, 5)
+    .map((error) => `${error.source}: ${error.message}`)
+    .join(" | ")}`;
+}
+
+function aggregateLookupResults(word, providerResults, options = {}) {
+  const definitions = [];
+  const examples = [];
+  const translations = [];
+  const sources = [];
+  let phonetic;
+
+  for (const result of providerResults) {
+    if (!phonetic && result.phonetic) {
+      phonetic = result.phonetic;
+    }
+    definitions.push(...(Array.isArray(result.definitions) ? result.definitions : []));
+    examples.push(...(Array.isArray(result.examples) ? result.examples : []));
+    translations.push(...(Array.isArray(result.translations) ? result.translations : []));
+    if (result.source) {
+      sources.push(result.source);
+    }
+  }
+
+  return {
+    word,
+    phonetic,
+    definitions,
+    examples,
+    translations,
+    contextExplanation: options.contextExplanation ?? undefined,
+    providerResults,
+    errors: options.errors ?? [],
+    source: sources.length > 0 ? Array.from(new Set(sources)).join(", ") : options.contextExplanation?.source ?? "unknown"
+  };
 }
 
 async function lookupFreeDictionaryProvider(config, input, signal) {
@@ -384,12 +774,16 @@ async function getLocalWordbookState() {
   };
 }
 
-async function getStoredLookupCacheHit(canonical, cacheKey) {
+async function getStoredLookupCacheHit(canonical, cacheKey, options = {}) {
   const stored = await chrome.storage.local.get(["lookupCacheByWord", "unknownWordList"]);
   const cache = isPlainRecord(stored.lookupCacheByWord) ? stored.lookupCacheByWord : {};
   const cached = cache[cacheKey];
   if (cached && typeof cached === "object") {
     return cached;
+  }
+
+  if (options.allowUnknownFallback === false) {
+    return null;
   }
 
   const words = Array.isArray(stored.unknownWordList?.words) ? stored.unknownWordList.words : [];
@@ -414,6 +808,12 @@ function cachedLookupResult(value, fallbackWord) {
     phonetic: optionalString(body.phonetic),
     definitions,
     examples: stringArray(body.examples),
+    translations: normalizeCachedTranslations(body.translations),
+    contextExplanation: normalizeCachedContextExplanation(body.contextExplanation),
+    providerResults: Array.isArray(body.providerResults)
+      ? body.providerResults.map((result) => cachedLookupResult(result, fallbackWord))
+      : undefined,
+    errors: normalizeCachedErrors(body.errors),
     source: optionalString(body.source) ?? "free-dictionary-api",
     fetchedAt: optionalString(body.fetchedAt) ?? new Date().toISOString()
   };
@@ -432,6 +832,97 @@ function normalizeCachedDefinition(value) {
     meaning,
     translation: optionalString(value.translation)
   };
+}
+
+function normalizeCachedTranslations(value) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .map((item) => {
+      if (!item || typeof item !== "object") {
+        return null;
+      }
+      const text = optionalString(item.text);
+      if (!text) {
+        return null;
+      }
+      return {
+        text,
+        provider: optionalString(item.provider) ?? "translation",
+        sourceLang: optionalString(item.sourceLang),
+        targetLang: optionalString(item.targetLang)
+      };
+    })
+    .filter(Boolean);
+}
+
+function normalizeCachedContextExplanation(value) {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+  const stages = normalizeCachedContextStages(value.stages);
+  const english = optionalString(value.english) ?? stages.find((stage) => stage.id === "english")?.text;
+  const simpleEnglish = optionalString(value.simpleEnglish) ?? stages.find((stage) => stage.id === "simple-english")?.text;
+  const chinese = optionalString(value.chinese) ?? stages.find((stage) => stage.id === "chinese")?.text;
+  const text = optionalString(value.text) ?? stages.map((stage) => `${stage.label}: ${stage.text}`).join("\n\n");
+  if (!text) {
+    return undefined;
+  }
+  return {
+    text,
+    english,
+    simpleEnglish,
+    chinese,
+    stages,
+    source: optionalString(value.source) ?? "llm",
+    model: optionalString(value.model)
+  };
+}
+
+function normalizeCachedContextStages(value) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .map((item) => {
+      if (!item || typeof item !== "object") {
+        return null;
+      }
+      const text = optionalString(item.text);
+      if (!text) {
+        return null;
+      }
+      return {
+        id: optionalString(item.id) ?? "context",
+        label: optionalString(item.label) ?? "Context",
+        text,
+        lang: optionalString(item.lang)
+      };
+    })
+    .filter(Boolean);
+}
+
+function normalizeCachedErrors(value) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .map((item) => {
+      if (!item || typeof item !== "object") {
+        return null;
+      }
+      const message = optionalString(item.message);
+      if (!message) {
+        return null;
+      }
+      return {
+        source: optionalString(item.source) ?? "provider",
+        status: typeof item.status === "number" || typeof item.status === "string" ? item.status : undefined,
+        message
+      };
+    })
+    .filter(Boolean);
 }
 
 function readWordListFormat(message) {
@@ -459,7 +950,73 @@ function latestWordAddedAt(list) {
 }
 
 function shouldUseLocalWordbookOnly(config) {
-  return config.providerId === "free-dictionary-api";
+  const dictionaryProviderIds = resolveEnabledDictionaryProviderIds(config, config.providerId);
+  return dictionaryProviderIds.length > 0 && dictionaryProviderIds.every((providerId) => BUILTIN_DICTIONARY_PROVIDER_IDS.has(providerId));
+}
+
+function resolveEnabledDictionaryProviderIds(config, fallbackProviderId) {
+  if (Array.isArray(config.enabledDictionaryProviderIds)) {
+    return uniqueStrings(arrayOfStrings(config.enabledDictionaryProviderIds));
+  }
+  const fallback = String(fallbackProviderId ?? config.providerId ?? "").trim();
+  return fallback ? [fallback] : [];
+}
+
+function resolveEnabledTranslationProviderIds(config) {
+  return uniqueStrings(arrayOfStrings(config.enabledTranslationProviderIds)).filter((providerId) =>
+    BUILTIN_TRANSLATION_PROVIDER_IDS.has(providerId)
+  );
+}
+
+function shouldIncludeContextExplanation(config, context) {
+  return Boolean(config.llmEnabled && String(config.llmApiKey ?? "").trim() && String(context ?? "").trim());
+}
+
+function lookupCacheKey(input) {
+  return [
+    input.canonical,
+    input.dictionaryProviderIds.join(","),
+    input.translationProviderIds.join(","),
+    input.config.targetLanguage ?? "",
+    hashString(input.config.customHttpProviderConfig ?? ""),
+    hashString(
+      JSON.stringify({
+        myMemoryEmail: input.config.myMemoryEmail ?? "",
+        googleTranslateApiKey: input.config.googleTranslateApiKey ?? "",
+        microsoftTranslatorApiKey: input.config.microsoftTranslatorApiKey ?? "",
+        microsoftTranslatorRegion: input.config.microsoftTranslatorRegion ?? "",
+        deepLApiKey: input.config.deepLApiKey ?? "",
+        deepLApiBaseUrl: input.config.deepLApiBaseUrl ?? "",
+        deepLXBaseUrl: input.config.deepLXBaseUrl ?? "",
+        deepLXApiKey: input.config.deepLXApiKey ?? "",
+        llmEnabled: Boolean(input.config.llmEnabled),
+        llmProviderType: input.config.llmProviderType ?? "",
+        llmBaseUrl: input.config.llmBaseUrl ?? "",
+        llmApiKey: input.config.llmApiKey ?? "",
+        llmModel: input.config.llmModel ?? "",
+        llmPrompt: input.config.llmPrompt ?? ""
+      })
+    ),
+    shouldIncludeContextExplanation(input.config, input.context) ? hashString(input.context) : ""
+  ].join("|");
+}
+
+function timeoutSignal(timeoutMs) {
+  const timeout = Number(timeoutMs);
+  if (!timeout) {
+    return undefined;
+  }
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), timeout);
+  return controller.signal;
+}
+
+function arrayOfStrings(value) {
+  return Array.isArray(value) ? value.map((item) => String(item).trim()).filter(Boolean) : [];
+}
+
+function uniqueStrings(value) {
+  return Array.from(new Set(value));
 }
 
 function isLocalWordList(value) {
@@ -670,20 +1227,158 @@ async function testConnection() {
   };
 }
 
-function isSiteEnabled(site, config) {
-  if (config.enableAllSites) {
-    return true;
+function registerContextMenus() {
+  if (!chrome.contextMenus?.removeAll || !chrome.contextMenus?.create) {
+    return;
+  }
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create(
+      {
+        id: CONTEXT_MENU_DISABLE_SITE_ID,
+        title: "Disable highlighting on this site",
+        enabled: true,
+        contexts: ["page"]
+      },
+      () => {
+        void chrome.runtime.lastError;
+      }
+    );
+  });
+}
+
+async function updateContextMenuForSite(site) {
+  if (!chrome.contextMenus?.update) {
+    return;
+  }
+  const hostname = hostnameForSite(site);
+  if (!hostname) {
+    chrome.contextMenus.update(
+      CONTEXT_MENU_DISABLE_SITE_ID,
+      {
+        title: "Disable highlighting on this site",
+        enabled: false
+      },
+      () => {
+        void chrome.runtime.lastError;
+        chrome.contextMenus?.refresh?.();
+      }
+    );
+    return;
   }
 
+  const config = await getConfig();
+  const isBlocked = arrayOfStrings(config.siteBlocklist).includes(hostname);
+  chrome.contextMenus.update(
+    CONTEXT_MENU_DISABLE_SITE_ID,
+    {
+      title: isBlocked ? "Enable highlighting on this site" : "Disable highlighting on this site",
+      enabled: true
+    },
+    () => {
+      void chrome.runtime.lastError;
+      chrome.contextMenus?.refresh?.();
+    }
+  );
+}
+
+async function toggleHighlightingForSite(site, tabId) {
+  const hostname = hostnameForSite(site);
+  if (!hostname) {
+    return {
+      ok: false,
+      error: "Unable to identify the current site."
+    };
+  }
+  const config = await getConfig();
+  return arrayOfStrings(config.siteBlocklist).includes(hostname)
+    ? enableHighlightingForSite(site, tabId)
+    : disableHighlightingForSite(site, tabId);
+}
+
+async function disableHighlightingForSite(site, tabId) {
+  const hostname = hostnameForSite(site);
+  if (!hostname) {
+    return {
+      ok: false,
+      error: "Unable to identify the current site."
+    };
+  }
+
+  const config = await getConfig();
+  const siteBlocklist = uniqueStrings([...arrayOfStrings(config.siteBlocklist), hostname]).sort();
+  await chrome.storage.local.set({ siteBlocklist });
+  lookupCache.clear();
+  await updateContextMenuForSite(site);
+
+  if (typeof tabId === "number") {
+    chrome.tabs?.sendMessage?.(tabId, { type: "OWH_SITE_HIGHLIGHTING_DISABLED", host: hostname }, () => {
+      void chrome.runtime.lastError;
+    });
+  }
+
+  return {
+    ok: true,
+    action: "disabled",
+    host: hostname,
+    siteBlocklist
+  };
+}
+
+async function enableHighlightingForSite(site, tabId) {
+  const hostname = hostnameForSite(site);
+  if (!hostname) {
+    return {
+      ok: false,
+      error: "Unable to identify the current site."
+    };
+  }
+
+  const config = await getConfig();
+  const siteBlocklist = arrayOfStrings(config.siteBlocklist).filter((host) => host !== hostname).sort();
+  await chrome.storage.local.set({ siteBlocklist });
+  lookupCache.clear();
+  await updateContextMenuForSite(site);
+
+  if (typeof tabId === "number") {
+    chrome.tabs?.sendMessage?.(tabId, { type: "OWH_SITE_HIGHLIGHTING_ENABLED", host: hostname }, () => {
+      void chrome.runtime.lastError;
+    });
+  }
+
+  return {
+    ok: true,
+    action: "enabled",
+    host: hostname,
+    siteBlocklist
+  };
+}
+
+function isSiteEnabled(site, config) {
   try {
     const url = new URL(site);
+    const blocklist = arrayOfStrings(config.siteBlocklist);
+    if (blocklist.includes(url.hostname)) {
+      return false;
+    }
+    if (config.enableAllSites) {
+      return true;
+    }
     if (config.enableLocalhostByDefault && (url.hostname === "127.0.0.1" || url.hostname === "localhost")) {
       return true;
     }
-    const allowlist = Array.isArray(config.siteAllowlist) ? config.siteAllowlist : [];
+    const allowlist = arrayOfStrings(config.siteAllowlist);
     return allowlist.includes(url.hostname);
   } catch {
     return false;
+  }
+}
+
+function hostnameForSite(site) {
+  try {
+    const url = new URL(site);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.hostname : "";
+  } catch {
+    return "";
   }
 }
 
