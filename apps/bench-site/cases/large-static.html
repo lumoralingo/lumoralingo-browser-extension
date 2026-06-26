@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Large Static Case</title>
+  </head>
+  <body data-owh-case-id="large-static">
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "large-static",
+        "expectedHighlights": [
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "large-p1" },
+          { "canonical": "study", "text": "study", "containerTestId": "large-p2" },
+          { "canonical": "art", "text": "art", "containerTestId": "large-p3" },
+          { "canonical": "context", "text": "context", "containerTestId": "large-p4" },
+          { "canonical": "run", "text": "ran", "containerTestId": "large-p5" },
+          { "canonical": "resilient", "text": "RESILIENT", "containerTestId": "large-p6" },
+          { "canonical": "study", "text": "studied", "containerTestId": "large-p7" },
+          { "canonical": "context", "text": "contexts", "containerTestId": "large-p8" }
+        ],
+        "mustNotHighlight": []
+      }
+    </script>
+    <main>
+      <p data-owh-container-id="large-p1">This local article repeats ordinary filler text across a long static page while one resilient target appears here.</p>
+      <p data-owh-container-id="large-p2">Additional prose pads the benchmark page so traversal has enough text to scan before the study target appears.</p>
+      <p data-owh-container-id="large-p3">The generated page keeps layout simple, stable, and deterministic, with one art target in this block.</p>
+      <p data-owh-container-id="large-p4">Another paragraph carries neutral words, predictable punctuation, and a single context target for diffing.</p>
+      <p data-owh-container-id="large-p5">Filler sentences continue with common terms and no hidden targets until the team ran the drill.</p>
+      <p data-owh-container-id="large-p6">Uppercase handling is covered by this RESILIENT token after several unrelated clauses.</p>
+      <p data-owh-container-id="large-p7">Variant handling is covered when the reviewer studied the generated report.</p>
+      <p data-owh-container-id="large-p8">Plural variants are covered by several controlled contexts inside the same paragraph.</p>
+      <p data-owh-container-id="large-filler-1">The remaining text is deliberately free of vocabulary entries and exists to make the TreeWalker visit more nodes.</p>
+      <p data-owh-container-id="large-filler-2">The benchmark page stays deterministic, local, and inspectable by automation without external network dependencies.</p>
+      <p data-owh-container-id="large-filler-3">Repeated neutral paragraphs provide a stable baseline for measuring scan and wrap timing on local machines.</p>
+      <p data-owh-container-id="large-filler-4">This block contains punctuation, commas, semicolons, and parentheses, but no expected vocabulary entries.</p>
+      <p data-owh-container-id="large-filler-5">The final filler paragraph keeps the viewport scrollable enough for smoke interaction checks.</p>
+    </main>
+  </body>
+</html>

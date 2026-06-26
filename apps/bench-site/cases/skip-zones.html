@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Skip Zones Case</title>
+  </head>
+  <body data-owh-case-id="skip-zones">
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "skip-zones",
+        "expectedHighlights": [
+          { "canonical": "context", "text": "context", "containerTestId": "visible-zone" },
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "visible-zone" }
+        ],
+        "mustNotHighlight": [
+          { "canonical": "context", "containerTestId": "code-zone" },
+          { "canonical": "resilient", "containerTestId": "code-zone" },
+          { "canonical": "art", "containerTestId": "pre-zone" },
+          { "canonical": "run", "containerTestId": "textarea-zone" },
+          { "canonical": "study", "containerTestId": "editable-zone" }
+        ]
+      }
+    </script>
+    <main>
+      <p data-owh-container-id="visible-zone">Visible context stays resilient.</p>
+      <code data-owh-container-id="code-zone">context resilient</code>
+      <pre data-owh-container-id="pre-zone">art</pre>
+      <textarea data-owh-container-id="textarea-zone">run</textarea>
+      <div data-owh-container-id="editable-zone" contenteditable="true">study</div>
+    </main>
+  </body>
+</html>

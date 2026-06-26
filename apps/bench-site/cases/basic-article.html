@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Basic Article Case</title>
+  </head>
+  <body data-owh-case-id="basic-article">
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "basic-article",
+        "expectedHighlights": [
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "basic-p1" },
+          { "canonical": "study", "text": "studies", "containerTestId": "basic-p1" },
+          { "canonical": "context", "text": "context", "containerTestId": "basic-p1" },
+          { "canonical": "art", "text": "art", "containerTestId": "basic-p2" },
+          { "canonical": "run", "text": "ran", "containerTestId": "basic-p2" }
+        ],
+        "mustNotHighlight": []
+      }
+    </script>
+    <main>
+      <article>
+        <p data-owh-container-id="basic-p1">A resilient team studies context before each release.</p>
+        <p data-owh-container-id="basic-p2">The art workshop ran after lunch.</p>
+      </article>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "caseId": "timeout",
+  "expectedHighlights": [
+    { "canonical": "timeout", "text": "timeout", "containerTestId": "timeout-p1" }
+  ],
+  "mustNotHighlight": []
+}

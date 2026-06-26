@@ -5,11 +5,12 @@
   "type": "module",
   "packageManager": "pnpm@11.0.9",
   "scripts": {
+    "build:extension": "tsx tools/build-extension.ts",
     "typecheck": "tsc -p tsconfig.base.json --noEmit",
     "test:unit": "vitest run --passWithNoTests",
-    "test:e2e": "playwright test",
+    "test:e2e": "pnpm run build:extension && playwright test",
     "env:check": "pnpm run typecheck && pnpm run test:unit && playwright --version",
-    "bench": "node -e \"console.log('Benchmark harness is not implemented yet.')\""
+    "bench": "pnpm run build:extension && tsx tools/bench.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",

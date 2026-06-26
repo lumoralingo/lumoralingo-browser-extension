@@ -1,0 +1,11 @@
+{
+  "caseId": "punctuation",
+  "expectedHighlights": [
+    { "canonical": "resilient", "text": "Resilient", "containerTestId": "punctuation-p1" },
+    { "canonical": "resilient", "text": "RESILIENT", "containerTestId": "punctuation-p1" },
+    { "canonical": "art", "text": "art", "containerTestId": "punctuation-p1" },
+    { "canonical": "run", "text": "run", "containerTestId": "punctuation-p2" },
+    { "canonical": "study", "text": "studied", "containerTestId": "punctuation-p2" }
+  ],
+  "mustNotHighlight": []
+}

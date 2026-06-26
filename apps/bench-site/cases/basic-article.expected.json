@@ -1,0 +1,11 @@
+{
+  "caseId": "basic-article",
+  "expectedHighlights": [
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "basic-p1" },
+    { "canonical": "study", "text": "studies", "containerTestId": "basic-p1" },
+    { "canonical": "context", "text": "context", "containerTestId": "basic-p1" },
+    { "canonical": "art", "text": "art", "containerTestId": "basic-p2" },
+    { "canonical": "run", "text": "ran", "containerTestId": "basic-p2" }
+  ],
+  "mustNotHighlight": []
+}

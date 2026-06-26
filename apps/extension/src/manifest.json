@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "LumoraLingo Word Highlighter",
+  "version": "0.1.0",
+  "description": "Highlights learning words on local benchmark pages and exposes test diagnostics.",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content-script.js"],
+      "css": ["content-style.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "options.html",
+  "action": {
+    "default_title": "LumoraLingo Word Highlighter"
+  }
+}

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Punctuation Case</title>
+  </head>
+  <body data-owh-case-id="punctuation">
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "punctuation",
+        "expectedHighlights": [
+          { "canonical": "resilient", "text": "Resilient", "containerTestId": "punctuation-p1" },
+          { "canonical": "resilient", "text": "RESILIENT", "containerTestId": "punctuation-p1" },
+          { "canonical": "art", "text": "art", "containerTestId": "punctuation-p1" },
+          { "canonical": "run", "text": "run", "containerTestId": "punctuation-p2" },
+          { "canonical": "study", "text": "studied", "containerTestId": "punctuation-p2" }
+        ],
+        "mustNotHighlight": []
+      }
+    </script>
+    <main>
+      <p data-owh-container-id="punctuation-p1">Resilient, RESILIENT; article art.</p>
+      <p data-owh-container-id="punctuation-p2">Running should stay plain. The runner paused; run and studied remain targets.</p>
+    </main>
+  </body>
+</html>

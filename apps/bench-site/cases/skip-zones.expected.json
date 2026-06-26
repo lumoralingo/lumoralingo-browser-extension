@@ -1,0 +1,14 @@
+{
+  "caseId": "skip-zones",
+  "expectedHighlights": [
+    { "canonical": "context", "text": "context", "containerTestId": "visible-zone" },
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "visible-zone" }
+  ],
+  "mustNotHighlight": [
+    { "canonical": "context", "containerTestId": "code-zone" },
+    { "canonical": "resilient", "containerTestId": "code-zone" },
+    { "canonical": "art", "containerTestId": "pre-zone" },
+    { "canonical": "run", "containerTestId": "textarea-zone" },
+    { "canonical": "study", "containerTestId": "editable-zone" }
+  ]
+}

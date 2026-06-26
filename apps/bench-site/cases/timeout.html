@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Timeout Lookup Case</title>
+  </head>
+  <body data-owh-case-id="timeout">
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "timeout",
+        "expectedHighlights": [
+          { "canonical": "timeout", "text": "timeout", "containerTestId": "timeout-p1" }
+        ],
+        "mustNotHighlight": []
+      }
+    </script>
+    <main>
+      <p data-owh-container-id="timeout-p1">The timeout target is used only for retry behavior.</p>
+    </main>
+  </body>
+</html>

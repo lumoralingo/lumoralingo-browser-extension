@@ -1,0 +1,14 @@
+{
+  "caseId": "large-static",
+  "expectedHighlights": [
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "large-p1" },
+    { "canonical": "study", "text": "study", "containerTestId": "large-p2" },
+    { "canonical": "art", "text": "art", "containerTestId": "large-p3" },
+    { "canonical": "context", "text": "context", "containerTestId": "large-p4" },
+    { "canonical": "run", "text": "ran", "containerTestId": "large-p5" },
+    { "canonical": "resilient", "text": "RESILIENT", "containerTestId": "large-p6" },
+    { "canonical": "study", "text": "studied", "containerTestId": "large-p7" },
+    { "canonical": "context", "text": "contexts", "containerTestId": "large-p8" }
+  ],
+  "mustNotHighlight": []
+}

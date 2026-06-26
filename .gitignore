@@ -1,5 +1,6 @@
 node_modules/
 .pnpm-store/
+.tmp/
 
 dist/
 build/
@@ -13,4 +14,3 @@ playwright-report/
 !.env.example
 
 *.log
-
