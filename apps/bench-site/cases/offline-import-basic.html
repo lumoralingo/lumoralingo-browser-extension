@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Offline Import Basic Case</title>
+  </head>
+  <body data-owh-case-id="offline-import-basic">
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "offline-import-basic",
+        "expectedHighlights": [
+          { "canonical": "resilient", "text": "Resilient", "containerTestId": "offline-basic" },
+          { "canonical": "context", "text": "context", "containerTestId": "offline-basic" },
+          { "canonical": "before", "text": "before", "containerTestId": "offline-basic" }
+        ],
+        "mustNotHighlight": [
+          { "canonical": "art", "containerTestId": "offline-basic" }
+        ]
+      }
+    </script>
+    <main>
+      <article>
+        <p data-owh-container-id="offline-basic">Resilient teams review context before release while art remains untracked.</p>
+      </article>
+    </main>
+  </body>
+</html>

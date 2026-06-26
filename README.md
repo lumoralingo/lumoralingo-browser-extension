@@ -7,8 +7,12 @@ The implementation plan is tracked in `browser_word_highlighter_agent_validation
 ## Current Scope
 
 - MV3 Chrome/Edge extension skeleton with content script, service worker, options page, span highlighting, hover popup, and diagnostics.
+- Local offline wordbook storage in `chrome.storage.local`, with one imported TXT/CSV word list, one global unknown-word list, local lookup cache, TXT/JSON unknown-word export, and local wordbook priority over backend wordbooks.
+- Double-click lookup flow in content pages: token extraction, floating lookup trigger, lookup popup, add-to-unknown action, immediate current-page re-highlight, and cached hover definitions.
+- Free Dictionary API provider normalizer for the default public dictionary path, with deterministic unit tests that use fake fetch instead of the real public API.
 - Deterministic mock backend with `/v1/wordbook`, `/v1/lookup`, auth handling, request logs, timeout behavior, and cache-friendly responses.
 - Deterministic bench site cases for basic article, punctuation boundaries, skip zones, large static content, generated large-static-100k content, dynamic SPA, open shadow DOM, hostile CSS, infinite scroll, long page scroll, same-origin iframe, mock YouTube captions, and timeout lookup.
+- Offline benchmark scenarios for imported local wordbooks, double-click lookup/add, and unknown-word export.
 - Dynamic DOM coverage through MutationObserver, including appended nodes, edited text, and scroll-triggered feed items.
 - Core highlighter unit tests for English token boundaries, case-insensitive matching, backend variants, and disabled words.
 - Provider SDK contract tests for declarative HTTP providers without remote JavaScript execution.
@@ -37,6 +41,8 @@ pnpm run typecheck
 pnpm test:unit
 pnpm test:provider
 pnpm test:e2e
+pnpm dev:mock-backend
+pnpm dev:bench-site
 pnpm bench
 pnpm bench:compare reports/benchmark-current.json reports/benchmark-current.json
 pnpm bench:history reports/benchmark-current.json
@@ -55,11 +61,41 @@ Run `pnpm test:e2e` and `pnpm bench` sequentially. Both rebuild `apps/extension/
 
 `pnpm release:check` runs `verify`, saves benchmark history, builds and audits the production extension package, then writes the completion audit.
 
+`large-static-1m` is an explicit stress benchmark, not part of the default release gate. Run it when you want to characterize 1MB-scale pages and thousands of highlight spans:
+
+```sh
+pnpm run bench -- "--case=large-static-1m"
+```
+
 `pnpm security:audit` builds a production extension and fails on remote-code-equivalent APIs, remote scripts, broad required host permissions, or packaged test secrets.
 
 `pnpm completion:audit` writes `reports/completion-audit.json` and `reports/completion-audit.txt`, mapping the V0.1 plan requirements to current scripts, files, benchmark artifacts, package validation, and remaining owner decisions. Use `pnpm completion:audit:strict` before public release; it fails when owner decisions such as license selection are still pending.
 
 CI runs `pnpm release:check` and uploads `reports/`, `test-results/`, and `artifacts/` as workflow artifacts for failure triage and package inspection.
+
+## Manual Testing
+
+Build the unpacked extension:
+
+```sh
+pnpm run build:extension
+```
+
+Start the deterministic backend in one terminal:
+
+```sh
+pnpm run dev:mock-backend
+```
+
+Start the deterministic bench site in another terminal:
+
+```sh
+pnpm run dev:bench-site
+```
+
+Then load `apps/extension/dist` from `chrome://extensions` and open `http://127.0.0.1:4173/cases/basic-article.html`.
+
+The normal product path does not require the mock backend. Open the extension options page, import a `.txt` or `.csv` file with one word per line, and enabled sites will highlight from the local imported word list plus the global unknown-word list. The mock backend remains the deterministic fixture for automated tests and provider compatibility checks.
 
 ## Build Modes
 
@@ -83,10 +119,15 @@ The default `test` build enables diagnostics and localhost benchmark pages. The 
 - `reports/<case>/backend-requests.json`
 - `reports/<case>/screenshot.png`
 - `reports/<case>/trace.zip`
+
+`pnpm completion:audit` writes:
+
 - `reports/completion-audit.json`
 - `reports/completion-audit.txt`
 
 Backend request artifacts redact authorization and API-key headers.
+
+Offline word lists and unknown-word exports are user data. TXT export contains one canonical word per line. JSON export includes canonical words, cached definitions, sources, added timestamps, and the wordbook revision.
 
 ## Extension Package
 

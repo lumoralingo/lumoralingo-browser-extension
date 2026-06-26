@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { createHttpDictionaryProvider, ProviderHttpError } from "../../packages/provider-sdk/src/index.js";
+import { createFreeDictionaryProvider, createHttpDictionaryProvider, ProviderHttpError } from "../../packages/provider-sdk/src/index.js";
 
 describe("provider-sdk HTTP provider", () => {
   test("renders declarative lookup request and normalizes response", async () => {
@@ -82,6 +82,63 @@ describe("provider-sdk HTTP provider", () => {
       name: "ProviderHttpError",
       status: 401,
       message: "Missing or invalid bearer token."
+    });
+  });
+});
+
+describe("provider-sdk Free Dictionary provider", () => {
+  test("normalizes meanings, definitions, phonetic fallback, and examples", async () => {
+    const requests: string[] = [];
+    const provider = createFreeDictionaryProvider(async (url) => {
+      requests.push(String(url));
+      return new Response(
+        JSON.stringify([
+          {
+            word: "resilient",
+            phonetics: [{ text: "/rɪˈzɪliənt/" }],
+            meanings: [
+              {
+                partOfSpeech: "adjective",
+                definitions: [
+                  {
+                    definition: "Able to recover quickly.",
+                    example: "The system is resilient under load."
+                  }
+                ]
+              },
+              {
+                partOfSpeech: "noun",
+                definitions: [{ definition: "A resilient person." }]
+              }
+            ]
+          }
+        ]),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    });
+
+    const result = await provider.lookup({ word: "Resilient", lang: "en" });
+
+    expect(requests).toEqual(["https://api.dictionaryapi.dev/api/v2/entries/en/resilient"]);
+    expect(result).toEqual({
+      word: "resilient",
+      phonetic: "/rɪˈzɪliənt/",
+      definitions: [
+        { pos: "adjective", meaning: "Able to recover quickly." },
+        { pos: "noun", meaning: "A resilient person." }
+      ],
+      examples: ["The system is resilient under load."],
+      source: "free-dictionary-api"
+    });
+  });
+
+  test("throws a typed not-found error", async () => {
+    const provider = createFreeDictionaryProvider(async () => new Response(JSON.stringify({ title: "No Definitions Found" }), { status: 404 }));
+
+    await expect(provider.lookup({ word: "missing", lang: "en" })).rejects.toMatchObject({
+      name: "ProviderHttpError",
+      status: 404,
+      message: "No definition found."
     });
   });
 });

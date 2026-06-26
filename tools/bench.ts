@@ -19,10 +19,10 @@ import {
   waitForCleanDiagnostics,
   waitForCleanDiagnosticsCount
 } from "../packages/test-harness/src/diagnostics.js";
-import { launchExtensionContext, setExtensionStorage } from "../packages/test-harness/src/extension.js";
+import { getExtensionId, launchExtensionContext, setExtensionStorage } from "../packages/test-harness/src/extension.js";
 import { reportsDir } from "../packages/test-harness/src/paths.js";
 
-const allCases = [
+const defaultCases = [
   "basic-article",
   "punctuation",
   "skip-zones",
@@ -33,8 +33,14 @@ const allCases = [
   "hostile-css",
   "infinite-scroll",
   "long-page-scroll",
-  "youtube-captions"
+  "youtube-captions",
+  "offline-import-basic",
+  "offline-import-large-static",
+  "double-click-lookup-add",
+  "unknown-export"
 ];
+const stressCases = ["large-static-1m"];
+const allCases = [...defaultCases, ...stressCases];
 const selectedCases = readSelectedCases();
 
 await mkdir(reportsDir, { recursive: true });
@@ -46,49 +52,39 @@ const disabledExtension = await launchExtensionContext();
 const enabledExtension = await launchExtensionContext();
 
 try {
-  await setExtensionStorage(disabledExtension.context, {
-    backendBaseUrl: mockBackend.apiBaseUrl,
-    authToken: "test-token",
-    diagnosticsEnabled: true,
-    enableLocalhostByDefault: false,
-    enableAllSites: false
-  });
-  await setExtensionStorage(enabledExtension.context, {
-    backendBaseUrl: mockBackend.apiBaseUrl,
-    authToken: "test-token",
-    diagnosticsEnabled: true,
-    enableLocalhostByDefault: true,
-    enableAllSites: false
-  });
-
   const reports: BenchmarkCaseReport[] = [];
 
   for (const caseId of selectedCases) {
+    const caseConfig = benchmarkCaseFor(caseId, mockBackend.apiBaseUrl);
     const caseReportDir = join(reportsDir, caseId);
     await mkdir(caseReportDir, { recursive: true });
     const screenshotPath = join(caseReportDir, "screenshot.png");
     const tracePath = join(caseReportDir, "trace.zip");
     await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
-    const noExtension = await measureScenario(noExtensionContext, `${benchSite.baseUrl}/cases/${caseId}.html`, {
+    await setExtensionStorage(disabledExtension.context, disabledStorageFor(caseConfig));
+    await setExtensionStorage(enabledExtension.context, enabledStorageFor(caseConfig));
+
+    const url = `${benchSite.baseUrl}/cases/${caseConfig.urlCaseId}.html`;
+    const noExtension = await measureScenario(noExtensionContext, url, {
       expectDiagnostics: false,
       settleMs: settleMsFor(caseId),
-      scenarioAction: scenarioActionFor(caseId),
+      scenarioAction: "none",
       expectedHighlightsAfterAction: expectedHighlightsAfterActionFor(caseId)
     });
     const extensionLoadedDisabled = await measureScenario(
       disabledExtension.context,
-      `${benchSite.baseUrl}/cases/${caseId}.html`,
+      url,
       {
         expectDiagnostics: false,
         settleMs: settleMsFor(caseId),
-        scenarioAction: scenarioActionFor(caseId),
+        scenarioAction: "none",
         expectedHighlightsAfterAction: expectedHighlightsAfterActionFor(caseId)
       }
     );
-    const highlightEnabled = await measureScenario(enabledExtension.context, `${benchSite.baseUrl}/cases/${caseId}.html`, {
+    const highlightEnabled = await measureScenario(enabledExtension.context, url, {
       expectDiagnostics: true,
       settleMs: settleMsFor(caseId),
-      scenarioAction: scenarioActionFor(caseId),
+      scenarioAction: caseConfig.scenarioAction,
       expectedHighlightsAfterAction: expectedHighlightsAfterActionFor(caseId),
       screenshotPath,
       tracePath
@@ -169,6 +165,154 @@ interface ScenarioMeasurement extends BenchmarkScenarioPerformance {
   diagnostics?: Diagnostics;
 }
 
+interface BenchmarkCaseConfig {
+  caseId: string;
+  urlCaseId: string;
+  scenarioAction: ScenarioAction;
+  storage: Record<string, unknown>;
+}
+
+function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCaseConfig {
+  const baseStorage = baseExtensionStorage(backendBaseUrl);
+
+  if (caseId === "offline-import-basic" || caseId === "offline-import-large-static") {
+    return {
+      caseId,
+      urlCaseId: caseId,
+      scenarioAction: "none",
+      storage: {
+        ...baseStorage,
+        providerId: "free-dictionary-api",
+        importedWordList: importedWordListFixture(["resilient", "context", "before"]),
+        unknownWordList: null,
+        lookupCacheByWord: {},
+        wordbookRevision: "imported-benchmark"
+      }
+    };
+  }
+
+  if (caseId === "double-click-lookup-add") {
+    return {
+      caseId,
+      urlCaseId: caseId,
+      scenarioAction: "double-click-lookup-add",
+      storage: {
+        ...baseStorage,
+        providerId: "mock",
+        importedWordList: null,
+        unknownWordList: null,
+        lookupCacheByWord: {},
+        wordbookRevision: null
+      }
+    };
+  }
+
+  if (caseId === "unknown-export") {
+    const unknownWordList = unknownWordListFixture(["before"]);
+    return {
+      caseId,
+      urlCaseId: caseId,
+      scenarioAction: "export-unknown",
+      storage: {
+        ...baseStorage,
+        providerId: "mock",
+        importedWordList: null,
+        unknownWordList,
+        lookupCacheByWord: {},
+        wordbookRevision: unknownWordList.revision
+      }
+    };
+  }
+
+  return {
+    caseId,
+    urlCaseId: caseId,
+    scenarioAction: scenarioActionFor(caseId),
+    storage: {
+      ...baseStorage,
+      providerId: "mock",
+      importedWordList: null,
+      unknownWordList: null,
+      lookupCacheByWord: {},
+      wordbookRevision: null
+    }
+  };
+}
+
+function baseExtensionStorage(backendBaseUrl: string): Record<string, unknown> {
+  return {
+    backendBaseUrl,
+    authToken: "test-token",
+    diagnosticsEnabled: true,
+    enableAllSites: false,
+    sendContext: true
+  };
+}
+
+function disabledStorageFor(config: BenchmarkCaseConfig): Record<string, unknown> {
+  return {
+    ...config.storage,
+    enableLocalhostByDefault: false
+  };
+}
+
+function enabledStorageFor(config: BenchmarkCaseConfig): Record<string, unknown> {
+  return {
+    ...config.storage,
+    enableLocalhostByDefault: true
+  };
+}
+
+function importedWordListFixture(words: string[]): Record<string, unknown> {
+  return {
+    id: "imported-default",
+    name: "Benchmark Imported Words",
+    importedAt: "2026-06-26T00:00:00.000Z",
+    revision: "imported-benchmark",
+    words: words.map((word) => localWordEntryFixture(word, "imported"))
+  };
+}
+
+function unknownWordListFixture(words: string[]): Record<string, unknown> {
+  return {
+    id: "unknown-default",
+    name: "Unknown Words",
+    revision: "unknown-benchmark",
+    words: words.map((word) => ({
+      ...localWordEntryFixture(word, "unknown"),
+      definition: lookupResultFixture(word)
+    }))
+  };
+}
+
+function localWordEntryFixture(word: string, source: "imported" | "unknown"): Record<string, unknown> {
+  return {
+    id: `${source}:${word}`,
+    surface: word,
+    canonical: word,
+    variants: [],
+    status: "learning",
+    highlight: true,
+    source,
+    addedAt: "2026-06-26T00:00:00.000Z"
+  };
+}
+
+function lookupResultFixture(word: string): Record<string, unknown> {
+  return {
+    word,
+    definitions: [
+      {
+        pos: "adjective",
+        meaning: `benchmark definition for ${word}`
+      }
+    ],
+    examples: [`${word} benchmark example.`],
+    source: "mock",
+    fetchedAt: "2026-06-26T00:00:00.000Z"
+  };
+}
+
 async function measureScenario(
   context: BrowserContext,
   url: string,
@@ -218,6 +362,10 @@ async function measureScenario(
       await runScrollSmoke(page);
     } else if (options.scenarioAction === "next-caption") {
       await page.locator("#next-caption").click();
+    } else if (options.scenarioAction === "double-click-lookup-add") {
+      await runDoubleClickLookupAdd(page);
+    } else if (options.scenarioAction === "export-unknown") {
+      await assertUnknownExport(context);
     }
 
     let diagnostics: Diagnostics | undefined;
@@ -311,6 +459,105 @@ async function runScrollSmoke(page: Page): Promise<void> {
       await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     }
   });
+}
+
+async function runDoubleClickLookupAdd(page: Page): Promise<void> {
+  await page.locator("[data-owh-canonical='resilient']").waitFor({ state: "visible", timeout: 5000 });
+  await doubleClickWord(page, "before");
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await trigger.waitFor({ state: "visible", timeout: 5000 });
+  await trigger.evaluate((button) => (button as HTMLButtonElement).click());
+  const popup = page.locator("[data-owh-popup]");
+  await popup.waitFor({ state: "visible", timeout: 5000 });
+  await page.locator("[data-owh-popup][data-state='success']").waitFor({ state: "visible", timeout: 5000 });
+  const addButton = page.locator("[data-owh-popup] button", { hasText: "Add to unknown words" });
+  try {
+    await addButton.click({ timeout: 5000 });
+  } catch (error) {
+    const popupText = await popup.textContent().catch(() => "<unavailable>");
+    throw new Error(`Unable to click Add to unknown words in lookup popup. popup=${popupText}; ${String(error)}`);
+  }
+  try {
+    await page.locator("[data-owh-canonical='before']").waitFor({ state: "visible", timeout: 5000 });
+  } catch (error) {
+    const popupText = await popup.textContent().catch(() => "<unavailable>");
+    const diagnosticsText = await page.locator("#__owh_diagnostics__").textContent().catch(() => "<unavailable>");
+    throw new Error(`Unknown word was not highlighted after add. popup=${popupText}; diagnostics=${diagnosticsText}; ${String(error)}`);
+  }
+}
+
+async function doubleClickWord(page: Page, word: string): Promise<void> {
+  await page.evaluate((targetWord) => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (parent?.closest("script, style, noscript")) {
+        continue;
+      }
+      const index = node.nodeValue?.indexOf(targetWord) ?? -1;
+      if (index < 0) {
+        continue;
+      }
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + targetWord.length);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      const rect = range.getBoundingClientRect();
+      const target = document.elementFromPoint(rect.left + 1, rect.top + 1) ?? document.body;
+      target.dispatchEvent(
+        new MouseEvent("dblclick", {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.left + 1,
+          clientY: rect.top + 1
+        })
+      );
+      return;
+    }
+    throw new Error(`Unable to find word: ${targetWord}`);
+  }, word);
+}
+
+async function assertUnknownExport(context: BrowserContext): Promise<void> {
+  const extensionId = await getExtensionId(context);
+  const page = await context.newPage();
+  try {
+    await page.goto(`chrome-extension://${extensionId}/options.html`);
+    const exports = (await page.evaluate(`(async () => {
+      const send = (format) =>
+        new Promise((resolve, reject) => {
+          chrome.runtime.sendMessage({ type: "OWH_EXPORT_UNKNOWN_WORDS", format }, (response) => {
+            const error = chrome.runtime.lastError;
+            if (error) {
+              reject(new Error(error.message));
+              return;
+            }
+            resolve(response);
+          });
+        });
+
+      return Promise.all([send("txt"), send("json")]);
+    })()`)) as Array<{ ok: boolean; content?: string; error?: string }>;
+
+    const [txtExport, jsonExport] = exports;
+    if (!txtExport.ok || txtExport.content !== "before") {
+      throw new Error(`Unexpected TXT unknown export: ${txtExport.error ?? txtExport.content}`);
+    }
+    if (!jsonExport.ok || !jsonExport.content) {
+      throw new Error(`Unexpected JSON unknown export: ${jsonExport.error ?? "<empty>"}`);
+    }
+    const parsed = JSON.parse(jsonExport.content) as {
+      words?: Array<{ canonical?: string; definition?: { source?: string } }>;
+    };
+    const before = parsed.words?.find((word) => word.canonical === "before");
+    if (before?.definition?.source !== "mock") {
+      throw new Error("JSON unknown export did not include the cached mock definition for before.");
+    }
+  } finally {
+    await page.close().catch(() => undefined);
+  }
 }
 
 async function readPerformanceProbe(page: Page): Promise<{
@@ -496,7 +743,7 @@ function redactSensitiveRequestData(value: unknown): unknown {
 function readSelectedCases(): string[] {
   const caseArgument = process.argv.find((arg) => arg.startsWith("--case="))?.split("=")[1];
   if (!caseArgument) {
-    return allCases;
+    return defaultCases;
   }
 
   const cases = caseArgument.split(",").map((value) => value.trim()).filter(Boolean);
@@ -508,13 +755,16 @@ function readSelectedCases(): string[] {
 }
 
 function settleMsFor(caseId: string): number {
+  if (caseId === "large-static-1m") {
+    return 5000;
+  }
   if (caseId === "dynamic-spa" || caseId === "infinite-scroll" || caseId === "youtube-captions") {
     return 650;
   }
   return 100;
 }
 
-type ScenarioAction = "none" | "scroll" | "next-caption";
+type ScenarioAction = "none" | "scroll" | "next-caption" | "double-click-lookup-add" | "export-unknown";
 
 function scenarioActionFor(caseId: string): ScenarioAction {
   if (caseId === "infinite-scroll") {

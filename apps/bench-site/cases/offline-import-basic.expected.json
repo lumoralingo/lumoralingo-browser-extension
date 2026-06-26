@@ -1,0 +1,11 @@
+{
+  "caseId": "offline-import-basic",
+  "expectedHighlights": [
+    { "canonical": "resilient", "text": "Resilient", "containerTestId": "offline-basic" },
+    { "canonical": "context", "text": "context", "containerTestId": "offline-basic" },
+    { "canonical": "before", "text": "before", "containerTestId": "offline-basic" }
+  ],
+  "mustNotHighlight": [
+    { "canonical": "art", "containerTestId": "offline-basic" }
+  ]
+}

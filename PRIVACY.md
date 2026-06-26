@@ -7,9 +7,11 @@ This project is built around local, deterministic validation first.
 - Test builds enable diagnostics and localhost benchmark pages so automation can verify correctness.
 - Production builds default diagnostics off and do not auto-enable localhost or arbitrary sites.
 - Site activation can be disabled, explicitly allowlisted, or revoked; E2E covers all three states.
-- The extension does not upload full page text for highlighting.
-- Lookup sends the canonical word and language. Sending the surrounding sentence is controlled by the `sendContext` option.
+- Highlighting uses local word lists from `chrome.storage.local` or deterministic test fixtures. The extension does not upload full page text for highlighting.
+- Imported word lists, the global unknown-word list, and lookup cache are stored in `chrome.storage.local`, not `chrome.storage.sync`.
+- Free Dictionary API lookup sends only the canonical word in the request URL. Backend and custom HTTP provider lookup can send the canonical word and language; sending the surrounding sentence is controlled by the `sendContext` option.
 - Access tokens, refresh tokens, and API keys are stored in extension storage and are not written into diagnostics or benchmark reports.
+- Unknown-word TXT/JSON exports contain user word-list data and cached definitions. Users control when those files are created.
 
 ## Diagnostics
 
@@ -30,3 +32,5 @@ Custom provider secrets must stay in extension storage and are omitted from publ
 Benchmark pages under `apps/bench-site/cases` are synthetic and deterministic. Reports under `reports/` should not contain real user browsing content.
 
 Benchmark request artifacts redact authorization headers and fields whose names include token, password, or secret.
+
+Benchmark diagnostics and reports use synthetic bench pages and counts/diffs. They must not include real user word lists.

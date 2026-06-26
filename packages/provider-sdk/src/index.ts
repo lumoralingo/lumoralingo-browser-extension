@@ -26,6 +26,11 @@ export interface DictionaryProvider {
   lookup(input: LookupInput): Promise<NormalizedLookupResult>;
 }
 
+export interface FreeDictionaryProviderOptions {
+  baseUrl?: string;
+  timeoutMs?: number;
+}
+
 export interface HttpProviderConfig {
   id: string;
   displayName: string;
@@ -126,6 +131,46 @@ export function createHttpDictionaryProvider(
   };
 }
 
+export function createFreeDictionaryProvider(
+  fetchImpl: typeof fetch = fetch,
+  options: FreeDictionaryProviderOptions = {}
+): DictionaryProvider {
+  const baseUrl = options.baseUrl ?? "https://api.dictionaryapi.dev/api/v2/entries/en/";
+
+  return {
+    id: "free-dictionary-api",
+    displayName: "Free Dictionary API",
+    requiresAuth: false,
+    async lookup(input) {
+      const word = input.word.trim().toLocaleLowerCase("en-US");
+      const url = new URL(encodeURIComponent(word), ensureTrailingSlash(baseUrl));
+      const controller = new AbortController();
+      const timeout = options.timeoutMs
+        ? setTimeout(() => controller.abort(new Error("Provider lookup timed out.")), options.timeoutMs)
+        : null;
+      const abortInput = () => controller.abort(input.signal?.reason);
+      input.signal?.addEventListener("abort", abortInput, { once: true });
+
+      try {
+        const response = await fetchImpl(url, {
+          method: "GET",
+          signal: options.timeoutMs || input.signal ? controller.signal : undefined
+        });
+        const body = await readResponseBody(response);
+        if (!response.ok) {
+          throw new ProviderHttpError(readFreeDictionaryErrorMessage(body, response.status), response.status);
+        }
+        return normalizeFreeDictionaryResult(body, word);
+      } finally {
+        if (timeout) {
+          clearTimeout(timeout);
+        }
+        input.signal?.removeEventListener("abort", abortInput);
+      }
+    }
+  };
+}
+
 function normalizeLookupResult(body: unknown, config: HttpProviderConfig, fallbackWord: string): NormalizedLookupResult {
   const mapping = config.lookup.responseMapping ?? {};
   const word = String(readMappedValue(body, mapping.word, "word") ?? fallbackWord);
@@ -157,6 +202,79 @@ function normalizeDefinition(value: unknown): NormalizedDefinition | null {
     meaning,
     translation: optionalString(record.translation)
   };
+}
+
+function normalizeFreeDictionaryResult(body: unknown, fallbackWord: string): NormalizedLookupResult {
+  if (!Array.isArray(body) || body.length === 0 || !body[0] || typeof body[0] !== "object") {
+    throw new Error("Free Dictionary API returned a malformed response.");
+  }
+
+  const entry = body[0] as Record<string, unknown>;
+  const meanings = Array.isArray(entry.meanings) ? entry.meanings : [];
+  const definitions: NormalizedDefinition[] = [];
+  const examples: string[] = [];
+
+  for (const meaning of meanings) {
+    if (!meaning || typeof meaning !== "object") {
+      continue;
+    }
+    const meaningRecord = meaning as Record<string, unknown>;
+    const pos = optionalString(meaningRecord.partOfSpeech);
+    const rawDefinitions = Array.isArray(meaningRecord.definitions) ? meaningRecord.definitions : [];
+    for (const definition of rawDefinitions) {
+      if (!definition || typeof definition !== "object") {
+        continue;
+      }
+      const definitionRecord = definition as Record<string, unknown>;
+      const text = optionalString(definitionRecord.definition);
+      if (!text) {
+        continue;
+      }
+      definitions.push({
+        pos,
+        meaning: text
+      });
+      const example = optionalString(definitionRecord.example);
+      if (example) {
+        examples.push(example);
+      }
+    }
+  }
+
+  return {
+    word: optionalString(entry.word) ?? fallbackWord,
+    phonetic: optionalString(entry.phonetic) ?? firstPhoneticText(entry.phonetics),
+    definitions,
+    examples,
+    source: "free-dictionary-api"
+  };
+}
+
+function firstPhoneticText(value: unknown): string | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  for (const item of value) {
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+    const text = optionalString((item as Record<string, unknown>).text);
+    if (text) {
+      return text;
+    }
+  }
+  return undefined;
+}
+
+function readFreeDictionaryErrorMessage(body: unknown, status: number): string {
+  if (status === 404) {
+    return "No definition found.";
+  }
+  if (body && typeof body === "object") {
+    const record = body as Record<string, unknown>;
+    return optionalString(record.message) ?? optionalString(record.title) ?? `Dictionary lookup failed with ${status}.`;
+  }
+  return `Dictionary lookup failed with ${status}.`;
 }
 
 function renderTemplate(template: JsonTemplate, input: LookupInput): unknown {

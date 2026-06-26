@@ -1,0 +1,7 @@
+{
+  "caseId": "unknown-export",
+  "expectedHighlights": [
+    { "canonical": "before", "text": "before", "containerTestId": "unknown-export" }
+  ],
+  "mustNotHighlight": []
+}

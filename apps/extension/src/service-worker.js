@@ -1,4 +1,14 @@
 import "./build-config.js";
+import {
+  addUnknownWordToList,
+  createEmptyUnknownWordList,
+  exportUnknownWordsJson,
+  exportUnknownWordsTxt,
+  mergeWordbooks,
+  normalizeWord,
+  parseWordListText
+} from "./local-wordbook.js";
+import { createFreeDictionaryProvider, ProviderHttpError } from "./provider-sdk.js";
 
 const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
 
@@ -6,7 +16,7 @@ const DEFAULT_CONFIG = {
   backendBaseUrl: "http://127.0.0.1:5123/v1",
   authToken: BUILD_CONFIG.authTokenDefault ?? "",
   authRefreshToken: BUILD_CONFIG.authRefreshTokenDefault ?? "",
-  providerId: "mock",
+  providerId: BUILD_CONFIG.mode === "test" ? "mock" : "free-dictionary-api",
   customHttpProviderConfig: "",
   sendContext: true,
   diagnosticsEnabled: Boolean(BUILD_CONFIG.diagnosticsEnabledDefault),
@@ -17,6 +27,7 @@ const DEFAULT_CONFIG = {
 };
 
 const lookupCache = new Map();
+const LOCAL_WORDLIST_STORAGE_KEYS = ["importedWordList", "unknownWordList", "lookupCacheByWord", "wordbookRevision"];
 
 chrome.runtime.onInstalled.addListener(async () => {
   const existing = await chrome.storage.local.get(Object.keys(DEFAULT_CONFIG));
@@ -51,11 +62,22 @@ async function handleMessage(message, sender) {
       return getWordbook(message.site ?? sender.tab?.url ?? "");
     case "OWH_LOOKUP":
       return lookupWord(message);
+    case "OWH_ADD_UNKNOWN_WORD":
+      return addUnknownWord(message);
+    case "OWH_IMPORT_WORDLIST":
+      return importWordList(message);
+    case "OWH_GET_WORDLIST_STATUS":
+      return getWordListStatus();
+    case "OWH_EXPORT_UNKNOWN_WORDS":
+      return exportUnknownWords(message);
+    case "OWH_CLEAR_LOOKUP_CACHE":
+      return clearLookupCache();
+    case "OWH_CLEAR_UNKNOWN_WORDS":
+      return clearUnknownWords();
     case "OWH_TEST_CONNECTION":
       return testConnection();
     case "OWH_CLEAR_CACHE":
-      lookupCache.clear();
-      return { ok: true };
+      return clearLookupCache();
     default:
       return { ok: false, error: `Unknown message type: ${message?.type}` };
   }
@@ -90,6 +112,26 @@ async function getWordbook(site) {
   }
 
   const startedAt = performance.now();
+  const localState = await getLocalWordbookState();
+  const localWordbook = mergeWordbooks({
+    importedWordList: localState.importedWordList,
+    unknownWordList: localState.unknownWordList,
+    revision: localState.wordbookRevision
+  });
+
+  if (localWordbook.words.length > 0 || shouldUseLocalWordbookOnly(config)) {
+    return {
+      ok: true,
+      diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
+      wordbookFetchMs: performance.now() - startedAt,
+      wordbook: localWordbook
+    };
+  }
+
+  return getBackendWordbook(site, config, startedAt);
+}
+
+async function getBackendWordbook(site, config, startedAt) {
   const url = new URL(`${trimTrailingSlash(config.backendBaseUrl)}/wordbook`);
   url.searchParams.set("lang", "en");
   url.searchParams.set("site", site);
@@ -121,7 +163,7 @@ async function getWordbook(site) {
 
 async function lookupWord(message) {
   const config = await getConfig();
-  const canonical = String(message.canonical ?? message.word ?? "").toLocaleLowerCase("en-US");
+  const canonical = normalizeWord(String(message.canonical ?? message.word ?? ""));
   const provider = String(message.provider ?? config.providerId ?? "mock");
   const cacheKey = `${canonical}|${provider}|${hashString(config.customHttpProviderConfig ?? "")}`;
 
@@ -130,6 +172,16 @@ async function lookupWord(message) {
       ok: true,
       cacheHit: true,
       result: lookupCache.get(cacheKey)
+    };
+  }
+
+  const storedCacheHit = await getStoredLookupCacheHit(canonical, cacheKey);
+  if (storedCacheHit) {
+    lookupCache.set(cacheKey, storedCacheHit);
+    return {
+      ok: true,
+      cacheHit: true,
+      result: storedCacheHit
     };
   }
 
@@ -145,7 +197,9 @@ async function lookupWord(message) {
       provider
     };
     const lookupResponse =
-      provider === "custom-http" && config.customHttpProviderConfig
+      provider === "free-dictionary-api"
+        ? await lookupFreeDictionaryProvider(config, input, controller.signal)
+        : provider === "custom-http" && config.customHttpProviderConfig
         ? await lookupCustomHttpProvider(config, input, controller.signal)
         : await lookupBackendProvider(config, input, controller.signal);
     const elapsedMs = performance.now() - startedAt;
@@ -160,12 +214,14 @@ async function lookupWord(message) {
       };
     }
 
-    lookupCache.set(cacheKey, lookupResponse.result);
+    const result = cachedLookupResult(lookupResponse.result, canonical);
+    lookupCache.set(cacheKey, result);
+    await writeLookupCache(cacheKey, result);
     return {
       ok: true,
       cacheHit: false,
       elapsedMs,
-      result: lookupResponse.result
+      result
     };
   } catch (error) {
     return {
@@ -178,6 +234,240 @@ async function lookupWord(message) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function lookupFreeDictionaryProvider(config, input, signal) {
+  const provider = createFreeDictionaryProvider(fetch, {
+    timeoutMs: Number(config.lookupTimeoutMs)
+  });
+
+  try {
+    return {
+      ok: true,
+      result: await provider.lookup({
+        word: input.word,
+        lang: input.lang,
+        context: input.context,
+        signal
+      })
+    };
+  } catch (error) {
+    if (error instanceof ProviderHttpError) {
+      return {
+        ok: false,
+        status: error.status,
+        error: error.message
+      };
+    }
+    throw error;
+  }
+}
+
+async function importWordList(message) {
+  const format = readWordListFormat(message);
+  const parsed = parseWordListText({
+    text: String(message.text ?? ""),
+    format,
+    name: String(message.fileName ?? message.name ?? "Imported Word List")
+  });
+  await chrome.storage.local.set({
+    importedWordList: parsed.list,
+    wordbookRevision: parsed.list.revision
+  });
+  return {
+    ok: true,
+    importedCount: parsed.importedCount,
+    ignoredCount: parsed.ignoredCount,
+    duplicateCount: parsed.duplicateCount,
+    revision: parsed.list.revision
+  };
+}
+
+async function addUnknownWord(message) {
+  const surface = String(message.surface ?? message.word ?? message.canonical ?? "").trim();
+  const canonical = normalizeWord(String(message.canonical ?? surface));
+  const definition = cachedLookupResult(message.definition ?? message.result, canonical);
+  const localState = await getLocalWordbookState();
+  const { list, entry, added } = addUnknownWordToList({
+    list: localState.unknownWordList,
+    surface: surface || canonical,
+    definition
+  });
+  const cacheKey = `${entry.canonical}|${definition.source}|${hashString("")}`;
+  await chrome.storage.local.set({
+    unknownWordList: list,
+    wordbookRevision: list.revision
+  });
+  await writeLookupCache(cacheKey, definition);
+  return {
+    ok: true,
+    added,
+    entry,
+    revision: list.revision
+  };
+}
+
+async function getWordListStatus() {
+  const localState = await getLocalWordbookState();
+  const imported = localState.importedWordList;
+  const unknown = localState.unknownWordList ?? createEmptyUnknownWordList();
+  return {
+    ok: true,
+    imported: imported
+      ? {
+          name: imported.name,
+          importedAt: imported.importedAt,
+          revision: imported.revision,
+          wordCount: imported.words.length
+        }
+      : null,
+    unknown: {
+      name: unknown.name,
+      revision: unknown.revision,
+      wordCount: unknown.words.length,
+      updatedAt: latestWordAddedAt(unknown)
+    },
+    wordbookRevision: localState.wordbookRevision ?? unknown.revision ?? imported?.revision ?? null
+  };
+}
+
+async function exportUnknownWords(message) {
+  const format = String(message.format ?? "txt").toLocaleLowerCase("en-US");
+  const { unknownWordList } = await getLocalWordbookState();
+  if (format === "txt") {
+    return {
+      ok: true,
+      fileName: "unknown-words.txt",
+      mimeType: "text/plain;charset=utf-8",
+      content: exportUnknownWordsTxt(unknownWordList)
+    };
+  }
+  if (format === "json") {
+    return {
+      ok: true,
+      fileName: "unknown-words.json",
+      mimeType: "application/json;charset=utf-8",
+      content: exportUnknownWordsJson(unknownWordList)
+    };
+  }
+  return {
+    ok: false,
+    error: `Unsupported export format: ${format}`
+  };
+}
+
+async function clearLookupCache() {
+  lookupCache.clear();
+  await chrome.storage.local.set({ lookupCacheByWord: {} });
+  return { ok: true };
+}
+
+async function clearUnknownWords() {
+  const list = createEmptyUnknownWordList();
+  await chrome.storage.local.set({
+    unknownWordList: list,
+    wordbookRevision: list.revision
+  });
+  return {
+    ok: true,
+    revision: list.revision
+  };
+}
+
+async function getLocalWordbookState() {
+  const stored = await chrome.storage.local.get(LOCAL_WORDLIST_STORAGE_KEYS);
+  return {
+    importedWordList: isLocalWordList(stored.importedWordList) ? stored.importedWordList : null,
+    unknownWordList: isLocalWordList(stored.unknownWordList) ? stored.unknownWordList : null,
+    lookupCacheByWord: isPlainRecord(stored.lookupCacheByWord) ? stored.lookupCacheByWord : {},
+    wordbookRevision: typeof stored.wordbookRevision === "string" ? stored.wordbookRevision : undefined
+  };
+}
+
+async function getStoredLookupCacheHit(canonical, cacheKey) {
+  const stored = await chrome.storage.local.get(["lookupCacheByWord", "unknownWordList"]);
+  const cache = isPlainRecord(stored.lookupCacheByWord) ? stored.lookupCacheByWord : {};
+  const cached = cache[cacheKey];
+  if (cached && typeof cached === "object") {
+    return cached;
+  }
+
+  const words = Array.isArray(stored.unknownWordList?.words) ? stored.unknownWordList.words : [];
+  const unknownEntry = words.find((word) => word.canonical === canonical && word.definition);
+  return unknownEntry?.definition ?? null;
+}
+
+async function writeLookupCache(cacheKey, result) {
+  const stored = await chrome.storage.local.get(["lookupCacheByWord"]);
+  const cache = isPlainRecord(stored.lookupCacheByWord) ? stored.lookupCacheByWord : {};
+  cache[cacheKey] = result;
+  await chrome.storage.local.set({ lookupCacheByWord: cache });
+}
+
+function cachedLookupResult(value, fallbackWord) {
+  const body = value && typeof value === "object" ? value : {};
+  const definitions = Array.isArray(body.definitions)
+    ? body.definitions.map(normalizeCachedDefinition).filter(Boolean)
+    : [];
+  return {
+    word: optionalString(body.word) ?? fallbackWord,
+    phonetic: optionalString(body.phonetic),
+    definitions,
+    examples: stringArray(body.examples),
+    source: optionalString(body.source) ?? "free-dictionary-api",
+    fetchedAt: optionalString(body.fetchedAt) ?? new Date().toISOString()
+  };
+}
+
+function normalizeCachedDefinition(value) {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const meaning = optionalString(value.meaning);
+  if (!meaning) {
+    return null;
+  }
+  return {
+    pos: optionalString(value.pos),
+    meaning,
+    translation: optionalString(value.translation)
+  };
+}
+
+function readWordListFormat(message) {
+  const explicitFormat = String(message.format ?? "").toLocaleLowerCase("en-US");
+  if (explicitFormat === "txt" || explicitFormat === "csv") {
+    return explicitFormat;
+  }
+  const fileName = String(message.fileName ?? "").toLocaleLowerCase("en-US");
+  if (fileName.endsWith(".csv")) {
+    return "csv";
+  }
+  if (fileName.endsWith(".txt")) {
+    return "txt";
+  }
+  throw new Error("Word list import requires a .txt or .csv file.");
+}
+
+function latestWordAddedAt(list) {
+  return (list.words ?? []).reduce((latest, word) => {
+    if (!word.addedAt) {
+      return latest;
+    }
+    return !latest || word.addedAt > latest ? word.addedAt : latest;
+  }, null);
+}
+
+function shouldUseLocalWordbookOnly(config) {
+  return config.providerId === "free-dictionary-api";
+}
+
+function isLocalWordList(value) {
+  return Boolean(value && typeof value === "object" && Array.isArray(value.words));
+}
+
+function isPlainRecord(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
 async function lookupBackendProvider(config, input, signal) {

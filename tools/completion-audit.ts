@@ -40,6 +40,7 @@ addScriptChecks();
 addWorkspaceChecks();
 addCiChecks();
 addBuildModeChecks();
+addOfflineWordbookChecks();
 addBenchmarkChecks();
 addPackageChecks();
 await addArtifactRedactionChecks();
@@ -73,6 +74,8 @@ function addScriptChecks(): void {
     "test:unit",
     "test:provider",
     "test:e2e",
+    "dev:mock-backend",
+    "dev:bench-site",
     "bench",
     "bench:compare",
     "bench:history",
@@ -120,14 +123,19 @@ function addWorkspaceChecks(): void {
     "apps/extension/src/build-config.js",
     "apps/mock-backend/src/server.ts",
     "apps/bench-site/src/server.ts",
+    "tools/serve-mock-backend.ts",
+    "tools/serve-bench-site.ts",
     "packages/core-highlighter/src/index.ts",
+    "packages/local-wordbook/src/index.ts",
     "packages/provider-sdk/src/index.ts",
     "packages/text-source-adapters/src/index.ts",
     "packages/test-harness/src/diagnostics.ts",
     "packages/test-harness/src/extension.ts",
     "packages/benchmark-schema/src/index.ts",
     "tests/e2e/highlighter.spec.ts",
+    "tests/e2e/offline-wordbook.spec.ts",
     "tests/unit/core-highlighter.test.ts",
+    "tests/unit/local-wordbook.test.ts",
     "tests/unit/provider-sdk.test.ts",
     "tests/unit/text-source-adapters.test.ts",
     ".github/workflows/ci.yml",
@@ -157,6 +165,16 @@ function addWorkspaceChecks(): void {
     "timeout"
   ];
   for (const caseId of requiredCases) {
+    addFileItem(`case:${caseId}:html`, `apps/bench-site/cases/${caseId}.html`, `Bench case HTML exists for \`${caseId}\`.`);
+    addFileItem(
+      `case:${caseId}:expected`,
+      `apps/bench-site/cases/${caseId}.expected.json`,
+      `Bench case expected ground truth exists for \`${caseId}\`.`
+    );
+  }
+
+  const requiredOfflineCases = ["offline-import-basic", "double-click-lookup-add", "unknown-export"];
+  for (const caseId of requiredOfflineCases) {
     addFileItem(`case:${caseId}:html`, `apps/bench-site/cases/${caseId}.html`, `Bench case HTML exists for \`${caseId}\`.`);
     addFileItem(
       `case:${caseId}:expected`,
@@ -237,6 +255,146 @@ function addBuildModeChecks(): void {
   });
 }
 
+function addOfflineWordbookChecks(): void {
+  const manifestText = readTextSync(join(workspaceRoot, "apps/extension/src/manifest.json"));
+  const serviceWorkerText = readTextSync(join(workspaceRoot, "apps/extension/src/service-worker.js"));
+  const contentScriptText = readTextSync(join(workspaceRoot, "apps/extension/src/content-script.js"));
+  const optionsText = readTextSync(join(workspaceRoot, "apps/extension/src/options.html"));
+  const e2eText = readTextSync(join(workspaceRoot, "tests/e2e/highlighter.spec.ts"));
+  const offlineE2eText = readTextSync(join(workspaceRoot, "tests/e2e/offline-wordbook.spec.ts"));
+  const benchText = readTextSync(join(workspaceRoot, "tools/bench.ts"));
+  const benchServerText = readTextSync(join(workspaceRoot, "apps/bench-site/src/server.ts"));
+  const privacyText = readTextSync(join(workspaceRoot, "PRIVACY.md"));
+
+  add({
+    id: "offline:manifest-free-dictionary-host",
+    status: manifestText.includes("https://api.dictionaryapi.dev/*") ? "pass" : "fail",
+    requirement: "Manifest allows the default Free Dictionary API host without broad required host permissions.",
+    evidence: ["apps/extension/src/manifest.json"],
+    hint: "Add the specific dictionary host to host_permissions and keep broad http/https hosts optional."
+  });
+
+  for (const messageType of [
+    "OWH_IMPORT_WORDLIST",
+    "OWH_ADD_UNKNOWN_WORD",
+    "OWH_GET_WORDLIST_STATUS",
+    "OWH_EXPORT_UNKNOWN_WORDS",
+    "OWH_CLEAR_LOOKUP_CACHE"
+  ]) {
+    add({
+      id: `offline:message:${messageType}`,
+      status: serviceWorkerText.includes(messageType) ? "pass" : "fail",
+      requirement: `Service worker implements offline wordbook message \`${messageType}\`.`,
+      evidence: ["apps/extension/src/service-worker.js"],
+      hint: `Wire ${messageType} in the service worker runtime message switch.`
+    });
+  }
+
+  add({
+    id: "offline:local-wordbook-priority",
+    status: serviceWorkerText.includes("mergeWordbooks") && serviceWorkerText.includes("getBackendWordbook") ? "pass" : "fail",
+    requirement: "`OWH_GET_WORDBOOK` can serve the merged local imported/unknown wordbook before backend fallback.",
+    evidence: ["apps/extension/src/service-worker.js", "packages/local-wordbook/src/index.ts"]
+  });
+
+  add({
+    id: "offline:options-import-export",
+    status:
+      optionsText.includes("wordListFile") &&
+      optionsText.includes("export-unknown-txt") &&
+      optionsText.includes("export-unknown-json")
+        ? "pass"
+        : "fail",
+    requirement: "Options UI exposes word-list import and unknown-word TXT/JSON export controls.",
+    evidence: ["apps/extension/src/options.html"]
+  });
+
+  add({
+    id: "offline:content-double-click-add",
+    status:
+      contentScriptText.includes("installDoubleClickLookup") &&
+      contentScriptText.includes("OWH_ADD_UNKNOWN_WORD") &&
+      contentScriptText.includes("rescanForCanonical")
+        ? "pass"
+        : "fail",
+    requirement: "Content script supports double-click lookup, add-to-unknown, and immediate re-highlight.",
+    evidence: ["apps/extension/src/content-script.js"]
+  });
+
+  for (const evidenceText of [
+    "imported local word list highlights without requesting backend wordbook",
+    "csv import replaces the existing imported word list",
+    "double-click lookup can add a word to unknown list and highlight it immediately",
+    "unknown words export as txt and json with definitions and metadata"
+  ]) {
+    add({
+      id: `offline:e2e:${slug(evidenceText)}`,
+      status: e2eText.includes(evidenceText) ? "pass" : "fail",
+      requirement: `Playwright E2E covers: ${evidenceText}.`,
+      evidence: ["tests/e2e/highlighter.spec.ts"]
+    });
+  }
+
+  add({
+    id: "offline:e2e:no-mock-backend",
+    status:
+      offlineE2eText.includes("without starting mock backend") &&
+      offlineE2eText.includes("startBenchSite") &&
+      !offlineE2eText.includes("startMockBackend")
+        ? "pass"
+        : "fail",
+    requirement: "Playwright E2E proves imported local word lists highlight a bench page without starting the mock backend.",
+    evidence: ["tests/e2e/offline-wordbook.spec.ts"]
+  });
+
+  for (const caseId of ["offline-import-basic", "offline-import-large-static", "double-click-lookup-add", "unknown-export"]) {
+    add({
+      id: `offline:benchmark-case:${caseId}`,
+      status: benchText.includes(`"${caseId}"`) ? "pass" : "fail",
+      requirement: `Benchmark runner includes offline scenario \`${caseId}\`.`,
+      evidence: ["tools/bench.ts"],
+      hint: `Add ${caseId} to tools/bench.ts allCases and case configuration.`
+    });
+  }
+
+  add({
+    id: "offline:generated-large-static",
+    status:
+      benchServerText.includes("offline-import-large-static.html") &&
+      benchServerText.includes("generateOfflineImportLargeStaticExpected")
+        ? "pass"
+        : "fail",
+    requirement: "Bench site serves the generated offline-import-large-static scenario and expected ground truth.",
+    evidence: ["apps/bench-site/src/server.ts"]
+  });
+
+  add({
+    id: "stress:large-static-1m",
+    status:
+      benchText.includes('"large-static-1m"') &&
+      benchText.includes("stressCases") &&
+      benchServerText.includes("large-static-1m.html") &&
+      benchServerText.includes("generateLargeStatic1mExpected")
+        ? "pass"
+        : "fail",
+    requirement: "Benchmark runner exposes `large-static-1m` as an explicit stress case without adding it to the default release gate.",
+    evidence: ["tools/bench.ts", "apps/bench-site/src/server.ts"],
+    hint: "Keep large-static-1m selectable with `pnpm run bench -- \"--case=large-static-1m\"`."
+  });
+
+  add({
+    id: "privacy:offline-word-lists",
+    status:
+      privacyText.includes("chrome.storage.local") &&
+      privacyText.includes("Free Dictionary API lookup sends only the canonical word") &&
+      privacyText.includes("Unknown-word TXT/JSON exports contain user word-list data")
+        ? "pass"
+        : "fail",
+    requirement: "Privacy notes document local word-list storage, public dictionary lookup scope, and export data.",
+    evidence: ["PRIVACY.md"]
+  });
+}
+
 function addBenchmarkChecks(): void {
   const benchmarkJson = join(reportsDir, "benchmark-current.json");
   const benchmarkTxt = join(reportsDir, "benchmark-current.txt");
@@ -278,7 +436,11 @@ function addBenchmarkChecks(): void {
     "hostile-css",
     "infinite-scroll",
     "long-page-scroll",
-    "youtube-captions"
+    "youtube-captions",
+    "offline-import-basic",
+    "offline-import-large-static",
+    "double-click-lookup-add",
+    "unknown-export"
   ];
   const reportCases = new Map(benchmarkReport.cases.map((testCase) => [testCase.caseId, testCase]));
   for (const caseId of benchmarkCases) {
@@ -433,11 +595,6 @@ function addDeferredRoadmapChecks(): void {
       evidence: ["browser_word_highlighter_agent_validation_plan_v0_1_updated.md section 11", "apps/bench-site/cases/youtube-captions.html"]
     },
     {
-      id: "deferred:large-static-1m",
-      requirement: "large-static-1m remains a future pressure test; V0.1 benchmark includes generated large-static-100k.",
-      evidence: ["browser_word_highlighter_agent_validation_plan_v0_1_updated.md section 8.2", "tools/bench.ts case large-static-100k"]
-    },
-    {
       id: "deferred:ci-dashboard",
       requirement: "CI benchmark dashboard is future productization; V0.1 writes reports/history locally and in CI artifacts.",
       evidence: ["browser_word_highlighter_agent_validation_plan_v0_1_updated.md section 12.3", ".github/workflows/ci.yml"]
@@ -528,6 +685,10 @@ async function listFiles(root: string): Promise<string[]> {
 function relativePath(path: string): string {
   const relativeFilePath = relative(workspaceRoot, path).replaceAll("\\", "/");
   return relativeFilePath || basename(path);
+}
+
+function slug(value: string): string {
+  return value.toLocaleLowerCase("en-US").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 function hasBooleanConfig(text: string, key: string, expected: boolean): boolean {

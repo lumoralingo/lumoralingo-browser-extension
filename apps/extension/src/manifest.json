@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Highlights learning words on local benchmark pages and exposes test diagnostics.",
   "permissions": ["storage", "activeTab"],
-  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*", "https://api.dictionaryapi.dev/*"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": {
     "service_worker": "service-worker.js",

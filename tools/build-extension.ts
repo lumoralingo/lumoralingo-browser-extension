@@ -1,6 +1,7 @@
-import { cp, mkdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { extensionDistDir, extensionSourceDir } from "../packages/test-harness/src/paths.js";
 
 export type ExtensionBuildMode = "test" | "dev" | "prod";
@@ -17,6 +18,8 @@ export async function buildExtension(mode = readBuildMode()): Promise<void> {
   await rm(extensionDistDir, { recursive: true, force: true });
   await mkdir(extensionDistDir, { recursive: true });
   await cp(extensionSourceDir, extensionDistDir, { recursive: true });
+  await writeRuntimeModule("packages/local-wordbook/src/index.ts", "local-wordbook.js");
+  await writeRuntimeModule("packages/provider-sdk/src/index.ts", "provider-sdk.js");
   await writeBuildConfig(mode);
 }
 
@@ -47,6 +50,17 @@ async function writeBuildConfig(mode: ExtensionBuildMode): Promise<void> {
     `globalThis.__OWH_BUILD_CONFIG__ = ${JSON.stringify(buildConfigForMode(mode), null, 2)};\n`,
     "utf8"
   );
+}
+
+async function writeRuntimeModule(sourcePath: string, outputFileName: string): Promise<void> {
+  const source = await readFile(sourcePath, "utf8");
+  const transpiled = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.ES2022,
+      target: ts.ScriptTarget.ES2022
+    }
+  });
+  await writeFile(`${extensionDistDir}/${outputFileName}`, transpiled.outputText, "utf8");
 }
 
 function isMainModule(): boolean {

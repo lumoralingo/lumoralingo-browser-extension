@@ -1,0 +1,8 @@
+{
+  "caseId": "double-click-lookup-add",
+  "expectedHighlights": [
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "lookup-add" },
+    { "canonical": "before", "text": "before", "containerTestId": "lookup-add" }
+  ],
+  "mustNotHighlight": []
+}

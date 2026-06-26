@@ -1,4 +1,5 @@
-import { expect, test, type BrowserContext } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { startBenchSite, type StartedBenchSite } from "../../apps/bench-site/src/server.js";
 import { startMockBackend, type StartedMockBackend } from "../../apps/mock-backend/src/server.js";
 import {
@@ -373,6 +374,168 @@ test("lookup request respects provider and context options", async () => {
   }
 });
 
+test("imported local word list highlights without requesting backend wordbook", async () => {
+  await resetLocalWordbook();
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  try {
+    const extensionId = await getExtensionId(context);
+    const optionsPage = await context.newPage();
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await optionsPage.locator("#wordListFile").setInputFiles({
+      name: "offline-words.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("context\nart\n")
+    });
+    await optionsPage.locator("#import-wordlist").click();
+    await expect(optionsPage.locator("#status")).toHaveText("Imported 2 words. Ignored 0; duplicates 0.");
+    await expect(optionsPage.locator("#imported-status")).toContainText("offline-words.txt (2 words");
+    await optionsPage.close();
+
+    const page = await context.newPage();
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await expect(page.locator("[data-owh-canonical='context']")).toHaveText("context");
+    await expect(page.locator("[data-owh-canonical='art']")).toHaveText("art");
+    await expect(page.locator("[data-owh-canonical='resilient']")).toHaveCount(0);
+
+    const diagnostics = await readDiagnostics(page);
+    expect(diagnostics.revision).toContain("imported-");
+    expect(diagnostics.correctness.actual).toBe(2);
+
+    await expectNoBackendRequests("/v1/wordbook");
+    await page.close();
+  } finally {
+    await resetLocalWordbook();
+  }
+});
+
+test("csv import replaces the existing imported word list", async () => {
+  await resetLocalWordbook();
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  try {
+    const extensionId = await getExtensionId(context);
+    const optionsPage = await context.newPage();
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+
+    await importWordListFile(optionsPage, "first-words.txt", "text/plain", "art\n");
+    await expect(optionsPage.locator("#imported-status")).toContainText("first-words.txt (1 words");
+
+    await importWordListFile(
+      optionsPage,
+      "replacement-words.csv",
+      "text/csv",
+      "word,notes\ncontext,keep first column\nresilient\nbefore\nbad-token!\ncontext,duplicate\n"
+    );
+    await expect(optionsPage.locator("#status")).toHaveText("Imported 3 words. Ignored 1; duplicates 1.");
+    await expect(optionsPage.locator("#imported-status")).toContainText("replacement-words.csv (3 words");
+    await optionsPage.close();
+
+    const page = await context.newPage();
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await expect(page.locator("[data-owh-canonical='context']")).toHaveText("context");
+    await expect(page.locator("[data-owh-canonical='resilient']")).toHaveText("resilient");
+    await expect(page.locator("[data-owh-canonical='before']")).toHaveText("before");
+    await expect(page.locator("[data-owh-canonical='art']")).toHaveCount(0);
+
+    const status = await getWordListStatus();
+    expect(status.imported).toMatchObject({
+      name: "replacement-words.csv",
+      wordCount: 3
+    });
+    await expectNoBackendRequests("/v1/wordbook");
+    await page.close();
+  } finally {
+    await resetLocalWordbook();
+  }
+});
+
+test("double-click lookup can add a word to unknown list and highlight it immediately", async () => {
+  await resetLocalWordbook();
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  try {
+    await saveOptions({ providerId: "mock", sendContext: true });
+    const page = await context.newPage();
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+
+    await doubleClickWord(page, "before");
+    const trigger = page.locator("[data-owh-lookup-trigger]");
+    await expect(trigger).toBeVisible();
+    await trigger.click();
+
+    const popup = page.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    await expect(popup).toContainText("mock definition for before");
+    await popup.getByRole("button", { name: "Add to unknown words" }).click();
+    await expect(popup.getByRole("button")).toHaveText("Added");
+    await expect(page.locator("[data-owh-canonical='before']")).toHaveText("before");
+
+    await page.reload();
+    await expect(page.locator("[data-owh-canonical='before']")).toHaveText("before");
+    await page.locator("[data-owh-canonical='before']").hover();
+    await expect(page.locator("[data-owh-popup]")).toContainText("mock definition for before");
+    await page.close();
+  } finally {
+    await resetLocalWordbook();
+  }
+});
+
+test("unknown words export as txt and json with definitions and metadata", async () => {
+  await resetLocalWordbook();
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  try {
+    await saveOptions({ providerId: "mock", sendContext: true });
+    const page = await context.newPage();
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+    await doubleClickWord(page, "before");
+    await page.locator("[data-owh-lookup-trigger]").click();
+    const popup = page.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    await popup.getByRole("button", { name: "Add to unknown words" }).click();
+    await expect(popup.getByRole("button")).toHaveText("Added");
+    await page.close();
+
+    const extensionId = await getExtensionId(context);
+    const optionsPage = await context.newPage();
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+
+    const txtDownloadPromise = optionsPage.waitForEvent("download");
+    await optionsPage.locator("#export-unknown-txt").click();
+    const txtDownload = await txtDownloadPromise;
+    expect(txtDownload.suggestedFilename()).toBe("unknown-words.txt");
+    expect(await readDownloadText(txtDownload)).toBe("before");
+
+    const jsonDownloadPromise = optionsPage.waitForEvent("download");
+    await optionsPage.locator("#export-unknown-json").click();
+    const jsonDownload = await jsonDownloadPromise;
+    expect(jsonDownload.suggestedFilename()).toBe("unknown-words.json");
+    const exported = JSON.parse(await readDownloadText(jsonDownload)) as {
+      revision: string;
+      words: Array<{
+        canonical: string;
+        addedAt: string;
+        source: string;
+        definition?: { source?: string; definitions?: Array<{ meaning: string }> };
+      }>;
+    };
+    expect(exported.revision).toContain("unknown-");
+    expect(exported.words).toEqual([
+      expect.objectContaining({
+        canonical: "before",
+        source: "unknown",
+        addedAt: expect.any(String),
+        definition: expect.objectContaining({
+          source: "mock",
+          definitions: [expect.objectContaining({ meaning: "mock definition for before" })]
+        })
+      })
+    ]);
+    await optionsPage.close();
+  } finally {
+    await resetLocalWordbook();
+  }
+});
+
 async function saveOptions(overrides: {
   authToken?: string;
   authRefreshToken?: string;
@@ -427,6 +590,137 @@ async function clearLookupCache(): Promise<void> {
   });
   expect(response.ok).toBe(true);
   await page.close();
+}
+
+async function resetLocalWordbook(): Promise<void> {
+  const extensionId = await getExtensionId(context);
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/options.html`);
+  await page.evaluate(() => {
+    const extensionChrome = (globalThis as typeof globalThis & {
+      chrome: {
+        storage: {
+          local: {
+            remove: (keys: string[], callback: () => void) => void;
+          };
+        };
+        runtime: {
+          lastError?: { message: string };
+          sendMessage: (message: unknown, callback: (response: { ok: boolean }) => void) => void;
+        };
+      };
+    }).chrome;
+    return new Promise<void>((resolve, reject) => {
+      extensionChrome.storage.local.remove(["importedWordList", "unknownWordList", "lookupCacheByWord", "wordbookRevision"], () => {
+        extensionChrome.runtime.sendMessage({ type: "OWH_CLEAR_LOOKUP_CACHE" }, (response) => {
+          const error = extensionChrome.runtime.lastError;
+          if (error) {
+            reject(new Error(error.message));
+            return;
+          }
+          if (!response.ok) {
+            reject(new Error("Unable to clear lookup cache."));
+            return;
+          }
+          resolve();
+        });
+      });
+    });
+  });
+  await page.close();
+}
+
+async function importWordListFile(page: Page, name: string, mimeType: string, content: string): Promise<void> {
+  await page.locator("#wordListFile").setInputFiles({
+    name,
+    mimeType,
+    buffer: Buffer.from(content)
+  });
+  await page.locator("#import-wordlist").click();
+}
+
+async function getWordListStatus(): Promise<{
+  imported: null | { name: string; wordCount: number };
+  unknown: { wordCount: number };
+}> {
+  const extensionId = await getExtensionId(context);
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/options.html`);
+  const response = await page.evaluate(() => {
+    const extensionChrome = (globalThis as typeof globalThis & {
+      chrome: {
+        runtime: {
+          lastError?: { message: string };
+          sendMessage: (
+            message: unknown,
+            callback: (response: {
+              ok: boolean;
+              imported: null | { name: string; wordCount: number };
+              unknown: { wordCount: number };
+            }) => void
+          ) => void;
+        };
+      };
+    }).chrome;
+    return new Promise<{
+      ok: boolean;
+      imported: null | { name: string; wordCount: number };
+      unknown: { wordCount: number };
+    }>((resolve, reject) => {
+      extensionChrome.runtime.sendMessage({ type: "OWH_GET_WORDLIST_STATUS" }, (messageResponse) => {
+        const error = extensionChrome.runtime.lastError;
+        if (error) {
+          reject(new Error(error.message));
+          return;
+        }
+        resolve(messageResponse);
+      });
+    });
+  });
+  await page.close();
+  expect(response.ok).toBe(true);
+  return {
+    imported: response.imported,
+    unknown: response.unknown
+  };
+}
+
+async function readDownloadText(download: { path: () => Promise<string | null> }): Promise<string> {
+  const path = await download.path();
+  if (!path) {
+    throw new Error("Download path was not available.");
+  }
+  return readFile(path, "utf8");
+}
+
+async function doubleClickWord(page: Page, word: string): Promise<void> {
+  await page.evaluate((targetWord) => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const index = node.nodeValue?.indexOf(targetWord) ?? -1;
+      if (index < 0) {
+        continue;
+      }
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + targetWord.length);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      const rect = range.getBoundingClientRect();
+      const target = document.elementFromPoint(rect.left + 1, rect.top + 1) ?? document.body;
+      target.dispatchEvent(
+        new MouseEvent("dblclick", {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.left + 1,
+          clientY: rect.top + 1
+        })
+      );
+      return;
+    }
+    throw new Error(`Unable to find word: ${targetWord}`);
+  }, word);
 }
 
 async function expectNoBackendRequests(path: string): Promise<void> {

@@ -12,6 +12,8 @@
     "test:e2e": "pnpm run build:extension && playwright test",
     "env:check": "pnpm run typecheck && pnpm run test:unit && playwright --version",
     "bench": "pnpm run build:extension && tsx tools/bench.ts",
+    "dev:mock-backend": "tsx tools/serve-mock-backend.ts",
+    "dev:bench-site": "tsx tools/serve-bench-site.ts",
     "bench:compare": "tsx tools/bench-compare.ts",
     "bench:history": "tsx tools/benchmark-history.ts",
     "security:audit": "tsx tools/security-audit.ts",

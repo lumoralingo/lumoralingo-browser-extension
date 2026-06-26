@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Double Click Lookup Add Case</title>
+  </head>
+  <body data-owh-case-id="double-click-lookup-add">
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "double-click-lookup-add",
+        "expectedHighlights": [
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "lookup-add" },
+          { "canonical": "before", "text": "before", "containerTestId": "lookup-add" }
+        ],
+        "mustNotHighlight": []
+      }
+    </script>
+    <main>
+      <article>
+        <p data-owh-container-id="lookup-add">A resilient release pauses before launch.</p>
+      </article>
+    </main>
+  </body>
+</html>
