@@ -1,0 +1,14 @@
+{
+  "caseId": "infinite-scroll",
+  "expectedHighlights": [
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "feed" },
+    { "canonical": "context", "text": "context", "containerTestId": "feed" },
+    { "canonical": "study", "text": "studies", "containerTestId": "feed" },
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "feed" },
+    { "canonical": "context", "text": "context", "containerTestId": "feed" },
+    { "canonical": "art", "text": "art", "containerTestId": "feed" },
+    { "canonical": "run", "text": "ran", "containerTestId": "feed" },
+    { "canonical": "context", "text": "context", "containerTestId": "feed" }
+  ],
+  "mustNotHighlight": []
+}

@@ -35,3 +35,28 @@ export async function getExtensionId(context: BrowserContext): Promise<string> {
     context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker", { timeout: 5000 }));
   return new URL(serviceWorker.url()).host;
 }
+
+export async function setExtensionStorage(context: BrowserContext, values: Record<string, unknown>): Promise<void> {
+  const extensionId = await getExtensionId(context);
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/options.html`);
+  await page.evaluate((storageValues) => {
+    return new Promise<void>((resolve, reject) => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: {
+          runtime: { lastError?: { message: string } };
+          storage: { local: { set: (values: unknown, callback: () => void) => void } };
+        };
+      }).chrome;
+      extensionChrome.storage.local.set(storageValues, () => {
+        const error = extensionChrome.runtime.lastError;
+        if (error) {
+          reject(new Error(error.message));
+          return;
+        }
+        resolve();
+      });
+    });
+  }, values);
+  await page.close();
+}

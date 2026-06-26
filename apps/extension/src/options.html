@@ -19,12 +19,17 @@
       }
 
       input[type="text"],
-      input[type="password"] {
+      input[type="password"],
+      textarea {
         min-height: 34px;
         border: 1px solid #94a3b8;
         border-radius: 4px;
         padding: 4px 8px;
         font: inherit;
+      }
+
+      textarea {
+        resize: vertical;
       }
 
       .row {
@@ -61,6 +66,22 @@
         <input id="authToken" name="authToken" type="password" autocomplete="off">
       </label>
       <label>
+        Refresh token
+        <input id="authRefreshToken" name="authRefreshToken" type="password" autocomplete="off">
+      </label>
+      <label>
+        Provider ID
+        <input id="providerId" name="providerId" type="text" autocomplete="off">
+      </label>
+      <label>
+        Custom HTTP provider JSON
+        <textarea id="customHttpProviderConfig" name="customHttpProviderConfig" rows="9" spellcheck="false"></textarea>
+      </label>
+      <label>
+        Allowed hosts
+        <textarea id="siteAllowlist" name="siteAllowlist" rows="4" spellcheck="false"></textarea>
+      </label>
+      <label>
         <span>
           <input id="diagnosticsEnabled" name="diagnosticsEnabled" type="checkbox">
           Enable diagnostics in dev/test builds
@@ -72,6 +93,18 @@
           Enable all sites
         </span>
       </label>
+      <label>
+        <span>
+          <input id="enableLocalhostByDefault" name="enableLocalhostByDefault" type="checkbox">
+          Enable localhost automatically
+        </span>
+      </label>
+      <label>
+        <span>
+          <input id="sendContext" name="sendContext" type="checkbox">
+          Send sentence context on lookup
+        </span>
+      </label>
       <div class="row">
         <button type="submit">Save</button>
         <button id="test-connection" type="button">Test connection</button>
@@ -79,6 +112,7 @@
       </div>
       <p id="status" role="status"></p>
     </form>
+    <script src="build-config.js"></script>
     <script src="options.js"></script>
   </body>
 </html>

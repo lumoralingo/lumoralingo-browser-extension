@@ -1,8 +1,60 @@
-import { cp, mkdir, rm } from "node:fs/promises";
+import { cp, mkdir, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { extensionDistDir, extensionSourceDir } from "../packages/test-harness/src/paths.js";
 
-await rm(extensionDistDir, { recursive: true, force: true });
-await mkdir(extensionDistDir, { recursive: true });
-await cp(extensionSourceDir, extensionDistDir, { recursive: true });
+export type ExtensionBuildMode = "test" | "dev" | "prod";
 
-console.log(`Built extension: ${extensionDistDir}`);
+export interface ExtensionBuildConfig {
+  mode: ExtensionBuildMode;
+  diagnosticsEnabledDefault: boolean;
+  enableLocalhostByDefaultDefault: boolean;
+  authTokenDefault: string;
+  authRefreshTokenDefault: string;
+}
+
+export async function buildExtension(mode = readBuildMode()): Promise<void> {
+  await rm(extensionDistDir, { recursive: true, force: true });
+  await mkdir(extensionDistDir, { recursive: true });
+  await cp(extensionSourceDir, extensionDistDir, { recursive: true });
+  await writeBuildConfig(mode);
+}
+
+export function readBuildMode(
+  argv = process.argv,
+  env: Partial<Pick<NodeJS.ProcessEnv, "OWH_EXTENSION_BUILD_MODE">> = process.env
+): ExtensionBuildMode {
+  const explicitMode = argv.find((arg) => arg.startsWith("--mode="))?.split("=")[1] ?? env.OWH_EXTENSION_BUILD_MODE ?? "test";
+  if (explicitMode === "test" || explicitMode === "dev" || explicitMode === "prod") {
+    return explicitMode;
+  }
+  throw new Error(`Unsupported extension build mode: ${explicitMode}`);
+}
+
+export function buildConfigForMode(mode: ExtensionBuildMode): ExtensionBuildConfig {
+  return {
+    mode,
+    diagnosticsEnabledDefault: mode === "test",
+    enableLocalhostByDefaultDefault: mode === "test" || mode === "dev",
+    authTokenDefault: mode === "prod" ? "" : "test-token",
+    authRefreshTokenDefault: ""
+  };
+}
+
+async function writeBuildConfig(mode: ExtensionBuildMode): Promise<void> {
+  await writeFile(
+    `${extensionDistDir}/build-config.js`,
+    `globalThis.__OWH_BUILD_CONFIG__ = ${JSON.stringify(buildConfigForMode(mode), null, 2)};\n`,
+    "utf8"
+  );
+}
+
+function isMainModule(): boolean {
+  return resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url);
+}
+
+if (isMainModule()) {
+  const mode = readBuildMode();
+  await buildExtension(mode);
+  console.log(`Built extension: ${extensionDistDir} (${mode})`);
+}

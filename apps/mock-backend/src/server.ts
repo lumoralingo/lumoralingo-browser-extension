@@ -122,6 +122,52 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       return;
     }
 
+    if (requestUrl.pathname === "/v1/auth/refresh" && request.method === "POST") {
+      const refreshBody = body as { refreshToken?: string };
+      if (refreshBody.refreshToken !== "refresh-token") {
+        writeJson(response, 401, {
+          error: "invalid_refresh_token",
+          message: "Refresh token is invalid."
+        });
+        return;
+      }
+      writeJson(response, 200, {
+        accessToken: token,
+        expiresIn: 3600
+      });
+      return;
+    }
+
+    if (requestUrl.pathname === "/v1/custom-provider/lookup" && request.method === "POST") {
+      if (request.headers.authorization !== "Bearer custom-provider-token") {
+        writeJson(response, 401, {
+          error: "custom_provider_unauthorized",
+          message: "Custom provider token is invalid."
+        });
+        return;
+      }
+      const lookupBody = body as { query?: string; language?: string; sentence?: string };
+      const lookupWord = lookupBody.query ?? "";
+      writeJson(response, 200, {
+        payload: {
+          word: lookupWord,
+          phonetic: "/custom/",
+          definitions: [
+            {
+              pos: "adjective",
+              meaning: `custom provider definition for ${lookupWord}`,
+              translation: `${lookupWord} 的自定义释义`
+            }
+          ],
+          examples: [lookupBody.sentence ?? ""]
+        },
+        meta: {
+          source: "custom-http"
+        }
+      });
+      return;
+    }
+
     if (!isAuthorized(request, token)) {
       writeJson(response, 401, {
         error: "unauthorized",

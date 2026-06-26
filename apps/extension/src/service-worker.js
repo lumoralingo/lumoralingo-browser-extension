@@ -1,9 +1,18 @@
+import "./build-config.js";
+
+const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
+
 const DEFAULT_CONFIG = {
   backendBaseUrl: "http://127.0.0.1:5123/v1",
-  authToken: "test-token",
-  diagnosticsEnabled: true,
-  enableLocalhostByDefault: true,
+  authToken: BUILD_CONFIG.authTokenDefault ?? "",
+  authRefreshToken: BUILD_CONFIG.authRefreshTokenDefault ?? "",
+  providerId: "mock",
+  customHttpProviderConfig: "",
+  sendContext: true,
+  diagnosticsEnabled: Boolean(BUILD_CONFIG.diagnosticsEnabledDefault),
+  enableLocalhostByDefault: Boolean(BUILD_CONFIG.enableLocalhostByDefaultDefault),
   enableAllSites: false,
+  siteAllowlist: [],
   lookupTimeoutMs: 900
 };
 
@@ -60,9 +69,12 @@ async function getConfig() {
 function publicConfig(config) {
   return {
     backendBaseUrl: config.backendBaseUrl,
+    providerId: config.providerId,
+    sendContext: Boolean(config.sendContext),
     diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
     enableLocalhostByDefault: Boolean(config.enableLocalhostByDefault),
-    enableAllSites: Boolean(config.enableAllSites)
+    enableAllSites: Boolean(config.enableAllSites),
+    siteAllowlist: Array.isArray(config.siteAllowlist) ? config.siteAllowlist : []
   };
 }
 
@@ -82,7 +94,7 @@ async function getWordbook(site) {
   url.searchParams.set("lang", "en");
   url.searchParams.set("site", site);
 
-  const response = await fetch(url, {
+  const response = await fetchWithAuthRetry(config, url, {
     method: "GET",
     headers: authHeaders(config)
   });
@@ -110,7 +122,8 @@ async function getWordbook(site) {
 async function lookupWord(message) {
   const config = await getConfig();
   const canonical = String(message.canonical ?? message.word ?? "").toLocaleLowerCase("en-US");
-  const cacheKey = `${canonical}|${message.provider ?? "mock"}`;
+  const provider = String(message.provider ?? config.providerId ?? "mock");
+  const cacheKey = `${canonical}|${provider}|${hashString(config.customHttpProviderConfig ?? "")}`;
 
   if (lookupCache.has(cacheKey)) {
     return {
@@ -125,39 +138,34 @@ async function lookupWord(message) {
   const startedAt = performance.now();
 
   try {
-    const response = await fetch(`${trimTrailingSlash(config.backendBaseUrl)}/lookup`, {
-      method: "POST",
-      headers: {
-        ...authHeaders(config),
-        "content-type": "application/json"
-      },
-      body: JSON.stringify({
-        word: canonical,
-        lang: "en",
-        sentence: message.context ?? "",
-        provider: message.provider ?? "mock"
-      }),
-      signal: controller.signal
-    });
+    const input = {
+      word: canonical,
+      lang: "en",
+      context: config.sendContext === false ? "" : message.context ?? "",
+      provider
+    };
+    const lookupResponse =
+      provider === "custom-http" && config.customHttpProviderConfig
+        ? await lookupCustomHttpProvider(config, input, controller.signal)
+        : await lookupBackendProvider(config, input, controller.signal);
     const elapsedMs = performance.now() - startedAt;
-    const body = await safeJson(response);
 
-    if (!response.ok) {
+    if (!lookupResponse.ok) {
       return {
         ok: false,
         cacheHit: false,
-        status: response.status,
+        status: lookupResponse.status,
         elapsedMs,
-        error: body?.message ?? body?.error ?? response.statusText
+        error: lookupResponse.error
       };
     }
 
-    lookupCache.set(cacheKey, body);
+    lookupCache.set(cacheKey, lookupResponse.result);
     return {
       ok: true,
       cacheHit: false,
       elapsedMs,
-      result: body
+      result: lookupResponse.result
     };
   } catch (error) {
     return {
@@ -170,6 +178,197 @@ async function lookupWord(message) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function lookupBackendProvider(config, input, signal) {
+  const response = await fetchWithAuthRetry(config, `${trimTrailingSlash(config.backendBaseUrl)}/lookup`, {
+    method: "POST",
+    headers: {
+      ...authHeaders(config),
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({
+      word: input.word,
+      lang: input.lang,
+      sentence: input.context,
+      provider: input.provider
+    }),
+    signal
+  });
+  const body = await safeJson(response);
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      error: body?.message ?? body?.error ?? response.statusText
+    };
+  }
+
+  return {
+    ok: true,
+    result: body
+  };
+}
+
+async function lookupCustomHttpProvider(config, input, signal) {
+  const providerConfig = parseCustomHttpProviderConfig(config.customHttpProviderConfig);
+  const lookupConfig = providerConfig.lookup ?? {};
+  const method = String(lookupConfig.method ?? "POST").toUpperCase();
+  const url = new URL(lookupConfig.path ?? "/lookup", ensureTrailingSlash(providerConfig.baseUrl));
+  const headers = {};
+
+  if (providerConfig.auth?.type === "bearer" && providerConfig.auth.token) {
+    headers.authorization = `Bearer ${providerConfig.auth.token}`;
+  }
+
+  let body;
+  if (method === "GET") {
+    url.searchParams.set("word", input.word);
+    url.searchParams.set("lang", input.lang);
+    if (input.context) {
+      url.searchParams.set("context", input.context);
+    }
+  } else {
+    headers["content-type"] = "application/json";
+    body = JSON.stringify(renderTemplate(lookupConfig.body ?? defaultLookupTemplate(), input));
+  }
+
+  const response = await fetch(url, {
+    method,
+    headers,
+    body,
+    signal
+  });
+  const responseBody = await safeJson(response);
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      error: responseBody?.message ?? responseBody?.error ?? response.statusText
+    };
+  }
+
+  return {
+    ok: true,
+    result: normalizeCustomLookupResult(responseBody, providerConfig, input.word)
+  };
+}
+
+function parseCustomHttpProviderConfig(value) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(value));
+  } catch {
+    throw new Error("Custom HTTP provider config must be valid JSON.");
+  }
+
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error("Custom HTTP provider config must be an object.");
+  }
+  if (typeof parsed.baseUrl !== "string" || !parsed.baseUrl) {
+    throw new Error("Custom HTTP provider config requires baseUrl.");
+  }
+  if (!parsed.lookup || typeof parsed.lookup !== "object" || typeof parsed.lookup.path !== "string") {
+    throw new Error("Custom HTTP provider config requires lookup.path.");
+  }
+  return parsed;
+}
+
+function normalizeCustomLookupResult(body, providerConfig, fallbackWord) {
+  const mapping = providerConfig.lookup?.responseMapping ?? {};
+  const definitions = readMappedValue(body, mapping.definitions, "definitions");
+  return {
+    word: String(readMappedValue(body, mapping.word, "word") ?? fallbackWord),
+    phonetic: optionalString(readMappedValue(body, mapping.phonetic, "phonetic")),
+    definitions: Array.isArray(definitions) ? definitions.map(normalizeDefinition).filter(Boolean) : [],
+    examples: stringArray(readMappedValue(body, mapping.examples, "examples")),
+    source: String(readMappedValue(body, mapping.source, "source") ?? providerConfig.id ?? "custom-http")
+  };
+}
+
+function normalizeDefinition(value) {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const meaning = optionalString(value.meaning);
+  if (!meaning) {
+    return null;
+  }
+  return {
+    pos: optionalString(value.pos),
+    meaning,
+    translation: optionalString(value.translation)
+  };
+}
+
+function renderTemplate(template, input) {
+  if (typeof template === "string") {
+    return template
+      .replaceAll("$word", input.word)
+      .replaceAll("$lang", input.lang)
+      .replaceAll("$context", input.context ?? "");
+  }
+  if (Array.isArray(template)) {
+    return template.map((item) => renderTemplate(item, input));
+  }
+  if (template && typeof template === "object") {
+    return Object.fromEntries(Object.entries(template).map(([key, value]) => [key, renderTemplate(value, input)]));
+  }
+  return template;
+}
+
+function readMappedValue(body, mappingPath, fallbackKey) {
+  if (mappingPath) {
+    return readJsonPath(body, mappingPath);
+  }
+  return body && typeof body === "object" ? body[fallbackKey] : undefined;
+}
+
+function readJsonPath(value, path) {
+  if (!String(path).startsWith("$.")) {
+    throw new Error(`Only simple $.field.path mappings are supported: ${path}`);
+  }
+
+  return String(path)
+    .slice(2)
+    .split(".")
+    .filter(Boolean)
+    .reduce((current, key) => {
+      if (!current || typeof current !== "object") {
+        return undefined;
+      }
+      return current[key];
+    }, value);
+}
+
+function defaultLookupTemplate() {
+  return {
+    word: "$word",
+    lang: "$lang",
+    context: "$context"
+  };
+}
+
+function stringArray(value) {
+  return Array.isArray(value) ? value.map((item) => optionalString(item)).filter(Boolean) : [];
+}
+
+function optionalString(value) {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function ensureTrailingSlash(value) {
+  return String(value).endsWith("/") ? String(value) : `${value}/`;
+}
+
+function hashString(value) {
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
+  }
+  return hash.toString(16);
 }
 
 async function testConnection() {
@@ -188,7 +387,11 @@ function isSiteEnabled(site, config) {
 
   try {
     const url = new URL(site);
-    return Boolean(config.enableLocalhostByDefault && (url.hostname === "127.0.0.1" || url.hostname === "localhost"));
+    if (config.enableLocalhostByDefault && (url.hostname === "127.0.0.1" || url.hostname === "localhost")) {
+      return true;
+    }
+    const allowlist = Array.isArray(config.siteAllowlist) ? config.siteAllowlist : [];
+    return allowlist.includes(url.hostname);
   } catch {
     return false;
   }
@@ -200,6 +403,46 @@ function authHeaders(config) {
         authorization: `Bearer ${config.authToken}`
       }
     : {};
+}
+
+async function fetchWithAuthRetry(config, input, init) {
+  const response = await fetch(input, init);
+  if (response.status !== 401 || !config.authRefreshToken) {
+    return response;
+  }
+
+  const refreshedToken = await refreshAccessToken(config);
+  if (!refreshedToken) {
+    return response;
+  }
+
+  return fetch(input, {
+    ...init,
+    headers: {
+      ...Object.fromEntries(new Headers(init?.headers ?? {}).entries()),
+      authorization: `Bearer ${refreshedToken}`
+    }
+  });
+}
+
+async function refreshAccessToken(config) {
+  const response = await fetch(`${trimTrailingSlash(config.backendBaseUrl)}/auth/refresh`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({
+      refreshToken: config.authRefreshToken
+    })
+  });
+  const body = await safeJson(response);
+  if (!response.ok || !body?.accessToken) {
+    return null;
+  }
+
+  config.authToken = String(body.accessToken);
+  await chrome.storage.local.set({ authToken: config.authToken });
+  return config.authToken;
 }
 
 function trimTrailingSlash(value) {

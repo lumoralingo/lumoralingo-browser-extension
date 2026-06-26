@@ -8,10 +8,17 @@ The implementation plan is tracked in `browser_word_highlighter_agent_validation
 
 - MV3 Chrome/Edge extension skeleton with content script, service worker, options page, span highlighting, hover popup, and diagnostics.
 - Deterministic mock backend with `/v1/wordbook`, `/v1/lookup`, auth handling, request logs, timeout behavior, and cache-friendly responses.
-- Deterministic bench site cases for basic article, punctuation boundaries, skip zones, large static content, and timeout lookup.
+- Deterministic bench site cases for basic article, punctuation boundaries, skip zones, large static content, generated large-static-100k content, dynamic SPA, open shadow DOM, hostile CSS, infinite scroll, long page scroll, same-origin iframe, mock YouTube captions, and timeout lookup.
+- Dynamic DOM coverage through MutationObserver, including appended nodes, edited text, and scroll-triggered feed items.
 - Core highlighter unit tests for English token boundaries, case-insensitive matching, backend variants, and disabled words.
+- Provider SDK contract tests for declarative HTTP providers without remote JavaScript execution.
+- MV3 service worker support for declarative custom HTTP provider lookup, covered by E2E with mock provider requests.
+- Text source adapter contract tests for mock YouTube captions.
+- Access token refresh flow covered by mock backend and E2E.
+- Site activation coverage for disabled, allowlisted, and revoked states.
+- Security audit for remote-code-equivalent APIs, remote scripts, broad required host permissions, and packaged test secrets.
 - Playwright E2E loading the real unpacked MV3 extension in bundled Chromium.
-- Benchmark command writing JSON and text reports under `reports/`.
+- Benchmark command writing JSON, text, screenshot, Playwright trace, per-case diff, stability, backend request, CDP performance, and baseline artifacts under `reports/`.
 
 ## Tooling
 
@@ -28,7 +35,66 @@ pnpm install
 pnpm build:extension
 pnpm run typecheck
 pnpm test:unit
+pnpm test:provider
 pnpm test:e2e
 pnpm bench
+pnpm bench:compare reports/benchmark-current.json reports/benchmark-current.json
+pnpm bench:history reports/benchmark-current.json
+pnpm security:audit
+pnpm package:extension
+pnpm verify
+pnpm release:check
 pnpm env:check
 ```
+
+Run `pnpm test:e2e` and `pnpm bench` sequentially. Both rebuild `apps/extension/dist`.
+
+`pnpm verify` is the release-oriented local gate: typecheck, unit tests, provider/text-source contracts, E2E, then benchmark.
+
+`pnpm release:check` runs `verify`, saves benchmark history, then builds and audits the production extension package.
+
+`pnpm security:audit` builds a production extension and fails on remote-code-equivalent APIs, remote scripts, broad required host permissions, or packaged test secrets.
+
+## Build Modes
+
+```sh
+pnpm build:extension
+pnpm build:extension -- --mode=prod
+```
+
+The default `test` build enables diagnostics and localhost benchmark pages. The `prod` build defaults diagnostics off and does not auto-enable sites.
+
+## Reports
+
+`pnpm bench` writes:
+
+- `reports/benchmark-current.json`
+- `reports/benchmark-current.txt`
+- `reports/<case>/diagnostics.json`
+- `reports/<case>/diff.json`
+- `reports/<case>/stability.json`
+- `reports/<case>/baselines.json`
+- `reports/<case>/backend-requests.json`
+- `reports/<case>/screenshot.png`
+- `reports/<case>/trace.zip`
+
+Backend request artifacts redact authorization and API-key headers.
+
+## Extension Package
+
+`pnpm package:extension` builds a production MV3 package under `artifacts/` and writes `artifacts/extension-package-manifest.json`.
+
+The package check asserts:
+
+- prod build mode is used
+- diagnostics default off
+- localhost auto-enable default off
+- no default access token is packaged
+- broad host permissions remain optional
+- generated reports, test outputs, and dependencies are not included
+
+## Privacy And License
+
+Privacy behavior is documented in `PRIVACY.md`.
+
+No open-source license has been selected yet. The owner still needs to choose one before public release.

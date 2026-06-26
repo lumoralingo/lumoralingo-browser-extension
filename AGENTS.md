@@ -4,13 +4,21 @@ This repository is being prepared for the browser word highlighter validation sy
 
 Current scope: V0.1 verified MVP loop: deterministic mock backend, bench pages, MV3 extension, diagnostics, Playwright E2E, and benchmark reports.
 
+The current local suite also includes dynamic DOM, open shadow DOM, hostile CSS, infinite scroll, long-page scroll, same-origin iframe, mock YouTube captions, site activation/revocation, provider contracts, text-source adapter contracts, token refresh, security audit, and report redaction coverage.
+
 Recommended local checks:
 
 1. Run `pnpm install`.
 2. Run `pnpm build:extension`.
 3. Run `pnpm test:unit`.
-4. Run `pnpm test:e2e`.
-5. Run `pnpm bench`.
+4. Run `pnpm test:provider`.
+5. Run `pnpm test:e2e`.
+6. Run `pnpm bench`.
+7. For benchmark regressions, compare reports with `pnpm bench:compare <baseline.json> <current.json>`.
+8. Before release-oriented changes, run `pnpm verify`.
+9. Before packaging/release handoff, run `pnpm release:check`.
+
+Run `pnpm test:e2e` and `pnpm bench` sequentially because both rebuild `apps/extension/dist`.
 
 Planned workspace layout:
 
@@ -18,9 +26,19 @@ Planned workspace layout:
 - `apps/bench-site`: deterministic local benchmark pages.
 - `apps/mock-backend`: deterministic wordbook and lookup API.
 - `packages/core-highlighter`: tokenizer, matching, and DOM operation planning.
+- `packages/provider-sdk`: provider contracts and declarative HTTP provider helpers.
+- `packages/text-source-adapters`: DOM/caption text source adapter contracts.
 - `packages/test-harness`: Playwright fixtures, diagnostics readers, and benchmark helpers.
 - `packages/benchmark-schema`: report schemas and compare tools.
 - `tests/e2e`: browser extension and page-level E2E tests.
 - `tests/unit`: unit tests for shared packages.
 
 Do not update benchmark budgets unless explicitly requested.
+
+When a benchmark fails, inspect `reports/<case>/diff.json`, `reports/<case>/stability.json`, and `reports/<case>/baselines.json` before changing implementation or budgets.
+
+Benchmark request artifacts must keep authorization and API-key headers redacted.
+
+Production package artifacts are generated under `artifacts/` and must pass `pnpm package:extension` validation before handoff.
+
+Security-sensitive changes must pass `pnpm security:audit`; do not add eval/new Function, remote scripts, or required broad host permissions.

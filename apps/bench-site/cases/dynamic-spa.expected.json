@@ -1,0 +1,15 @@
+{
+  "caseId": "dynamic-spa",
+  "expectedHighlights": [
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "intro" },
+    { "canonical": "context", "text": "context", "containerTestId": "intro" },
+    { "canonical": "study", "text": "studies", "containerTestId": "route-root" },
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "route-root" },
+    { "canonical": "context", "text": "contexts", "containerTestId": "route-root" },
+    { "canonical": "art", "text": "art", "containerTestId": "character-data" },
+    { "canonical": "study", "text": "study", "containerTestId": "character-data" }
+  ],
+  "mustNotHighlight": [
+    { "word": "running", "containerTestId": "route-root" }
+  ]
+}

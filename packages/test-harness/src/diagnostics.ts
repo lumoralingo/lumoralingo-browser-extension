@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Frame, Page } from "@playwright/test";
 
 export interface Diagnostics {
   revision: string | null;
@@ -18,6 +18,9 @@ export interface Diagnostics {
     vocabBuildMs: number;
     initialScanMs: number;
     wrapMs: number;
+    mutationScanP95Ms: number;
+    hoverLookupP95Ms: number;
+    popupRenderP95Ms: number;
     totalMs: number;
   };
   workload: {
@@ -25,11 +28,12 @@ export interface Diagnostics {
     charactersScanned: number;
     matches: number;
     domNodesInserted: number;
+    mutationBatches: number;
   };
   errors: unknown[];
 }
 
-export async function readDiagnostics(page: Page): Promise<Diagnostics> {
+export async function readDiagnostics(page: Page | Frame): Promise<Diagnostics> {
   const locator = page.locator("#__owh_diagnostics__");
   await locator.waitFor({ state: "attached", timeout: 5000 });
   await page.waitForFunction(() => {
@@ -46,6 +50,59 @@ export async function readDiagnostics(page: Page): Promise<Diagnostics> {
     throw new Error("Diagnostics node is empty.");
   }
   return JSON.parse(raw) as Diagnostics;
+}
+
+export async function waitForCleanDiagnostics(page: Page | Frame, timeout = 5000): Promise<Diagnostics> {
+  await page.waitForFunction(
+    () => {
+      const node = document.getElementById("__owh_diagnostics__");
+      if (!node?.textContent) {
+        return false;
+      }
+      const diagnostics = JSON.parse(node.textContent);
+      const correctness = diagnostics.correctness;
+      return Boolean(
+        diagnostics.revision &&
+          diagnostics.errors.length === 0 &&
+          correctness.missing.length === 0 &&
+          correctness.falsePositive.length === 0 &&
+          correctness.wrongContainer.length === 0 &&
+          correctness.duplicateWrap.length === 0 &&
+          correctness.expected === correctness.actual
+      );
+    },
+    undefined,
+    { timeout }
+  );
+
+  return readDiagnostics(page);
+}
+
+export async function waitForCleanDiagnosticsCount(page: Page | Frame, expectedCount: number, timeout = 5000): Promise<Diagnostics> {
+  await page.waitForFunction(
+    (count) => {
+      const node = document.getElementById("__owh_diagnostics__");
+      if (!node?.textContent) {
+        return false;
+      }
+      const diagnostics = JSON.parse(node.textContent);
+      const correctness = diagnostics.correctness;
+      return Boolean(
+        diagnostics.revision &&
+          correctness.expected === count &&
+          correctness.actual === count &&
+          diagnostics.errors.length === 0 &&
+          correctness.missing.length === 0 &&
+          correctness.falsePositive.length === 0 &&
+          correctness.wrongContainer.length === 0 &&
+          correctness.duplicateWrap.length === 0
+      );
+    },
+    expectedCount,
+    { timeout }
+  );
+
+  return readDiagnostics(page);
 }
 
 export function assertCleanDiagnostics(diagnostics: Diagnostics): void {

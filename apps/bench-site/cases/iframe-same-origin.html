@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Same Origin Iframe Case</title>
+  </head>
+  <body data-owh-case-id="iframe-parent">
+    <main>
+      <iframe title="same origin learning frame" src="/cases/iframe-child.html"></iframe>
+    </main>
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "iframe-parent",
+        "expectedHighlights": [],
+        "mustNotHighlight": []
+      }
+    </script>
+  </body>
+</html>

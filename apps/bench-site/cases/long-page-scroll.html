@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Long Page Scroll Case</title>
+    <style>
+      body {
+        margin: 0;
+        font: 16px/1.6 system-ui, sans-serif;
+      }
+
+      section {
+        display: grid;
+        gap: 280px;
+        padding: 24px;
+      }
+    </style>
+  </head>
+  <body data-owh-case-id="long-page-scroll">
+    <section data-owh-container-id="long-scroll">
+      <p>Part one keeps a resilient context for study.</p>
+      <p>Part two keeps a resilient context for study.</p>
+      <p>Part three keeps a resilient context for study.</p>
+      <p>Part four keeps a resilient context for study.</p>
+      <p>Part five keeps a resilient context for study.</p>
+      <p>Part six keeps a resilient context for study.</p>
+    </section>
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "long-page-scroll",
+        "expectedHighlights": [
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "long-scroll" },
+          { "canonical": "context", "text": "context", "containerTestId": "long-scroll" },
+          { "canonical": "study", "text": "study", "containerTestId": "long-scroll" },
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "long-scroll" },
+          { "canonical": "context", "text": "context", "containerTestId": "long-scroll" },
+          { "canonical": "study", "text": "study", "containerTestId": "long-scroll" },
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "long-scroll" },
+          { "canonical": "context", "text": "context", "containerTestId": "long-scroll" },
+          { "canonical": "study", "text": "study", "containerTestId": "long-scroll" },
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "long-scroll" },
+          { "canonical": "context", "text": "context", "containerTestId": "long-scroll" },
+          { "canonical": "study", "text": "study", "containerTestId": "long-scroll" },
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "long-scroll" },
+          { "canonical": "context", "text": "context", "containerTestId": "long-scroll" },
+          { "canonical": "study", "text": "study", "containerTestId": "long-scroll" },
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "long-scroll" },
+          { "canonical": "context", "text": "context", "containerTestId": "long-scroll" },
+          { "canonical": "study", "text": "study", "containerTestId": "long-scroll" }
+        ],
+        "mustNotHighlight": []
+      }
+    </script>
+  </body>
+</html>

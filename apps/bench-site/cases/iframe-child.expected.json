@@ -1,0 +1,10 @@
+{
+  "caseId": "iframe-child",
+  "expectedHighlights": [
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "iframe-article" },
+    { "canonical": "context", "text": "context", "containerTestId": "iframe-article" },
+    { "canonical": "study", "text": "studies", "containerTestId": "iframe-article" },
+    { "canonical": "art", "text": "art", "containerTestId": "iframe-article" }
+  ],
+  "mustNotHighlight": []
+}

@@ -1,0 +1,8 @@
+{
+  "caseId": "hostile-css",
+  "expectedHighlights": [
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "hostile-main" },
+    { "canonical": "context", "text": "context", "containerTestId": "hostile-main" }
+  ],
+  "mustNotHighlight": []
+}

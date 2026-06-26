@@ -1,8 +1,16 @@
+const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
+
 const DEFAULTS = {
   backendBaseUrl: "http://127.0.0.1:5123/v1",
-  authToken: "test-token",
+  authToken: BUILD_CONFIG.authTokenDefault ?? "",
+  authRefreshToken: BUILD_CONFIG.authRefreshTokenDefault ?? "",
+  providerId: "mock",
+  customHttpProviderConfig: "",
+  sendContext: true,
   diagnosticsEnabled: true,
-  enableAllSites: false
+  enableAllSites: false,
+  enableLocalhostByDefault: Boolean(BUILD_CONFIG.enableLocalhostByDefaultDefault),
+  siteAllowlist: []
 };
 
 const form = document.getElementById("options-form");
@@ -36,16 +44,32 @@ async function loadOptions() {
 
   document.getElementById("backendBaseUrl").value = values.backendBaseUrl;
   document.getElementById("authToken").value = values.authToken;
+  document.getElementById("authRefreshToken").value = values.authRefreshToken;
+  document.getElementById("providerId").value = values.providerId;
+  document.getElementById("customHttpProviderConfig").value = values.customHttpProviderConfig;
+  document.getElementById("siteAllowlist").value = Array.isArray(values.siteAllowlist) ? values.siteAllowlist.join("\n") : "";
   document.getElementById("diagnosticsEnabled").checked = Boolean(values.diagnosticsEnabled);
   document.getElementById("enableAllSites").checked = Boolean(values.enableAllSites);
+  document.getElementById("enableLocalhostByDefault").checked = Boolean(values.enableLocalhostByDefault);
+  document.getElementById("sendContext").checked = Boolean(values.sendContext);
 }
 
 function readForm() {
   return {
     backendBaseUrl: document.getElementById("backendBaseUrl").value.trim(),
     authToken: document.getElementById("authToken").value,
+    authRefreshToken: document.getElementById("authRefreshToken").value,
+    providerId: document.getElementById("providerId").value.trim() || "mock",
+    customHttpProviderConfig: document.getElementById("customHttpProviderConfig").value.trim(),
+    siteAllowlist: document
+      .getElementById("siteAllowlist")
+      .value.split(/\r?\n/)
+      .map((item) => item.trim())
+      .filter(Boolean),
     diagnosticsEnabled: document.getElementById("diagnosticsEnabled").checked,
-    enableAllSites: document.getElementById("enableAllSites").checked
+    enableAllSites: document.getElementById("enableAllSites").checked,
+    enableLocalhostByDefault: document.getElementById("enableLocalhostByDefault").checked,
+    sendContext: document.getElementById("sendContext").checked
   };
 }
 

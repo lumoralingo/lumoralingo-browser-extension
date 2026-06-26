@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Dynamic SPA Case</title>
+  </head>
+  <body data-owh-case-id="dynamic-spa">
+    <main>
+      <section data-owh-container-id="intro">
+        <p>The resilient context is present before the route update.</p>
+      </section>
+      <section id="route-root" data-owh-container-id="route-root"></section>
+      <section data-owh-container-id="character-data">
+        <p id="character-data-target">Placeholder route text.</p>
+      </section>
+    </main>
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "dynamic-spa",
+        "expectedHighlights": [
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "intro" },
+          { "canonical": "context", "text": "context", "containerTestId": "intro" },
+          { "canonical": "study", "text": "studies", "containerTestId": "route-root" },
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "route-root" },
+          { "canonical": "context", "text": "contexts", "containerTestId": "route-root" },
+          { "canonical": "art", "text": "art", "containerTestId": "character-data" },
+          { "canonical": "study", "text": "study", "containerTestId": "character-data" }
+        ],
+        "mustNotHighlight": [
+          { "word": "running", "containerTestId": "route-root" }
+        ]
+      }
+    </script>
+    <script>
+      window.setTimeout(() => {
+        const routeRoot = document.getElementById("route-root");
+        const paragraph = document.createElement("p");
+        paragraph.textContent = "Route update studies resilient contexts without highlighting running.";
+        routeRoot.append(paragraph);
+      }, 120);
+
+      window.setTimeout(() => {
+        document.getElementById("character-data-target").firstChild.nodeValue =
+          "The art study appears after character data changes.";
+      }, 180);
+    </script>
+  </body>
+</html>

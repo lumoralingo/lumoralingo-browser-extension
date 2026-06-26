@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Iframe Child Case</title>
+  </head>
+  <body data-owh-case-id="iframe-child">
+    <article data-owh-container-id="iframe-article">
+      <p>The iframe has resilient context and studies art.</p>
+    </article>
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "iframe-child",
+        "expectedHighlights": [
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "iframe-article" },
+          { "canonical": "context", "text": "context", "containerTestId": "iframe-article" },
+          { "canonical": "study", "text": "studies", "containerTestId": "iframe-article" },
+          { "canonical": "art", "text": "art", "containerTestId": "iframe-article" }
+        ],
+        "mustNotHighlight": []
+      }
+    </script>
+  </body>
+</html>

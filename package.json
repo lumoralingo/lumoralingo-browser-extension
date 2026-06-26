@@ -8,9 +8,16 @@
     "build:extension": "tsx tools/build-extension.ts",
     "typecheck": "tsc -p tsconfig.base.json --noEmit",
     "test:unit": "vitest run --passWithNoTests",
+    "test:provider": "vitest run tests/unit/provider-sdk.test.ts tests/unit/text-source-adapters.test.ts",
     "test:e2e": "pnpm run build:extension && playwright test",
     "env:check": "pnpm run typecheck && pnpm run test:unit && playwright --version",
-    "bench": "pnpm run build:extension && tsx tools/bench.ts"
+    "bench": "pnpm run build:extension && tsx tools/bench.ts",
+    "bench:compare": "tsx tools/bench-compare.ts",
+    "bench:history": "tsx tools/benchmark-history.ts",
+    "security:audit": "tsx tools/security-audit.ts",
+    "package:extension": "tsx tools/package-extension.ts",
+    "verify": "pnpm run typecheck && pnpm run test:unit && pnpm run test:provider && pnpm run test:e2e && pnpm run bench",
+    "release:check": "pnpm run verify && pnpm run bench:history && pnpm run security:audit && pnpm run package:extension"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",

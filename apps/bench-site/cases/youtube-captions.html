@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Mock YouTube Captions Case</title>
+    <style>
+      body {
+        margin: 0;
+        background: #111827;
+        color: #f9fafb;
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+
+      main {
+        display: grid;
+        min-height: 100vh;
+        place-items: center;
+      }
+
+      .player {
+        width: min(760px, calc(100vw - 32px));
+        aspect-ratio: 16 / 9;
+        position: relative;
+        background: #020617;
+        border: 1px solid #334155;
+      }
+
+      .captions {
+        position: absolute;
+        right: 24px;
+        bottom: 40px;
+        left: 24px;
+        text-align: center;
+        font-size: 22px;
+      }
+
+      button {
+        position: absolute;
+        right: 16px;
+        top: 16px;
+      }
+    </style>
+  </head>
+  <body data-owh-case-id="youtube-captions">
+    <main>
+      <section class="player" aria-label="mock video player">
+        <button id="next-caption" type="button">Next caption</button>
+        <div id="caption-layer" class="captions" data-owh-youtube-caption-root>
+          <span data-caption-segment-id="seg-1" data-owh-container-id="caption-seg-1">The resilient context starts here.</span>
+        </div>
+      </section>
+    </main>
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "youtube-captions",
+        "expectedHighlights": [
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "caption-seg-1" },
+          { "canonical": "context", "text": "context", "containerTestId": "caption-seg-1" }
+        ],
+        "mustNotHighlight": []
+      }
+    </script>
+    <script>
+      const expectedNode = document.getElementById("owh-expected");
+      const captionLayer = document.getElementById("caption-layer");
+      const nextCaption = document.getElementById("next-caption");
+
+      nextCaption.addEventListener("click", () => {
+        expectedNode.textContent = JSON.stringify({
+          caseId: "youtube-captions",
+          expectedHighlights: [
+            { canonical: "study", text: "studies", containerTestId: "caption-seg-2" },
+            { canonical: "art", text: "art", containerTestId: "caption-seg-2" },
+            { canonical: "run", text: "ran", containerTestId: "caption-seg-2" },
+            { canonical: "context", text: "context", containerTestId: "caption-seg-2" }
+          ],
+          mustNotHighlight: []
+        });
+        captionLayer.replaceChildren();
+        const segment = document.createElement("span");
+        segment.setAttribute("data-caption-segment-id", "seg-2");
+        segment.setAttribute("data-owh-container-id", "caption-seg-2");
+        segment.textContent = "The next caption studies art and ran context.";
+        captionLayer.append(segment);
+      });
+    </script>
+  </body>
+</html>

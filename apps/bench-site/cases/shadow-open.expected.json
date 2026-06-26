@@ -1,0 +1,14 @@
+{
+  "caseId": "shadow-open",
+  "expectedHighlights": [
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "light-dom" },
+    { "canonical": "context", "text": "context", "containerTestId": "light-dom" },
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "shadow-panel" },
+    { "canonical": "context", "text": "context", "containerTestId": "shadow-panel" },
+    { "canonical": "study", "text": "studies", "containerTestId": "shadow-panel" },
+    { "canonical": "art", "text": "art", "containerTestId": "shadow-panel" }
+  ],
+  "mustNotHighlight": [
+    { "word": "context", "containerTestId": "shadow-code" }
+  ]
+}

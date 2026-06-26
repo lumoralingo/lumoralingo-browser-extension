@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Hostile CSS Case</title>
+    <style>
+      .owh-highlight {
+        display: none !important;
+        border: 0 !important;
+        background: transparent !important;
+        color: transparent !important;
+      }
+
+      [data-owh-popup] {
+        display: none !important;
+        position: static !important;
+        width: 0 !important;
+        height: 0 !important;
+        color: transparent !important;
+        background: transparent !important;
+      }
+    </style>
+  </head>
+  <body data-owh-case-id="hostile-css">
+    <main data-owh-container-id="hostile-main">
+      <p>The resilient context should remain visible despite page CSS.</p>
+    </main>
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "hostile-css",
+        "expectedHighlights": [
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "hostile-main" },
+          { "canonical": "context", "text": "context", "containerTestId": "hostile-main" }
+        ],
+        "mustNotHighlight": []
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Infinite Scroll Case</title>
+    <style>
+      body {
+        margin: 0;
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+
+      main {
+        min-height: 1800px;
+        padding: 24px;
+      }
+
+      .spacer {
+        height: 720px;
+      }
+    </style>
+  </head>
+  <body data-owh-case-id="infinite-scroll">
+    <main>
+      <section id="feed" data-owh-container-id="feed">
+        <p>The initial resilient context is ready.</p>
+      </section>
+      <div class="spacer"></div>
+    </main>
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "infinite-scroll",
+        "expectedHighlights": [
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "feed" },
+          { "canonical": "context", "text": "context", "containerTestId": "feed" },
+          { "canonical": "study", "text": "studies", "containerTestId": "feed" },
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "feed" },
+          { "canonical": "context", "text": "context", "containerTestId": "feed" },
+          { "canonical": "art", "text": "art", "containerTestId": "feed" },
+          { "canonical": "run", "text": "ran", "containerTestId": "feed" },
+          { "canonical": "context", "text": "context", "containerTestId": "feed" }
+        ],
+        "mustNotHighlight": []
+      }
+    </script>
+    <script>
+      let appended = 0;
+      const feed = document.getElementById("feed");
+
+      function appendBatch() {
+        if (appended >= 2) {
+          return;
+        }
+        appended += 1;
+        const paragraph = document.createElement("p");
+        paragraph.textContent =
+          appended === 1
+            ? "Scroll batch studies resilient context."
+            : "Second batch adds art and ran context.";
+        feed.append(paragraph);
+      }
+
+      window.addEventListener(
+        "scroll",
+        () => {
+          if (window.scrollY > 100) {
+            appendBatch();
+          }
+          if (window.scrollY > 400) {
+            appendBatch();
+          }
+        },
+        { passive: true }
+      );
+    </script>
+  </body>
+</html>

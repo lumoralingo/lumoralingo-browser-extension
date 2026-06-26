@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Open Shadow DOM Case</title>
+  </head>
+  <body data-owh-case-id="shadow-open">
+    <main data-owh-container-id="light-dom">
+      <p>The light DOM has resilient context.</p>
+      <shadow-learning-card></shadow-learning-card>
+    </main>
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "shadow-open",
+        "expectedHighlights": [
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "light-dom" },
+          { "canonical": "context", "text": "context", "containerTestId": "light-dom" },
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "shadow-panel" },
+          { "canonical": "context", "text": "context", "containerTestId": "shadow-panel" },
+          { "canonical": "study", "text": "studies", "containerTestId": "shadow-panel" },
+          { "canonical": "art", "text": "art", "containerTestId": "shadow-panel" }
+        ],
+        "mustNotHighlight": [
+          { "word": "context", "containerTestId": "shadow-code" }
+        ]
+      }
+    </script>
+    <script>
+      class ShadowLearningCard extends HTMLElement {
+        connectedCallback() {
+          const root = this.attachShadow({ mode: "open" });
+          root.innerHTML = `
+            <article data-owh-container-id="shadow-panel">
+              <p>The shadow tree has resilient context and studies art.</p>
+              <code data-owh-container-id="shadow-code">context must stay plain in code.</code>
+            </article>
+          `;
+        }
+      }
+      customElements.define("shadow-learning-card", ShadowLearningCard);
+    </script>
+  </body>
+</html>

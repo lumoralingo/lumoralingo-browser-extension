@@ -1,0 +1,24 @@
+{
+  "caseId": "long-page-scroll",
+  "expectedHighlights": [
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "long-scroll" },
+    { "canonical": "context", "text": "context", "containerTestId": "long-scroll" },
+    { "canonical": "study", "text": "study", "containerTestId": "long-scroll" },
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "long-scroll" },
+    { "canonical": "context", "text": "context", "containerTestId": "long-scroll" },
+    { "canonical": "study", "text": "study", "containerTestId": "long-scroll" },
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "long-scroll" },
+    { "canonical": "context", "text": "context", "containerTestId": "long-scroll" },
+    { "canonical": "study", "text": "study", "containerTestId": "long-scroll" },
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "long-scroll" },
+    { "canonical": "context", "text": "context", "containerTestId": "long-scroll" },
+    { "canonical": "study", "text": "study", "containerTestId": "long-scroll" },
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "long-scroll" },
+    { "canonical": "context", "text": "context", "containerTestId": "long-scroll" },
+    { "canonical": "study", "text": "study", "containerTestId": "long-scroll" },
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "long-scroll" },
+    { "canonical": "context", "text": "context", "containerTestId": "long-scroll" },
+    { "canonical": "study", "text": "study", "containerTestId": "long-scroll" }
+  ],
+  "mustNotHighlight": []
+}

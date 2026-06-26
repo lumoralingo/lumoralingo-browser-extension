@@ -6,6 +6,7 @@ dist/
 build/
 coverage/
 reports/
+artifacts/
 test-results/
 playwright-report/
 

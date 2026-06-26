@@ -29,9 +29,27 @@ export async function startBenchSite(options: StartBenchSiteOptions = {}): Promi
         return;
       }
 
+      if (requestUrl.pathname === "/favicon.ico") {
+        response.writeHead(204);
+        response.end();
+        return;
+      }
+
       if (!requestUrl.pathname.startsWith("/cases/")) {
         response.writeHead(404);
         response.end("Not found");
+        return;
+      }
+
+      if (requestUrl.pathname === "/cases/large-static-100k.html") {
+        response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        response.end(generateLargeStatic100kHtml());
+        return;
+      }
+
+      if (requestUrl.pathname === "/cases/large-static-100k.expected.json") {
+        response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+        response.end(JSON.stringify(generateLargeStatic100kExpected(), null, 2));
         return;
       }
 
@@ -88,6 +106,52 @@ function listen(server: Server, port: number, host: string): Promise<void> {
       resolve();
     });
   });
+}
+
+function generateLargeStatic100kHtml(): string {
+  const expected = generateLargeStatic100kExpected();
+  const filler =
+    "This deterministic filler sentence avoids vocabulary terms while keeping the paragraph large enough for traversal measurement. ";
+  const paragraphs = Array.from({ length: 120 }, (_, index) => {
+    const repeatedFiller = filler.repeat(8);
+    return `<p>${index + 1}. ${repeatedFiller} Resilient context studies art and ran. ${repeatedFiller}</p>`;
+  }).join("\n");
+
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Large Static 100k Case</title>
+  </head>
+  <body data-owh-case-id="large-static-100k">
+    <main data-owh-container-id="large-static-100k">
+      ${paragraphs}
+    </main>
+    <script id="owh-expected" type="application/json">${JSON.stringify(expected)}</script>
+  </body>
+</html>`;
+}
+
+function generateLargeStatic100kExpected(): {
+  caseId: string;
+  expectedHighlights: Array<{ canonical: string; text: string; containerTestId: string }>;
+  mustNotHighlight: unknown[];
+} {
+  const expectedHighlights = [];
+  for (let index = 0; index < 120; index += 1) {
+    expectedHighlights.push(
+      { canonical: "resilient", text: "Resilient", containerTestId: "large-static-100k" },
+      { canonical: "context", text: "context", containerTestId: "large-static-100k" },
+      { canonical: "study", text: "studies", containerTestId: "large-static-100k" },
+      { canonical: "art", text: "art", containerTestId: "large-static-100k" },
+      { canonical: "run", text: "ran", containerTestId: "large-static-100k" }
+    );
+  }
+  return {
+    caseId: "large-static-100k",
+    expectedHighlights,
+    mustNotHighlight: []
+  };
 }
 
 function close(server: Server): Promise<void> {
