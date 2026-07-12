@@ -2,5 +2,7 @@ packages:
   - "apps/*"
   - "packages/*"
   - "tests/*"
+storeDir: .pnpm-store
+confirmModulesPurge: false
 allowBuilds:
   esbuild: true

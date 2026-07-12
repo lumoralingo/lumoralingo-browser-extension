@@ -20,6 +20,7 @@ export async function buildExtension(mode = readBuildMode()): Promise<void> {
   await cp(extensionSourceDir, extensionDistDir, { recursive: true });
   await writeRuntimeModule("packages/local-wordbook/src/index.ts", "local-wordbook.js");
   await writeRuntimeModule("packages/provider-sdk/src/index.ts", "provider-sdk.js");
+  await writeRuntimeModule("packages/llm-provider-config/src/index.ts", "llm-provider-config.js");
   await writeBuildConfig(mode);
 }
 

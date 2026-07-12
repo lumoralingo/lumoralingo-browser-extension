@@ -9,7 +9,7 @@ The implementation plan is tracked in `browser_word_highlighter_agent_validation
 - MV3 Chrome/Edge extension skeleton with content script, service worker, options page, span highlighting, hover popup, and diagnostics.
 - Local offline wordbook storage in `chrome.storage.local`, with one imported TXT/CSV word list, one global unknown-word list, local lookup cache, TXT/JSON unknown-word export, and local wordbook priority over backend wordbooks.
 - Double-click lookup flow in content pages: token extraction, floating lookup trigger, lookup popup, add-to-unknown action, immediate current-page re-highlight, and cached hover definitions.
-- Built-in provider normalizers for Free Dictionary API, Datamuse, MyMemory, Google Cloud Translation, Microsoft Translator, DeepL, DeepLX, and LLM context explanations via OpenAI-compatible chat completions, Anthropic Messages, and Gemini generateContent request shapes. Provider tests use fake fetch instead of real public APIs.
+- Built-in provider normalizers for Free Dictionary API, Datamuse, MyMemory, Google Cloud Translation, Microsoft Translator, DeepL, DeepLX, and LLM context explanations via OpenAI-compatible chat completions, Anthropic Messages, and Gemini generateContent request shapes. LLM options support independent provider profiles, one-click switching, connection testing, advanced authentication/endpoint/header controls, and presets for official APIs, compatible clouds, and local runtimes. Provider tests use fake fetch instead of real public APIs.
 - Deterministic mock backend with `/v1/wordbook`, `/v1/lookup`, auth handling, request logs, timeout behavior, and cache-friendly responses.
 - Deterministic bench site cases for basic article, punctuation boundaries, skip zones, large static content, generated large-static-100k content, dynamic SPA, open shadow DOM, hostile CSS, infinite scroll, long page scroll, same-origin iframe, mock YouTube captions, and timeout lookup.
 - Offline benchmark scenarios for imported local wordbooks, double-click lookup/add, and unknown-word export.
@@ -96,6 +96,8 @@ pnpm run dev:bench-site
 Then load `apps/extension/dist` from `chrome://extensions` and open `http://127.0.0.1:4173/cases/basic-article.html`.
 
 The normal product path does not require the mock backend. Open the extension options page, import a `.txt` or `.csv` file with one word per line, and enabled sites will highlight from the local imported word list plus the global unknown-word list. The mock backend remains the deterministic fixture for automated tests and provider compatibility checks.
+
+For LLM profile setup, supported presets, custom gateway fields, host permissions, privacy notes, and legacy-setting migration, see [`docs/llm-provider-profiles.md`](docs/llm-provider-profiles.md).
 
 ## Build Modes
 

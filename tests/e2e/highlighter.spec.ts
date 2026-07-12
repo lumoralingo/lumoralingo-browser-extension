@@ -326,6 +326,7 @@ test("options page saves backend configuration", async () => {
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/options.html`);
   await page.locator("#backendBaseUrl").fill("http://127.0.0.1:5123/v1");
+  await page.locator("[data-section-id='providers'] details > summary").click();
   await page.locator("#authToken").fill("test-token");
   await page.locator("#providerId").fill("free-dictionary-api");
   await page.locator("#siteAllowlist").fill("example.com\nlearning.test");
@@ -363,6 +364,158 @@ test("options page saves backend configuration", async () => {
     enableLocalhostByDefault: false
   });
   await page.close();
+});
+
+test("options keeps independent LLM profiles and switches them without overwriting credentials", async () => {
+  await saveOptions({ providerId: "backend" });
+  const extensionId = await getExtensionId(context);
+  const page = await context.newPage();
+  try {
+    await page.setViewportSize({ width: 1120, height: 900 });
+    await page.goto(`chrome-extension://${extensionId}/options.html`);
+    const llmSection = page.locator("[data-section-id='llm']");
+    if ((await llmSection.locator("[data-section-toggle]").getAttribute("aria-expanded")) !== "true") {
+      await llmSection.locator("[data-section-toggle]").click();
+    }
+
+    await expect(page.locator("#llm-new-preset option")).toHaveCount(21);
+    await expect(page.locator("[data-llm-profile-id]")).toHaveCount(1);
+    const desktopSidebar = await page.locator(".profile-sidebar").boundingBox();
+    const desktopEditor = await page.locator("#llm-profile-editor").boundingBox();
+    expect(desktopSidebar).toBeTruthy();
+    expect(desktopEditor).toBeTruthy();
+    expect(desktopEditor!.x).toBeGreaterThan(desktopSidebar!.x + desktopSidebar!.width - 2);
+    await page.locator("#llmApiKey").fill("openai-profile-key");
+    await page.locator("#llmModel").fill("gpt-profile-model");
+
+    await page.locator("#llm-new-preset").selectOption("deepseek");
+    await page.locator("#add-llm-profile").click();
+    await expect(page.locator("[data-llm-profile-id]")).toHaveCount(2);
+    await page.locator("#llmProfileName").fill("Fast DeepSeek");
+    await page.locator("#llmApiKey").fill("deepseek-profile-key");
+    await page.locator("#llmModel").fill("deepseek-test-model");
+    await expect(page.locator("[data-llm-profile-id]").filter({ hasText: "Fast DeepSeek" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    await page.locator("[data-llm-profile-id='llm-openai']").click();
+    await expect(page.locator("[data-llm-profile-id='llm-openai']")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#llmApiKey")).toHaveValue("openai-profile-key");
+    await expect(page.locator("#llmModel")).toHaveValue("gpt-profile-model");
+
+    await page.locator("[data-llm-profile-id]").filter({ hasText: "Fast DeepSeek" }).click();
+    await expect(page.locator("#llmApiKey")).toHaveValue("deepseek-profile-key");
+    await expect(page.locator("#llmModel")).toHaveValue("deepseek-test-model");
+    await expect(page.locator("#llm-profile-validation")).toHaveAttribute("data-state", "ready");
+
+    const saved = await page.evaluate(() => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: {
+          storage: {
+            local: {
+              get: (keys: string[], callback: (values: Record<string, unknown>) => void) => void;
+            };
+          };
+        };
+      }).chrome;
+      return new Promise<Record<string, unknown>>((resolve) => {
+        extensionChrome.storage.local.get(
+          ["llmProfiles", "activeLlmProfileId", "llmProviderType", "llmApiKey", "llmModel"],
+          resolve
+        );
+      });
+    });
+    const profiles = saved.llmProfiles as Array<Record<string, unknown>>;
+    expect(profiles).toHaveLength(2);
+    expect(profiles.map((profile) => profile.apiKey)).toEqual(["openai-profile-key", "deepseek-profile-key"]);
+    expect(saved.activeLlmProfileId).toBe(profiles[1].id);
+    expect(saved.llmProviderType).toBe("openai-compatible");
+    expect(saved.llmApiKey).toBe("deepseek-profile-key");
+    expect(saved.llmModel).toBe("deepseek-test-model");
+
+    await page.setViewportSize({ width: 700, height: 900 });
+    const narrowSidebar = await page.locator(".profile-sidebar").boundingBox();
+    const narrowEditor = await page.locator("#llm-profile-editor").boundingBox();
+    expect(narrowSidebar).toBeTruthy();
+    expect(narrowEditor).toBeTruthy();
+    expect(narrowEditor!.y).toBeGreaterThan(narrowSidebar!.y + narrowSidebar!.height - 2);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
+    ).toBe(true);
+  } finally {
+    await page.close();
+    await saveOptions({ providerId: "backend" });
+  }
+});
+
+test("active LLM profile drives contextual explanations through its custom endpoint", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await clearLookupCache();
+  const profile = {
+    id: "mock-llm-profile",
+    name: "Mock compatible LLM",
+    presetId: "custom-openai",
+    protocol: "openai-compatible",
+    baseUrl: `${mockBackend.baseUrl}/v1`,
+    endpointPath: "llm/chat/completions",
+    apiKey: "llm-profile-key",
+    apiKeyPlacement: "bearer",
+    apiKeyRequired: true,
+    apiKeyHeader: "authorization",
+    apiKeyPrefix: "Bearer ",
+    apiKeyQueryParam: "key",
+    model: "mock-context-model",
+    timeoutMs: 3500,
+    temperature: 0.2,
+    maxTokens: 500,
+    maxTokensField: "max_tokens",
+    anthropicVersion: "2023-06-01",
+    customHeaders: "X-Client: LumoraLingo-E2E",
+    prompt: ""
+  };
+  try {
+    await saveOptions({
+      providerId: "backend",
+      llmEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id
+    });
+    const extensionId = await getExtensionId(context);
+    const optionsPage = await context.newPage();
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    const llmSection = optionsPage.locator("[data-section-id='llm']");
+    if ((await llmSection.locator("[data-section-toggle]").getAttribute("aria-expanded")) !== "true") {
+      await llmSection.locator("[data-section-toggle]").click();
+    }
+    await optionsPage.locator("#test-llm-connection").click();
+    await expect(optionsPage.locator("#llm-connection-result")).toHaveAttribute("data-state", "success");
+    await expect(optionsPage.locator("#llm-connection-result")).toContainText("mock-context-model");
+    await optionsPage.close();
+
+    const page = await context.newPage();
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+    await page.locator("[data-owh-canonical='resilient']").first().hover();
+
+    const popup = page.locator("[data-owh-popup]");
+    await expect(popup).toContainText("Context");
+    await expect(popup).toContainText("able to recover after difficulty");
+    await expect(popup).toContainText("遇到困难后能够恢复");
+    await expect(popup).toContainText("mock-context-model");
+
+    const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
+    const log = (await logResponse.json()) as {
+      requests: Array<{ path: string; headers: Record<string, string | string[] | undefined>; body: Record<string, unknown> }>;
+    };
+    const llmRequest = log.requests.find((request) => request.path === "/v1/llm/chat/completions");
+    expect(llmRequest?.headers.authorization).toBe("Bearer llm-profile-key");
+    expect(llmRequest?.headers["x-client"]).toBe("LumoraLingo-E2E");
+    expect(llmRequest?.body).toMatchObject({ model: "mock-context-model", max_tokens: 500 });
+    await page.close();
+  } finally {
+    await saveOptions({ providerId: "backend" });
+  }
 });
 
 test("site activation supports disabled, allowlisted, and revoked states", async () => {
@@ -545,7 +698,20 @@ test("runtime public config does not expose access or refresh tokens", async () 
             microsoftTranslatorApiKey: "secret-microsoft-key",
             deepLApiKey: "secret-deepl-key",
             deepLXApiKey: "secret-deeplx-key",
-            llmApiKey: "secret-llm-key"
+            llmApiKey: "secret-llm-key",
+            activeLlmProfileId: "secret-profile",
+            llmProfiles: [
+              {
+                id: "secret-profile",
+                name: "Secret profile",
+                presetId: "openai",
+                protocol: "openai-compatible",
+                baseUrl: "https://api.openai.com/v1",
+                endpointPath: "chat/completions",
+                apiKey: "secret-profile-key",
+                model: "secret-model"
+              }
+            ]
           },
           resolve
         );
@@ -581,6 +747,8 @@ test("runtime public config does not expose access or refresh tokens", async () 
     expect(response.config.deepLApiKey).toBeUndefined();
     expect(response.config.deepLXApiKey).toBeUndefined();
     expect(response.config.llmApiKey).toBeUndefined();
+    expect(response.config.llmProfiles).toBeUndefined();
+    expect(JSON.stringify(response.config)).not.toContain("secret-profile-key");
     await page.close();
   } finally {
     const cleanupPage = await context.newPage();
@@ -603,7 +771,9 @@ test("runtime public config does not expose access or refresh tokens", async () 
             microsoftTranslatorApiKey: "",
             deepLApiKey: "",
             deepLXApiKey: "",
-            llmApiKey: ""
+            llmApiKey: "",
+            activeLlmProfileId: "",
+            llmProfiles: []
           },
           resolve
         );
@@ -846,6 +1016,9 @@ async function saveOptions(overrides: {
   enabledDictionaryProviderIds?: string[];
   enabledTranslationProviderIds?: string[];
   deepLXBaseUrl?: string;
+  llmEnabled?: boolean;
+  llmProfiles?: Array<Record<string, unknown>>;
+  activeLlmProfileId?: string;
 }): Promise<void> {
   const providerId = overrides.providerId ?? "backend";
   await setExtensionStorage(context, {
@@ -865,13 +1038,15 @@ async function saveOptions(overrides: {
     deepLApiBaseUrl: "https://api-free.deepl.com/v2/translate",
     deepLXBaseUrl: overrides.deepLXBaseUrl ?? "http://127.0.0.1:1188",
     deepLXApiKey: "",
-    llmEnabled: false,
+    llmEnabled: overrides.llmEnabled ?? false,
     llmProviderType: "openai-compatible",
     llmBaseUrl: "https://api.openai.com/v1",
     llmApiKey: "",
     llmModel: "gpt-4.1-mini",
     llmPrompt: "",
     llmTimeoutMs: 3500,
+    llmProfiles: overrides.llmProfiles ?? [],
+    activeLlmProfileId: overrides.activeLlmProfileId ?? "",
     lookupTimeoutMs: overrides.lookupTimeoutMs ?? 5000,
     siteAllowlist: overrides.siteAllowlist ?? [],
     siteBlocklist: overrides.siteBlocklist ?? [],

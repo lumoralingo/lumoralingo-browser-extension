@@ -34,6 +34,22 @@ Mitigation:
 - Write `chrome.storage.local` through the extension service worker for test setup.
 - Use the Options page only when the test is explicitly validating Options UI behavior.
 
+## Options Profile Switching And Blur Redraws
+
+Provider editors that auto-save on `change` can receive a blur event immediately before a click on a profile switcher. If the blur handler rebuilds the switcher DOM, the pointer can press one button and release after that button has been detached, so no click is delivered.
+
+Symptoms:
+
+- A provider card is visibly clickable but the active profile does not change after editing the last field.
+- The failure is most common when clicking a profile immediately after typing in an input.
+- Playwright reports no click error, but `aria-pressed` remains on the previous card.
+
+Mitigation:
+
+- Persist editor values on blur without rebuilding the profile list.
+- Update cards during input, or patch the existing card in place, so a blur cannot detach the pending click target.
+- Assert both `aria-pressed` and restored field values in the Options E2E profile-switch test.
+
 ## Service Worker Evaluate And tsx
 
 When test code is executed through `tsx`/esbuild, callback functions passed to `worker.evaluate` may be transformed with helper references such as `__name(...)`. Those helpers do not exist inside the extension service worker execution context.

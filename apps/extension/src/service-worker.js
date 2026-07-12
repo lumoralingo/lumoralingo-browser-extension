@@ -21,6 +21,12 @@ import {
   createOpenAICompatibleContextProvider,
   ProviderHttpError
 } from "./provider-sdk.js";
+import {
+  isLlmProfileReady,
+  parseLlmCustomHeaders,
+  resolveActiveLlmProfile,
+  validateLlmProfile
+} from "./llm-provider-config.js";
 
 const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
 
@@ -47,7 +53,9 @@ const DEFAULT_CONFIG = {
   llmApiKey: "",
   llmModel: "gpt-4.1-mini",
   llmPrompt: "",
-  llmTimeoutMs: 3500,
+  llmTimeoutMs: 15_000,
+  llmProfiles: [],
+  activeLlmProfileId: "",
   sendContext: true,
   diagnosticsEnabled: Boolean(BUILD_CONFIG.diagnosticsEnabledDefault),
   enableLocalhostByDefault: Boolean(BUILD_CONFIG.enableLocalhostByDefaultDefault),
@@ -140,6 +148,8 @@ async function handleMessage(message, sender) {
       return clearUnknownWords();
     case "OWH_TEST_CONNECTION":
       return testConnection();
+    case "OWH_TEST_LLM_PROVIDER":
+      return testLlmProvider(message);
     case "OWH_CLEAR_CACHE":
       return clearLookupCache();
     default:
@@ -153,6 +163,7 @@ async function getConfig() {
 }
 
 function publicConfig(config) {
+  const activeLlmProfile = resolveActiveLlmProfile(config);
   return {
     backendBaseUrl: config.backendBaseUrl,
     providerId: config.providerId,
@@ -160,9 +171,11 @@ function publicConfig(config) {
     enabledTranslationProviderIds: arrayOfStrings(config.enabledTranslationProviderIds),
     targetLanguage: config.targetLanguage,
     llmEnabled: Boolean(config.llmEnabled),
-    llmProviderType: config.llmProviderType,
-    llmBaseUrl: config.llmBaseUrl,
-    llmModel: config.llmModel,
+    activeLlmProfileId: activeLlmProfile.id,
+    activeLlmProfileName: activeLlmProfile.name,
+    llmProviderType: activeLlmProfile.protocol,
+    llmBaseUrl: activeLlmProfile.baseUrl,
+    llmModel: activeLlmProfile.model,
     lookupTimeoutMs: Number(config.lookupTimeoutMs),
     sendContext: Boolean(config.sendContext),
     diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
@@ -316,14 +329,15 @@ async function lookupConfiguredProviders(config, input, dictionaryProviderIds, t
   const providerResults = [];
   const errors = [];
   let contextExplanation = null;
+  const activeLlmProfile = resolveActiveLlmProfile(config);
 
   if (shouldIncludeContextExplanation(config, input.context)) {
-    const explanationResponse = await explainContext(config, input);
+    const explanationResponse = await explainContext(config, input, activeLlmProfile);
     if (explanationResponse.ok) {
       contextExplanation = explanationResponse.result;
     } else {
       errors.push({
-        source: `llm:${config.llmProviderType ?? "openai-compatible"}`,
+        source: `llm:${activeLlmProfile.name || activeLlmProfile.protocol}`,
         status: explanationResponse.status,
         message: explanationResponse.error
       });
@@ -375,17 +389,17 @@ async function lookupConfiguredProviders(config, input, dictionaryProviderIds, t
   };
 }
 
-async function explainContext(config, input) {
-  const provider = createContextExplanationProvider(config);
+async function explainContext(config, input, profile = resolveActiveLlmProfile(config)) {
+  const provider = createContextExplanationProvider(config, profile);
   if (!provider) {
     return {
       ok: false,
       status: "unsupported-provider",
-      error: `Unsupported LLM provider: ${config.llmProviderType}`
+      error: `Unsupported LLM provider protocol: ${profile.protocol}`
     };
   }
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Number(config.llmTimeoutMs || 3500));
+  const timeout = setTimeout(() => controller.abort(), Number(profile.timeoutMs || 15_000));
   try {
     return {
       ok: true,
@@ -529,25 +543,62 @@ async function lookupSdkProvider(provider, input, overrides = {}) {
   }
 }
 
-function createContextExplanationProvider(config) {
+function createContextExplanationProvider(config, profile = resolveActiveLlmProfile(config)) {
+  const parsedHeaders = parseLlmCustomHeaders(profile.customHeaders);
+  const authOptions = llmAuthOptions(profile);
   const options = {
-    apiKey: config.llmApiKey,
-    baseUrl: config.llmBaseUrl,
-    model: config.llmModel,
-    prompt: config.llmPrompt,
+    apiKey: profile.apiKey,
+    baseUrl: profile.baseUrl,
+    endpointPath: profile.endpointPath,
+    model: profile.model,
+    prompt: profile.prompt,
     targetLang: config.targetLanguage,
-    timeoutMs: Number(config.llmTimeoutMs || 3500)
+    timeoutMs: Number(profile.timeoutMs || 15_000),
+    temperature: Number(profile.temperature),
+    maxTokens: Number(profile.maxTokens),
+    maxTokensField: profile.maxTokensField,
+    anthropicVersion: profile.anthropicVersion,
+    apiKeyRequired: Boolean(profile.apiKeyRequired),
+    headers: parsedHeaders.headers,
+    ...authOptions
   };
-  if (config.llmProviderType === "anthropic") {
+  if (profile.protocol === "anthropic") {
     return createAnthropicContextProvider(fetch, options);
   }
-  if (config.llmProviderType === "gemini") {
+  if (profile.protocol === "gemini") {
     return createGeminiContextProvider(fetch, options);
   }
-  if (config.llmProviderType === "openai-compatible" || config.llmProviderType === "openai") {
+  if (profile.protocol === "openai-compatible") {
     return createOpenAICompatibleContextProvider(fetch, options);
   }
   return null;
+}
+
+function llmAuthOptions(profile) {
+  if (profile.apiKeyPlacement === "none") {
+    return {
+      apiKey: "",
+      apiKeyHeader: "",
+      apiKeyQueryParam: ""
+    };
+  }
+  if (profile.apiKeyPlacement === "query") {
+    return {
+      apiKeyQueryParam: profile.apiKeyQueryParam || "key"
+    };
+  }
+  if (profile.apiKeyPlacement === "header") {
+    return {
+      apiKeyHeader: profile.apiKeyHeader || "x-api-key",
+      apiKeyPrefix: profile.apiKeyPrefix ?? "",
+      apiKeyQueryParam: undefined
+    };
+  }
+  return {
+    apiKeyHeader: "authorization",
+    apiKeyPrefix: "Bearer ",
+    apiKeyQueryParam: undefined
+  };
 }
 
 function providerErrorResponse(error) {
@@ -969,10 +1020,12 @@ function resolveEnabledTranslationProviderIds(config) {
 }
 
 function shouldIncludeContextExplanation(config, context) {
-  return Boolean(config.llmEnabled && String(config.llmApiKey ?? "").trim() && String(context ?? "").trim());
+  const profile = resolveActiveLlmProfile(config);
+  return Boolean(config.llmEnabled && isLlmProfileReady(profile) && String(context ?? "").trim());
 }
 
 function lookupCacheKey(input) {
+  const activeLlmProfile = resolveActiveLlmProfile(input.config);
   return [
     input.canonical,
     input.dictionaryProviderIds.join(","),
@@ -990,11 +1043,7 @@ function lookupCacheKey(input) {
         deepLXBaseUrl: input.config.deepLXBaseUrl ?? "",
         deepLXApiKey: input.config.deepLXApiKey ?? "",
         llmEnabled: Boolean(input.config.llmEnabled),
-        llmProviderType: input.config.llmProviderType ?? "",
-        llmBaseUrl: input.config.llmBaseUrl ?? "",
-        llmApiKey: input.config.llmApiKey ?? "",
-        llmModel: input.config.llmModel ?? "",
-        llmPrompt: input.config.llmPrompt ?? ""
+        activeLlmProfile
       })
     ),
     shouldIncludeContextExplanation(input.config, input.context) ? hashString(input.context) : ""
@@ -1224,6 +1273,49 @@ async function testConnection() {
   return {
     ok: response.ok,
     status: response.status
+  };
+}
+
+async function testLlmProvider(message) {
+  const config = await getConfig();
+  const profile = resolveActiveLlmProfile(config, message?.profileId);
+  const validation = validateLlmProfile(profile);
+  if (validation.errors.length > 0) {
+    return {
+      ok: false,
+      status: "invalid-config",
+      providerId: profile.id,
+      providerName: profile.name,
+      error: validation.errors.join(" ")
+    };
+  }
+  const startedAt = performance.now();
+  const response = await explainContext(
+    config,
+    {
+      word: "resilient",
+      lang: "en",
+      context: "A resilient learner keeps going after a difficult lesson."
+    },
+    profile
+  );
+  const elapsedMs = Math.round(performance.now() - startedAt);
+  if (!response.ok) {
+    return {
+      ...response,
+      providerId: profile.id,
+      providerName: profile.name,
+      model: profile.model,
+      elapsedMs
+    };
+  }
+  return {
+    ok: true,
+    providerId: profile.id,
+    providerName: profile.name,
+    model: profile.model,
+    elapsedMs,
+    preview: String(response.result?.text ?? "").slice(0, 240)
   };
 }
 

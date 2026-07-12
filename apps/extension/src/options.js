@@ -1,3 +1,14 @@
+import {
+  LLM_PROVIDER_PRESETS,
+  cloneLlmProfile,
+  createLlmProfileFromPreset,
+  getLlmProviderPreset,
+  legacyLlmFieldsForProfile,
+  migrateLlmStorage,
+  normalizeLlmProfiles,
+  validateLlmProfile
+} from "./llm-provider-config.js";
+
 const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
 
 const DEFAULTS = {
@@ -23,7 +34,9 @@ const DEFAULTS = {
   llmApiKey: "",
   llmModel: "gpt-4.1-mini",
   llmPrompt: "",
-  llmTimeoutMs: 3500,
+  llmTimeoutMs: 15_000,
+  llmProfiles: [],
+  activeLlmProfileId: "",
   lookupTimeoutMs: 5000,
   sendContext: true,
   diagnosticsEnabled: true,
@@ -33,92 +46,187 @@ const DEFAULTS = {
   siteBlocklist: []
 };
 
-const form = document.getElementById("options-form");
-const statusNode = document.getElementById("status");
-const wordListFileInput = document.getElementById("wordListFile");
-const providerIdInput = document.getElementById("providerId");
 const SECTION_STATE_KEY = "owh-options-collapsed-sections";
+const LLM_EDITOR_FIELD_IDS = new Set([
+  "llmProfileName",
+  "llmProviderType",
+  "llmBaseUrl",
+  "llmModel",
+  "llmApiKey",
+  "llmEndpointPath",
+  "llmApiKeyPlacement",
+  "llmApiKeyHeader",
+  "llmApiKeyPrefix",
+  "llmApiKeyQueryParam",
+  "llmTimeoutMs",
+  "llmTemperature",
+  "llmMaxTokens",
+  "llmMaxTokensField",
+  "llmAnthropicVersion",
+  "llmApiKeyRequired",
+  "llmCustomHeaders",
+  "llmPrompt"
+]);
 
+const form = byId("options-form");
+const statusNode = byId("status");
+const wordListFileInput = byId("wordListFile");
+const providerIdInput = byId("providerId");
+const llmProfileList = byId("llm-profile-list");
+const llmNewPreset = byId("llm-new-preset");
+const llmConnectionResult = byId("llm-connection-result");
+
+let llmProfiles = [];
+let activeLlmProfileId = "";
+let optionsReady = false;
+let llmApiKeyVisible = false;
+let deleteConfirmationTimer = null;
+
+populateLlmPresetSelect();
 initializeSectionToggles();
-void loadOptions();
+registerEventHandlers();
+void loadOptions().catch((error) => setStatus(`Unable to load settings: ${errorMessage(error)}`));
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  await saveOptions({ requestPermissions: true });
-  await refreshWordListStatus();
-});
+function registerEventHandlers() {
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await saveOptions({ requestPermissions: true });
+    await refreshWordListStatus();
+  });
 
-form.addEventListener("change", async (event) => {
-  if (event.target === wordListFileInput) {
-    return;
-  }
-  await saveOptions({ requestPermissions: shouldRequestPermissionsForChange(event.target) });
-});
-
-providerIdInput.addEventListener("input", () => {
-  syncDictionaryCheckboxesToProviderId(providerIdInput.value.trim());
-});
-
-document.getElementById("test-connection").addEventListener("click", async () => {
-  await chrome.storage.local.set(readForm());
-  const response = await chrome.runtime.sendMessage({ type: "OWH_TEST_CONNECTION" });
-  setStatus(response.ok ? "Connection ok." : `Connection failed (${response.status ?? "unknown"}).`);
-});
-
-document.getElementById("clear-cache").addEventListener("click", async () => {
-  const response = await chrome.runtime.sendMessage({ type: "OWH_CLEAR_LOOKUP_CACHE" });
-  setStatus(response.ok ? "Cache cleared." : "Unable to clear cache.");
-});
-
-wordListFileInput.addEventListener("change", async () => {
-  await importSelectedWordList();
-});
-
-document.getElementById("import-wordlist").addEventListener("click", async () => {
-  await importSelectedWordList();
-});
-
-async function importSelectedWordList() {
-  const file = wordListFileInput.files?.[0];
-  if (!file) {
-    return;
-  }
-
-  wordListFileInput.disabled = true;
-  setStatus("Importing...");
-  try {
-    const response = await chrome.runtime.sendMessage({
-      type: "OWH_IMPORT_WORDLIST",
-      fileName: file.name,
-      text: await file.text()
-    });
-    if (!response.ok) {
-      setStatus(response.error ?? "Import failed.");
+  form.addEventListener("change", async (event) => {
+    if (!optionsReady || event.target === wordListFileInput || event.target?.matches?.("[data-no-autosave]")) {
       return;
     }
-    setStatus(
-      `Imported ${response.importedCount} words. Ignored ${response.ignoredCount}; duplicates ${response.duplicateCount}.`
-    );
+    if (isLlmEditorField(event.target)) {
+      captureActiveLlmProfile();
+      renderLlmProfileValidation();
+      updateLlmConditionalFields();
+    }
+    if (event.target.id === "llmEnabled") {
+      updateLlmEditorHeadings();
+    }
+    await saveOptions({ requestPermissions: shouldRequestPermissionsForChange(event.target) });
+  });
+
+  form.addEventListener("input", (event) => {
+    if (event.target === providerIdInput) {
+      syncDictionaryCheckboxesToProviderId(providerIdInput.value.trim());
+      return;
+    }
+    if (!isLlmEditorField(event.target)) {
+      return;
+    }
+    captureActiveLlmProfile();
+    renderLlmProfileList();
+    renderLlmProfileValidation();
+    updateLlmEditorHeadings();
+    if (event.target.id === "llmProviderType" || event.target.id === "llmApiKeyPlacement") {
+      updateLlmConditionalFields();
+    }
+  });
+
+  llmProfileList.addEventListener("click", async (event) => {
+    const button = event.target.closest?.("[data-llm-profile-id]");
+    if (!button || button.dataset.llmProfileId === activeLlmProfileId) {
+      return;
+    }
+    captureActiveLlmProfile();
+    activeLlmProfileId = button.dataset.llmProfileId;
+    resetDeleteConfirmation();
+    renderLlmWorkspace();
+    await saveOptions({
+      requestPermissions: byId("llmEnabled").checked,
+      statusMessage: `Switched to ${activeLlmProfile()?.name ?? "provider"}.`
+    });
+  });
+
+  byId("add-llm-profile").addEventListener("click", async () => {
+    captureActiveLlmProfile();
+    const presetId = llmNewPreset.value || "openai";
+    const profile = createLlmProfileFromPreset(presetId, { id: createProfileId(presetId) });
+    llmProfiles.push(profile);
+    activeLlmProfileId = profile.id;
+    resetDeleteConfirmation();
+    renderLlmWorkspace();
+    byId("llmProfileName").focus();
+    await saveOptions({ statusMessage: `${profile.name} profile added.` });
+  });
+
+  byId("duplicate-llm-profile").addEventListener("click", async () => {
+    captureActiveLlmProfile();
+    const profile = activeLlmProfile();
+    if (!profile) {
+      return;
+    }
+    const duplicate = cloneLlmProfile(profile, createProfileId(profile.presetId || "copy"));
+    llmProfiles.push(duplicate);
+    activeLlmProfileId = duplicate.id;
+    resetDeleteConfirmation();
+    renderLlmWorkspace();
+    byId("llmProfileName").select();
+    await saveOptions({ statusMessage: `${duplicate.name} created.` });
+  });
+
+  byId("delete-llm-profile").addEventListener("click", async () => {
+    const button = byId("delete-llm-profile");
+    if (button.dataset.confirm !== "true") {
+      button.dataset.confirm = "true";
+      button.textContent = "Confirm delete";
+      setStatus("Click “Confirm delete” to remove this provider profile.");
+      deleteConfirmationTimer = setTimeout(resetDeleteConfirmation, 5000);
+      return;
+    }
+    const index = llmProfiles.findIndex((profile) => profile.id === activeLlmProfileId);
+    if (index < 0) {
+      return;
+    }
+    const [deleted] = llmProfiles.splice(index, 1);
+    activeLlmProfileId = llmProfiles[Math.min(index, llmProfiles.length - 1)]?.id ?? "";
+    if (llmProfiles.length === 0) {
+      byId("llmEnabled").checked = false;
+    }
+    resetDeleteConfirmation();
+    renderLlmWorkspace();
+    await saveOptions({ statusMessage: `${deleted.name} deleted.` });
+  });
+
+  byId("toggle-llm-api-key").addEventListener("click", () => {
+    llmApiKeyVisible = !llmApiKeyVisible;
+    const input = byId("llmApiKey");
+    const button = byId("toggle-llm-api-key");
+    input.type = llmApiKeyVisible ? "text" : "password";
+    button.textContent = llmApiKeyVisible ? "Hide" : "Show";
+    button.setAttribute("aria-pressed", String(llmApiKeyVisible));
+  });
+
+  byId("test-llm-connection").addEventListener("click", testActiveLlmProvider);
+
+  byId("test-connection").addEventListener("click", async () => {
+    try {
+      await saveOptions({ requestPermissions: true, statusMessage: "Testing backend…" });
+      const response = await chrome.runtime.sendMessage({ type: "OWH_TEST_CONNECTION" });
+      setStatus(response.ok ? "Backend connection is healthy." : `Backend connection failed (${response.status ?? "unknown"}).`);
+    } catch (error) {
+      setStatus(`Backend connection failed: ${errorMessage(error)}`);
+    }
+  });
+
+  byId("clear-cache").addEventListener("click", async () => {
+    const response = await chrome.runtime.sendMessage({ type: "OWH_CLEAR_LOOKUP_CACHE" });
+    setStatus(response.ok ? "Lookup cache cleared." : "Unable to clear lookup cache.");
+  });
+
+  wordListFileInput.addEventListener("change", importSelectedWordList);
+  byId("import-wordlist").addEventListener("click", importSelectedWordList);
+  byId("export-unknown-txt").addEventListener("click", () => exportUnknownWords("txt"));
+  byId("export-unknown-json").addEventListener("click", () => exportUnknownWords("json"));
+  byId("clear-unknown").addEventListener("click", async () => {
+    const response = await chrome.runtime.sendMessage({ type: "OWH_CLEAR_UNKNOWN_WORDS" });
+    setStatus(response.ok ? "Collected words cleared." : response.error ?? "Unable to clear collected words.");
     await refreshWordListStatus();
-  } finally {
-    wordListFileInput.disabled = false;
-    wordListFileInput.value = "";
-  }
+  });
 }
-
-document.getElementById("export-unknown-txt").addEventListener("click", async () => {
-  await exportUnknownWords("txt");
-});
-
-document.getElementById("export-unknown-json").addEventListener("click", async () => {
-  await exportUnknownWords("json");
-});
-
-document.getElementById("clear-unknown").addEventListener("click", async () => {
-  const response = await chrome.runtime.sendMessage({ type: "OWH_CLEAR_UNKNOWN_WORDS" });
-  setStatus(response.ok ? "Unknown words cleared." : response.error ?? "Unable to clear unknown words.");
-  await refreshWordListStatus();
-});
 
 async function loadOptions() {
   const values = {
@@ -126,83 +234,97 @@ async function loadOptions() {
     ...(await chrome.storage.local.get(Object.keys(DEFAULTS)))
   };
 
-  document.getElementById("backendBaseUrl").value = values.backendBaseUrl;
-  document.getElementById("authToken").value = values.authToken;
-  document.getElementById("authRefreshToken").value = values.authRefreshToken;
-  document.getElementById("providerId").value = values.providerId;
+  setValue("backendBaseUrl", values.backendBaseUrl);
+  setValue("authToken", values.authToken);
+  setValue("authRefreshToken", values.authRefreshToken);
+  setValue("providerId", values.providerId);
   setCheckedValues("dictionaryProvider", values.enabledDictionaryProviderIds);
   setCheckedValues("translationProvider", values.enabledTranslationProviderIds);
-  document.getElementById("customHttpProviderConfig").value = values.customHttpProviderConfig;
-  document.getElementById("targetLanguage").value = values.targetLanguage;
-  document.getElementById("myMemoryEmail").value = values.myMemoryEmail;
-  document.getElementById("googleTranslateApiKey").value = values.googleTranslateApiKey;
-  document.getElementById("microsoftTranslatorApiKey").value = values.microsoftTranslatorApiKey;
-  document.getElementById("microsoftTranslatorRegion").value = values.microsoftTranslatorRegion;
-  document.getElementById("deepLApiKey").value = values.deepLApiKey;
-  document.getElementById("deepLApiBaseUrl").value = values.deepLApiBaseUrl;
-  document.getElementById("deepLXBaseUrl").value = values.deepLXBaseUrl;
-  document.getElementById("deepLXApiKey").value = values.deepLXApiKey;
-  document.getElementById("llmEnabled").checked = Boolean(values.llmEnabled);
-  document.getElementById("llmProviderType").value = values.llmProviderType;
-  document.getElementById("llmBaseUrl").value = values.llmBaseUrl;
-  document.getElementById("llmApiKey").value = values.llmApiKey;
-  document.getElementById("llmModel").value = values.llmModel;
-  document.getElementById("llmPrompt").value = values.llmPrompt;
-  document.getElementById("llmTimeoutMs").value = String(values.llmTimeoutMs);
-  document.getElementById("lookupTimeoutMs").value = String(values.lookupTimeoutMs);
-  document.getElementById("siteAllowlist").value = Array.isArray(values.siteAllowlist) ? values.siteAllowlist.join("\n") : "";
-  document.getElementById("siteBlocklist").value = Array.isArray(values.siteBlocklist) ? values.siteBlocklist.join("\n") : "";
-  document.getElementById("diagnosticsEnabled").checked = Boolean(values.diagnosticsEnabled);
-  document.getElementById("enableAllSites").checked = Boolean(values.enableAllSites);
-  document.getElementById("enableLocalhostByDefault").checked = Boolean(values.enableLocalhostByDefault);
-  document.getElementById("sendContext").checked = Boolean(values.sendContext);
+  setValue("customHttpProviderConfig", values.customHttpProviderConfig);
+  setValue("targetLanguage", values.targetLanguage);
+  setValue("myMemoryEmail", values.myMemoryEmail);
+  setValue("googleTranslateApiKey", values.googleTranslateApiKey);
+  setValue("microsoftTranslatorApiKey", values.microsoftTranslatorApiKey);
+  setValue("microsoftTranslatorRegion", values.microsoftTranslatorRegion);
+  setValue("deepLApiKey", values.deepLApiKey);
+  setValue("deepLApiBaseUrl", values.deepLApiBaseUrl);
+  setValue("deepLXBaseUrl", values.deepLXBaseUrl);
+  setValue("deepLXApiKey", values.deepLXApiKey);
+  setValue("lookupTimeoutMs", values.lookupTimeoutMs);
+  setValue("siteAllowlist", Array.isArray(values.siteAllowlist) ? values.siteAllowlist.join("\n") : "");
+  setValue("siteBlocklist", Array.isArray(values.siteBlocklist) ? values.siteBlocklist.join("\n") : "");
+  setChecked("diagnosticsEnabled", values.diagnosticsEnabled);
+  setChecked("enableAllSites", values.enableAllSites);
+  setChecked("enableLocalhostByDefault", values.enableLocalhostByDefault);
+  setChecked("sendContext", values.sendContext);
+  setChecked("llmEnabled", values.llmEnabled);
+
+  const migration = migrateLlmStorage(values);
+  llmProfiles = migration.profiles;
+  activeLlmProfileId = migration.activeProfileId;
+  renderLlmWorkspace();
+  optionsReady = true;
+
+  if (migration.migrated) {
+    const activeProfile = activeLlmProfile();
+    await chrome.storage.local.set({
+      llmProfiles,
+      activeLlmProfileId,
+      ...(activeProfile ? legacyLlmFieldsForProfile(activeProfile) : {})
+    });
+  }
   await refreshWordListStatus();
 }
 
 function readForm() {
+  captureActiveLlmProfile();
+  llmProfiles = normalizeLlmProfiles(llmProfiles);
+  if (!llmProfiles.some((profile) => profile.id === activeLlmProfileId)) {
+    activeLlmProfileId = llmProfiles[0]?.id ?? "";
+  }
   const enabledDictionaryProviderIds = checkedValues("dictionaryProvider");
   const enabledTranslationProviderIds = checkedValues("translationProvider");
-  const providerId = document.getElementById("providerId").value.trim() || enabledDictionaryProviderIds[0] || "free-dictionary-api";
+  const providerId = byId("providerId").value.trim() || enabledDictionaryProviderIds[0] || "free-dictionary-api";
+  const activeProfile = activeLlmProfile();
+  const legacyFields = activeProfile
+    ? legacyLlmFieldsForProfile(activeProfile)
+    : {
+        llmProviderType: "openai-compatible",
+        llmBaseUrl: "https://api.openai.com/v1",
+        llmApiKey: "",
+        llmModel: "gpt-4.1-mini",
+        llmPrompt: "",
+        llmTimeoutMs: 15_000
+      };
   return {
-    backendBaseUrl: document.getElementById("backendBaseUrl").value.trim(),
-    authToken: document.getElementById("authToken").value,
-    authRefreshToken: document.getElementById("authRefreshToken").value,
+    backendBaseUrl: byId("backendBaseUrl").value.trim(),
+    authToken: byId("authToken").value,
+    authRefreshToken: byId("authRefreshToken").value,
     providerId,
     enabledDictionaryProviderIds:
       enabledDictionaryProviderIds.length > 0 || enabledTranslationProviderIds.length > 0 ? enabledDictionaryProviderIds : [providerId],
     enabledTranslationProviderIds,
-    customHttpProviderConfig: document.getElementById("customHttpProviderConfig").value.trim(),
-    targetLanguage: document.getElementById("targetLanguage").value.trim() || "zh-Hans",
-    myMemoryEmail: document.getElementById("myMemoryEmail").value.trim(),
-    googleTranslateApiKey: document.getElementById("googleTranslateApiKey").value,
-    microsoftTranslatorApiKey: document.getElementById("microsoftTranslatorApiKey").value,
-    microsoftTranslatorRegion: document.getElementById("microsoftTranslatorRegion").value.trim(),
-    deepLApiKey: document.getElementById("deepLApiKey").value,
-    deepLApiBaseUrl: document.getElementById("deepLApiBaseUrl").value.trim(),
-    deepLXBaseUrl: document.getElementById("deepLXBaseUrl").value.trim(),
-    deepLXApiKey: document.getElementById("deepLXApiKey").value,
-    llmEnabled: document.getElementById("llmEnabled").checked,
-    llmProviderType: document.getElementById("llmProviderType").value,
-    llmBaseUrl: document.getElementById("llmBaseUrl").value.trim(),
-    llmApiKey: document.getElementById("llmApiKey").value,
-    llmModel: document.getElementById("llmModel").value.trim(),
-    llmPrompt: document.getElementById("llmPrompt").value.trim(),
-    llmTimeoutMs: Number(document.getElementById("llmTimeoutMs").value) || 3500,
-    lookupTimeoutMs: Number(document.getElementById("lookupTimeoutMs").value) || 5000,
-    siteAllowlist: document
-      .getElementById("siteAllowlist")
-      .value.split(/\r?\n/)
-      .map((item) => item.trim())
-      .filter(Boolean),
-    siteBlocklist: document
-      .getElementById("siteBlocklist")
-      .value.split(/\r?\n/)
-      .map((item) => item.trim())
-      .filter(Boolean),
-    diagnosticsEnabled: document.getElementById("diagnosticsEnabled").checked,
-    enableAllSites: document.getElementById("enableAllSites").checked,
-    enableLocalhostByDefault: document.getElementById("enableLocalhostByDefault").checked,
-    sendContext: document.getElementById("sendContext").checked
+    customHttpProviderConfig: byId("customHttpProviderConfig").value.trim(),
+    targetLanguage: byId("targetLanguage").value.trim() || "zh-Hans",
+    myMemoryEmail: byId("myMemoryEmail").value.trim(),
+    googleTranslateApiKey: byId("googleTranslateApiKey").value,
+    microsoftTranslatorApiKey: byId("microsoftTranslatorApiKey").value,
+    microsoftTranslatorRegion: byId("microsoftTranslatorRegion").value.trim(),
+    deepLApiKey: byId("deepLApiKey").value,
+    deepLApiBaseUrl: byId("deepLApiBaseUrl").value.trim(),
+    deepLXBaseUrl: byId("deepLXBaseUrl").value.trim(),
+    deepLXApiKey: byId("deepLXApiKey").value,
+    llmEnabled: byId("llmEnabled").checked && llmProfiles.length > 0,
+    llmProfiles,
+    activeLlmProfileId,
+    ...legacyFields,
+    lookupTimeoutMs: Number(byId("lookupTimeoutMs").value) || 5000,
+    siteAllowlist: linesFrom("siteAllowlist"),
+    siteBlocklist: linesFrom("siteBlocklist"),
+    diagnosticsEnabled: byId("diagnosticsEnabled").checked,
+    enableAllSites: byId("enableAllSites").checked,
+    enableLocalhostByDefault: byId("enableLocalhostByDefault").checked,
+    sendContext: byId("sendContext").checked
   };
 }
 
@@ -214,7 +336,265 @@ async function saveOptions(options = {}) {
     permissionWarning = permissionResult.warning;
   }
   await chrome.storage.local.set(values);
-  setStatus(permissionWarning || "Saved.");
+  setStatus(permissionWarning || options.statusMessage || "Saved.");
+  return { values, permissionWarning };
+}
+
+function captureActiveLlmProfile() {
+  const index = llmProfiles.findIndex((profile) => profile.id === activeLlmProfileId);
+  if (index < 0 || !optionsReady && !byId("llmProfileName").value) {
+    return;
+  }
+  llmProfiles[index] = {
+    ...llmProfiles[index],
+    name: byId("llmProfileName").value.trim(),
+    protocol: byId("llmProviderType").value,
+    baseUrl: byId("llmBaseUrl").value.trim(),
+    model: byId("llmModel").value.trim(),
+    apiKey: byId("llmApiKey").value,
+    endpointPath: byId("llmEndpointPath").value.trim(),
+    apiKeyPlacement: byId("llmApiKeyPlacement").value,
+    apiKeyHeader: byId("llmApiKeyHeader").value.trim(),
+    apiKeyPrefix: byId("llmApiKeyPrefix").value,
+    apiKeyQueryParam: byId("llmApiKeyQueryParam").value.trim(),
+    timeoutMs: numericValue("llmTimeoutMs", 15_000),
+    temperature: numericValue("llmTemperature", 0.2),
+    maxTokens: numericValue("llmMaxTokens", 700),
+    maxTokensField: byId("llmMaxTokensField").value,
+    anthropicVersion: byId("llmAnthropicVersion").value.trim(),
+    apiKeyRequired: byId("llmApiKeyRequired").checked,
+    customHeaders: byId("llmCustomHeaders").value.trim(),
+    prompt: byId("llmPrompt").value.trim()
+  };
+}
+
+function renderLlmWorkspace() {
+  renderLlmProfileList();
+  const profile = activeLlmProfile();
+  byId("llm-profile-editor").hidden = !profile;
+  byId("llm-profile-editor-empty").hidden = Boolean(profile);
+  byId("llm-profile-empty").hidden = llmProfiles.length > 0;
+  if (!profile) {
+    return;
+  }
+  setValue("llmProfileName", profile.name);
+  setValue("llmProviderType", profile.protocol);
+  setValue("llmBaseUrl", profile.baseUrl);
+  setValue("llmModel", profile.model);
+  setValue("llmApiKey", profile.apiKey);
+  setValue("llmEndpointPath", profile.endpointPath);
+  setValue("llmApiKeyPlacement", profile.apiKeyPlacement);
+  setValue("llmApiKeyHeader", profile.apiKeyHeader);
+  setValue("llmApiKeyPrefix", profile.apiKeyPrefix);
+  setValue("llmApiKeyQueryParam", profile.apiKeyQueryParam);
+  setValue("llmTimeoutMs", profile.timeoutMs);
+  setValue("llmTemperature", profile.temperature);
+  setValue("llmMaxTokens", profile.maxTokens);
+  setValue("llmMaxTokensField", profile.maxTokensField);
+  setValue("llmAnthropicVersion", profile.anthropicVersion);
+  setChecked("llmApiKeyRequired", profile.apiKeyRequired);
+  setValue("llmCustomHeaders", profile.customHeaders);
+  setValue("llmPrompt", profile.prompt);
+  llmConnectionResult.hidden = true;
+  renderModelSuggestions(profile);
+  updateLlmConditionalFields();
+  updateLlmEditorHeadings();
+  renderLlmProfileValidation();
+}
+
+function renderLlmProfileList() {
+  llmProfileList.replaceChildren();
+  for (const profile of llmProfiles) {
+    const validation = validateLlmProfile(profile);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "profile-card";
+    button.dataset.llmProfileId = profile.id;
+    button.dataset.ready = String(validation.errors.length === 0);
+    button.setAttribute("aria-pressed", String(profile.id === activeLlmProfileId));
+
+    const dot = document.createElement("span");
+    dot.className = "profile-state-dot";
+    dot.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.className = "profile-card-name";
+    name.textContent = profile.name || "Untitled provider";
+    const meta = document.createElement("span");
+    meta.className = "profile-card-meta";
+    meta.textContent = `${protocolLabel(profile.protocol)} · ${profile.model || "No model"}`;
+    button.append(dot, name, meta);
+    llmProfileList.append(button);
+  }
+  byId("llm-profile-empty").hidden = llmProfiles.length > 0;
+}
+
+function renderLlmProfileValidation() {
+  const node = byId("llm-profile-validation");
+  const profile = activeLlmProfile();
+  if (!profile) {
+    node.textContent = "Add a provider profile to continue.";
+    node.dataset.state = "warning";
+    return;
+  }
+  const validation = validateLlmProfile(profile);
+  if (validation.errors.length > 0) {
+    node.textContent = `Needs setup · ${validation.errors.join(" ")}`;
+    node.dataset.state = "error";
+    return;
+  }
+  if (validation.warnings.length > 0) {
+    node.textContent = `Ready with warning · ${validation.warnings.join(" ")}`;
+    node.dataset.state = "warning";
+    return;
+  }
+  node.textContent = "Ready · Endpoint, model, and authentication look complete.";
+  node.dataset.state = "ready";
+}
+
+function updateLlmEditorHeadings() {
+  const profile = activeLlmProfile();
+  if (!profile) {
+    return;
+  }
+  byId("llm-editor-title").textContent = profile.name || "Untitled provider";
+  byId("llm-editor-subtitle").textContent = `${protocolLabel(profile.protocol)} · ${profile.model || "Model not set"}`;
+  byId("llm-api-key-optional").textContent = profile.apiKeyRequired ? "" : "(optional)";
+  const preset = getLlmProviderPreset(profile.presetId);
+  byId("llm-preset-name").textContent = preset?.name ?? "Custom";
+  byId("llm-preset-description").textContent =
+    preset?.description ?? "A custom provider profile using one of the supported request protocols.";
+  const enabledDescription = byId("llm-enabled-description");
+  enabledDescription.textContent = byId("llmEnabled").checked
+    ? `${profile.name || "The active profile"} will explain words when sentence context is available.`
+    : "AI explanations are disabled. Your provider profiles remain saved.";
+}
+
+function updateLlmConditionalFields() {
+  const placement = byId("llmApiKeyPlacement").value;
+  const protocol = byId("llmProviderType").value;
+  byId("llm-api-key-header-row").hidden = placement !== "header";
+  byId("llm-api-key-prefix-row").hidden = placement !== "header";
+  byId("llm-api-key-query-row").hidden = placement !== "query";
+  byId("llm-max-tokens-field-row").hidden = protocol !== "openai-compatible";
+  byId("llm-anthropic-version-row").hidden = protocol !== "anthropic";
+}
+
+function renderModelSuggestions(profile) {
+  const datalist = byId("llm-model-suggestions");
+  datalist.replaceChildren();
+  const preset = getLlmProviderPreset(profile.presetId);
+  for (const model of preset?.modelSuggestions ?? []) {
+    const option = document.createElement("option");
+    option.value = model;
+    datalist.append(option);
+  }
+}
+
+function populateLlmPresetSelect() {
+  const groups = new Map();
+  for (const preset of LLM_PROVIDER_PRESETS) {
+    let group = groups.get(preset.category);
+    if (!group) {
+      group = document.createElement("optgroup");
+      group.label = preset.category;
+      groups.set(preset.category, group);
+      llmNewPreset.append(group);
+    }
+    const option = document.createElement("option");
+    option.value = preset.id;
+    option.textContent = preset.name;
+    group.append(option);
+  }
+}
+
+async function testActiveLlmProvider() {
+  captureActiveLlmProfile();
+  renderLlmProfileList();
+  renderLlmProfileValidation();
+  const profile = activeLlmProfile();
+  if (!profile) {
+    showLlmConnectionResult("error", "Add and select a provider before testing.");
+    return;
+  }
+  const validation = validateLlmProfile(profile);
+  if (validation.errors.length > 0) {
+    showLlmConnectionResult("error", validation.errors.join(" "));
+    return;
+  }
+  const button = byId("test-llm-connection");
+  button.disabled = true;
+  button.textContent = "Testing…";
+  showLlmConnectionResult("pending", `Sending a small request to ${profile.name}…`);
+  try {
+    const { permissionWarning } = await saveOptions({ requestPermissions: true, statusMessage: "Provider configuration saved." });
+    if (permissionWarning) {
+      showLlmConnectionResult("error", permissionWarning);
+      return;
+    }
+    const response = await chrome.runtime.sendMessage({
+      type: "OWH_TEST_LLM_PROVIDER",
+      profileId: profile.id
+    });
+    if (!response.ok) {
+      showLlmConnectionResult(
+        "error",
+        `${response.providerName ?? profile.name} failed (${response.status ?? "provider-error"}) · ${response.error ?? "Unknown error"}`
+      );
+      setStatus("Provider test failed. Review the result above.");
+      return;
+    }
+    const preview = response.preview ? `\n${response.preview}` : "";
+    showLlmConnectionResult(
+      "success",
+      `${response.providerName} · ${response.model} · ${response.elapsedMs} ms${preview}`
+    );
+    setStatus(`${response.providerName} connection succeeded.`);
+  } catch (error) {
+    showLlmConnectionResult("error", `Provider test failed · ${errorMessage(error)}`);
+    setStatus("Provider test failed. Review the result above.");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Test active provider";
+  }
+}
+
+function showLlmConnectionResult(state, message) {
+  llmConnectionResult.hidden = false;
+  llmConnectionResult.dataset.state = state;
+  llmConnectionResult.textContent = message;
+}
+
+function resetDeleteConfirmation() {
+  if (deleteConfirmationTimer) {
+    clearTimeout(deleteConfirmationTimer);
+    deleteConfirmationTimer = null;
+  }
+  const button = byId("delete-llm-profile");
+  button.dataset.confirm = "false";
+  button.textContent = "Delete";
+}
+
+function activeLlmProfile() {
+  return llmProfiles.find((profile) => profile.id === activeLlmProfileId) ?? null;
+}
+
+function createProfileId(presetId) {
+  const suffix = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return `llm-${presetId}-${suffix}`;
+}
+
+function protocolLabel(protocol) {
+  if (protocol === "anthropic") {
+    return "Anthropic";
+  }
+  if (protocol === "gemini") {
+    return "Gemini";
+  }
+  return "OpenAI compatible";
+}
+
+function isLlmEditorField(target) {
+  return target instanceof Element && LLM_EDITOR_FIELD_IDS.has(target.id);
 }
 
 function shouldRequestPermissionsForChange(target) {
@@ -225,86 +605,17 @@ function shouldRequestPermissionsForChange(target) {
     "backendBaseUrl",
     "deepLApiBaseUrl",
     "deepLXBaseUrl",
-    "llmBaseUrl",
     "customHttpProviderConfig"
   ]);
+  const llmPermissionFieldIds = new Set(["llmBaseUrl", "llmEndpointPath", "llmApiKey"]);
+  if (target.id === "llmEnabled") {
+    return target.checked;
+  }
+  if (llmPermissionFieldIds.has(target.id)) {
+    return byId("llmEnabled").checked;
+  }
   const providerNames = new Set(["dictionaryProvider", "translationProvider"]);
   return permissionFieldIds.has(target.id) || providerNames.has(target.getAttribute("name") ?? "");
-}
-
-function setStatus(message) {
-  statusNode.textContent = message;
-}
-
-function initializeSectionToggles() {
-  const collapsedSections = readCollapsedSections();
-  for (const section of document.querySelectorAll("[data-section-id]")) {
-    const sectionId = section.dataset.sectionId;
-    const toggle = section.querySelector("[data-section-toggle]");
-    const body = section.querySelector("[data-section-body]");
-    if (!sectionId || !toggle || !body) {
-      continue;
-    }
-
-    const collapsed = collapsedSections.includes(sectionId);
-    setSectionCollapsed(section, collapsed);
-    toggle.addEventListener("click", () => {
-      const nextCollapsed = toggle.getAttribute("aria-expanded") === "true";
-      setSectionCollapsed(section, nextCollapsed);
-      writeCollapsedSections();
-    });
-  }
-}
-
-function setSectionCollapsed(section, collapsed) {
-  const toggle = section.querySelector("[data-section-toggle]");
-  const body = section.querySelector("[data-section-body]");
-  if (!toggle || !body) {
-    return;
-  }
-  body.hidden = collapsed;
-  toggle.setAttribute("aria-expanded", String(!collapsed));
-  section.dataset.collapsed = String(collapsed);
-}
-
-function readCollapsedSections() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(SECTION_STATE_KEY) ?? "[]");
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeCollapsedSections() {
-  const collapsed = Array.from(document.querySelectorAll("[data-section-id][data-collapsed='true']")).map(
-    (section) => section.dataset.sectionId
-  );
-  localStorage.setItem(SECTION_STATE_KEY, JSON.stringify(collapsed));
-}
-
-function checkedValues(name) {
-  return Array.from(form.querySelectorAll(`input[name="${name}"]:checked`)).map((input) => input.value);
-}
-
-function setCheckedValues(name, values) {
-  const selected = new Set(Array.isArray(values) ? values : []);
-  for (const input of form.querySelectorAll(`input[name="${name}"]`)) {
-    input.checked = selected.has(input.value);
-  }
-}
-
-function syncDictionaryCheckboxesToProviderId(providerId) {
-  if (!providerId) {
-    return;
-  }
-  const checkbox = form.querySelector(`input[name="dictionaryProvider"][value="${cssEscape(providerId)}"]`);
-  if (!checkbox) {
-    return;
-  }
-  for (const input of form.querySelectorAll('input[name="dictionaryProvider"]')) {
-    input.checked = input === checkbox;
-  }
 }
 
 async function requestConfiguredHostPermissions(values) {
@@ -319,12 +630,21 @@ async function requestConfiguredHostPermissions(values) {
 }
 
 function configuredPermissionOrigins(values) {
+  const llmUrls = (Array.isArray(values.llmProfiles) ? values.llmProfiles : []).flatMap((profile) => {
+    if (profile?.id !== values.activeLlmProfileId) {
+      return [];
+    }
+    if (!profile || typeof profile !== "object" || /YOUR-|api\.example\.com/i.test(String(profile.baseUrl ?? ""))) {
+      return [];
+    }
+    return [profile.baseUrl, /^https?:\/\//i.test(String(profile.endpointPath ?? "")) ? profile.endpointPath : ""];
+  });
   const urls = [
     values.backendBaseUrl,
     values.deepLApiBaseUrl,
     values.deepLXBaseUrl,
-    values.llmBaseUrl,
-    customProviderBaseUrl(values.customHttpProviderConfig)
+    customProviderBaseUrl(values.customHttpProviderConfig),
+    ...llmUrls
   ].filter(Boolean);
   return Array.from(new Set(urls.map(originPatternForUrl).filter(Boolean)));
 }
@@ -375,8 +695,75 @@ function isRequiredHost(url) {
   );
 }
 
-function cssEscape(value) {
-  return String(value).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+function initializeSectionToggles() {
+  const collapsedSections = readCollapsedSections();
+  for (const section of document.querySelectorAll("[data-section-id]")) {
+    const sectionId = section.dataset.sectionId;
+    const toggle = section.querySelector("[data-section-toggle]");
+    const body = section.querySelector("[data-section-body]");
+    if (!sectionId || !toggle || !body) {
+      continue;
+    }
+    const collapsed = collapsedSections.includes(sectionId);
+    setSectionCollapsed(section, collapsed);
+    toggle.addEventListener("click", () => {
+      const nextCollapsed = toggle.getAttribute("aria-expanded") === "true";
+      setSectionCollapsed(section, nextCollapsed);
+      writeCollapsedSections();
+    });
+  }
+}
+
+function setSectionCollapsed(section, collapsed) {
+  const toggle = section.querySelector("[data-section-toggle]");
+  const body = section.querySelector("[data-section-body]");
+  if (!toggle || !body) {
+    return;
+  }
+  body.hidden = collapsed;
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+  section.dataset.collapsed = String(collapsed);
+}
+
+function readCollapsedSections() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SECTION_STATE_KEY) ?? "[]");
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCollapsedSections() {
+  const collapsed = Array.from(document.querySelectorAll("[data-section-id][data-collapsed='true']")).map(
+    (section) => section.dataset.sectionId
+  );
+  localStorage.setItem(SECTION_STATE_KEY, JSON.stringify(collapsed));
+}
+
+async function importSelectedWordList() {
+  const file = wordListFileInput.files?.[0];
+  if (!file) {
+    return;
+  }
+  wordListFileInput.disabled = true;
+  setStatus("Importing…");
+  try {
+    const response = await chrome.runtime.sendMessage({
+      type: "OWH_IMPORT_WORDLIST",
+      fileName: file.name,
+      text: await file.text()
+    });
+    if (!response.ok) {
+      setStatus(response.error ?? "Import failed.");
+      return;
+    }
+    setStatus(`Imported ${response.importedCount} words. Ignored ${response.ignoredCount}; duplicates ${response.duplicateCount}.`);
+    await refreshWordListStatus();
+  } finally {
+    wordListFileInput.disabled = false;
+    wordListFileInput.value = "";
+  }
 }
 
 async function refreshWordListStatus() {
@@ -385,31 +772,22 @@ async function refreshWordListStatus() {
     setStatus(response.error ?? "Unable to load word list status.");
     return;
   }
-
-  document.getElementById("imported-status").textContent = response.imported
+  byId("imported-status").textContent = response.imported
     ? `${response.imported.name} (${response.imported.wordCount} words, ${formatDate(response.imported.importedAt)})`
     : "None";
-  document.getElementById("unknown-status").textContent = `${response.unknown.wordCount} words${
+  byId("unknown-status").textContent = `${response.unknown.wordCount} words${
     response.unknown.updatedAt ? `, updated ${formatDate(response.unknown.updatedAt)}` : ""
   }`;
-  document.getElementById("revision-status").textContent = response.wordbookRevision ?? "None";
+  byId("revision-status").textContent = response.wordbookRevision ?? "None";
 }
 
 async function exportUnknownWords(format) {
-  const response = await chrome.runtime.sendMessage({
-    type: "OWH_EXPORT_UNKNOWN_WORDS",
-    format
-  });
+  const response = await chrome.runtime.sendMessage({ type: "OWH_EXPORT_UNKNOWN_WORDS", format });
   if (!response.ok) {
     setStatus(response.error ?? "Export failed.");
     return;
   }
-
-  const url = URL.createObjectURL(
-    new Blob([response.content], {
-      type: response.mimeType
-    })
-  );
+  const url = URL.createObjectURL(new Blob([response.content], { type: response.mimeType }));
   const link = document.createElement("a");
   link.href = url;
   link.download = response.fileName;
@@ -418,9 +796,68 @@ async function exportUnknownWords(format) {
   setStatus(`Exported ${response.fileName}.`);
 }
 
-function formatDate(value) {
-  if (!value) {
-    return "unknown";
+function checkedValues(name) {
+  return Array.from(form.querySelectorAll(`input[name="${name}"]:checked`)).map((input) => input.value);
+}
+
+function setCheckedValues(name, values) {
+  const selected = new Set(Array.isArray(values) ? values : []);
+  for (const input of form.querySelectorAll(`input[name="${name}"]`)) {
+    input.checked = selected.has(input.value);
   }
-  return new Date(value).toLocaleString();
+}
+
+function syncDictionaryCheckboxesToProviderId(providerId) {
+  if (!providerId) {
+    return;
+  }
+  const checkbox = Array.from(form.querySelectorAll('input[name="dictionaryProvider"]')).find(
+    (input) => input.value === providerId
+  );
+  if (!checkbox) {
+    return;
+  }
+  for (const input of form.querySelectorAll('input[name="dictionaryProvider"]')) {
+    input.checked = input === checkbox;
+  }
+}
+
+function linesFrom(id) {
+  return byId(id)
+    .value.split(/\r?\n/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function numericValue(id, fallback) {
+  const value = Number(byId(id).value);
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function setValue(id, value) {
+  byId(id).value = value == null ? "" : String(value);
+}
+
+function setChecked(id, value) {
+  byId(id).checked = Boolean(value);
+}
+
+function setStatus(message) {
+  statusNode.textContent = message;
+}
+
+function byId(id) {
+  const node = document.getElementById(id);
+  if (!node) {
+    throw new Error(`Missing options element: ${id}`);
+  }
+  return node;
+}
+
+function formatDate(value) {
+  return value ? new Date(value).toLocaleString() : "unknown";
+}
+
+function errorMessage(error) {
+  return error instanceof Error ? error.message : String(error);
 }

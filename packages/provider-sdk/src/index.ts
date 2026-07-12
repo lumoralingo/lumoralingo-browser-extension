@@ -100,13 +100,20 @@ export interface ContextExplanationProvider {
 export interface LlmProviderOptions {
   apiKey?: string;
   baseUrl?: string;
+  endpointPath?: string;
   model?: string;
   prompt?: string;
   targetLang?: string;
   timeoutMs?: number;
   temperature?: number;
   maxTokens?: number;
+  maxTokensField?: "max_tokens" | "max_completion_tokens";
   anthropicVersion?: string;
+  apiKeyRequired?: boolean;
+  apiKeyHeader?: string;
+  apiKeyPrefix?: string;
+  apiKeyQueryParam?: string;
+  headers?: Record<string, string>;
 }
 
 export interface HttpProviderConfig {
@@ -528,29 +535,33 @@ export function createOpenAICompatibleContextProvider(
   return {
     id: "openai-compatible",
     displayName: "OpenAI-compatible LLM",
-    requiresAuth: true,
+    requiresAuth: options.apiKeyRequired !== false,
     async explain(input) {
-      if (!options.apiKey) {
+      if (options.apiKeyRequired !== false && !options.apiKey) {
         throw new ProviderHttpError("LLM API key is required.", 401);
       }
+      const url = llmEndpointUrl(baseUrl, options.endpointPath ?? "chat/completions", model);
+      const headers = llmRequestHeaders(options, {});
+      applyLlmApiKey(url, headers, options, {
+        apiKeyHeader: "authorization",
+        apiKeyPrefix: "Bearer "
+      });
+      const requestBody: Record<string, unknown> = {
+        model,
+        messages: [
+          { role: "system", content: contextSystemPrompt(options.targetLang) },
+          { role: "user", content: renderContextPrompt(input, options.prompt) }
+        ],
+        temperature: options.temperature ?? 0.2
+      };
+      requestBody[options.maxTokensField ?? "max_tokens"] = options.maxTokens ?? 700;
       const response = await fetchWithTimeout(
         fetchImpl,
-        new URL("chat/completions", ensureTrailingSlash(baseUrl)),
+        url,
         {
           method: "POST",
-          headers: {
-            authorization: `Bearer ${options.apiKey}`,
-            "content-type": "application/json"
-          },
-          body: JSON.stringify({
-            model,
-            messages: [
-              { role: "system", content: contextSystemPrompt(options.targetLang) },
-              { role: "user", content: renderContextPrompt(input, options.prompt) }
-            ],
-            temperature: options.temperature ?? 0.2,
-            max_tokens: options.maxTokens ?? 700
-          })
+          headers,
+          body: JSON.stringify(requestBody)
         },
         options.timeoutMs,
         input.signal
@@ -578,22 +589,28 @@ export function createAnthropicContextProvider(
   return {
     id: "anthropic",
     displayName: "Anthropic Claude",
-    requiresAuth: true,
+    requiresAuth: options.apiKeyRequired !== false,
     async explain(input) {
-      if (!options.apiKey) {
+      if (options.apiKeyRequired !== false && !options.apiKey) {
         throw new ProviderHttpError("Anthropic API key is required.", 401);
       }
+      const url = llmEndpointUrl(baseUrl, options.endpointPath ?? "messages", model);
+      const headers = llmRequestHeaders(options, {
+        defaults: {
+          "anthropic-dangerous-direct-browser-access": "true",
+          "anthropic-version": options.anthropicVersion ?? "2023-06-01"
+        }
+      });
+      applyLlmApiKey(url, headers, options, {
+        apiKeyHeader: "x-api-key",
+        apiKeyPrefix: ""
+      });
       const response = await fetchWithTimeout(
         fetchImpl,
-        new URL("messages", ensureTrailingSlash(baseUrl)),
+        url,
         {
           method: "POST",
-          headers: {
-            "anthropic-dangerous-direct-browser-access": "true",
-            "anthropic-version": options.anthropicVersion ?? "2023-06-01",
-            "content-type": "application/json",
-            "x-api-key": options.apiKey
-          },
+          headers,
           body: JSON.stringify({
             model,
             max_tokens: options.maxTokens ?? 700,
@@ -628,21 +645,22 @@ export function createGeminiContextProvider(
   return {
     id: "gemini",
     displayName: "Google Gemini",
-    requiresAuth: true,
+    requiresAuth: options.apiKeyRequired !== false,
     async explain(input) {
-      if (!options.apiKey) {
+      if (options.apiKeyRequired !== false && !options.apiKey) {
         throw new ProviderHttpError("Gemini API key is required.", 401);
       }
-      const url = new URL(`models/${encodeURIComponent(model)}:generateContent`, ensureTrailingSlash(baseUrl));
-      url.searchParams.set("key", options.apiKey);
+      const url = llmEndpointUrl(baseUrl, options.endpointPath ?? "models/{model}:generateContent", model);
+      const headers = llmRequestHeaders(options, {});
+      applyLlmApiKey(url, headers, options, {
+        apiKeyQueryParam: "key"
+      });
       const response = await fetchWithTimeout(
         fetchImpl,
         url,
         {
           method: "POST",
-          headers: {
-            "content-type": "application/json"
-          },
+          headers,
           body: JSON.stringify({
             systemInstruction: {
               parts: [{ text: contextSystemPrompt(options.targetLang) }]
@@ -673,6 +691,74 @@ export function createGeminiContextProvider(
       };
     }
   };
+}
+
+function llmEndpointUrl(baseUrl: string, endpointPath: string, model: string): URL {
+  const renderedEndpoint = endpointPath.replaceAll("{model}", encodeURIComponent(model));
+  if (/^https?:\/\//i.test(renderedEndpoint)) {
+    return new URL(renderedEndpoint);
+  }
+  const normalizedEndpoint = renderedEndpoint.replace(/^\/+/, "");
+  const parsedBaseUrl = new URL(baseUrl);
+  const normalizedBasePath = parsedBaseUrl.pathname.replace(/^\/+|\/+$/g, "");
+  const endpointPathname = normalizedEndpoint.split(/[?#]/, 1)[0].replace(/^\/+|\/+$/g, "");
+  if (endpointPathname && normalizedBasePath.endsWith(endpointPathname)) {
+    const endpointUrl = new URL(parsedBaseUrl.toString());
+    const queryIndex = normalizedEndpoint.indexOf("?");
+    if (queryIndex >= 0) {
+      endpointUrl.search = normalizedEndpoint.slice(queryIndex);
+    }
+    return endpointUrl;
+  }
+  return new URL(normalizedEndpoint, ensureTrailingSlash(baseUrl));
+}
+
+function llmRequestHeaders(
+  options: LlmProviderOptions,
+  settings: {
+    defaults?: Record<string, string>;
+  }
+): Headers {
+  const headers = new Headers(settings.defaults);
+  for (const [name, value] of Object.entries(options.headers ?? {})) {
+    headers.set(name, value);
+  }
+  headers.set("content-type", "application/json");
+  return headers;
+}
+
+function applyLlmApiKey(
+  url: URL,
+  headers: Headers,
+  options: LlmProviderOptions,
+  defaults: {
+    apiKeyHeader?: string;
+    apiKeyPrefix?: string;
+    apiKeyQueryParam?: string;
+  }
+): void {
+  if (!options.apiKey) {
+    return;
+  }
+  if (options.apiKeyQueryParam !== undefined) {
+    if (options.apiKeyQueryParam) {
+      url.searchParams.set(options.apiKeyQueryParam, options.apiKey);
+    }
+    return;
+  }
+  if (options.apiKeyHeader !== undefined) {
+    if (options.apiKeyHeader) {
+      headers.set(options.apiKeyHeader, `${options.apiKeyPrefix ?? ""}${options.apiKey}`);
+    }
+    return;
+  }
+  if (defaults.apiKeyQueryParam) {
+    url.searchParams.set(defaults.apiKeyQueryParam, options.apiKey);
+    return;
+  }
+  if (defaults.apiKeyHeader) {
+    headers.set(defaults.apiKeyHeader, `${defaults.apiKeyPrefix ?? ""}${options.apiKey}`);
+  }
 }
 
 function normalizeLookupResult(body: unknown, config: HttpProviderConfig, fallbackWord: string): NormalizedLookupResult {
@@ -993,11 +1079,37 @@ function readAnthropicErrorMessage(body: unknown, fallback: string): string {
 }
 
 function readOpenAIText(body: unknown): string {
-  const text = optionalString(readJsonPathOrUndefined(body, "$.choices.0.message.content"));
+  const content = readJsonPathOrUndefined(body, "$.choices.0.message.content");
+  const text =
+    optionalString(content) ??
+    textFromContentBlocks(content) ??
+    optionalString(readJsonPathOrUndefined(body, "$.choices.0.text")) ??
+    optionalString(readJsonPathOrUndefined(body, "$.output_text"));
   if (!text) {
     throw new Error("OpenAI-compatible provider returned no message content.");
   }
   return text.trim();
+}
+
+function textFromContentBlocks(value: unknown): string | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const text = value
+    .map((item) => {
+      if (typeof item === "string") {
+        return item;
+      }
+      if (!item || typeof item !== "object") {
+        return undefined;
+      }
+      const record = item as Record<string, unknown>;
+      return optionalString(record.text) ?? optionalString(record.content);
+    })
+    .filter(Boolean)
+    .join("\n")
+    .trim();
+  return text || undefined;
 }
 
 function readAnthropicText(body: unknown): string {

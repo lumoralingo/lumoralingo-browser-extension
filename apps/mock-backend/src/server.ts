@@ -177,6 +177,33 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       return;
     }
 
+    if (requestUrl.pathname === "/v1/llm/chat/completions" && request.method === "POST") {
+      if (request.headers.authorization !== "Bearer llm-profile-key") {
+        writeJson(response, 401, {
+          error: { message: "The LLM profile key is invalid." }
+        });
+        return;
+      }
+      const llmBody = body as { model?: string };
+      writeJson(response, 200, {
+        id: "mock-context-explanation",
+        model: llmBody.model,
+        choices: [
+          {
+            message: {
+              role: "assistant",
+              content: JSON.stringify({
+                english: "In this context, resilient means able to recover after difficulty.",
+                simple_english: "It can become strong again after a problem.",
+                chinese: "在这里，resilient 表示遇到困难后能够恢复。"
+              })
+            }
+          }
+        ]
+      });
+      return;
+    }
+
     if (!isAuthorized(request, token)) {
       writeJson(response, 401, {
         error: "unauthorized",

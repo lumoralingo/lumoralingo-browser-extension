@@ -1,9 +1,11 @@
 ﻿import { describe, expect, test } from "vitest";
 import {
+  createAnthropicContextProvider,
   createDatamuseProvider,
   createDeepLProvider,
   createDeepLXProvider,
   createFreeDictionaryProvider,
+  createGeminiContextProvider,
   createHttpDictionaryProvider,
   createMyMemoryTranslationProvider,
   createOpenAICompatibleContextProvider,
@@ -395,5 +397,123 @@ describe("provider-sdk authenticated providers", () => {
         lang: "zh"
       }
     ]);
+  });
+
+  test("supports Azure-style endpoint paths, API-key headers, custom headers, and modern token fields", async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const provider = createOpenAICompatibleContextProvider(
+      async (url, init) => {
+        requests.push({ url: String(url), init: init ?? {} });
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: [{ type: "text", text: '{"english":"Contextual","simple_english":"Simple","chinese":"中文"}' }]
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+      {
+        apiKey: "azure-key",
+        baseUrl: "https://resource.openai.azure.com/openai/deployments/lesson-model",
+        endpointPath: "chat/completions?api-version=2024-10-21",
+        apiKeyHeader: "api-key",
+        apiKeyPrefix: "",
+        model: "deployment-model",
+        maxTokens: 450,
+        maxTokensField: "max_completion_tokens",
+        headers: { "X-Client": "LumoraLingo" }
+      }
+    );
+
+    const result = await provider.explain({ word: "resilient", lang: "en", context: "A resilient learner continues." });
+
+    expect(requests[0].url).toBe(
+      "https://resource.openai.azure.com/openai/deployments/lesson-model/chat/completions?api-version=2024-10-21"
+    );
+    const headers = new Headers(requests[0].init.headers);
+    expect(headers.get("api-key")).toBe("azure-key");
+    expect(headers.get("authorization")).toBeNull();
+    expect(headers.get("x-client")).toBe("LumoraLingo");
+    expect(JSON.parse(String(requests[0].init.body))).toMatchObject({
+      model: "deployment-model",
+      max_completion_tokens: 450
+    });
+    expect(result).toMatchObject({ english: "Contextual", simpleEnglish: "Simple", chinese: "中文" });
+  });
+
+  test("supports unauthenticated local OpenAI-compatible runtimes", async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const provider = createOpenAICompatibleContextProvider(
+      async (url, init) => {
+        requests.push({ url: String(url), init: init ?? {} });
+        return new Response(JSON.stringify({ choices: [{ message: { content: "Local explanation" } }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" }
+        });
+      },
+      {
+        apiKeyRequired: false,
+        baseUrl: "http://127.0.0.1:11434/v1/chat/completions",
+        endpointPath: "chat/completions",
+        model: "llama3.2"
+      }
+    );
+
+    const result = await provider.explain({ word: "study", lang: "en", context: "They study every day." });
+
+    expect(provider.requiresAuth).toBe(false);
+    expect(requests[0].url).toBe("http://127.0.0.1:11434/v1/chat/completions");
+    expect(new Headers(requests[0].init.headers).get("authorization")).toBeNull();
+    expect(result.text).toBe("English: Local explanation");
+  });
+
+  test("supports native Anthropic and Gemini authentication overrides", async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const anthropic = createAnthropicContextProvider(
+      async (url, init) => {
+        requests.push({ url: String(url), init: init ?? {} });
+        return new Response(JSON.stringify({ content: [{ type: "text", text: "Anthropic explanation" }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" }
+        });
+      },
+      {
+        apiKey: "anthropic-key",
+        baseUrl: "https://anthropic-proxy.example/v1",
+        endpointPath: "messages",
+        apiKeyHeader: "authorization",
+        apiKeyPrefix: "Bearer ",
+        model: "claude-test"
+      }
+    );
+    await anthropic.explain({ word: "study", lang: "en", context: "They study." });
+
+    const gemini = createGeminiContextProvider(
+      async (url, init) => {
+        requests.push({ url: String(url), init: init ?? {} });
+        return new Response(
+          JSON.stringify({ candidates: [{ content: { parts: [{ text: "Gemini explanation" }] } }] }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+      {
+        apiKey: "gemini-key",
+        baseUrl: "https://gemini-proxy.example/v1",
+        endpointPath: "models/{model}:generateContent",
+        apiKeyQueryParam: "token",
+        model: "gemini-test"
+      }
+    );
+    await gemini.explain({ word: "study", lang: "en", context: "They study." });
+
+    expect(requests[0].url).toBe("https://anthropic-proxy.example/v1/messages");
+    expect(new Headers(requests[0].init.headers).get("authorization")).toBe("Bearer anthropic-key");
+    expect(new Headers(requests[0].init.headers).get("x-api-key")).toBeNull();
+    expect(requests[1].url).toBe("https://gemini-proxy.example/v1/models/gemini-test:generateContent?token=gemini-key");
   });
 });
