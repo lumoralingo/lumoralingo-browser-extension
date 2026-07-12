@@ -547,7 +547,18 @@ test("active LLM profile drives contextual explanations through its custom endpo
     expect(Number(await popup.getAttribute("data-stream-updates"))).toBeGreaterThan(0);
     await expect(popup).toContainText("Context");
     await expect(popup).toContainText("able to recover after difficulty");
-    await expect(popup).toContainText("遇到困难后能够恢复");
+    const chineseStage = contextSlot.locator("[data-owh-context-stage='chinese']");
+    const chineseToggle = contextSlot.locator("[data-owh-context-chinese-toggle]");
+    await expect(chineseStage).toBeHidden();
+    await expect(chineseToggle).toBeVisible();
+    await expect(chineseToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(chineseToggle).toContainText("查看中文解释");
+    await expect(chineseToggle.locator("svg[aria-hidden='true']")).toBeVisible();
+    expect(await chineseToggle.evaluate((button) => button === button.parentElement?.lastElementChild)).toBe(true);
+    await chineseToggle.click();
+    await expect(chineseToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(chineseStage).toBeVisible();
+    await expect(chineseStage).toContainText("遇到困难后能够恢复");
     await expect(popup).toContainText("mock-context-model");
 
     const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);

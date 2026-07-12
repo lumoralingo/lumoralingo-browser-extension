@@ -29,6 +29,7 @@
   let activeLookupCancel = null;
   let contextProgressFrame = 0;
   let pendingContextProgress = null;
+  let contextExplanationInstance = 0;
   let suppressHoverLookupUntil = 0;
 
   const pendingMutationRoots = new Set();
@@ -37,6 +38,7 @@
   const hoverLookupDurations = [];
   const popupRenderDurations = [];
   const observedMutationRoots = new WeakSet();
+  const popupAnchorRects = new WeakMap();
 
   const diagnostics = {
     revision: null,
@@ -1307,7 +1309,12 @@
       return;
     }
     if (response.ok && response.result) {
-      body.replaceChildren(contextExplanationNode(response.result, { showTitle: false }));
+      body.replaceChildren(
+        contextExplanationNode(response.result, {
+          showTitle: false,
+          chineseExpanded: isContextChineseExpanded(body)
+        })
+      );
       slot.dataset.state = "success";
       popup.dataset.contextState = "success";
     } else {
@@ -1415,7 +1422,12 @@
     }
     if (result.contextExplanation?.text) {
       showLookupProgressSlot(slot);
-      body.replaceChildren(contextExplanationNode(result.contextExplanation, { showTitle: false }));
+      body.replaceChildren(
+        contextExplanationNode(result.contextExplanation, {
+          showTitle: false,
+          chineseExpanded: isContextChineseExpanded(body)
+        })
+      );
       slot.dataset.state = "success";
       popup.dataset.contextState = "success";
       return;
@@ -1488,7 +1500,8 @@
     body.replaceChildren(
       contextExplanationNode(update.contextExplanation, {
         streaming: true,
-        showTitle: false
+        showTitle: false,
+        chineseExpanded: isContextChineseExpanded(body)
       })
     );
     slot.dataset.state = "streaming";
@@ -1667,6 +1680,7 @@
     const title = document.createElement("strong");
     title.textContent = "Context";
     const stages = Array.isArray(explanation.stages) && explanation.stages.length > 0 ? explanation.stages : null;
+    let chineseStageNode = null;
     if (stages) {
       for (const stage of stages) {
         const stageNode = document.createElement("div");
@@ -1677,6 +1691,13 @@
         stageText.textContent = stage.text;
         stageNode.append(stageTitle, stageText);
         applyPopupStageStyle(stageNode);
+        if (isChineseContextStage(stage)) {
+          contextExplanationInstance += 1;
+          stageNode.id = `owh-context-chinese-${contextExplanationInstance}`;
+          stageNode.setAttribute("data-owh-context-chinese", "");
+          setContextChineseStageExpanded(stageNode, Boolean(options.chineseExpanded));
+          chineseStageNode = stageNode;
+        }
         section.append(stageNode);
       }
     } else {
@@ -1693,8 +1714,84 @@
       section.prepend(title);
     }
     section.append(source);
+    if (chineseStageNode) {
+      section.append(contextChineseToggleNode(chineseStageNode, Boolean(options.chineseExpanded)));
+    }
     applyPopupSectionStyle(section);
     return section;
+  }
+
+  function isChineseContextStage(stage) {
+    const id = String(stage?.id ?? "").toLowerCase();
+    const lang = String(stage?.lang ?? "").toLowerCase();
+    return id === "chinese" || lang === "zh" || lang.startsWith("zh-");
+  }
+
+  function isContextChineseExpanded(container) {
+    return container.querySelector("[data-owh-context-chinese-toggle][aria-expanded='true']") !== null;
+  }
+
+  function setContextChineseStageExpanded(stage, expanded) {
+    stage.hidden = !expanded;
+    if (expanded) {
+      stage.removeAttribute("aria-hidden");
+      applyPopupStageStyle(stage);
+      return;
+    }
+    stage.setAttribute("aria-hidden", "true");
+    stage.style.setProperty("display", "none", "important");
+  }
+
+  function contextChineseToggleNode(chineseStage, expanded) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("data-owh-context-chinese-toggle", "");
+    button.setAttribute("aria-controls", chineseStage.id);
+    button.setAttribute("aria-expanded", String(expanded));
+
+    const label = document.createElement("span");
+    const updateState = (nextExpanded) => {
+      button.setAttribute("aria-expanded", String(nextExpanded));
+      button.setAttribute("aria-label", nextExpanded ? "收起中文解释" : "查看中文解释");
+      button.title = nextExpanded ? "收起中文解释" : "查看中文解释";
+      label.textContent = nextExpanded ? "收起中文解释" : "查看中文解释";
+      setContextChineseStageExpanded(chineseStage, nextExpanded);
+    };
+
+    button.append(contextChineseToggleIcon(), label);
+    applyContextChineseToggleStyle(button);
+    updateState(expanded);
+    button.addEventListener("click", () => {
+      updateState(button.getAttribute("aria-expanded") !== "true");
+      const popup = button.closest("[data-owh-popup]");
+      const anchorRect = popup ? popupAnchorRects.get(popup) : null;
+      if (popup && anchorRect) {
+        positionPopup(popup, anchorRect);
+      }
+    });
+    return button;
+  }
+
+  function contextChineseToggleIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const paths = [
+      "m5 8 6 6",
+      "m4 14 6-6 2-3",
+      "M2 5h12",
+      "M7 2h1",
+      "m22 22-5-10-5 10",
+      "M14 18h6"
+    ];
+    for (const data of paths) {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", data);
+      svg.append(path);
+    }
+    applyContextChineseToggleIconStyle(svg);
+    return svg;
   }
 
   function singleProviderResultNode(result) {
@@ -1855,6 +1952,38 @@
     style.setProperty("padding", "4px 8px", "important");
   }
 
+  function applyContextChineseToggleStyle(button) {
+    const style = button.style;
+    style.setProperty("display", "inline-flex", "important");
+    style.setProperty("align-items", "center", "important");
+    style.setProperty("justify-self", "start", "important");
+    style.setProperty("gap", "4px", "important");
+    style.setProperty("width", "auto", "important");
+    style.setProperty("min-height", "0", "important");
+    style.setProperty("margin", "3px 0 0", "important");
+    style.setProperty("padding", "1px 0", "important");
+    style.setProperty("border", "0", "important");
+    style.setProperty("border-radius", "2px", "important");
+    style.setProperty("background", "transparent", "important");
+    style.setProperty("box-shadow", "none", "important");
+    style.setProperty("color", "#0f766e", "important");
+    style.setProperty("cursor", "pointer", "important");
+    style.setProperty("font", "500 11px/1.4 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+  }
+
+  function applyContextChineseToggleIconStyle(icon) {
+    const style = icon.style;
+    style.setProperty("display", "block", "important");
+    style.setProperty("width", "13px", "important");
+    style.setProperty("height", "13px", "important");
+    style.setProperty("flex", "0 0 13px", "important");
+    style.setProperty("fill", "none", "important");
+    style.setProperty("stroke", "currentColor", "important");
+    style.setProperty("stroke-width", "1.8", "important");
+    style.setProperty("stroke-linecap", "round", "important");
+    style.setProperty("stroke-linejoin", "round", "important");
+  }
+
   function applyPopupCloseButtonStyle(button) {
     const style = button.style;
     style.setProperty("position", "absolute", "important");
@@ -1951,6 +2080,7 @@
   }
 
   function positionPopup(popup, rect) {
+    popupAnchorRects.set(popup, rect);
     const margin = 8;
     const popupHeight = popup.getBoundingClientRect().height;
     const spaceBelow = window.innerHeight - rect.bottom - margin;
