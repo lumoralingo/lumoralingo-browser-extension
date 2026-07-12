@@ -1,9 +1,15 @@
 import { describe, expect, test } from "vitest";
 import {
   addUnknownWordToList,
+  createEmptyLookupCacheStore,
   exportUnknownWordsJson,
   exportUnknownWordsTxt,
+  LOOKUP_CACHE_MAX_ENTRIES,
+  LOOKUP_CACHE_SCHEMA_VERSION,
+  LOOKUP_CACHE_TTL_MS,
   mergeWordbooks,
+  normalizeLookupCacheStore,
+  putLookupCacheEntry,
   parseWordListText
 } from "../../packages/local-wordbook/src/index.js";
 
@@ -90,6 +96,51 @@ describe("local wordbook operations", () => {
         definition: expect.objectContaining({ source: "free-dictionary-api" })
       })
     ]);
+  });
+});
+
+describe("lookup cache lifecycle", () => {
+  test("uses a versioned 24-hour store and clears legacy unversioned data", () => {
+    expect(LOOKUP_CACHE_SCHEMA_VERSION).toBe(2);
+    expect(LOOKUP_CACHE_TTL_MS).toBe(24 * 60 * 60 * 1000);
+    expect(LOOKUP_CACHE_MAX_ENTRIES).toBe(500);
+
+    const normalized = normalizeLookupCacheStore({ legacy: lookupResult("legacy") }, { now: Date.parse(NOW) });
+
+    expect(normalized.changed).toBe(true);
+    expect(normalized.store).toEqual(createEmptyLookupCacheStore());
+  });
+
+  test("drops expired and malformed entries while retaining fresh results", () => {
+    const now = Date.parse(NOW);
+    const normalized = normalizeLookupCacheStore(
+      {
+        schemaVersion: LOOKUP_CACHE_SCHEMA_VERSION,
+        entries: {
+          fresh: { cachedAt: now - 999, result: lookupResult("fresh") },
+          expired: { cachedAt: now - 1000, result: lookupResult("expired") },
+          malformed: { cachedAt: "not-a-number", result: lookupResult("malformed") }
+        }
+      },
+      { now, ttlMs: 1000 }
+    );
+
+    expect(normalized.changed).toBe(true);
+    expect(Object.keys(normalized.store.entries)).toEqual(["fresh"]);
+  });
+
+  test("keeps only the newest configured number of entries", () => {
+    let store = createEmptyLookupCacheStore<ReturnType<typeof lookupResult>>();
+    const policy = { ttlMs: 10_000, maxEntries: 2 };
+    store = putLookupCacheEntry(store, "oldest", lookupResult("oldest"), { ...policy, now: 1000 });
+    store = putLookupCacheEntry(store, "middle", lookupResult("middle"), { ...policy, now: 2000 });
+    store = putLookupCacheEntry(store, "newest", lookupResult("newest"), { ...policy, now: 3000 });
+
+    expect(Object.keys(store.entries)).toEqual(["newest", "middle"]);
+
+    store = putLookupCacheEntry(store, "middle", lookupResult("middle-refreshed"), { ...policy, now: 4000 });
+    expect(Object.keys(store.entries)).toEqual(["middle", "newest"]);
+    expect(store.entries.middle.result.word).toBe("middle-refreshed");
   });
 });
 

@@ -414,16 +414,7 @@
       </main>
     </div>
 
-    <footer class="save-bar">
-      <div class="save-bar-inner">
-        <p id="status" role="status" aria-live="polite"></p>
-        <div class="save-actions">
-          <button class="button" id="test-connection" type="button">Test backend</button>
-          <button class="button" id="clear-cache" type="button">Clear cache</button>
-          <button class="button primary" type="submit" form="options-form">Save changes</button>
-        </div>
-      </div>
-    </footer>
+    <p class="status-toast" id="status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
 
     <script src="build-config.js"></script>
     <script type="module" src="options.js"></script>

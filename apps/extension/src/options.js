@@ -47,6 +47,9 @@ const DEFAULTS = {
 };
 
 const SECTION_STATE_KEY = "owh-options-collapsed-sections";
+const AUTO_SAVE_DELAY_MS = 500;
+const STATUS_DISMISS_DELAY_MS = 3000;
+const AUTO_SAVE_STATUS_DISMISS_DELAY_MS = 1500;
 const LLM_EDITOR_FIELD_IDS = new Set([
   "llmProfileName",
   "llmProviderType",
@@ -81,18 +84,28 @@ let activeLlmProfileId = "";
 let optionsReady = false;
 let llmApiKeyVisible = false;
 let deleteConfirmationTimer = null;
+let autoSaveTimer = null;
+let statusDismissTimer = null;
+let formRevision = 0;
+let latestSaveRequestId = 0;
 
 populateLlmPresetSelect();
 initializeSectionToggles();
 initializeSectionNavigation();
 registerEventHandlers();
-void loadOptions().catch((error) => setStatus(`Unable to load settings: ${errorMessage(error)}`));
+void loadOptions().catch((error) =>
+  setStatus(`Unable to load settings: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 })
+);
 
 function registerEventHandlers() {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    await saveOptions({ requestPermissions: true });
-    await refreshWordListStatus();
+    try {
+      await saveOptions({ requestPermissions: true });
+      await refreshWordListStatus();
+    } catch {
+      // saveOptions reports storage failures through the shared status node.
+    }
   });
 
   form.addEventListener("change", async (event) => {
@@ -107,25 +120,38 @@ function registerEventHandlers() {
     if (event.target.id === "llmEnabled") {
       updateLlmEditorHeadings();
     }
-    await saveOptions({ requestPermissions: shouldRequestPermissionsForChange(event.target) });
+    try {
+      await saveOptions({ requestPermissions: shouldRequestPermissionsForChange(event.target) });
+    } catch {
+      // saveOptions reports storage failures through the shared status node.
+    }
   });
 
   form.addEventListener("input", (event) => {
+    if (!optionsReady || event.target === wordListFileInput || event.target?.matches?.("[data-no-autosave]")) {
+      return;
+    }
     if (event.target === providerIdInput) {
       syncDictionaryCheckboxesToProviderId(providerIdInput.value.trim());
-      return;
     }
-    if (!isLlmEditorField(event.target)) {
-      return;
+    if (isLlmEditorField(event.target)) {
+      captureActiveLlmProfile();
+      renderLlmProfileList();
+      renderLlmProfileValidation();
+      updateLlmEditorHeadings();
+      if (event.target.id === "llmProviderType" || event.target.id === "llmApiKeyPlacement") {
+        updateLlmConditionalFields();
+      }
     }
-    captureActiveLlmProfile();
-    renderLlmProfileList();
-    renderLlmProfileValidation();
-    updateLlmEditorHeadings();
-    if (event.target.id === "llmProviderType" || event.target.id === "llmApiKeyPlacement") {
-      updateLlmConditionalFields();
+    scheduleAutoSave();
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      flushScheduledAutoSave();
     }
   });
+  window.addEventListener("pagehide", flushScheduledAutoSave);
 
   llmProfileList.addEventListener("click", async (event) => {
     const button = event.target.closest?.("[data-llm-profile-id]");
@@ -174,7 +200,10 @@ function registerEventHandlers() {
     if (button.dataset.confirm !== "true") {
       button.dataset.confirm = "true";
       button.textContent = "Confirm delete";
-      setStatus("Click “Confirm delete” to remove this provider profile.");
+      setStatus("Click “Confirm delete” to remove this provider profile.", {
+        state: "warning",
+        dismissAfterMs: 5000
+      });
       deleteConfirmationTimer = setTimeout(resetDeleteConfirmation, 5000);
       return;
     }
@@ -203,28 +232,16 @@ function registerEventHandlers() {
 
   byId("test-llm-connection").addEventListener("click", testActiveLlmProvider);
 
-  byId("test-connection").addEventListener("click", async () => {
-    try {
-      await saveOptions({ requestPermissions: true, statusMessage: "Testing backend…" });
-      const response = await chrome.runtime.sendMessage({ type: "OWH_TEST_CONNECTION" });
-      setStatus(response.ok ? "Backend connection is healthy." : `Backend connection failed (${response.status ?? "unknown"}).`);
-    } catch (error) {
-      setStatus(`Backend connection failed: ${errorMessage(error)}`);
-    }
-  });
-
-  byId("clear-cache").addEventListener("click", async () => {
-    const response = await chrome.runtime.sendMessage({ type: "OWH_CLEAR_LOOKUP_CACHE" });
-    setStatus(response.ok ? "Lookup cache cleared." : "Unable to clear lookup cache.");
-  });
-
   wordListFileInput.addEventListener("change", importSelectedWordList);
   byId("import-wordlist").addEventListener("click", importSelectedWordList);
   byId("export-unknown-txt").addEventListener("click", () => exportUnknownWords("txt"));
   byId("export-unknown-json").addEventListener("click", () => exportUnknownWords("json"));
   byId("clear-unknown").addEventListener("click", async () => {
     const response = await chrome.runtime.sendMessage({ type: "OWH_CLEAR_UNKNOWN_WORDS" });
-    setStatus(response.ok ? "Collected words cleared." : response.error ?? "Unable to clear collected words.");
+    setStatus(response.ok ? "Collected words cleared." : response.error ?? "Unable to clear collected words.", {
+      state: response.ok ? "success" : "error",
+      dismissAfterMs: response.ok ? STATUS_DISMISS_DELAY_MS : 0
+    });
     await refreshWordListStatus();
   });
 }
@@ -330,15 +347,66 @@ function readForm() {
 }
 
 async function saveOptions(options = {}) {
-  const values = readForm();
-  let permissionWarning = "";
-  if (options.requestPermissions) {
-    const permissionResult = await requestConfiguredHostPermissions(values);
-    permissionWarning = permissionResult.warning;
+  cancelScheduledAutoSave();
+  const saveRequestId = ++latestSaveRequestId;
+  const revision = formRevision;
+  try {
+    const values = readForm();
+    const storageWrite = chrome.storage.local.set(values);
+    let permissionWarning = "";
+    if (options.requestPermissions) {
+      const permissionResult = await requestConfiguredHostPermissions(values);
+      permissionWarning = permissionResult.warning;
+    }
+    await storageWrite;
+    if (options.updateStatus !== false && saveRequestId === latestSaveRequestId && revision === formRevision) {
+      setStatus(permissionWarning || options.statusMessage || "Saved automatically.", {
+        state: permissionWarning ? "warning" : "success",
+        dismissAfterMs: permissionWarning
+          ? 0
+          : options.statusMessage
+            ? STATUS_DISMISS_DELAY_MS
+            : AUTO_SAVE_STATUS_DISMISS_DELAY_MS
+      });
+    }
+    return { values, permissionWarning };
+  } catch (error) {
+    if (options.updateStatus !== false && saveRequestId === latestSaveRequestId && revision === formRevision) {
+      setStatus(`Unable to save settings: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+    }
+    throw error;
   }
-  await chrome.storage.local.set(values);
-  setStatus(permissionWarning || options.statusMessage || "Saved.");
-  return { values, permissionWarning };
+}
+
+function scheduleAutoSave() {
+  formRevision += 1;
+  cancelScheduledAutoSave();
+  setStatus("Saving changes…", { state: "pending", dismissAfterMs: 0 });
+  autoSaveTimer = setTimeout(() => {
+    autoSaveTimer = null;
+    void saveOptions().catch(() => {
+      // saveOptions reports storage failures through the shared status node.
+    });
+  }, AUTO_SAVE_DELAY_MS);
+}
+
+function cancelScheduledAutoSave() {
+  if (autoSaveTimer === null) {
+    return;
+  }
+  clearTimeout(autoSaveTimer);
+  autoSaveTimer = null;
+}
+
+function flushScheduledAutoSave() {
+  if (autoSaveTimer === null) {
+    return;
+  }
+  cancelScheduledAutoSave();
+  clearStatus();
+  void saveOptions({ updateStatus: false }).catch(() => {
+    // The page is becoming hidden; there is no durable surface for an error message.
+  });
 }
 
 function captureActiveLlmProfile() {
@@ -541,7 +609,7 @@ async function testActiveLlmProvider() {
         "error",
         `${response.providerName ?? profile.name} failed (${response.status ?? "provider-error"}) · ${response.error ?? "Unknown error"}`
       );
-      setStatus("Provider test failed. Review the result above.");
+      setStatus("Provider test failed. Review the result above.", { state: "error" });
       return;
     }
     const preview = response.preview ? `\n${response.preview}` : "";
@@ -549,10 +617,10 @@ async function testActiveLlmProvider() {
       "success",
       `${response.providerName} · ${response.model} · ${response.elapsedMs} ms${preview}`
     );
-    setStatus(`${response.providerName} connection succeeded.`);
+    setStatus(`${response.providerName} connection succeeded.`, { state: "success" });
   } catch (error) {
     showLlmConnectionResult("error", `Provider test failed · ${errorMessage(error)}`);
-    setStatus("Provider test failed. Review the result above.");
+    setStatus("Provider test failed. Review the result above.", { state: "error" });
   } finally {
     button.disabled = false;
     button.textContent = "Test active provider";
@@ -626,7 +694,7 @@ async function requestConfiguredHostPermissions(values) {
   }
   const granted = await chrome.permissions.request({ origins }).catch(() => false);
   return {
-    warning: granted ? "" : "Saved. Some provider host permissions were not granted."
+    warning: granted ? "" : "Saved automatically. Some provider host permissions were not granted."
   };
 }
 
@@ -811,7 +879,7 @@ async function importSelectedWordList() {
     return;
   }
   wordListFileInput.disabled = true;
-  setStatus("Importing…");
+  setStatus("Importing…", { state: "pending", dismissAfterMs: 0 });
   try {
     const response = await chrome.runtime.sendMessage({
       type: "OWH_IMPORT_WORDLIST",
@@ -819,10 +887,12 @@ async function importSelectedWordList() {
       text: await file.text()
     });
     if (!response.ok) {
-      setStatus(response.error ?? "Import failed.");
+      setStatus(response.error ?? "Import failed.", { state: "error", dismissAfterMs: 0 });
       return;
     }
-    setStatus(`Imported ${response.importedCount} words. Ignored ${response.ignoredCount}; duplicates ${response.duplicateCount}.`);
+    setStatus(`Imported ${response.importedCount} words. Ignored ${response.ignoredCount}; duplicates ${response.duplicateCount}.`, {
+      state: "success"
+    });
     await refreshWordListStatus();
   } finally {
     wordListFileInput.disabled = false;
@@ -833,7 +903,7 @@ async function importSelectedWordList() {
 async function refreshWordListStatus() {
   const response = await chrome.runtime.sendMessage({ type: "OWH_GET_WORDLIST_STATUS" });
   if (!response.ok) {
-    setStatus(response.error ?? "Unable to load word list status.");
+    setStatus(response.error ?? "Unable to load word list status.", { state: "error", dismissAfterMs: 0 });
     return;
   }
   byId("imported-status").textContent = response.imported
@@ -848,7 +918,7 @@ async function refreshWordListStatus() {
 async function exportUnknownWords(format) {
   const response = await chrome.runtime.sendMessage({ type: "OWH_EXPORT_UNKNOWN_WORDS", format });
   if (!response.ok) {
-    setStatus(response.error ?? "Export failed.");
+    setStatus(response.error ?? "Export failed.", { state: "error", dismissAfterMs: 0 });
     return;
   }
   const url = URL.createObjectURL(new Blob([response.content], { type: response.mimeType }));
@@ -857,7 +927,7 @@ async function exportUnknownWords(format) {
   link.download = response.fileName;
   link.click();
   URL.revokeObjectURL(url);
-  setStatus(`Exported ${response.fileName}.`);
+  setStatus(`Exported ${response.fileName}.`, { state: "success" });
 }
 
 function checkedValues(name) {
@@ -906,8 +976,30 @@ function setChecked(id, value) {
   byId(id).checked = Boolean(value);
 }
 
-function setStatus(message) {
+function setStatus(message, options = {}) {
+  clearStatusDismissTimer();
+  statusNode.hidden = false;
+  statusNode.dataset.state = options.state ?? "info";
   statusNode.textContent = message;
+  const dismissAfterMs = options.dismissAfterMs ?? STATUS_DISMISS_DELAY_MS;
+  if (dismissAfterMs > 0) {
+    statusDismissTimer = setTimeout(clearStatus, dismissAfterMs);
+  }
+}
+
+function clearStatus() {
+  clearStatusDismissTimer();
+  statusNode.hidden = true;
+  statusNode.textContent = "";
+  delete statusNode.dataset.state;
+}
+
+function clearStatusDismissTimer() {
+  if (statusDismissTimer === null) {
+    return;
+  }
+  clearTimeout(statusDismissTimer);
+  statusDismissTimer = null;
 }
 
 function byId(id) {

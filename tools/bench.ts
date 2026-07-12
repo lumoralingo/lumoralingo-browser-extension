@@ -13,6 +13,7 @@ import {
   type BenchmarkStability,
   summarizeBenchmarkReport
 } from "../packages/benchmark-schema/src/index.js";
+import { createEmptyLookupCacheStore } from "../packages/local-wordbook/src/index.js";
 import {
   type Diagnostics,
   readDiagnostics,
@@ -186,7 +187,7 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
         enabledDictionaryProviderIds: ["free-dictionary-api"],
         importedWordList: importedWordListFixture(["resilient", "context", "before"]),
         unknownWordList: null,
-        lookupCacheByWord: {},
+        lookupCacheByWord: createEmptyLookupCacheStore(),
         wordbookRevision: "imported-benchmark"
       }
     };
@@ -202,7 +203,7 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
         providerId: "backend",
         importedWordList: null,
         unknownWordList: null,
-        lookupCacheByWord: {},
+        lookupCacheByWord: createEmptyLookupCacheStore(),
         wordbookRevision: null
       }
     };
@@ -219,7 +220,7 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
         providerId: "backend",
         importedWordList: null,
         unknownWordList,
-        lookupCacheByWord: {},
+        lookupCacheByWord: createEmptyLookupCacheStore(),
         wordbookRevision: unknownWordList.revision
       }
     };
@@ -234,7 +235,7 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
       providerId: "backend",
       importedWordList: null,
       unknownWordList: null,
-      lookupCacheByWord: {},
+      lookupCacheByWord: createEmptyLookupCacheStore(),
       wordbookRevision: null
     }
   };

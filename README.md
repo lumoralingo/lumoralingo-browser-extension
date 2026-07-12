@@ -7,7 +7,7 @@ The implementation plan is tracked in `browser_word_highlighter_agent_validation
 ## Current Scope
 
 - MV3 Chrome/Edge extension skeleton with content script, service worker, options page, span highlighting, hover popup, and diagnostics.
-- Local offline wordbook storage in `chrome.storage.local`, with one imported TXT/CSV word list, one global unknown-word list, local lookup cache, TXT/JSON unknown-word export, and local wordbook priority over backend wordbooks.
+- Local offline wordbook storage in `chrome.storage.local`, with one imported TXT/CSV word list, one global unknown-word list, a versioned lookup cache that expires after 24 hours and retains at most 500 entries, TXT/JSON unknown-word export, and local wordbook priority over backend wordbooks. Lookup-affecting provider configuration changes invalidate the cache automatically.
 - Double-click lookup flow in content pages: token extraction, floating lookup trigger, lookup popup, add-to-unknown action, immediate current-page re-highlight, and cached hover definitions.
 - Built-in provider normalizers for Free Dictionary API, Datamuse, MyMemory, Google Cloud Translation, Microsoft Translator, DeepL, DeepLX, and LLM context explanations via OpenAI-compatible chat completions, Anthropic Messages, and Gemini generateContent request shapes. LLM options support independent provider profiles, one-click switching, connection testing, advanced authentication/endpoint/header controls, and presets for official APIs, compatible clouds, and local runtimes. Provider tests use fake fetch instead of real public APIs.
 - Deterministic mock backend with `/v1/wordbook`, `/v1/lookup`, auth handling, request logs, timeout behavior, and cache-friendly responses.

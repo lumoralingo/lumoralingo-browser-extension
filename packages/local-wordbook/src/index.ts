@@ -15,6 +15,27 @@ export interface CachedLookupResult {
   fetchedAt: string;
 }
 
+export interface LookupCacheEntry<T = unknown> {
+  cachedAt: number;
+  result: T;
+}
+
+export interface LookupCacheStore<T = unknown> {
+  schemaVersion: number;
+  entries: Record<string, LookupCacheEntry<T>>;
+}
+
+export interface LookupCachePolicy {
+  now?: number;
+  ttlMs?: number;
+  maxEntries?: number;
+}
+
+export interface NormalizedLookupCacheStore<T = unknown> {
+  store: LookupCacheStore<T>;
+  changed: boolean;
+}
+
 export interface LocalWordEntry {
   id: string;
   surface: string;
@@ -58,8 +79,90 @@ export interface ParseWordListResult {
 export type WordListFormat = "txt" | "csv";
 
 export const LOCAL_WORDBOOK_ID = "local-wordbook";
+export const LOOKUP_CACHE_SCHEMA_VERSION = 2;
+export const LOOKUP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+export const LOOKUP_CACHE_MAX_ENTRIES = 500;
 
 const WORD_RE = /^[A-Za-z]+(?:'[A-Za-z]+)?$/;
+const LOOKUP_CACHE_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+export function createEmptyLookupCacheStore<T = unknown>(): LookupCacheStore<T> {
+  return {
+    schemaVersion: LOOKUP_CACHE_SCHEMA_VERSION,
+    entries: {}
+  };
+}
+
+export function isLookupCacheEntryFresh<T = unknown>(
+  value: unknown,
+  policy: Pick<LookupCachePolicy, "now" | "ttlMs"> = {}
+): value is LookupCacheEntry<T> {
+  if (!isRecord(value) || typeof value.cachedAt !== "number" || !Number.isFinite(value.cachedAt) || !("result" in value)) {
+    return false;
+  }
+  const now = finitePositiveNumber(policy.now, Date.now());
+  const ttlMs = finitePositiveNumber(policy.ttlMs, LOOKUP_CACHE_TTL_MS);
+  const age = now - value.cachedAt;
+  return age < ttlMs && age >= -LOOKUP_CACHE_CLOCK_SKEW_MS;
+}
+
+export function normalizeLookupCacheStore<T = unknown>(
+  value: unknown,
+  policy: LookupCachePolicy = {}
+): NormalizedLookupCacheStore<T> {
+  const now = finitePositiveNumber(policy.now, Date.now());
+  const ttlMs = finitePositiveNumber(policy.ttlMs, LOOKUP_CACHE_TTL_MS);
+  const maxEntries = finiteNonNegativeInteger(policy.maxEntries, LOOKUP_CACHE_MAX_ENTRIES);
+  let sourceEntries: Record<string, unknown> = {};
+  let changed = true;
+  if (isRecord(value) && value.schemaVersion === LOOKUP_CACHE_SCHEMA_VERSION && isRecord(value.entries)) {
+    sourceEntries = value.entries;
+    changed = false;
+  }
+  const freshEntries: Array<[string, LookupCacheEntry<T>]> = [];
+
+  for (const [key, entry] of Object.entries(sourceEntries)) {
+    if (!isLookupCacheEntryFresh<T>(entry, { now, ttlMs })) {
+      changed = true;
+      continue;
+    }
+    freshEntries.push([key, { cachedAt: entry.cachedAt, result: entry.result }]);
+  }
+
+  freshEntries.sort(([leftKey, left], [rightKey, right]) => right.cachedAt - left.cachedAt || leftKey.localeCompare(rightKey));
+  if (freshEntries.length > maxEntries) {
+    freshEntries.length = maxEntries;
+    changed = true;
+  }
+
+  return {
+    store: {
+      schemaVersion: LOOKUP_CACHE_SCHEMA_VERSION,
+      entries: Object.fromEntries(freshEntries)
+    },
+    changed
+  };
+}
+
+export function putLookupCacheEntry<T = unknown>(
+  value: unknown,
+  key: string,
+  result: T,
+  policy: LookupCachePolicy = {}
+): LookupCacheStore<T> {
+  const now = finitePositiveNumber(policy.now, Date.now());
+  const normalized = normalizeLookupCacheStore<T>(value, { ...policy, now });
+  return normalizeLookupCacheStore<T>(
+    {
+      schemaVersion: LOOKUP_CACHE_SCHEMA_VERSION,
+      entries: {
+        ...normalized.store.entries,
+        [key]: { cachedAt: now, result }
+      }
+    },
+    { ...policy, now }
+  ).store;
+}
 
 export function parseWordListText(input: {
   text: string;
@@ -296,4 +399,16 @@ function readFirstCsvCell(line: string): string {
     cell += char;
   }
   return cell;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function finitePositiveNumber(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+function finiteNonNegativeInteger(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
 }

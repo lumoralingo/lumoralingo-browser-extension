@@ -1,12 +1,18 @@
 import "./build-config.js";
 import {
   addUnknownWordToList,
+  createEmptyLookupCacheStore,
   createEmptyUnknownWordList,
   exportUnknownWordsJson,
   exportUnknownWordsTxt,
+  isLookupCacheEntryFresh,
+  LOOKUP_CACHE_MAX_ENTRIES,
+  LOOKUP_CACHE_TTL_MS,
   mergeWordbooks,
+  normalizeLookupCacheStore,
   normalizeWord,
-  parseWordListText
+  parseWordListText,
+  putLookupCacheEntry
 } from "./local-wordbook.js";
 import {
   createAnthropicContextProvider,
@@ -66,9 +72,37 @@ const DEFAULT_CONFIG = {
 };
 
 const lookupCache = new Map();
-const LOCAL_WORDLIST_STORAGE_KEYS = ["importedWordList", "unknownWordList", "lookupCacheByWord", "wordbookRevision"];
+const LOCAL_WORDLIST_STORAGE_KEYS = ["importedWordList", "unknownWordList", "wordbookRevision"];
 const CONTEXT_MENU_DISABLE_SITE_ID = "owh-disable-highlighting-site";
 const LOOKUP_STREAM_PORT_NAME = "owh-lookup-stream";
+const LOOKUP_CACHE_INVALIDATION_KEYS = new Set([
+  "backendBaseUrl",
+  "authToken",
+  "authRefreshToken",
+  "providerId",
+  "enabledDictionaryProviderIds",
+  "enabledTranslationProviderIds",
+  "customHttpProviderConfig",
+  "targetLanguage",
+  "myMemoryEmail",
+  "googleTranslateApiKey",
+  "microsoftTranslatorApiKey",
+  "microsoftTranslatorRegion",
+  "deepLApiKey",
+  "deepLApiBaseUrl",
+  "deepLXBaseUrl",
+  "deepLXApiKey",
+  "llmEnabled",
+  "llmProviderType",
+  "llmBaseUrl",
+  "llmApiKey",
+  "llmModel",
+  "llmPrompt",
+  "llmTimeoutMs",
+  "llmProfiles",
+  "activeLlmProfileId",
+  "sendContext"
+]);
 const BUILTIN_DICTIONARY_PROVIDER_IDS = new Set(["free-dictionary-api", "datamuse"]);
 const BUILTIN_TRANSLATION_PROVIDER_IDS = new Set([
   "mymemory-translate",
@@ -77,6 +111,8 @@ const BUILTIN_TRANSLATION_PROVIDER_IDS = new Set([
   "deepl",
   "deeplx"
 ]);
+let lookupCacheStorageQueue = Promise.resolve();
+let lookupCacheGeneration = 0;
 
 chrome.runtime.onInstalled.addListener(async () => {
   const existing = await chrome.storage.local.get(Object.keys(DEFAULT_CONFIG));
@@ -108,6 +144,19 @@ chrome.contextMenus?.onShown?.addListener((info, tab) => {
 });
 
 registerContextMenus();
+
+chrome.storage.onChanged?.addListener((changes, areaName) => {
+  if (areaName !== "local" || !Object.keys(changes).some((key) => LOOKUP_CACHE_INVALIDATION_KEYS.has(key))) {
+    return;
+  }
+  void clearLookupCache().catch(() => {
+    // A later lookup will retry cache maintenance if extension storage is temporarily unavailable.
+  });
+});
+
+void maintainStoredLookupCache().catch(() => {
+  // Lookup reads also perform migration and pruning, so startup maintenance is best-effort.
+});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   handleMessage(message, sender)
@@ -309,12 +358,8 @@ async function handleMessage(message, sender) {
       return clearLookupCache();
     case "OWH_CLEAR_UNKNOWN_WORDS":
       return clearUnknownWords();
-    case "OWH_TEST_CONNECTION":
-      return testConnection();
     case "OWH_TEST_LLM_PROVIDER":
       return testLlmProvider(message);
-    case "OWH_CLEAR_CACHE":
-      return clearLookupCache();
     default:
       return { ok: false, error: `Unknown message type: ${message?.type}` };
   }
@@ -412,6 +457,7 @@ async function getBackendWordbook(site, config, startedAt) {
 
 async function lookupWord(message, options = {}) {
   const config = await getConfig();
+  const cacheGeneration = lookupCacheGeneration;
   const canonical = normalizeWord(String(message.canonical ?? message.word ?? ""));
   const provider = String(message.provider ?? config.providerId ?? "free-dictionary-api");
   const context = config.sendContext === false ? "" : String(message.context ?? "");
@@ -432,23 +478,25 @@ async function lookupWord(message, options = {}) {
     translationProviderIds
   });
 
-  if (lookupCache.has(cacheKey)) {
+  const memoryCacheHit = lookupCache.get(cacheKey);
+  if (isLookupCacheEntryFresh(memoryCacheHit, { ttlMs: LOOKUP_CACHE_TTL_MS })) {
     return {
       ok: true,
       cacheHit: true,
-      result: lookupCache.get(cacheKey)
+      result: memoryCacheHit.result
     };
   }
+  lookupCache.delete(cacheKey);
 
   const storedCacheHit = await getStoredLookupCacheHit(canonical, cacheKey, {
     allowUnknownFallback: !isSelectionLookup && !shouldIncludeContextExplanation(config, context)
   });
   if (storedCacheHit) {
-    lookupCache.set(cacheKey, storedCacheHit);
+    setMemoryLookupCacheEntry(cacheKey, storedCacheHit);
     return {
       ok: true,
       cacheHit: true,
-      result: storedCacheHit
+      result: storedCacheHit.result
     };
   }
 
@@ -482,8 +530,11 @@ async function lookupWord(message, options = {}) {
     }
 
     const result = cachedLookupResult(lookupResponse.result, canonical);
-    lookupCache.set(cacheKey, result);
-    await writeLookupCache(cacheKey, result);
+    if (cacheGeneration === lookupCacheGeneration) {
+      const cachedAt = Date.now();
+      setMemoryLookupCacheEntry(cacheKey, { cachedAt, result });
+      await writeLookupCache(cacheKey, result, cachedAt);
+    }
     return {
       ok: true,
       cacheHit: false,
@@ -1026,8 +1077,9 @@ async function exportUnknownWords(message) {
 }
 
 async function clearLookupCache() {
+  lookupCacheGeneration += 1;
   lookupCache.clear();
-  await chrome.storage.local.set({ lookupCacheByWord: {} });
+  await replaceStoredLookupCache(createEmptyLookupCacheStore());
   return { ok: true };
 }
 
@@ -1048,33 +1100,74 @@ async function getLocalWordbookState() {
   return {
     importedWordList: isLocalWordList(stored.importedWordList) ? stored.importedWordList : null,
     unknownWordList: isLocalWordList(stored.unknownWordList) ? stored.unknownWordList : null,
-    lookupCacheByWord: isPlainRecord(stored.lookupCacheByWord) ? stored.lookupCacheByWord : {},
     wordbookRevision: typeof stored.wordbookRevision === "string" ? stored.wordbookRevision : undefined
   };
 }
 
 async function getStoredLookupCacheHit(canonical, cacheKey, options = {}) {
-  const stored = await chrome.storage.local.get(["lookupCacheByWord", "unknownWordList"]);
-  const cache = isPlainRecord(stored.lookupCacheByWord) ? stored.lookupCacheByWord : {};
-  const cached = cache[cacheKey];
-  if (cached && typeof cached === "object") {
-    return cached;
-  }
+  return withLookupCacheStorageLock(async () => {
+    const stored = await chrome.storage.local.get(["lookupCacheByWord", "unknownWordList"]);
+    const normalized = normalizeLookupCacheStore(stored.lookupCacheByWord);
+    if (normalized.changed) {
+      await chrome.storage.local.set({ lookupCacheByWord: normalized.store });
+    }
 
-  if (options.allowUnknownFallback === false) {
-    return null;
-  }
+    const cached = normalized.store.entries[cacheKey];
+    if (cached) {
+      return cached;
+    }
 
-  const words = Array.isArray(stored.unknownWordList?.words) ? stored.unknownWordList.words : [];
-  const unknownEntry = words.find((word) => word.canonical === canonical && word.definition);
-  return unknownEntry?.definition ?? null;
+    if (options.allowUnknownFallback === false) {
+      return null;
+    }
+
+    const words = Array.isArray(stored.unknownWordList?.words) ? stored.unknownWordList.words : [];
+    const unknownEntry = words.find((word) => word.canonical === canonical && word.definition);
+    return unknownEntry?.definition ? { cachedAt: Date.now(), result: unknownEntry.definition } : null;
+  });
 }
 
-async function writeLookupCache(cacheKey, result) {
-  const stored = await chrome.storage.local.get(["lookupCacheByWord"]);
-  const cache = isPlainRecord(stored.lookupCacheByWord) ? stored.lookupCacheByWord : {};
-  cache[cacheKey] = result;
-  await chrome.storage.local.set({ lookupCacheByWord: cache });
+async function writeLookupCache(cacheKey, result, cachedAt = Date.now()) {
+  await withLookupCacheStorageLock(async () => {
+    const stored = await chrome.storage.local.get(["lookupCacheByWord"]);
+    const cache = putLookupCacheEntry(stored.lookupCacheByWord, cacheKey, result, { now: cachedAt });
+    await chrome.storage.local.set({ lookupCacheByWord: cache });
+  });
+}
+
+async function maintainStoredLookupCache() {
+  await withLookupCacheStorageLock(async () => {
+    const stored = await chrome.storage.local.get(["lookupCacheByWord"]);
+    const normalized = normalizeLookupCacheStore(stored.lookupCacheByWord);
+    if (normalized.changed) {
+      await chrome.storage.local.set({ lookupCacheByWord: normalized.store });
+    }
+  });
+}
+
+async function replaceStoredLookupCache(store) {
+  await withLookupCacheStorageLock(() => chrome.storage.local.set({ lookupCacheByWord: store }));
+}
+
+function withLookupCacheStorageLock(operation) {
+  const pending = lookupCacheStorageQueue.then(operation, operation);
+  lookupCacheStorageQueue = pending.then(
+    () => undefined,
+    () => undefined
+  );
+  return pending;
+}
+
+function setMemoryLookupCacheEntry(cacheKey, entry) {
+  lookupCache.delete(cacheKey);
+  lookupCache.set(cacheKey, entry);
+  while (lookupCache.size > LOOKUP_CACHE_MAX_ENTRIES) {
+    const oldestKey = lookupCache.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    lookupCache.delete(oldestKey);
+  }
 }
 
 function cachedLookupResult(value, fallbackWord) {
@@ -1270,12 +1363,26 @@ function lookupCacheKey(input) {
         deepLApiBaseUrl: input.config.deepLApiBaseUrl ?? "",
         deepLXBaseUrl: input.config.deepLXBaseUrl ?? "",
         deepLXApiKey: input.config.deepLXApiKey ?? "",
+        backendBaseUrl: input.config.backendBaseUrl ?? "",
+        backendCredentials: hashString(`${input.config.authToken ?? ""}\u0000${input.config.authRefreshToken ?? ""}`),
+        sendContext: input.config.sendContext !== false,
         llmEnabled: Boolean(input.config.llmEnabled),
         activeLlmProfile
       })
     ),
-    shouldIncludeContextExplanation(input.config, input.context) ? hashString(input.context) : ""
+    shouldPartitionLookupCacheByContext(input) ? hashString(input.context) : ""
   ].join("|");
+}
+
+function shouldPartitionLookupCacheByContext(input) {
+  if (!input.context) {
+    return false;
+  }
+  return (
+    input.translationProviderIds.length > 0 ||
+    input.dictionaryProviderIds.some((providerId) => providerId === "backend" || providerId === "custom-http") ||
+    shouldIncludeContextExplanation(input.config, input.context)
+  );
 }
 
 function timeoutSignal(timeoutMs, parentSignal) {
@@ -1499,15 +1606,6 @@ function hashString(value) {
     hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
   }
   return hash.toString(16);
-}
-
-async function testConnection() {
-  const config = await getConfig();
-  const response = await fetch(`${trimTrailingSlash(config.backendBaseUrl.replace(/\/v1$/, ""))}/__health`);
-  return {
-    ok: response.ok,
-    status: response.status
-  };
 }
 
 async function testLlmProvider(message) {

@@ -145,6 +145,39 @@ test("hover lookup shows popup result and reuses cache", async () => {
   expect(lookupRequests[0].headers.authorization).toBe("Bearer test-token");
 });
 
+test("lookup cache invalidates automatically when lookup configuration changes", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await clearLookupCache();
+  const extensionId = await getExtensionId(context);
+  const optionsPage = await context.newPage();
+  const page = await context.newPage();
+  try {
+    await saveOptions({ providerId: "backend", targetLanguage: "zh-Hans" });
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+
+    const resilient = page.locator("[data-owh-canonical='resilient']").first();
+    await resilient.hover();
+    await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+    await expect.poll(() => readLookupCacheEntryCount(optionsPage)).toBe(1);
+
+    await page.locator("body").hover({ position: { x: 1, y: 1 } });
+    await saveOptions({ providerId: "backend", targetLanguage: "fr" });
+    await expect.poll(() => readLookupCacheEntryCount(optionsPage)).toBe(0);
+
+    await resilient.hover();
+    await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+    const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
+    const log = (await logResponse.json()) as { requests: Array<{ path: string }> };
+    expect(log.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(2);
+  } finally {
+    await page.close();
+    await optionsPage.close();
+    await saveOptions({ providerId: "backend", targetLanguage: "zh-Hans" });
+  }
+});
+
 test("selected sentence shows a translate trigger", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
@@ -374,22 +407,28 @@ test("hover lookup can retry after timeout", async () => {
   expect(log.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(2);
 });
 
-test("options page saves backend configuration", async () => {
+test("options page automatically saves backend configuration", async () => {
   const extensionId = await getExtensionId(context);
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/options.html`);
+  await expect(page.locator("button[type='submit']")).toHaveCount(0);
+  await expect(page.locator("#test-connection, #clear-cache")).toHaveCount(0);
+  await expect(page.locator(".save-bar")).toHaveCount(0);
+  await expect(page.locator("#status")).toBeHidden();
   await page.locator("#backendBaseUrl").fill("http://127.0.0.1:5123/v1");
   await page.locator("[data-section-id='providers'] details > summary").click();
   await page.locator("#authToken").fill("test-token");
   await page.locator("#providerId").fill("free-dictionary-api");
   await page.locator("#siteAllowlist").fill("example.com\nlearning.test");
-  await page.locator("#lookupTimeoutMs").fill("6200");
   await page.locator("#diagnosticsEnabled").setChecked(true);
   await page.locator("#enableLocalhostByDefault").setChecked(false);
   await page.locator("#sendContext").setChecked(false);
-  await page.locator("button[type='submit']").click();
+  await page.locator("#lookupTimeoutMs").fill("6200");
 
-  await expect(page.locator("#status")).toHaveText("Saved.");
+  await expect(page.locator("#lookupTimeoutMs")).toBeFocused();
+  await expect(page.locator("#status")).toHaveText("Saving changes…");
+  await expect(page.locator("#status")).toHaveText("Saved automatically.");
+  await expect(page.locator("#status")).toBeHidden();
   const providerSection = page.locator("[data-section-id='providers']");
   await providerSection.locator("[data-section-toggle]").click();
   await expect(providerSection.locator("[data-section-body]")).toBeHidden();
@@ -417,6 +456,7 @@ test("options page saves backend configuration", async () => {
     enableLocalhostByDefault: false
   });
   await page.close();
+  await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, sendContext: true, lookupTimeoutMs: 5000 });
 });
 
 test("options page keeps a clear neutral top-level hierarchy", async () => {
@@ -452,7 +492,9 @@ test("options page keeps a clear neutral top-level hierarchy", async () => {
       headingFont: readStyle("h1").fontFamily,
       inputBackground,
       focusColor: getComputedStyle(document.documentElement).getPropertyValue("--focus").trim(),
-      primaryButtonBackground: readStyle(".button.primary").backgroundColor,
+      manualSaveButtonCount: document.querySelectorAll("button[type='submit'][form='options-form']").length,
+      persistentStatusBarCount: document.querySelectorAll(".save-bar").length,
+      statusInitiallyHidden: document.querySelector<HTMLElement>("#status")?.hidden,
       panel: {
         background: panelStyle.backgroundColor,
         borderColor: panelStyle.borderColor,
@@ -475,7 +517,9 @@ test("options page keeps a clear neutral top-level hierarchy", async () => {
   expect(visualContract.headingFont).toContain("DM Serif Display");
   expect(visualContract.inputBackground).toBe("rgb(249, 250, 251)");
   expect(visualContract.focusColor).toBe("#2563eb");
-  expect(visualContract.primaryButtonBackground).toBe("rgb(28, 28, 30)");
+  expect(visualContract.manualSaveButtonCount).toBe(0);
+  expect(visualContract.persistentStatusBarCount).toBe(0);
+  expect(visualContract.statusInitiallyHidden).toBe(true);
   expect(visualContract.panel).toEqual({
     background: "rgb(255, 255, 255)",
     borderColor: "rgb(221, 225, 231)",
@@ -1246,6 +1290,7 @@ async function saveOptions(overrides: {
   authRefreshToken?: string;
   backendBaseUrl?: string;
   providerId?: string;
+  targetLanguage?: string;
   customHttpProviderConfig?: string;
   sendContext?: boolean;
   siteAllowlist?: string[];
@@ -1268,7 +1313,7 @@ async function saveOptions(overrides: {
     enabledDictionaryProviderIds: overrides.enabledDictionaryProviderIds ?? [providerId],
     enabledTranslationProviderIds: overrides.enabledTranslationProviderIds ?? [],
     customHttpProviderConfig: overrides.customHttpProviderConfig ?? "",
-    targetLanguage: "zh-Hans",
+    targetLanguage: overrides.targetLanguage ?? "zh-Hans",
     myMemoryEmail: "",
     googleTranslateApiKey: "",
     microsoftTranslatorApiKey: "",
@@ -1310,7 +1355,7 @@ async function clearLookupCache(): Promise<void> {
       };
     }).chrome;
     return new Promise<{ ok: boolean }>((resolve, reject) => {
-      extensionChrome.runtime.sendMessage({ type: "OWH_CLEAR_CACHE" }, (messageResponse) => {
+      extensionChrome.runtime.sendMessage({ type: "OWH_CLEAR_LOOKUP_CACHE" }, (messageResponse) => {
         const error = extensionChrome.runtime.lastError;
         if (error) {
           reject(new Error(error.message));
@@ -1322,6 +1367,32 @@ async function clearLookupCache(): Promise<void> {
   });
   expect(response.ok).toBe(true);
   await page.close();
+}
+
+async function readLookupCacheEntryCount(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const extensionChrome = (globalThis as typeof globalThis & {
+      chrome: {
+        runtime: { lastError?: { message: string } };
+        storage: {
+          local: {
+            get: (keys: string[], callback: (values: Record<string, unknown>) => void) => void;
+          };
+        };
+      };
+    }).chrome;
+    return new Promise<number>((resolve, reject) => {
+      extensionChrome.storage.local.get(["lookupCacheByWord"], (values) => {
+        const error = extensionChrome.runtime.lastError;
+        if (error) {
+          reject(new Error(error.message));
+          return;
+        }
+        const store = values.lookupCacheByWord as { entries?: Record<string, unknown> } | undefined;
+        resolve(store?.entries && typeof store.entries === "object" ? Object.keys(store.entries).length : 0);
+      });
+    });
+  });
 }
 
 async function resetLocalWordbook(): Promise<void> {
