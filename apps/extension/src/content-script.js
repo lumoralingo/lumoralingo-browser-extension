@@ -776,6 +776,7 @@
     document.addEventListener(
       "dblclick",
       (event) => {
+        window.clearTimeout(selectionLookupTimer);
         const target = readLookupTarget(event);
         if (!target) {
           return;
@@ -852,7 +853,7 @@
   }
 
   function readLookupTarget(event) {
-    const selectionTarget = lookupTargetFromSelection();
+    const selectionTarget = lookupTargetFromSelection({ x: event.clientX, y: event.clientY });
     if (selectionTarget) {
       return selectionTarget;
     }

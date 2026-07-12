@@ -210,6 +210,59 @@ test("lookup trigger hides while starting a new drag after double-click", async 
   await page.close();
 });
 
+test("double-click lookup trigger stays in place after the mouseup debounce", async () => {
+  const page = await context.newPage();
+  await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+  await readDiagnostics(page);
+
+  await doubleClickWord(page, "resilient", { dispatchMouseup: true });
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(trigger).toBeVisible();
+
+  const triggerHandle = await trigger.elementHandle();
+  const initialBox = await trigger.boundingBox();
+  expect(triggerHandle).not.toBeNull();
+  expect(initialBox).not.toBeNull();
+
+  await page.waitForTimeout(160);
+
+  expect(await triggerHandle!.evaluate((node) => node.isConnected)).toBe(true);
+  const settledBox = await trigger.boundingBox();
+  expect(settledBox).not.toBeNull();
+  expect(settledBox!.x).toBe(initialBox!.x);
+  expect(settledBox!.y).toBe(initialBox!.y);
+  await page.close();
+});
+
+for (const direction of ["forward", "backward"] as const) {
+  test(`double-click ${direction} drag selection trigger anchors at the drag endpoint`, async () => {
+    const page = await context.newPage();
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+
+    const endpoint = await doubleClickDragSelection(
+      page,
+      "[data-owh-container-id='basic-p1']",
+      direction
+    );
+    const trigger = page.locator("[data-owh-lookup-trigger]");
+    await expect(trigger).toBeVisible();
+    await expect(trigger).toHaveAttribute("aria-label", "Translate selection");
+
+    const initialBox = await trigger.boundingBox();
+    expect(initialBox).not.toBeNull();
+    expect(Math.abs(initialBox!.x - endpoint.x)).toBeLessThanOrEqual(2);
+
+    await page.waitForTimeout(160);
+
+    const settledBox = await trigger.boundingBox();
+    expect(settledBox).not.toBeNull();
+    expect(settledBox!.x).toBe(initialBox!.x);
+    expect(settledBox!.y).toBe(initialBox!.y);
+    await page.close();
+  });
+}
+
 test("selection lookup trigger anchors near mouseup on multiline selections", async () => {
   const page = await context.newPage();
   await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
@@ -1253,8 +1306,12 @@ async function readDownloadText(download: { path: () => Promise<string | null> }
   return readFile(path, "utf8");
 }
 
-async function doubleClickWord(page: Page, word: string): Promise<void> {
-  await page.evaluate((targetWord) => {
+async function doubleClickWord(
+  page: Page,
+  word: string,
+  options: { dispatchMouseup?: boolean } = {}
+): Promise<void> {
+  await page.evaluate(({ targetWord, dispatchMouseup }) => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
@@ -1276,18 +1333,22 @@ async function doubleClickWord(page: Page, word: string): Promise<void> {
       selection?.removeAllRanges();
       selection?.addRange(range);
       const target = document.elementFromPoint(rect.left + 1, rect.top + 1) ?? document.body;
+      const eventInit = {
+        bubbles: true,
+        cancelable: true,
+        clientX: dispatchMouseup ? rect.right - 1 : rect.left + 1,
+        clientY: dispatchMouseup ? rect.bottom - 1 : rect.top + 1
+      };
+      if (dispatchMouseup) {
+        target.dispatchEvent(new MouseEvent("mouseup", eventInit));
+      }
       target.dispatchEvent(
-        new MouseEvent("dblclick", {
-          bubbles: true,
-          cancelable: true,
-          clientX: rect.left + 1,
-          clientY: rect.top + 1
-        })
+        new MouseEvent("dblclick", eventInit)
       );
       return;
     }
     throw new Error(`Unable to find word: ${targetWord}`);
-  }, word);
+  }, { targetWord: word, dispatchMouseup: Boolean(options.dispatchMouseup) });
 }
 
 async function pointerDownOnWord(page: Page, word: string): Promise<void> {
@@ -1347,6 +1408,47 @@ async function selectParagraphText(page: Page, selector: string): Promise<void> 
       })
     );
   }, selector);
+}
+
+async function doubleClickDragSelection(
+  page: Page,
+  selector: string,
+  direction: "forward" | "backward"
+): Promise<{ x: number; y: number }> {
+  return page.evaluate(({ targetSelector, selectionDirection }) => {
+    const target = document.querySelector(targetSelector);
+    if (!target) {
+      throw new Error(`Unable to find selector: ${targetSelector}`);
+    }
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    if (selectionDirection === "backward") {
+      selection?.collapse(range.endContainer, range.endOffset);
+      selection?.extend(range.startContainer, range.startOffset);
+    } else {
+      selection?.addRange(range);
+    }
+    const rects = range.getClientRects();
+    const rect = selectionDirection === "backward"
+      ? rects[0] ?? range.getBoundingClientRect()
+      : rects[rects.length - 1] ?? range.getBoundingClientRect();
+    const endpoint = {
+      x: selectionDirection === "backward" ? rect.left + 1 : rect.right - 1,
+      y: rect.bottom - 1
+    };
+    const eventTarget = document.elementFromPoint(endpoint.x, endpoint.y) ?? target;
+    const eventInit = {
+      bubbles: true,
+      cancelable: true,
+      clientX: endpoint.x,
+      clientY: endpoint.y
+    };
+    eventTarget.dispatchEvent(new MouseEvent("mouseup", eventInit));
+    eventTarget.dispatchEvent(new MouseEvent("dblclick", eventInit));
+    return endpoint;
+  }, { targetSelector: selector, selectionDirection: direction });
 }
 
 async function selectMultilineFixtureText(page: Page): Promise<{ x: number; y: number }> {
