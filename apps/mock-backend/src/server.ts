@@ -184,7 +184,11 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         });
         return;
       }
-      const llmBody = body as { model?: string };
+      const llmBody = body as { model?: string; stream?: boolean };
+      if (llmBody.stream) {
+        await writeOpenAIStream(response, llmBody.model);
+        return;
+      }
       writeJson(response, 200, {
         id: "mock-context-explanation",
         model: llmBody.model,
@@ -323,6 +327,50 @@ function lookupResultFor(word: string): unknown {
 function writeJson(response: import("node:http").ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   response.end(JSON.stringify(body));
+}
+
+async function writeOpenAIStream(
+  response: import("node:http").ServerResponse,
+  model = "mock-context-model"
+): Promise<void> {
+  response.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-cache",
+    connection: "keep-alive"
+  });
+  response.flushHeaders();
+
+  if (model === "mock-context-model") {
+    await delay(450);
+  }
+
+  const contentChunks = [
+    '{"english":"In this context, resilient means able to recover',
+    ' after difficulty.","simple_english":"It can become strong again after a problem.',
+    '","chinese":"在这里，resilient 表示遇到困难后能够恢复。"}'
+  ];
+  for (let index = 0; index < contentChunks.length; index += 1) {
+    if (response.destroyed || response.writableEnded) {
+      return;
+    }
+    response.write(
+      `data: ${JSON.stringify({
+        id: "mock-context-explanation",
+        model,
+        choices: [
+          {
+            index: 0,
+            delta: { content: contentChunks[index] },
+            finish_reason: null
+          }
+        ]
+      })}\n\n`
+    );
+    if (index < contentChunks.length - 1) {
+      await delay(300);
+    }
+  }
+  response.end("data: [DONE]\n\n");
 }
 
 function delay(ms: number): Promise<void> {

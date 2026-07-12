@@ -68,6 +68,7 @@ const DEFAULT_CONFIG = {
 const lookupCache = new Map();
 const LOCAL_WORDLIST_STORAGE_KEYS = ["importedWordList", "unknownWordList", "lookupCacheByWord", "wordbookRevision"];
 const CONTEXT_MENU_DISABLE_SITE_ID = "owh-disable-highlighting-site";
+const LOOKUP_STREAM_PORT_NAME = "owh-lookup-stream";
 const BUILTIN_DICTIONARY_PROVIDER_IDS = new Set(["free-dictionary-api", "datamuse"]);
 const BUILTIN_TRANSLATION_PROVIDER_IDS = new Set([
   "mymemory-translate",
@@ -119,6 +120,168 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
   return true;
 });
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== LOOKUP_STREAM_PORT_NAME) {
+    return;
+  }
+  handleLookupStreamPort(port);
+});
+
+function handleLookupStreamPort(port) {
+  const requests = new Map();
+
+  port.onMessage.addListener((message) => {
+    const requestId = String(message?.requestId ?? "");
+    if (!requestId) {
+      return;
+    }
+    if (message?.type === "OWH_LOOKUP_STREAM_CANCEL") {
+      requests.get(requestId)?.abort();
+      requests.delete(requestId);
+      return;
+    }
+    if (message?.type !== "OWH_LOOKUP_STREAM") {
+      return;
+    }
+
+    requests.get(requestId)?.abort();
+    const controller = new AbortController();
+    const progressReporter = createPortProgressReporter(port, requestId, controller.signal);
+    requests.set(requestId, controller);
+    void lookupWord(message, {
+      signal: controller.signal,
+      onLookupStart(plan) {
+        safePostPortMessage(port, {
+          type: "OWH_LOOKUP_STREAM_START",
+          requestId,
+          plan
+        });
+      },
+      onProviderResult(providerResult) {
+        safePostPortMessage(port, {
+          type: "OWH_LOOKUP_PROVIDER_RESULT",
+          requestId,
+          providerResult
+        });
+      },
+      onContextProgress: progressReporter.push,
+      onContextResult(response) {
+        progressReporter.flush();
+        safePostPortMessage(port, {
+          type: "OWH_LOOKUP_CONTEXT_RESULT",
+          requestId,
+          response
+        });
+      }
+    })
+      .then((response) => {
+        if (!controller.signal.aborted) {
+          progressReporter.flush();
+          safePostPortMessage(port, {
+            type: "OWH_LOOKUP_STREAM_COMPLETE",
+            requestId,
+            response
+          });
+        }
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          progressReporter.cancel();
+          safePostPortMessage(port, {
+            type: "OWH_LOOKUP_STREAM_COMPLETE",
+            requestId,
+            response: {
+              ok: false,
+              status: error?.name === "AbortError" ? "timeout" : "runtime-error",
+              error: error instanceof Error ? error.message : String(error)
+            }
+          });
+        }
+      })
+      .finally(() => {
+        progressReporter.cancel();
+        if (requests.get(requestId) === controller) {
+          requests.delete(requestId);
+        }
+      });
+  });
+
+  port.onDisconnect.addListener(() => {
+    for (const controller of requests.values()) {
+      controller.abort();
+    }
+    requests.clear();
+  });
+}
+
+function safePostPortMessage(port, message) {
+  try {
+    port.postMessage(message);
+  } catch {
+    // The page closed or navigated while the provider was still finishing.
+  }
+}
+
+function createPortProgressReporter(port, requestId, signal) {
+  const intervalMs = 32;
+  let lastSentAt = 0;
+  let pending = null;
+  let timer = null;
+
+  const send = (contextExplanation) => {
+    if (signal.aborted || !contextExplanation) {
+      return;
+    }
+    lastSentAt = performance.now();
+    safePostPortMessage(port, {
+      type: "OWH_LOOKUP_STREAM_PROGRESS",
+      requestId,
+      contextExplanation
+    });
+  };
+
+  const flush = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    const contextExplanation = pending;
+    pending = null;
+    send(contextExplanation);
+  };
+
+  const cancel = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    pending = null;
+  };
+
+  const push = (contextExplanation) => {
+    if (signal.aborted) {
+      return;
+    }
+    const elapsedMs = performance.now() - lastSentAt;
+    if (lastSentAt === 0 || elapsedMs >= intervalMs) {
+      pending = null;
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      send(contextExplanation);
+      return;
+    }
+    pending = contextExplanation;
+    if (timer === null) {
+      timer = setTimeout(flush, Math.max(0, intervalMs - elapsedMs));
+    }
+  };
+
+  signal.addEventListener("abort", cancel, { once: true });
+  return { push, flush, cancel };
+}
 
 async function handleMessage(message, sender) {
   switch (message?.type) {
@@ -247,7 +410,7 @@ async function getBackendWordbook(site, config, startedAt) {
   };
 }
 
-async function lookupWord(message) {
+async function lookupWord(message, options = {}) {
   const config = await getConfig();
   const canonical = normalizeWord(String(message.canonical ?? message.word ?? ""));
   const provider = String(message.provider ?? config.providerId ?? "free-dictionary-api");
@@ -255,6 +418,12 @@ async function lookupWord(message) {
   const isSelectionLookup = message.lookupKind === "selection";
   const dictionaryProviderIds = isSelectionLookup ? [] : resolveEnabledDictionaryProviderIds(config, provider);
   const translationProviderIds = resolveEnabledTranslationProviderIds(config);
+  const includeContextExplanation = shouldIncludeContextExplanation(config, context);
+  options.onLookupStart?.({
+    dictionaryProviderIds,
+    translationProviderIds,
+    includeContextExplanation
+  });
   const cacheKey = lookupCacheKey({
     canonical,
     context,
@@ -290,9 +459,16 @@ async function lookupWord(message) {
       word: canonical,
       lang: "en",
       context,
-      provider
+      provider,
+      signal: options.signal
     };
-    const lookupResponse = await lookupConfiguredProviders(config, input, dictionaryProviderIds, translationProviderIds);
+    const lookupResponse = await lookupConfiguredProviders(
+      config,
+      input,
+      dictionaryProviderIds,
+      translationProviderIds,
+      options
+    );
     const elapsedMs = performance.now() - startedAt;
 
     if (!lookupResponse.ok) {
@@ -325,14 +501,47 @@ async function lookupWord(message) {
   }
 }
 
-async function lookupConfiguredProviders(config, input, dictionaryProviderIds, translationProviderIds) {
+async function lookupConfiguredProviders(config, input, dictionaryProviderIds, translationProviderIds, options = {}) {
   const providerResults = [];
   const errors = [];
   let contextExplanation = null;
   const activeLlmProfile = resolveActiveLlmProfile(config);
 
-  if (shouldIncludeContextExplanation(config, input.context)) {
-    const explanationResponse = await explainContext(config, input, activeLlmProfile);
+  const shouldExplainContext = shouldIncludeContextExplanation(config, input.context);
+  const providerRequests = [
+    ...dictionaryProviderIds.map((providerId) => ({
+      category: "dictionary",
+      providerId,
+      promise: lookupDictionaryProviderById(config, providerId, input)
+    })),
+    ...translationProviderIds.map((providerId) => ({
+      category: "translation",
+      providerId,
+      promise: lookupTranslationProviderById(config, providerId, input)
+    }))
+  ];
+  const explanationPromise = shouldExplainContext
+    ? explainContext(config, input, activeLlmProfile, options).then((response) => {
+        options.onContextResult?.(response);
+        return response;
+      })
+    : Promise.resolve(null);
+  const providerPromises = providerRequests.map((request) =>
+    request.promise.then((response) => {
+      options.onProviderResult?.({
+        category: request.category,
+        providerId: request.providerId,
+        response
+      });
+      return response;
+    })
+  );
+  const [explanationResponse, ...responses] = await Promise.all([
+    explanationPromise,
+    ...providerPromises
+  ]);
+
+  if (explanationResponse) {
     if (explanationResponse.ok) {
       contextExplanation = explanationResponse.result;
     } else {
@@ -344,21 +553,9 @@ async function lookupConfiguredProviders(config, input, dictionaryProviderIds, t
     }
   }
 
-  for (const providerId of dictionaryProviderIds) {
-    const response = await lookupDictionaryProviderById(config, providerId, input);
-    if (response.ok) {
-      providerResults.push(response.result);
-    } else {
-      errors.push({
-        source: providerId,
-        status: response.status,
-        message: response.error
-      });
-    }
-  }
-
-  for (const providerId of translationProviderIds) {
-    const response = await lookupTranslationProviderById(config, providerId, input);
+  for (let index = 0; index < responses.length; index += 1) {
+    const providerId = providerRequests[index].providerId;
+    const response = responses[index];
     if (response.ok) {
       providerResults.push(response.result);
     } else {
@@ -389,7 +586,7 @@ async function lookupConfiguredProviders(config, input, dictionaryProviderIds, t
   };
 }
 
-async function explainContext(config, input, profile = resolveActiveLlmProfile(config)) {
+async function explainContext(config, input, profile = resolveActiveLlmProfile(config), options = {}) {
   const provider = createContextExplanationProvider(config, profile);
   if (!provider) {
     return {
@@ -400,21 +597,42 @@ async function explainContext(config, input, profile = resolveActiveLlmProfile(c
   }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), Number(profile.timeoutMs || 15_000));
+  const abortFromParent = () => controller.abort(options.signal?.reason);
+  if (options.signal?.aborted) {
+    abortFromParent();
+  } else {
+    options.signal?.addEventListener("abort", abortFromParent, { once: true });
+  }
   try {
+    const explanationInput = {
+      word: input.word,
+      lang: input.lang,
+      context: input.context,
+      targetLang: config.targetLanguage,
+      signal: controller.signal
+    };
+    let result;
+    if (typeof options.onContextProgress === "function" && typeof provider.explainStream === "function") {
+      try {
+        result = await provider.explainStream(explanationInput, options.onContextProgress);
+      } catch (error) {
+        if (controller.signal.aborted || !shouldFallbackFromStreaming(error)) {
+          throw error;
+        }
+        result = await provider.explain(explanationInput);
+      }
+    } else {
+      result = await provider.explain(explanationInput);
+    }
     return {
       ok: true,
-      result: await provider.explain({
-        word: input.word,
-        lang: input.lang,
-        context: input.context,
-        targetLang: config.targetLanguage,
-        signal: controller.signal
-      })
+      result
     };
   } catch (error) {
     return providerErrorResponse(error);
   } finally {
     clearTimeout(timeout);
+    options.signal?.removeEventListener("abort", abortFromParent);
   }
 }
 
@@ -442,7 +660,7 @@ async function lookupDictionaryProviderById(config, providerId, input) {
     );
   }
   if (providerId === "custom-http" && config.customHttpProviderConfig) {
-    return lookupCustomHttpProvider(config, input, timeoutSignal(config.lookupTimeoutMs));
+    return lookupCustomHttpProvider(config, input, timeoutSignal(config.lookupTimeoutMs, input.signal));
   }
   if (providerId === "backend") {
     return lookupBackendProvider(
@@ -451,7 +669,7 @@ async function lookupDictionaryProviderById(config, providerId, input) {
         ...input,
         provider: providerId
       },
-      timeoutSignal(config.lookupTimeoutMs)
+      timeoutSignal(config.lookupTimeoutMs, input.signal)
     );
   }
   return {
@@ -535,7 +753,7 @@ async function lookupSdkProvider(provider, input, overrides = {}) {
         word: input.word,
         lang: input.lang,
         context: overrides.context ?? input.context,
-        signal: overrides.signal
+        signal: overrides.signal ?? input.signal
       })
     };
   } catch (error) {
@@ -622,6 +840,16 @@ function providerErrorResponse(error) {
     status: error?.name === "AbortError" ? "timeout" : "provider-error",
     error: message
   };
+}
+
+function shouldFallbackFromStreaming(error) {
+  if (!(error instanceof ProviderHttpError)) {
+    return false;
+  }
+  if ([404, 405, 415, 501].includes(error.status)) {
+    return true;
+  }
+  return [400, 422].includes(error.status) && /\b(?:stream|streaming|sse|event stream)\b/i.test(error.message);
 }
 
 function primaryProviderError(errors) {
@@ -1050,12 +1278,18 @@ function lookupCacheKey(input) {
   ].join("|");
 }
 
-function timeoutSignal(timeoutMs) {
+function timeoutSignal(timeoutMs, parentSignal) {
   const timeout = Number(timeoutMs);
   if (!timeout) {
-    return undefined;
+    return parentSignal;
   }
   const controller = new AbortController();
+  const abortFromParent = () => controller.abort(parentSignal?.reason);
+  if (parentSignal?.aborted) {
+    abortFromParent();
+  } else {
+    parentSignal?.addEventListener("abort", abortFromParent, { once: true });
+  }
   setTimeout(() => controller.abort(), timeout);
   return controller.signal;
 }

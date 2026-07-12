@@ -26,6 +26,10 @@
   let doubleClickLookupInstalled = false;
   let popupDismissHandlersInstalled = false;
   let selectionLookupTimer = 0;
+  let activeLookupCancel = null;
+  let contextProgressFrame = 0;
+  let pendingContextProgress = null;
+  let suppressHoverLookupUntil = 0;
 
   const pendingMutationRoots = new Set();
   const scannedTextNodes = new WeakSet();
@@ -168,17 +172,111 @@
     });
   }
 
-  async function lookupMessage(message) {
-    try {
-      return await sendMessage(message);
-    } catch (error) {
-      const messageText = error instanceof Error ? error.message : String(error);
-      return {
-        ok: false,
-        status: messageText.includes("Extension context invalidated") ? "extension-context" : "runtime-error",
-        error: messageText
+  function lookupMessage(message, onProgress) {
+    cancelActiveLookup();
+    return new Promise((resolve) => {
+      const requestId = `${Date.now()}-${latestPopupRequestId}`;
+      let port;
+      let settled = false;
+
+      const finish = (response) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (activeLookupCancel === cancel) {
+          activeLookupCancel = null;
+        }
+        try {
+          port?.disconnect();
+        } catch {
+          // The service worker already closed the port.
+        }
+        resolve(response);
       };
-    }
+
+      const cancel = () => {
+        if (settled) {
+          return;
+        }
+        try {
+          port?.postMessage({
+            type: "OWH_LOOKUP_STREAM_CANCEL",
+            requestId
+          });
+        } catch {
+          // The page or extension context already closed the port.
+        }
+        finish({
+          ok: false,
+          status: "cancelled",
+          error: "Lookup cancelled."
+        });
+      };
+
+      try {
+        port = chrome.runtime.connect({ name: "owh-lookup-stream" });
+        activeLookupCancel = cancel;
+        port.onMessage.addListener((streamMessage) => {
+          if (String(streamMessage?.requestId ?? "") !== requestId) {
+            return;
+          }
+          if (streamMessage.type === "OWH_LOOKUP_STREAM_START" && streamMessage.plan) {
+            onProgress?.({ kind: "start", plan: streamMessage.plan });
+            return;
+          }
+          if (streamMessage.type === "OWH_LOOKUP_PROVIDER_RESULT" && streamMessage.providerResult) {
+            onProgress?.({ kind: "provider", providerResult: streamMessage.providerResult });
+            return;
+          }
+          if (streamMessage.type === "OWH_LOOKUP_STREAM_PROGRESS" && streamMessage.contextExplanation) {
+            onProgress?.({ kind: "context-progress", contextExplanation: streamMessage.contextExplanation });
+            return;
+          }
+          if (streamMessage.type === "OWH_LOOKUP_CONTEXT_RESULT" && streamMessage.response) {
+            onProgress?.({ kind: "context-result", response: streamMessage.response });
+            return;
+          }
+          if (streamMessage.type === "OWH_LOOKUP_STREAM_COMPLETE") {
+            finish(streamMessage.response ?? {
+              ok: false,
+              status: "runtime-error",
+              error: "The lookup stream ended without a response."
+            });
+          }
+        });
+        port.onDisconnect.addListener(() => {
+          if (settled) {
+            return;
+          }
+          const messageText = chrome.runtime.lastError?.message ?? "The lookup stream disconnected.";
+          finish({
+            ok: false,
+            status: messageText.includes("Extension context invalidated") ? "extension-context" : "runtime-error",
+            error: messageText
+          });
+        });
+        port.postMessage({
+          ...message,
+          type: "OWH_LOOKUP_STREAM",
+          requestId
+        });
+      } catch (error) {
+        const messageText = error instanceof Error ? error.message : String(error);
+        finish({
+          ok: false,
+          status: messageText.includes("Extension context invalidated") ? "extension-context" : "runtime-error",
+          error: messageText
+        });
+      }
+    });
+  }
+
+  function cancelActiveLookup() {
+    const cancel = activeLookupCancel;
+    activeLookupCancel = null;
+    cancel?.();
+    cancelScheduledContextProgress();
   }
 
   function buildVocabulary(words) {
@@ -647,6 +745,9 @@
     document.addEventListener(
       "mouseover",
       (event) => {
+        if (performance.now() < suppressHoverLookupUntil) {
+          return;
+        }
         const target = event.target?.closest?.(`.${HIGHLIGHT_CLASS}`);
         if (target) {
           void showPopup(target);
@@ -825,6 +926,7 @@
       event.preventDefault();
       event.stopPropagation();
       window.clearTimeout(selectionLookupTimer);
+      suppressHoverLookupUntil = performance.now() + 400;
       closeLookupTrigger();
       void showManualLookupPopup(target);
     });
@@ -922,7 +1024,10 @@
     activePopupTarget = null;
     const popup = getPopup();
     popup.dataset.state = "loading";
-    popup.textContent = "Loading...";
+    popup.dataset.providerState = "loading";
+    popup.dataset.contextState = "loading";
+    popup.dataset.streamUpdates = "0";
+    popup.replaceChildren(lookupProgressNode());
     positionPopup(popup, target.rect);
 
     const lookupStartedAt = performance.now();
@@ -932,7 +1037,15 @@
       canonical: normalize(target.word),
       context: target.context,
       lookupKind: target.kind ?? "word"
+    }, (update) => {
+      handleLookupProgress({
+        requestId,
+        popup,
+        update,
+        rect: () => target.rect
+      });
     });
+    cancelScheduledContextProgress(requestId);
     hoverLookupDurations.push(performance.now() - lookupStartedAt);
     diagnostics.timing.hoverLookupP95Ms = percentile(hoverLookupDurations, 95);
 
@@ -956,15 +1069,12 @@
     }
 
     popup.dataset.state = "success";
-    popup.replaceChildren(
-      resultNode(response.result, {
-        allowAdd: Boolean(target.allowAdd ?? isSingleToken(target.word)),
-        surface: target.word,
-        onAdd: async (button) => {
-          await addLookupResultToUnknown(target.word, response.result, button);
-        }
-      })
-    );
+    completeLookupPopup(popup, response.result, {
+      allowAdd: Boolean(target.allowAdd ?? isSingleToken(target.word)),
+      onAdd: async (button) => {
+        await addLookupResultToUnknown(target.word, response.result, button);
+      }
+    });
     positionPopup(popup, target.rect);
     popupRenderDurations.push(performance.now() - renderStartedAt);
     diagnostics.timing.popupRenderP95Ms = percentile(popupRenderDurations, 95);
@@ -978,7 +1088,10 @@
     activePopupTarget = target;
     const popup = getPopup();
     popup.dataset.state = "loading";
-    popup.textContent = "Loading...";
+    popup.dataset.providerState = "loading";
+    popup.dataset.contextState = "loading";
+    popup.dataset.streamUpdates = "0";
+    popup.replaceChildren(lookupProgressNode());
     positionPopup(popup, target.getBoundingClientRect());
 
     const lookupStartedAt = performance.now();
@@ -988,7 +1101,15 @@
       word: target.dataset.owhWord,
       canonical,
       context: nearestSentence(target)
+    }, (update) => {
+      handleLookupProgress({
+        requestId,
+        popup,
+        update,
+        rect: () => target.getBoundingClientRect()
+      });
     });
+    cancelScheduledContextProgress(requestId);
     hoverLookupDurations.push(performance.now() - lookupStartedAt);
     diagnostics.timing.hoverLookupP95Ms = percentile(hoverLookupDurations, 95);
 
@@ -1016,12 +1137,364 @@
     }
 
     popup.dataset.state = "success";
-    popup.replaceChildren(resultNode(response.result));
+    completeLookupPopup(popup, response.result);
     positionPopup(popup, target.getBoundingClientRect());
     popupRenderDurations.push(performance.now() - renderStartedAt);
     diagnostics.timing.popupRenderP95Ms = percentile(popupRenderDurations, 95);
     refreshDiagnostics();
     writeDiagnostics();
+  }
+
+  function lookupProgressNode() {
+    const wrapper = document.createElement("div");
+    wrapper.setAttribute("data-owh-progressive-result", "");
+    wrapper.setAttribute("aria-live", "polite");
+    wrapper.style.setProperty("display", "grid", "important");
+    wrapper.style.setProperty("gap", "10px", "important");
+    wrapper.style.setProperty("width", "100%", "important");
+    wrapper.append(
+      lookupProgressSlot("providers", "Dictionary", "Loading dictionary…"),
+      lookupProgressSlot("context", "AI Context", "Loading context explanation…")
+    );
+    return wrapper;
+  }
+
+  function lookupProgressSlot(kind, titleText, loadingText) {
+    const section = document.createElement("section");
+    section.setAttribute("data-owh-lookup-slot", kind);
+    section.dataset.state = "loading";
+    const title = document.createElement("strong");
+    title.setAttribute("data-owh-slot-title", "");
+    title.textContent = titleText;
+    const body = document.createElement("div");
+    body.setAttribute("data-owh-slot-body", "");
+    body.style.setProperty("display", "grid", "important");
+    body.style.setProperty("gap", "6px", "important");
+    const loading = document.createElement("p");
+    loading.setAttribute("data-owh-slot-loading", "");
+    loading.textContent = loadingText;
+    body.append(loading);
+    section.append(title, body);
+    applyLookupProgressSlotStyle(section);
+    return section;
+  }
+
+  function applyLookupProgressSlotStyle(section) {
+    applyPopupSectionStyle(section);
+    section.style.setProperty("padding", "8px", "important");
+    section.style.setProperty("border", "1px solid #e2e8f0", "important");
+    section.style.setProperty("border-radius", "6px", "important");
+    section.style.setProperty("background", "#f8fafc", "important");
+  }
+
+  function handleLookupProgress(progress) {
+    if (progress.requestId !== latestPopupRequestId || !progress.popup.isConnected) {
+      return;
+    }
+    if (progress.update.kind === "start") {
+      applyLookupPlan(progress.popup, progress.update.plan);
+      positionPopup(progress.popup, progress.rect());
+      return;
+    }
+    if (progress.update.kind === "provider") {
+      renderProviderLookupResult(progress.popup, progress.update.providerResult);
+      positionPopup(progress.popup, progress.rect());
+      return;
+    }
+    if (progress.update.kind === "context-result") {
+      renderContextLookupResult(progress.requestId, progress.popup, progress.update.response);
+      positionPopup(progress.popup, progress.rect());
+      return;
+    }
+    if (progress.update.kind === "context-progress") {
+      queueContextExplanationProgress({
+        requestId: progress.requestId,
+        popup: progress.popup,
+        contextExplanation: progress.update.contextExplanation,
+        rect: progress.rect
+      });
+    }
+  }
+
+  function applyLookupPlan(popup, plan) {
+    const dictionaryProviderIds = arrayOfStrings(plan.dictionaryProviderIds);
+    const translationProviderIds = arrayOfStrings(plan.translationProviderIds);
+    const providerCount = dictionaryProviderIds.length + translationProviderIds.length;
+    const providerSlot = popup.querySelector("[data-owh-lookup-slot='providers']");
+    if (providerSlot) {
+      providerSlot.dataset.expected = String(providerCount);
+      providerSlot.dataset.completed = "0";
+      providerSlot.dataset.succeeded = "0";
+      if (providerCount === 0) {
+        hideLookupProgressSlot(providerSlot);
+        popup.dataset.providerState = "skipped";
+      } else {
+        const title = providerSlot.querySelector("[data-owh-slot-title]");
+        if (title) {
+          title.textContent =
+            dictionaryProviderIds.length > 0 && translationProviderIds.length > 0
+              ? "Dictionary & Translation"
+              : translationProviderIds.length > 0
+                ? "Translation"
+                : "Dictionary";
+        }
+        const loading = providerSlot.querySelector("[data-owh-slot-loading]");
+        if (loading) {
+          loading.textContent =
+            translationProviderIds.length > 0 && dictionaryProviderIds.length === 0
+              ? "Loading translation…"
+              : "Loading dictionary…";
+        }
+      }
+    }
+
+    const contextSlot = popup.querySelector("[data-owh-lookup-slot='context']");
+    if (contextSlot && !plan.includeContextExplanation) {
+      hideLookupProgressSlot(contextSlot);
+      popup.dataset.contextState = "skipped";
+    }
+    updatePopupProgressState(popup);
+  }
+
+  function hideLookupProgressSlot(slot) {
+    slot.dataset.state = "skipped";
+    slot.setAttribute("aria-hidden", "true");
+    slot.style.setProperty("display", "none", "important");
+  }
+
+  function renderProviderLookupResult(popup, providerResult) {
+    const slot = popup.querySelector("[data-owh-lookup-slot='providers']");
+    const body = slot?.querySelector("[data-owh-slot-body]");
+    if (!slot || !body) {
+      return;
+    }
+    body.querySelector("[data-owh-slot-loading]")?.remove();
+
+    const response = providerResult.response ?? {};
+    if (response.ok && response.result) {
+      const node = singleProviderResultNode(response.result);
+      node.setAttribute("data-owh-provider-result", providerResult.providerId ?? "provider");
+      body.append(node);
+      slot.dataset.succeeded = String(Number(slot.dataset.succeeded ?? 0) + 1);
+    } else {
+      const issue = providerErrorsNode([
+        {
+          source: providerResult.providerId ?? "provider",
+          status: response.status,
+          message: response.error ?? "Provider lookup failed."
+        }
+      ]);
+      issue.setAttribute("data-owh-progress-error", "");
+      body.append(issue);
+    }
+
+    const completed = Number(slot.dataset.completed ?? 0) + 1;
+    const expected = Math.max(1, Number(slot.dataset.expected ?? 1));
+    slot.dataset.completed = String(completed);
+    const state =
+      completed < expected ? "partial" : Number(slot.dataset.succeeded ?? 0) > 0 ? "success" : "error";
+    slot.dataset.state = state;
+    popup.dataset.providerState = state;
+    updatePopupProgressState(popup);
+  }
+
+  function renderContextLookupResult(requestId, popup, response) {
+    cancelScheduledContextProgress(requestId);
+    const slot = popup.querySelector("[data-owh-lookup-slot='context']");
+    const body = slot?.querySelector("[data-owh-slot-body]");
+    if (!slot || !body) {
+      return;
+    }
+    if (response.ok && response.result) {
+      body.replaceChildren(contextExplanationNode(response.result, { showTitle: false }));
+      slot.dataset.state = "success";
+      popup.dataset.contextState = "success";
+    } else {
+      const issue = providerErrorsNode([
+        {
+          source: "AI context",
+          status: response.status,
+          message: response.error ?? "Context explanation failed."
+        }
+      ]);
+      issue.setAttribute("data-owh-progress-error", "");
+      body.replaceChildren(issue);
+      slot.dataset.state = "error";
+      popup.dataset.contextState = "error";
+    }
+    updatePopupProgressState(popup);
+  }
+
+  function completeLookupPopup(popup, result, options = {}) {
+    const root = popup.querySelector("[data-owh-progressive-result]");
+    if (!root) {
+      popup.replaceChildren(resultNode(result, options));
+      popup.dataset.state = "success";
+      return;
+    }
+
+    completeProviderLookupSlot(popup, result);
+    completeContextLookupSlot(popup, result);
+
+    if (
+      Array.isArray(result.errors) &&
+      result.errors.length > 0 &&
+      !root.querySelector("[data-owh-progress-error]") &&
+      !root.querySelector("[data-owh-final-errors]")
+    ) {
+      const issues = providerErrorsNode(result.errors);
+      issues.setAttribute("data-owh-final-errors", "");
+      root.append(issues);
+    }
+
+    if (options.allowAdd && !root.querySelector("[data-owh-final-actions]")) {
+      const row = document.createElement("div");
+      row.setAttribute("data-owh-final-actions", "");
+      row.style.setProperty("margin-top", "2px", "important");
+      const addButton = document.createElement("button");
+      addButton.type = "button";
+      addButton.textContent = "Add to unknown words";
+      applyButtonStyle(addButton);
+      addButton.addEventListener("click", () => {
+        void options.onAdd?.(addButton);
+      });
+      row.append(addButton);
+      root.append(row);
+    }
+
+    popup.dataset.state = "success";
+  }
+
+  function completeProviderLookupSlot(popup, result) {
+    const slot = popup.querySelector("[data-owh-lookup-slot='providers']");
+    const body = slot?.querySelector("[data-owh-slot-body]");
+    if (!slot || !body) {
+      return;
+    }
+    const providerResults = Array.isArray(result.providerResults) ? result.providerResults : [];
+    const hasDirectResult =
+      providerResults.length === 0 &&
+      (Boolean(result.phonetic) ||
+        (Array.isArray(result.definitions) && result.definitions.length > 0) ||
+        (Array.isArray(result.translations) && result.translations.length > 0));
+    const resultsToRender = providerResults.length > 0 ? providerResults : hasDirectResult ? [result] : [];
+
+    if (resultsToRender.length === 0 && slot.dataset.expected === "0") {
+      hideLookupProgressSlot(slot);
+      popup.dataset.providerState = "skipped";
+      return;
+    }
+    showLookupProgressSlot(slot);
+    if (!body.querySelector("[data-owh-provider-result]") && resultsToRender.length > 0) {
+      body.replaceChildren();
+      for (const providerResult of resultsToRender) {
+        const node = singleProviderResultNode(providerResult);
+        node.setAttribute("data-owh-provider-result", providerResult.source ?? "provider");
+        body.append(node);
+      }
+    }
+
+    if (resultsToRender.length > 0 || body.querySelector("[data-owh-provider-result]")) {
+      slot.dataset.state = "success";
+      popup.dataset.providerState = "success";
+    } else if (slot.dataset.state === "loading") {
+      const message = document.createElement("p");
+      message.textContent = "No dictionary or translation result returned.";
+      body.replaceChildren(message);
+      slot.dataset.state = "error";
+      popup.dataset.providerState = "error";
+    }
+  }
+
+  function completeContextLookupSlot(popup, result) {
+    const slot = popup.querySelector("[data-owh-lookup-slot='context']");
+    const body = slot?.querySelector("[data-owh-slot-body]");
+    if (!slot || !body) {
+      return;
+    }
+    if (result.contextExplanation?.text) {
+      showLookupProgressSlot(slot);
+      body.replaceChildren(contextExplanationNode(result.contextExplanation, { showTitle: false }));
+      slot.dataset.state = "success";
+      popup.dataset.contextState = "success";
+      return;
+    }
+    if (slot.dataset.state === "loading") {
+      hideLookupProgressSlot(slot);
+      popup.dataset.contextState = "skipped";
+    }
+  }
+
+  function showLookupProgressSlot(slot) {
+    slot.removeAttribute("aria-hidden");
+    applyLookupProgressSlotStyle(slot);
+  }
+
+  function updatePopupProgressState(popup) {
+    const providerState = popup.dataset.providerState;
+    const contextState = popup.dataset.contextState;
+    if (contextState === "streaming") {
+      popup.dataset.state = "streaming";
+      return;
+    }
+    if ([providerState, contextState].some((state) => ["partial", "success", "error"].includes(state))) {
+      popup.dataset.state = "partial";
+      return;
+    }
+    popup.dataset.state = "loading";
+  }
+
+  function queueContextExplanationProgress(update) {
+    if (update.requestId !== latestPopupRequestId || !update.popup.isConnected) {
+      return;
+    }
+    pendingContextProgress = update;
+    if (contextProgressFrame) {
+      return;
+    }
+    contextProgressFrame = window.requestAnimationFrame(() => {
+      contextProgressFrame = 0;
+      const nextUpdate = pendingContextProgress;
+      pendingContextProgress = null;
+      if (
+        !nextUpdate ||
+        nextUpdate.requestId !== latestPopupRequestId ||
+        !nextUpdate.popup.isConnected
+      ) {
+        return;
+      }
+      renderContextExplanationProgress(nextUpdate);
+    });
+  }
+
+  function cancelScheduledContextProgress(requestId) {
+    if (requestId !== undefined && pendingContextProgress?.requestId !== requestId) {
+      return;
+    }
+    if (contextProgressFrame) {
+      window.cancelAnimationFrame(contextProgressFrame);
+      contextProgressFrame = 0;
+    }
+    pendingContextProgress = null;
+  }
+
+  function renderContextExplanationProgress(update) {
+    const slot = update.popup.querySelector("[data-owh-lookup-slot='context']");
+    const body = slot?.querySelector("[data-owh-slot-body]");
+    if (!slot || !body) {
+      return;
+    }
+    body.replaceChildren(
+      contextExplanationNode(update.contextExplanation, {
+        streaming: true,
+        showTitle: false
+      })
+    );
+    slot.dataset.state = "streaming";
+    update.popup.dataset.contextState = "streaming";
+    update.popup.dataset.streamUpdates = String(Number(update.popup.dataset.streamUpdates ?? 0) + 1);
+    updatePopupProgressState(update.popup);
+    positionPopup(update.popup, update.rect());
   }
 
   function getPopup() {
@@ -1044,6 +1517,7 @@
 
   function closePopup() {
     latestPopupRequestId += 1;
+    cancelActiveLookup();
     activePopupTarget = null;
     document.querySelector("[data-owh-popup]")?.remove();
   }
@@ -1183,14 +1657,19 @@
     return wrapper;
   }
 
-  function contextExplanationNode(explanation) {
+  function contextExplanationNode(explanation, options = {}) {
     const section = document.createElement("section");
+    section.setAttribute("data-owh-context-explanation", "");
+    if (options.streaming) {
+      section.setAttribute("data-owh-streaming", "");
+    }
     const title = document.createElement("strong");
     title.textContent = "Context";
     const stages = Array.isArray(explanation.stages) && explanation.stages.length > 0 ? explanation.stages : null;
     if (stages) {
       for (const stage of stages) {
         const stageNode = document.createElement("div");
+        stageNode.setAttribute("data-owh-context-stage", stage.id ?? "stage");
         const stageTitle = document.createElement("b");
         stageTitle.textContent = stage.label;
         const stageText = document.createElement("p");
@@ -1205,8 +1684,13 @@
       section.append(text);
     }
     const source = document.createElement("small");
-    source.textContent = `source: ${explanation.source}${explanation.model ? ` / ${explanation.model}` : ""}`;
-    section.prepend(title);
+    source.setAttribute("data-owh-context-status", "");
+    source.textContent = `source: ${explanation.source}${explanation.model ? ` / ${explanation.model}` : ""}${
+      options.streaming ? " · generating…" : ""
+    }`;
+    if (options.showTitle !== false) {
+      section.prepend(title);
+    }
     section.append(source);
     applyPopupSectionStyle(section);
     return section;
@@ -1315,6 +1799,9 @@
     style.setProperty("position", "fixed", "important");
     style.setProperty("z-index", "2147483647", "important");
     style.setProperty("width", "min(420px, calc(100vw - 16px))", "important");
+    style.setProperty("height", "auto", "important");
+    style.setProperty("max-height", "calc(100vh - 16px)", "important");
+    style.setProperty("overflow", "auto", "important");
     style.setProperty("min-height", "44px", "important");
     style.setProperty("padding", "10px 34px 10px 12px", "important");
     style.setProperty("border", "1px solid #0f172a", "important");
@@ -1464,7 +1951,13 @@
 
   function positionPopup(popup, rect) {
     const margin = 8;
-    const top = Math.max(margin, Math.min(window.innerHeight - popup.offsetHeight - margin, rect.bottom + margin));
+    const popupHeight = popup.getBoundingClientRect().height;
+    const spaceBelow = window.innerHeight - rect.bottom - margin;
+    const spaceAbove = rect.top - margin;
+    const preferredTop = popupHeight <= spaceBelow || spaceBelow >= spaceAbove
+      ? rect.bottom + margin
+      : rect.top - popupHeight - margin;
+    const top = Math.max(margin, Math.min(window.innerHeight - popupHeight - margin, preferredTop));
     const left = Math.max(margin, Math.min(window.innerWidth - popup.offsetWidth - margin, rect.left));
     popup.style.top = `${top}px`;
     popup.style.left = `${left}px`;

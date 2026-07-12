@@ -452,28 +452,7 @@ test("options keeps independent LLM profiles and switches them without overwriti
 test("active LLM profile drives contextual explanations through its custom endpoint", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
-  const profile = {
-    id: "mock-llm-profile",
-    name: "Mock compatible LLM",
-    presetId: "custom-openai",
-    protocol: "openai-compatible",
-    baseUrl: `${mockBackend.baseUrl}/v1`,
-    endpointPath: "llm/chat/completions",
-    apiKey: "llm-profile-key",
-    apiKeyPlacement: "bearer",
-    apiKeyRequired: true,
-    apiKeyHeader: "authorization",
-    apiKeyPrefix: "Bearer ",
-    apiKeyQueryParam: "key",
-    model: "mock-context-model",
-    timeoutMs: 3500,
-    temperature: 0.2,
-    maxTokens: 500,
-    maxTokensField: "max_tokens",
-    anthropicVersion: "2023-06-01",
-    customHeaders: "X-Client: LumoraLingo-E2E",
-    prompt: ""
-  };
+  const profile = mockLlmProfile("mock-context-model");
   try {
     await saveOptions({
       providerId: "backend",
@@ -496,9 +475,23 @@ test("active LLM profile drives contextual explanations through its custom endpo
     const page = await context.newPage();
     await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
     await readDiagnostics(page);
-    await page.locator("[data-owh-canonical='resilient']").first().hover();
+    await doubleClickWord(page, "resilient");
+    await page.locator("[data-owh-lookup-trigger]").click();
 
     const popup = page.locator("[data-owh-popup]");
+    const providerSlot = popup.locator("[data-owh-lookup-slot='providers']");
+    const contextSlot = popup.locator("[data-owh-lookup-slot='context']");
+    await expect(providerSlot).toHaveAttribute("data-state", "success");
+    await expect(providerSlot).toContainText("able to recover quickly");
+    await expect(contextSlot).toHaveAttribute("data-state", "loading");
+    await expect(contextSlot).toContainText("Loading context explanation");
+    await expect(popup).toHaveAttribute("data-state", "partial");
+    await expect(popup).toHaveAttribute("data-state", "streaming");
+    await expect(contextSlot.locator("[data-owh-context-stage='english']")).toContainText("In this context");
+    await expect(popup).not.toContainText("遇到困难后能够恢复");
+    await expect(contextSlot.locator("[data-owh-context-status]")).toContainText("generating");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    expect(Number(await popup.getAttribute("data-stream-updates"))).toBeGreaterThan(0);
     await expect(popup).toContainText("Context");
     await expect(popup).toContainText("able to recover after difficulty");
     await expect(popup).toContainText("遇到困难后能够恢复");
@@ -508,12 +501,61 @@ test("active LLM profile drives contextual explanations through its custom endpo
     const log = (await logResponse.json()) as {
       requests: Array<{ path: string; headers: Record<string, string | string[] | undefined>; body: Record<string, unknown> }>;
     };
-    const llmRequest = log.requests.find((request) => request.path === "/v1/llm/chat/completions");
+    const llmRequest = log.requests.find(
+      (request) => request.path === "/v1/llm/chat/completions" && request.body.stream === true
+    );
     expect(llmRequest?.headers.authorization).toBe("Bearer llm-profile-key");
     expect(llmRequest?.headers["x-client"]).toBe("LumoraLingo-E2E");
-    expect(llmRequest?.body).toMatchObject({ model: "mock-context-model", max_tokens: 500 });
+    expect(llmRequest?.body).toMatchObject({ model: "mock-context-model", max_tokens: 500, stream: true });
     await page.close();
   } finally {
+    await saveOptions({ providerId: "backend" });
+  }
+});
+
+test("AI context can render before a slower dictionary result", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await clearLookupCache();
+  const profile = mockLlmProfile("mock-fast-context-model");
+  let page: Page | undefined;
+  try {
+    await saveOptions({
+      providerId: "backend",
+      lookupTimeoutMs: 3000,
+      llmEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id
+    });
+    page = await context.newPage();
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+    await page.evaluate(() => {
+      const paragraph = document.createElement("p");
+      paragraph.setAttribute("data-owh-container-id", "slow-dictionary-fixture");
+      paragraph.textContent = "The timeout example keeps enough context for an AI explanation.";
+      document.querySelector("article")?.append(paragraph);
+    });
+    await expect(page.locator("[data-owh-canonical='timeout']")).toBeVisible();
+
+    await doubleClickWord(page, "timeout");
+    await page.locator("[data-owh-lookup-trigger]").click();
+
+    const popup = page.locator("[data-owh-popup]");
+    const providerSlot = popup.locator("[data-owh-lookup-slot='providers']");
+    const contextSlot = popup.locator("[data-owh-lookup-slot='context']");
+    await expect(contextSlot).toHaveAttribute("data-state", "streaming");
+    await expect(contextSlot).toContainText("In this context");
+    await expect(providerSlot).toHaveAttribute("data-state", "loading");
+    await expect(providerSlot).toContainText("Loading dictionary");
+    await expect(contextSlot).toHaveAttribute("data-state", "success");
+    await expect(providerSlot).toHaveAttribute("data-state", "loading");
+    await expect(popup).toHaveAttribute("data-state", "partial");
+
+    await expect(providerSlot).toHaveAttribute("data-state", "success");
+    await expect(providerSlot).toContainText("mock definition for timeout");
+    await expect(popup).toHaveAttribute("data-state", "success");
+  } finally {
+    await page?.close();
     await saveOptions({ providerId: "backend" });
   }
 });
@@ -1001,6 +1043,31 @@ test("unknown words export as txt and json with definitions and metadata", async
     await resetLocalWordbook();
   }
 });
+
+function mockLlmProfile(model: string): Record<string, unknown> & { id: string } {
+  return {
+    id: `mock-llm-profile-${model}`,
+    name: "Mock compatible LLM",
+    presetId: "custom-openai",
+    protocol: "openai-compatible",
+    baseUrl: `${mockBackend.baseUrl}/v1`,
+    endpointPath: "llm/chat/completions",
+    apiKey: "llm-profile-key",
+    apiKeyPlacement: "bearer",
+    apiKeyRequired: true,
+    apiKeyHeader: "authorization",
+    apiKeyPrefix: "Bearer ",
+    apiKeyQueryParam: "key",
+    model,
+    timeoutMs: 3500,
+    temperature: 0.2,
+    maxTokens: 500,
+    maxTokensField: "max_tokens",
+    anthropicVersion: "2023-06-01",
+    customHeaders: "X-Client: LumoraLingo-E2E",
+    prompt: ""
+  };
+}
 
 async function saveOptions(overrides: {
   authToken?: string;

@@ -12,6 +12,29 @@ import {
   ProviderHttpError
 } from "../../packages/provider-sdk/src/index.js";
 
+function eventStreamResponse(events: unknown[]): Response {
+  const payload = events
+    .map((event) => `data: ${event === "[DONE]" ? "[DONE]" : JSON.stringify(event)}\n\n`)
+    .join("");
+  const bytes = new TextEncoder().encode(payload);
+  const boundaries = [Math.min(19, bytes.length), Math.min(73, bytes.length), bytes.length];
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        let start = 0;
+        for (const end of boundaries) {
+          if (end > start) {
+            controller.enqueue(bytes.slice(start, end));
+          }
+          start = end;
+        }
+        controller.close();
+      }
+    }),
+    { status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" } }
+  );
+}
+
 describe("provider-sdk HTTP provider", () => {
   test("renders declarative lookup request and normalizes response", async () => {
     const requests: Array<{ url: string; init: RequestInit }> = [];
@@ -397,6 +420,153 @@ describe("provider-sdk authenticated providers", () => {
         lang: "zh"
       }
     ]);
+  });
+
+  test("streams OpenAI-compatible SSE deltas as readable staged progress", async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const provider = createOpenAICompatibleContextProvider(
+      async (url, init) => {
+        requests.push({ url: String(url), init: init ?? {} });
+        return eventStreamResponse([
+          { choices: [{ delta: { content: '{"english":"In this context' } }] },
+          { choices: [{ delta: { content: ', resilient means able to recover.","simple_english":"It gets better' } }] },
+          { choices: [{ delta: { content: ' after a problem.","chinese":"这里表示能够恢复。"}' } }] },
+          "[DONE]"
+        ]);
+      },
+      {
+        apiKey: "stream-key",
+        baseUrl: "https://llm.example/v1",
+        model: "stream-model"
+      }
+    );
+    const progress: Array<{ english?: string; simpleEnglish?: string; chinese?: string }> = [];
+
+    const result = await provider.explainStream(
+      { word: "resilient", lang: "en", context: "The learner is resilient." },
+      (update) => progress.push(update)
+    );
+
+    expect(JSON.parse(String(requests[0].init.body))).toMatchObject({
+      model: "stream-model",
+      stream: true
+    });
+    expect(new Headers(requests[0].init.headers).get("accept")).toBe("text/event-stream");
+    expect(progress.length).toBeGreaterThanOrEqual(3);
+    expect(progress[0]).toMatchObject({ english: "In this context" });
+    expect(progress.some((update) => update.simpleEnglish === "It gets better")).toBe(true);
+    expect(progress.at(-1)).toMatchObject({
+      english: "In this context, resilient means able to recover.",
+      simpleEnglish: "It gets better after a problem.",
+      chinese: "这里表示能够恢复。"
+    });
+    expect(result).toMatchObject({
+      english: "In this context, resilient means able to recover.",
+      simpleEnglish: "It gets better after a problem.",
+      chinese: "这里表示能够恢复。",
+      source: "openai-compatible",
+      model: "stream-model"
+    });
+  });
+
+  test("keeps the provider timeout active while a response stream is still open", async () => {
+    const encoder = new TextEncoder();
+    const provider = createOpenAICompatibleContextProvider(
+      async (_url, init) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ choices: [{ delta: { content: '{"english":"Started' } }] })}\n\n`
+                )
+              );
+              init?.signal?.addEventListener(
+                "abort",
+                () => controller.error(init.signal?.reason ?? new DOMException("Aborted", "AbortError")),
+                { once: true }
+              );
+            }
+          }),
+          { status: 200, headers: { "content-type": "text/event-stream" } }
+        ),
+      {
+        apiKey: "stream-key",
+        baseUrl: "https://llm.example/v1",
+        model: "stream-model",
+        timeoutMs: 25
+      }
+    );
+    const progress: string[] = [];
+
+    await expect(
+      provider.explainStream(
+        { word: "resilient", lang: "en", context: "A resilient learner." },
+        (update) => progress.push(update.text)
+      )
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(progress[0]).toContain("Started");
+  });
+
+  test("streams native Anthropic and Gemini SSE formats", async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const anthropic = createAnthropicContextProvider(
+      async (url, init) => {
+        requests.push({ url: String(url), init: init ?? {} });
+        return eventStreamResponse([
+          { type: "message_start", message: { model: "claude-stream" } },
+          { type: "content_block_delta", delta: { type: "text_delta", text: '{"english":"Anthropic context' } },
+          {
+            type: "content_block_delta",
+            delta: { type: "text_delta", text: '","simple_english":"Simple Claude","chinese":"Claude 中文"}' }
+          },
+          { type: "message_stop" }
+        ]);
+      },
+      {
+        apiKey: "anthropic-key",
+        baseUrl: "https://anthropic.example/v1",
+        model: "claude-stream"
+      }
+    );
+    const anthropicProgress: string[] = [];
+    const anthropicResult = await anthropic.explainStream(
+      { word: "study", lang: "en", context: "They study." },
+      (update) => anthropicProgress.push(update.text)
+    );
+
+    const gemini = createGeminiContextProvider(
+      async (url, init) => {
+        requests.push({ url: String(url), init: init ?? {} });
+        return eventStreamResponse([
+          { candidates: [{ content: { parts: [{ text: '{"english":"Gemini context' }] } }] },
+          {
+            candidates: [
+              { content: { parts: [{ text: '","simple_english":"Simple Gemini","chinese":"Gemini 中文"}' }] } }
+            ]
+          }
+        ]);
+      },
+      {
+        apiKey: "gemini-key",
+        baseUrl: "https://gemini.example/v1beta",
+        model: "gemini-stream"
+      }
+    );
+    const geminiProgress: string[] = [];
+    const geminiResult = await gemini.explainStream(
+      { word: "study", lang: "en", context: "They study." },
+      (update) => geminiProgress.push(update.text)
+    );
+
+    expect(JSON.parse(String(requests[0].init.body))).toMatchObject({ stream: true });
+    expect(requests[1].url).toBe(
+      "https://gemini.example/v1beta/models/gemini-stream:streamGenerateContent?alt=sse&key=gemini-key"
+    );
+    expect(anthropicProgress[0]).toContain("Anthropic context");
+    expect(geminiProgress[0]).toContain("Gemini context");
+    expect(anthropicResult).toMatchObject({ english: "Anthropic context", chinese: "Claude 中文" });
+    expect(geminiResult).toMatchObject({ english: "Gemini context", chinese: "Gemini 中文" });
   });
 
   test("supports Azure-style endpoint paths, API-key headers, custom headers, and modern token fields", async () => {
