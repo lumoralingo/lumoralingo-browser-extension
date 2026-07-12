@@ -684,12 +684,10 @@
       true
     );
 
-    document.addEventListener("selectionchange", scheduleSelectionLookupTrigger, true);
-
     document.addEventListener(
       "mouseup",
-      () => {
-        scheduleSelectionLookupTrigger();
+      (event) => {
+        scheduleSelectionLookupTrigger({ x: event.clientX, y: event.clientY });
       },
       true
     );
@@ -731,11 +729,9 @@
         if (!(target instanceof Element)) {
           return;
         }
-        if (
-          activeLookupTrigger &&
-          !target.closest?.("[data-owh-lookup-trigger]") &&
-          !target.closest?.(`.${HIGHLIGHT_CLASS}`)
-        ) {
+        const lookupTriggerTarget = target.closest?.("[data-owh-lookup-trigger]");
+        if (!lookupTriggerTarget) {
+          window.clearTimeout(selectionLookupTimer);
           closeLookupTrigger();
         }
         if (!popup) {
@@ -744,7 +740,7 @@
         if (
           popup.contains(target) ||
           target.closest?.(`.${HIGHLIGHT_CLASS}`) ||
-          target.closest?.("[data-owh-lookup-trigger]")
+          lookupTriggerTarget
         ) {
           return;
         }
@@ -777,7 +773,7 @@
     };
   }
 
-  function lookupTargetFromSelection() {
+  function lookupTargetFromSelection(anchorPoint) {
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0) {
       return null;
@@ -793,7 +789,7 @@
       return null;
     }
 
-    const rect = rectForSelectionRange(range);
+    const rect = rectForSelectionRange(range, anchorPoint);
     if (!rect) {
       return null;
     }
@@ -1514,13 +1510,27 @@
     };
   }
 
-  function rectForSelectionRange(range) {
+  function rectForSelectionRange(range, anchorPoint) {
     const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0 || rect.height > 0);
     const rect = rects[rects.length - 1] ?? range.getBoundingClientRect();
     if (!rect.width && !rect.height) {
       return null;
     }
+    if (isFinitePoint(anchorPoint)) {
+      return {
+        top: anchorPoint.y,
+        right: anchorPoint.x,
+        bottom: anchorPoint.y,
+        left: anchorPoint.x,
+        width: 0,
+        height: 0
+      };
+    }
     return rect;
+  }
+
+  function isFinitePoint(point) {
+    return Number.isFinite(point?.x) && Number.isFinite(point?.y);
   }
 
   function tokenAtOffset(text, offset) {
@@ -1547,10 +1557,10 @@
     return matched;
   }
 
-  function scheduleSelectionLookupTrigger() {
+  function scheduleSelectionLookupTrigger(anchorPoint) {
     window.clearTimeout(selectionLookupTimer);
     selectionLookupTimer = window.setTimeout(() => {
-      const target = lookupTargetFromSelection();
+      const target = lookupTargetFromSelection(anchorPoint);
       if (target) {
         showLookupTrigger(target);
         return;

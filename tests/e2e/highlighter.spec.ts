@@ -176,6 +176,55 @@ test("selected sentence shows a translate trigger", async () => {
   await page.close();
 });
 
+test("selection lookup trigger waits for mouseup", async () => {
+  const page = await context.newPage();
+  await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+  await readDiagnostics(page);
+
+  await selectParagraphTextWithoutMouseup(page, "[data-owh-container-id='basic-p1']");
+  await page.waitForTimeout(160);
+  await expect(page.locator("[data-owh-lookup-trigger]")).toHaveCount(0);
+
+  await dispatchSelectionMouseup(page, "[data-owh-container-id='basic-p1']");
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAttribute("aria-label", "Translate selection");
+  await page.close();
+});
+
+test("lookup trigger hides while starting a new drag after double-click", async () => {
+  const page = await context.newPage();
+  await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+  await readDiagnostics(page);
+
+  await doubleClickWord(page, "resilient");
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(trigger).toBeVisible();
+
+  await pointerDownOnWord(page, "resilient");
+  await page.waitForTimeout(160);
+  await expect(trigger).toHaveCount(0);
+
+  await selectParagraphText(page, "[data-owh-container-id='basic-p1']");
+  await expect(page.locator("[data-owh-lookup-trigger]")).toBeVisible();
+  await page.close();
+});
+
+test("selection lookup trigger anchors near mouseup on multiline selections", async () => {
+  const page = await context.newPage();
+  await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+  await readDiagnostics(page);
+
+  const mouseup = await selectMultilineFixtureText(page);
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(trigger).toBeVisible();
+
+  const box = await trigger.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThan(mouseup.x - 96);
+  await page.close();
+});
+
 test("selected sentence uses translation providers without dictionary lookup", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
@@ -999,6 +1048,42 @@ async function doubleClickWord(page: Page, word: string): Promise<void> {
   }, word);
 }
 
+async function pointerDownOnWord(page: Page, word: string): Promise<void> {
+  await page.evaluate((targetWord) => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest("script, style, noscript, textarea, input, select, option, code, pre, #__owh_diagnostics__")) {
+        continue;
+      }
+      const index = node.nodeValue?.indexOf(targetWord) ?? -1;
+      if (index < 0) {
+        continue;
+      }
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + targetWord.length);
+      const rect = range.getBoundingClientRect();
+      if (!rect.width && !rect.height) {
+        continue;
+      }
+      parent.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.left + 1,
+          clientY: rect.top + 1,
+          pointerId: 1,
+          pointerType: "mouse",
+          buttons: 1
+        })
+      );
+      return;
+    }
+    throw new Error(`Unable to find word: ${targetWord}`);
+  }, word);
+}
+
 async function selectParagraphText(page: Page, selector: string): Promise<void> {
   await page.evaluate((targetSelector) => {
     const target = document.querySelector(targetSelector);
@@ -1011,6 +1096,74 @@ async function selectParagraphText(page: Page, selector: string): Promise<void> 
     selection?.removeAllRanges();
     selection?.addRange(range);
     const rect = range.getBoundingClientRect();
+    target.dispatchEvent(
+      new MouseEvent("mouseup", {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.right - 1,
+        clientY: rect.bottom - 1
+      })
+    );
+  }, selector);
+}
+
+async function selectMultilineFixtureText(page: Page): Promise<{ x: number; y: number }> {
+  return page.evaluate(() => {
+    const fixture = document.createElement("p");
+    fixture.id = "owh-selection-anchor-fixture";
+    fixture.textContent =
+      "OCRmyPDF is a Python application and library that adds text layers to images in PDFs, making scanned image PDFs searchable.";
+    fixture.style.width = "420px";
+    fixture.style.font = "24px/1.4 Arial, sans-serif";
+    fixture.style.margin = "40px 0 0 64px";
+    document.body.append(fixture);
+
+    const range = document.createRange();
+    range.selectNodeContents(fixture);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+
+    const rect = range.getBoundingClientRect();
+    const mouseup = {
+      x: rect.right - 2,
+      y: rect.bottom - 2
+    };
+    fixture.dispatchEvent(
+      new MouseEvent("mouseup", {
+        bubbles: true,
+        cancelable: true,
+        clientX: mouseup.x,
+        clientY: mouseup.y
+      })
+    );
+    return mouseup;
+  });
+}
+
+async function selectParagraphTextWithoutMouseup(page: Page, selector: string): Promise<void> {
+  await page.evaluate((targetSelector) => {
+    const target = document.querySelector(targetSelector);
+    if (!target) {
+      throw new Error(`Unable to find selector: ${targetSelector}`);
+    }
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+  }, selector);
+}
+
+async function dispatchSelectionMouseup(page: Page, selector: string): Promise<void> {
+  await page.evaluate((targetSelector) => {
+    const target = document.querySelector(targetSelector);
+    const selection = window.getSelection();
+    if (!target || !selection || selection.rangeCount === 0) {
+      throw new Error(`Unable to find active selection for selector: ${targetSelector}`);
+    }
+    const rect = selection.getRangeAt(0).getBoundingClientRect();
     target.dispatchEvent(
       new MouseEvent("mouseup", {
         bubbles: true,
