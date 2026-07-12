@@ -84,6 +84,7 @@ let deleteConfirmationTimer = null;
 
 populateLlmPresetSelect();
 initializeSectionToggles();
+initializeSectionNavigation();
 registerEventHandlers();
 void loadOptions().catch((error) => setStatus(`Unable to load settings: ${errorMessage(error)}`));
 
@@ -712,6 +713,69 @@ function initializeSectionToggles() {
       writeCollapsedSections();
     });
   }
+}
+
+function initializeSectionNavigation() {
+  const links = Array.from(document.querySelectorAll("[data-section-nav]"));
+  const sections = Array.from(document.querySelectorAll("[data-section-id]"));
+  if (links.length === 0 || sections.length === 0) {
+    return;
+  }
+
+  const sectionById = new Map(sections.map((section) => [section.dataset.sectionId, section]));
+  const setActiveSection = (sectionId) => {
+    for (const link of links) {
+      if (link.dataset.sectionNav === sectionId) {
+        link.setAttribute("aria-current", "location");
+      } else {
+        link.removeAttribute("aria-current");
+      }
+    }
+  };
+
+  for (const link of links) {
+    link.addEventListener("click", () => {
+      const sectionId = link.dataset.sectionNav;
+      const section = sectionById.get(sectionId);
+      if (!section) {
+        return;
+      }
+      if (section.dataset.collapsed === "true") {
+        setSectionCollapsed(section, false);
+        writeCollapsedSections();
+      }
+      setActiveSection(sectionId);
+    });
+  }
+
+  let updateScheduled = false;
+  const updateActiveSection = () => {
+    updateScheduled = false;
+    const viewportAnchor = window.innerWidth <= 980 ? 84 : 32;
+    let activeSection = sections[0];
+    for (const section of sections) {
+      if (section.getBoundingClientRect().top <= viewportAnchor) {
+        activeSection = section;
+      } else {
+        break;
+      }
+    }
+    if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) {
+      activeSection = sections.at(-1) ?? activeSection;
+    }
+    setActiveSection(activeSection.dataset.sectionId);
+  };
+  const scheduleActiveSectionUpdate = () => {
+    if (updateScheduled) {
+      return;
+    }
+    updateScheduled = true;
+    requestAnimationFrame(updateActiveSection);
+  };
+
+  window.addEventListener("scroll", scheduleActiveSectionUpdate, { passive: true });
+  window.addEventListener("resize", scheduleActiveSectionUpdate);
+  updateActiveSection();
 }
 
 function setSectionCollapsed(section, collapsed) {

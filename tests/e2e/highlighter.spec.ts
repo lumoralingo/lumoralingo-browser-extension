@@ -419,6 +419,114 @@ test("options page saves backend configuration", async () => {
   await page.close();
 });
 
+test("options page keeps a clear neutral top-level hierarchy", async () => {
+  const extensionId = await getExtensionId(context);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1120, height: 900 });
+  await page.goto(`chrome-extension://${extensionId}/options.html`);
+
+  const visualContract = await page.evaluate(() => {
+    const readStyle = (selector: string) => {
+      const node = document.querySelector<HTMLElement>(selector);
+      if (!node) {
+        throw new Error(`Missing visual-contract node: ${selector}`);
+      }
+      return getComputedStyle(node);
+    };
+    const innerLayerSelectors = [
+      ".choice-group",
+      ".llm-enable-card",
+      ".llm-workspace",
+      ".profile-sidebar",
+      ".provider-summary"
+    ];
+    const siteAllowlist = document.querySelector<HTMLTextAreaElement>("#siteAllowlist");
+    if (!siteAllowlist) {
+      throw new Error("Missing visual-contract node: #siteAllowlist");
+    }
+    const inputBackground = getComputedStyle(siteAllowlist).backgroundColor;
+    const panelStyle = readStyle(".panel");
+
+    return {
+      bodyBackground: getComputedStyle(document.body).backgroundColor,
+      headingFont: readStyle("h1").fontFamily,
+      inputBackground,
+      focusColor: getComputedStyle(document.documentElement).getPropertyValue("--focus").trim(),
+      primaryButtonBackground: readStyle(".button.primary").backgroundColor,
+      panel: {
+        background: panelStyle.backgroundColor,
+        borderColor: panelStyle.borderColor,
+        borderRadius: panelStyle.borderRadius,
+        boxShadow: panelStyle.boxShadow
+      },
+      innerLayers: innerLayerSelectors.map((selector) => {
+        const style = readStyle(selector);
+        return {
+          selector,
+          background: style.backgroundColor,
+          borderRadius: style.borderRadius,
+          boxShadow: style.boxShadow
+        };
+      })
+    };
+  });
+
+  expect(visualContract.bodyBackground).toBe("rgb(244, 245, 247)");
+  expect(visualContract.headingFont).toContain("DM Serif Display");
+  expect(visualContract.inputBackground).toBe("rgb(249, 250, 251)");
+  expect(visualContract.focusColor).toBe("#2563eb");
+  expect(visualContract.primaryButtonBackground).toBe("rgb(28, 28, 30)");
+  expect(visualContract.panel).toEqual({
+    background: "rgb(255, 255, 255)",
+    borderColor: "rgb(221, 225, 231)",
+    borderRadius: "12px",
+    boxShadow: "none"
+  });
+  expect(visualContract.innerLayers).toEqual(
+    visualContract.innerLayers.map(({ selector }) => ({
+      selector,
+      background: "rgba(0, 0, 0, 0)",
+      borderRadius: "0px",
+      boxShadow: "none"
+    }))
+  );
+
+  const navLinks = page.locator("[data-section-nav]");
+  await expect(navLinks).toHaveCount(4);
+  const desktopNav = await page.locator(".settings-nav").boundingBox();
+  const desktopPanel = await page.locator("#section-wordlists").boundingBox();
+  expect(desktopNav).toBeTruthy();
+  expect(desktopPanel).toBeTruthy();
+  expect(desktopPanel!.x).toBeGreaterThan(desktopNav!.x + desktopNav!.width - 2);
+
+  const providersSection = page.locator("#section-providers");
+  if ((await providersSection.locator("[data-section-toggle]").getAttribute("aria-expanded")) === "true") {
+    await providersSection.locator("[data-section-toggle]").click();
+  }
+  await page.locator("[data-section-nav='providers']").click();
+  await expect(providersSection.locator("[data-section-body]")).toBeVisible();
+  await expect(page.locator("[data-section-nav='providers']")).toHaveAttribute("aria-current", "location");
+  await expect(page).toHaveURL(/#section-providers$/);
+
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(page.locator("[data-section-nav='llm']")).toHaveAttribute("aria-current", "location");
+
+  await page.setViewportSize({ width: 520, height: 800 });
+  const mobileContract = await page.evaluate(() => ({
+    pageColumns: getComputedStyle(document.querySelector<HTMLElement>(".settings-layout")!).gridTemplateColumns
+      .split(" ")
+      .filter(Boolean),
+    llmColumns: getComputedStyle(document.querySelector<HTMLElement>(".llm-workspace")!).gridTemplateColumns
+      .split(" ")
+      .filter(Boolean),
+    navListDisplay: getComputedStyle(document.querySelector<HTMLElement>(".settings-nav-list")!).display
+  }));
+  expect(mobileContract.pageColumns).toHaveLength(1);
+  expect(mobileContract.llmColumns).toHaveLength(1);
+  expect(mobileContract.navListDisplay).toBe("flex");
+  await page.close();
+});
+
 test("options keeps independent LLM profiles and switches them without overwriting credentials", async () => {
   await saveOptions({ providerId: "backend" });
   const extensionId = await getExtensionId(context);

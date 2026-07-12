@@ -15,20 +15,28 @@
             <img src="icons/lumoralingo-extension-icon.svg" alt="">
           </span>
           <div>
-            <p class="eyebrow">LumoraLingo</p>
-            <h1>Extension settings</h1>
-            <p class="page-subtitle">Tune highlighting, lookup sources, and AI explanations without sending configuration to LumoraLingo.</p>
+            <p class="eyebrow">LumoraLingo extension</p>
+            <h1>Settings</h1>
+            <p class="page-subtitle">Manage highlighting, lookup, and AI providers. Your configuration stays in extension storage.</p>
           </div>
         </div>
-        <span class="header-badge">Stored locally</span>
+        <span class="header-badge">Local only</span>
       </header>
 
-      <main id="settings">
+      <main class="settings-layout" id="settings">
+        <nav class="settings-nav" aria-label="Settings sections">
+          <p class="settings-nav-label">Sections</p>
+          <div class="settings-nav-list">
+            <a class="settings-nav-link" href="#section-wordlists" data-section-nav="wordlists" aria-current="location">Word lists</a>
+            <a class="settings-nav-link" href="#section-sites" data-section-nav="sites">Site access</a>
+            <a class="settings-nav-link" href="#section-providers" data-section-nav="providers">Lookup providers</a>
+            <a class="settings-nav-link" href="#section-llm" data-section-nav="llm">AI explanations</a>
+          </div>
+        </nav>
         <form id="options-form">
-          <section class="panel" aria-labelledby="wordlist-heading" data-section-id="wordlists">
+          <section class="panel" id="section-wordlists" aria-labelledby="wordlist-heading" data-section-id="wordlists">
             <h2 class="section-heading" id="wordlist-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
-                <span class="section-icon" aria-hidden="true">A</span>
                 <span class="section-title-group">
                   <span class="section-title">Offline word lists</span>
                   <span class="section-description">Import learning words and export words you have collected.</span>
@@ -59,10 +67,9 @@
             </div>
           </section>
 
-          <section class="panel" aria-labelledby="site-heading" data-section-id="sites">
+          <section class="panel" id="section-sites" aria-labelledby="site-heading" data-section-id="sites">
             <h2 class="section-heading" id="site-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
-                <span class="section-icon" aria-hidden="true">◎</span>
                 <span class="section-title-group">
                   <span class="section-title">Site activation</span>
                   <span class="section-description">Choose where highlighting can run.</span>
@@ -94,10 +101,9 @@
             </div>
           </section>
 
-          <section class="panel" aria-labelledby="provider-heading" data-section-id="providers">
+          <section class="panel" id="section-providers" aria-labelledby="provider-heading" data-section-id="providers">
             <h2 class="section-heading" id="provider-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
-                <span class="section-icon" aria-hidden="true">文</span>
                 <span class="section-title-group">
                   <span class="section-title">Dictionary &amp; translation providers</span>
                   <span class="section-description">Combine multiple sources in each lookup result.</span>
@@ -236,10 +242,9 @@
             </div>
           </section>
 
-          <section class="panel llm-panel" aria-labelledby="llm-heading" data-section-id="llm">
+          <section class="panel llm-panel" id="section-llm" aria-labelledby="llm-heading" data-section-id="llm">
             <h2 class="section-heading" id="llm-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
-                <span class="section-icon" aria-hidden="true">✦</span>
                 <span class="section-title-group">
                   <span class="section-title">AI context explanations</span>
                   <span class="section-description">Keep multiple LLM configurations and switch between them in one click.</span>
