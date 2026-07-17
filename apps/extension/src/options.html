@@ -77,6 +77,23 @@
                 <button class="button soft" id="lumora-logout" type="button">Sign out</button>
               </div>
               <p class="field-hint">Password is used only for the current login request and is never stored. Registration is not available in this version.</p>
+
+              <div class="subsection" id="lumora-wordbooks-panel">
+                <h3 class="subsection-title">Shared Wordbooks</h3>
+                <p class="field-hint">Manage Active Wordbooks on the connected LumoraLingo account. Changes apply to all clients after highlight revalidation.</p>
+                <div id="lumora-wordbook-list" class="wordbook-list" aria-live="polite">
+                  <p class="field-hint" id="lumora-wordbook-empty">Sign in to manage Shared Wordbooks.</p>
+                </div>
+                <label class="field">
+                  <span class="field-label">Upload TXT or CSV wordbook</span>
+                  <input id="lumoraWordbookFile" name="lumoraWordbookFile" type="file" accept=".txt,.csv,text/plain,text/csv" data-no-autosave>
+                  <span class="field-hint">One entry per line for TXT. CSV uses the word/term/phrase column or the first column. File name becomes the wordbook name.</span>
+                </label>
+                <div class="button-row">
+                  <button class="button soft" id="lumora-import-wordbook" type="button">Upload wordbook</button>
+                  <button class="button soft" id="lumora-refresh-wordbooks" type="button">Refresh list</button>
+                </div>
+              </div>
             </div>
           </section>
 

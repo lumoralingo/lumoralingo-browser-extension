@@ -376,6 +376,14 @@ async function handleMessage(message, sender) {
       return markLumoraProficiency(message, "mastered");
     case "OWH_MARK_LEARNING":
       return markLumoraProficiency(message, "learning");
+    case "OWH_LIST_LUMORA_WORDBOOKS":
+      return listLumoraWordbooks();
+    case "OWH_IMPORT_LUMORA_WORDBOOK":
+      return importLumoraWordbook(message);
+    case "OWH_SET_LUMORA_WORDBOOK_ACTIVE":
+      return setLumoraWordbookActive(message);
+    case "OWH_DELETE_LUMORA_WORDBOOK":
+      return deleteLumoraWordbook(message);
     case "OWH_IMPORT_WORDLIST":
       return importWordList(message);
     case "OWH_GET_WORDLIST_STATUS":
@@ -1150,6 +1158,134 @@ async function addLumoraLearningWord(input) {
       highlight: publicHighlightCache(highlight.cache),
       stale: Boolean(highlight.stale),
       refreshError: highlight.ok ? null : highlight.error ?? null
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      category: error instanceof LumoraApiError ? error.category : "network",
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+
+async function withValidLumoraClient() {
+  const validSession = await ensureValidLumoraAccessToken(await readLumoraSession());
+  if (!validSession?.accessToken) {
+    return {
+      ok: false,
+      category: "signed_out",
+      error: "Not signed in to LumoraLingo.",
+      session: null,
+      client: null
+    };
+  }
+  return {
+    ok: true,
+    session: validSession,
+    client: new LumoraAuthClient({ backendOrigin: validSession.backendOrigin })
+  };
+}
+
+async function afterWordbookMutation(session) {
+  const highlight = await refreshLumoraHighlightState({ force: true, session });
+  return {
+    revision: highlight.cache?.revision ?? null,
+    highlight: publicHighlightCache(highlight.cache),
+    stale: Boolean(highlight.stale),
+    refreshError: highlight.ok ? null : highlight.error ?? null
+  };
+}
+
+async function listLumoraWordbooks() {
+  const auth = await withValidLumoraClient();
+  if (!auth.ok) {
+    return auth;
+  }
+  try {
+    const items = await auth.client.listWordbooks(auth.session.accessToken);
+    return { ok: true, items };
+  } catch (error) {
+    return {
+      ok: false,
+      category: error instanceof LumoraApiError ? error.category : "network",
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+
+async function importLumoraWordbook(message) {
+  const auth = await withValidLumoraClient();
+  if (!auth.ok) {
+    return auth;
+  }
+  try {
+    const fileName = String(message.fileName ?? message.name ?? "wordbook.txt");
+    const content =
+      message.bytes instanceof ArrayBuffer
+        ? message.bytes
+        : typeof message.text === "string"
+          ? new TextEncoder().encode(message.text)
+          : null;
+    if (!content) {
+      return { ok: false, error: "Wordbook file content is required." };
+    }
+    const result = await auth.client.importWordbook(auth.session.accessToken, {
+      fileName,
+      content
+    });
+    const sync = await afterWordbookMutation(auth.session);
+    return {
+      ok: true,
+      ...result,
+      ...sync
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      category: error instanceof LumoraApiError ? error.category : "network",
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+
+async function setLumoraWordbookActive(message) {
+  const auth = await withValidLumoraClient();
+  if (!auth.ok) {
+    return auth;
+  }
+  try {
+    const item = await auth.client.setWordbookActive(
+      auth.session.accessToken,
+      message.bookId,
+      Boolean(message.isActive)
+    );
+    const sync = await afterWordbookMutation(auth.session);
+    return {
+      ok: true,
+      item,
+      ...sync
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      category: error instanceof LumoraApiError ? error.category : "network",
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+
+async function deleteLumoraWordbook(message) {
+  const auth = await withValidLumoraClient();
+  if (!auth.ok) {
+    return auth;
+  }
+  try {
+    await auth.client.deleteWordbook(auth.session.accessToken, message.bookId);
+    const sync = await afterWordbookMutation(auth.session);
+    return {
+      ok: true,
+      bookId: message.bookId,
+      ...sync
     };
   } catch (error) {
     return {

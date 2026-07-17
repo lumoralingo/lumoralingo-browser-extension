@@ -172,6 +172,99 @@ describe("LumoraAuthClient", () => {
     });
   });
 
+  test("lists and mutates shared wordbooks", async () => {
+    const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/settings/wordbooks") && (!init?.method || init.method === "GET")) {
+        return jsonResponse({
+          items: [
+            {
+              id: 3,
+              name: "Core",
+              is_active: true,
+              word_count: 10,
+              phrase_count: 2,
+              entry_count: 12,
+              created_at: "2026-07-01T00:00:00Z",
+              updated_at: "2026-07-02T00:00:00Z"
+            }
+          ]
+        });
+      }
+      if (url.endsWith("/api/settings/wordbooks/import")) {
+        expect(init?.body).toBeInstanceOf(FormData);
+        return jsonResponse({
+          item: {
+            id: 4,
+            name: "upload",
+            is_active: true,
+            word_count: 1,
+            phrase_count: 0,
+            entry_count: 1,
+            created_at: "2026-07-03T00:00:00Z",
+            updated_at: "2026-07-03T00:00:00Z"
+          },
+          created: true,
+          imported_count: 1,
+          duplicate_count: 0,
+          skipped_count: 0,
+          total_count: 1
+        });
+      }
+      if (url.endsWith("/api/settings/wordbooks/3/active")) {
+        expect(JSON.parse(String(init?.body))).toEqual({ is_active: false });
+        return jsonResponse({
+          item: {
+            id: 3,
+            name: "Core",
+            is_active: false,
+            word_count: 10,
+            phrase_count: 2,
+            entry_count: 12,
+            created_at: "2026-07-01T00:00:00Z",
+            updated_at: "2026-07-04T00:00:00Z"
+          }
+        });
+      }
+      if (url.endsWith("/api/settings/wordbooks/3") && init?.method === "DELETE") {
+        return jsonResponse({ status: "ok", book_id: 3 });
+      }
+      throw new Error(`Unexpected url: ${url}`);
+    });
+
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl
+    });
+    await expect(client.listWordbooks("access-1")).resolves.toEqual([
+      {
+        id: 3,
+        name: "Core",
+        isActive: true,
+        wordCount: 10,
+        phraseCount: 2,
+        entryCount: 12,
+        createdAt: "2026-07-01T00:00:00Z",
+        updatedAt: "2026-07-02T00:00:00Z"
+      }
+    ]);
+    await expect(
+      client.importWordbook("access-1", {
+        fileName: "upload.txt",
+        content: new TextEncoder().encode("apple\n")
+      })
+    ).resolves.toMatchObject({
+      created: true,
+      importedCount: 1,
+      item: { id: 4, name: "upload" }
+    });
+    await expect(client.setWordbookActive("access-1", 3, false)).resolves.toMatchObject({
+      id: 3,
+      isActive: false
+    });
+    await expect(client.deleteWordbook("access-1", 3)).resolves.toBeUndefined();
+  });
+
   test("logs vocabulary and updates proficiency", async () => {
     const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input);

@@ -96,6 +96,26 @@ export interface HighlightSnapshotCounts {
   effectiveHighlights: number;
 }
 
+export interface WordbookSummary {
+  id: number;
+  name: string;
+  isActive: boolean;
+  wordCount: number;
+  phraseCount: number;
+  entryCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WordbookImportResult {
+  item: WordbookSummary;
+  created: boolean;
+  importedCount: number;
+  duplicateCount: number;
+  skippedCount: number;
+  totalCount: number;
+}
+
 export class LumoraApiError extends Error {
   readonly category: LumoraAuthErrorCategory;
   readonly status?: number;
@@ -641,6 +661,72 @@ export class LumoraAuthClient {
     };
   }
 
+  async listWordbooks(accessToken: string): Promise<WordbookSummary[]> {
+    const response = await this.request("/api/settings/wordbooks", {
+      method: "GET",
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    });
+    const body = (await readJson(response)) as Record<string, unknown>;
+    const items = Array.isArray(body.items) ? body.items : [];
+    return items.map(parseWordbookSummary);
+  }
+
+  async importWordbook(
+    accessToken: string,
+    input: { fileName: string; content: ArrayBuffer | Uint8Array | Blob }
+  ): Promise<WordbookImportResult> {
+    const form = new FormData();
+    const blob =
+      input.content instanceof Blob
+        ? input.content
+        : new Blob([input.content as BlobPart], { type: "application/octet-stream" });
+    form.append("file", blob, input.fileName || "wordbook.txt");
+    const response = await this.request("/api/settings/wordbooks/import", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      body: form
+    });
+    const body = (await readJson(response)) as Record<string, unknown>;
+    return {
+      item: parseWordbookSummary(body.item),
+      created: Boolean(body.created),
+      importedCount: numberField(body, "imported_count") ?? numberField(body, "importedCount") ?? 0,
+      duplicateCount: numberField(body, "duplicate_count") ?? numberField(body, "duplicateCount") ?? 0,
+      skippedCount: numberField(body, "skipped_count") ?? numberField(body, "skippedCount") ?? 0,
+      totalCount: numberField(body, "total_count") ?? numberField(body, "totalCount") ?? 0
+    };
+  }
+
+  async setWordbookActive(
+    accessToken: string,
+    bookId: number | string,
+    isActive: boolean
+  ): Promise<WordbookSummary> {
+    const response = await this.request(`/api/settings/wordbooks/${encodeURIComponent(String(bookId))}/active`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ is_active: Boolean(isActive) })
+    });
+    const body = (await readJson(response)) as Record<string, unknown>;
+    return parseWordbookSummary(body.item);
+  }
+
+  async deleteWordbook(accessToken: string, bookId: number | string): Promise<void> {
+    await this.request(`/api/settings/wordbooks/${encodeURIComponent(String(bookId))}`, {
+      method: "DELETE",
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    });
+  }
+
   async logout(accessToken?: string): Promise<void> {
     try {
       await this.request("/api/auth/logout", {
@@ -676,14 +762,19 @@ export class LumoraAuthClient {
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     const acceptStatuses = new Set(options.acceptStatuses ?? []);
     try {
+      const headers = {
+        accept: "application/json",
+        ...Object.fromEntries(new Headers(init.headers ?? {}).entries())
+      };
+      if (init.body instanceof FormData) {
+        delete (headers as Record<string, string>)["content-type"];
+        delete (headers as Record<string, string>)["Content-Type"];
+      }
       const response = await this.fetchImpl(`${this.backendOrigin}${path}`, {
         ...init,
         credentials: "omit",
         signal: controller.signal,
-        headers: {
-          accept: "application/json",
-          ...Object.fromEntries(new Headers(init.headers ?? {}).entries())
-        }
+        headers
       });
       if (response.ok || acceptStatuses.has(response.status)) {
         return response;
@@ -761,6 +852,28 @@ function numberField(record: Record<string, unknown>, key: string): number | und
     return Number.isFinite(parsed) ? parsed : undefined;
   }
   return undefined;
+}
+
+function parseWordbookSummary(value: unknown): WordbookSummary {
+  if (!value || typeof value !== "object") {
+    throw new LumoraApiError("protocol", "Wordbook summary was empty.");
+  }
+  const record = value as Record<string, unknown>;
+  const id = numberField(record, "id");
+  const name = stringField(record, "name");
+  if (id == null || !name) {
+    throw new LumoraApiError("protocol", "Wordbook summary is missing id or name.");
+  }
+  return {
+    id,
+    name,
+    isActive: Boolean(record.is_active ?? record.isActive),
+    wordCount: numberField(record, "word_count") ?? numberField(record, "wordCount") ?? 0,
+    phraseCount: numberField(record, "phrase_count") ?? numberField(record, "phraseCount") ?? 0,
+    entryCount: numberField(record, "entry_count") ?? numberField(record, "entryCount") ?? 0,
+    createdAt: stringField(record, "created_at") ?? stringField(record, "createdAt") ?? "",
+    updatedAt: stringField(record, "updated_at") ?? stringField(record, "updatedAt") ?? ""
+  };
 }
 
 function mapHttpError(status: number, detail: string): LumoraApiError {

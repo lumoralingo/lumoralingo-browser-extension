@@ -236,6 +236,9 @@ function registerEventHandlers() {
   byId("lumora-login").addEventListener("click", signInLumoraAccount);
   byId("lumora-refresh-highlight").addEventListener("click", refreshLumoraHighlightState);
   byId("lumora-logout").addEventListener("click", signOutLumoraAccount);
+  byId("lumora-import-wordbook").addEventListener("click", importLumoraWordbookFile);
+  byId("lumora-refresh-wordbooks").addEventListener("click", () => refreshLumoraWordbooks({ force: true }));
+  byId("lumora-wordbook-list").addEventListener("click", handleLumoraWordbookListClick);
 
   wordListFileInput.addEventListener("change", importSelectedWordList);
   byId("import-wordlist").addEventListener("click", importSelectedWordList);
@@ -932,6 +935,7 @@ async function refreshLumoraSessionStatus() {
     byId("lumora-backend-status").textContent = "—";
     byId("lumora-account-status").textContent = "—";
     byId("lumora-highlight-status").textContent = "—";
+    renderLumoraWordbooks([], { signedIn: false, message: "Sign in to manage Shared Wordbooks." });
     return;
   }
   const session = response.session;
@@ -940,6 +944,7 @@ async function refreshLumoraSessionStatus() {
     byId("lumora-backend-status").textContent = byId("lumoraBackendOrigin").value.trim() || "Not set";
     byId("lumora-account-status").textContent = "—";
     byId("lumora-highlight-status").textContent = "—";
+    renderLumoraWordbooks([], { signedIn: false, message: "Sign in to manage Shared Wordbooks." });
     return;
   }
   byId("lumora-signed-in-status").textContent = "Signed in";
@@ -952,6 +957,7 @@ async function refreshLumoraSessionStatus() {
     setValue("lumoraEmail", session.email);
   }
   await refreshLumoraHighlightStatus();
+  await refreshLumoraWordbooks();
 }
 
 async function refreshLumoraHighlightStatus() {
@@ -996,6 +1002,190 @@ async function refreshLumoraHighlightState() {
     setStatus(`Highlight refresh failed: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
   } finally {
     byId("lumora-refresh-highlight").disabled = false;
+  }
+}
+
+async function refreshLumoraWordbooks(options = {}) {
+  const list = byId("lumora-wordbook-list");
+  if (options.force) {
+    list.dataset.loading = "true";
+  }
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "OWH_LIST_LUMORA_WORDBOOKS" });
+    if (!response?.ok) {
+      renderLumoraWordbooks([], {
+        signedIn: response?.category !== "signed_out",
+        message: response?.error ?? "Unable to load Shared Wordbooks."
+      });
+      if (options.force) {
+        setStatus(response?.error ?? "Unable to load Shared Wordbooks.", { state: "error", dismissAfterMs: 0 });
+      }
+      return;
+    }
+    renderLumoraWordbooks(response.items ?? [], { signedIn: true });
+    if (options.force) {
+      setStatus(`Loaded ${response.items?.length ?? 0} Shared Wordbooks.`, { state: "success" });
+    }
+  } catch (error) {
+    renderLumoraWordbooks([], {
+      signedIn: true,
+      message: `Unable to load Shared Wordbooks: ${errorMessage(error)}`
+    });
+  } finally {
+    delete list.dataset.loading;
+  }
+}
+
+function renderLumoraWordbooks(items, options = {}) {
+  const list = byId("lumora-wordbook-list");
+  list.replaceChildren();
+  if (!options.signedIn || items.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "field-hint";
+    empty.id = "lumora-wordbook-empty";
+    empty.textContent = options.message ?? (options.signedIn ? "No Shared Wordbooks yet." : "Sign in to manage Shared Wordbooks.");
+    list.append(empty);
+    return;
+  }
+
+  for (const item of items) {
+    const row = document.createElement("article");
+    row.className = "wordbook-item";
+    row.dataset.bookId = String(item.id);
+
+    const info = document.createElement("div");
+    const title = document.createElement("p");
+    title.className = "wordbook-item-title";
+    title.textContent = item.name;
+    const meta = document.createElement("p");
+    meta.className = "wordbook-item-meta";
+    meta.textContent = `${item.entryCount} entries · ${item.wordCount} words · ${item.phraseCount} phrases · ${item.isActive ? "Active" : "Inactive"}`;
+    info.append(title, meta);
+
+    const actions = document.createElement("div");
+    actions.className = "wordbook-item-actions";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "button soft";
+    toggle.dataset.action = "toggle-active";
+    toggle.dataset.bookId = String(item.id);
+    toggle.dataset.isActive = String(Boolean(item.isActive));
+    toggle.textContent = item.isActive ? "Deactivate" : "Activate";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "button danger";
+    remove.dataset.action = "delete";
+    remove.dataset.bookId = String(item.id);
+    remove.dataset.confirm = "false";
+    remove.textContent = "Delete";
+    actions.append(toggle, remove);
+    row.append(info, actions);
+    list.append(row);
+  }
+}
+
+async function importLumoraWordbookFile() {
+  const input = byId("lumoraWordbookFile");
+  const file = input.files?.[0];
+  if (!file) {
+    setStatus("Choose a TXT or CSV wordbook file first.", { state: "error", dismissAfterMs: 0 });
+    return;
+  }
+  byId("lumora-import-wordbook").disabled = true;
+  setStatus(`Uploading ${file.name}…`, { state: "pending", dismissAfterMs: 0 });
+  try {
+    const response = await chrome.runtime.sendMessage({
+      type: "OWH_IMPORT_LUMORA_WORDBOOK",
+      fileName: file.name,
+      text: await file.text()
+    });
+    if (!response?.ok) {
+      setStatus(response?.error ?? "Wordbook upload failed.", { state: "error", dismissAfterMs: 0 });
+      return;
+    }
+    setStatus(
+      `Imported ${response.importedCount ?? 0} entries into ${response.item?.name ?? "wordbook"} (${response.duplicateCount ?? 0} duplicates).`,
+      { state: "success" }
+    );
+    await refreshLumoraWordbooks();
+    await refreshLumoraHighlightStatus();
+  } catch (error) {
+    setStatus(`Wordbook upload failed: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+  } finally {
+    byId("lumora-import-wordbook").disabled = false;
+    input.value = "";
+  }
+}
+
+async function handleLumoraWordbookListClick(event) {
+  const button = event.target.closest?.("button[data-action]");
+  if (!button) {
+    return;
+  }
+  const bookId = button.dataset.bookId;
+  if (!bookId) {
+    return;
+  }
+  if (button.dataset.action === "toggle-active") {
+    button.disabled = true;
+    const nextActive = button.dataset.isActive !== "true";
+    try {
+      const response = await chrome.runtime.sendMessage({
+        type: "OWH_SET_LUMORA_WORDBOOK_ACTIVE",
+        bookId,
+        isActive: nextActive
+      });
+      if (!response?.ok) {
+        setStatus(response?.error ?? "Unable to update wordbook.", { state: "error", dismissAfterMs: 0 });
+        return;
+      }
+      setStatus(`${response.item?.name ?? "Wordbook"} is now ${response.item?.isActive ? "active" : "inactive"}.`, {
+        state: "success"
+      });
+      await refreshLumoraWordbooks();
+      await refreshLumoraHighlightStatus();
+    } catch (error) {
+      setStatus(`Unable to update wordbook: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
+
+  if (button.dataset.action === "delete") {
+    if (button.dataset.confirm !== "true") {
+      button.dataset.confirm = "true";
+      button.textContent = "Confirm delete";
+      setStatus("Click “Confirm delete” again to remove this wordbook.", {
+        state: "warning",
+        dismissAfterMs: 5000
+      });
+      setTimeout(() => {
+        if (button.isConnected && button.dataset.confirm === "true") {
+          button.dataset.confirm = "false";
+          button.textContent = "Delete";
+        }
+      }, 5000);
+      return;
+    }
+    button.disabled = true;
+    try {
+      const response = await chrome.runtime.sendMessage({
+        type: "OWH_DELETE_LUMORA_WORDBOOK",
+        bookId
+      });
+      if (!response?.ok) {
+        setStatus(response?.error ?? "Unable to delete wordbook.", { state: "error", dismissAfterMs: 0 });
+        return;
+      }
+      setStatus("Wordbook deleted.", { state: "success" });
+      await refreshLumoraWordbooks();
+      await refreshLumoraHighlightStatus();
+    } catch (error) {
+      setStatus(`Unable to delete wordbook: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+    } finally {
+      button.disabled = false;
+    }
   }
 }
 
