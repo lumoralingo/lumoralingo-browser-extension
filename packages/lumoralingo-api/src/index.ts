@@ -561,6 +561,86 @@ export class LumoraAuthClient {
     };
   }
 
+  async logVocabulary(
+    accessToken: string,
+    input: {
+      word: string;
+      sourceType?: string;
+      sourceId?: string | null;
+      sourceTitle?: string | null;
+      contextSentence?: string | null;
+      chapterTitle?: string | null;
+    }
+  ): Promise<{ status: string; id: number; canonical: string }> {
+    const word = canonicalizeWordbookEntry(input.word);
+    if (word.length < 2) {
+      throw new LumoraApiError("protocol", "Word is required for vocabulary log.");
+    }
+    const response = await this.request("/api/vocabulary/log", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({
+        word,
+        source_type: input.sourceType ?? "browser_extension",
+        source_id: truncateText(input.sourceId, 4096),
+        source_title: truncateText(input.sourceTitle, 512),
+        context_sentence: truncateText(input.contextSentence, 4000),
+        chapter_title: truncateText(input.chapterTitle, 512)
+      })
+    });
+    const body = (await readJson(response)) as Record<string, unknown>;
+    const id = typeof body.id === "number" ? body.id : Number(body.id);
+    if (!Number.isFinite(id)) {
+      throw new LumoraApiError("protocol", "Vocabulary log response is missing id.");
+    }
+    return {
+      status: stringField(body, "status") ?? "logged",
+      id,
+      canonical: stringField(body, "canonical") ?? word
+    };
+  }
+
+  async updateProficiency(
+    accessToken: string,
+    input: { word: string; status: "mastered" | "learning" }
+  ): Promise<{
+    status: string;
+    word: string;
+    newStatus: string;
+    reviewItemsUpdated: number;
+    reviewItemsRemoved: number;
+  }> {
+    const word = canonicalizeWordbookEntry(input.word);
+    if (word.length < 2) {
+      throw new LumoraApiError("protocol", "Word is required for proficiency update.");
+    }
+    if (input.status !== "mastered" && input.status !== "learning") {
+      throw new LumoraApiError("protocol", "Unsupported proficiency status.");
+    }
+    const response = await this.request("/api/proficiency/word", {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({
+        word,
+        status: input.status
+      })
+    });
+    const body = (await readJson(response)) as Record<string, unknown>;
+    return {
+      status: stringField(body, "status") ?? "success",
+      word: stringField(body, "word") ?? word,
+      newStatus: stringField(body, "new_status") ?? stringField(body, "newStatus") ?? input.status,
+      reviewItemsUpdated: numberField(body, "review_items_updated") ?? numberField(body, "reviewItemsUpdated") ?? 0,
+      reviewItemsRemoved: numberField(body, "review_items_removed") ?? numberField(body, "reviewItemsRemoved") ?? 0
+    };
+  }
+
   async logout(accessToken?: string): Promise<void> {
     try {
       await this.request("/api/auth/logout", {
@@ -658,6 +738,29 @@ function toCanonicalSet(values: string[] = []): Set<string> {
 
 function sortedSet(values: Set<string>): string[] {
   return [...values].sort((left, right) => left.localeCompare(right));
+}
+
+function truncateText(value: string | null | undefined, maxLength: number): string | null {
+  if (value == null) {
+    return null;
+  }
+  const text = String(value);
+  if (!text) {
+    return null;
+  }
+  return text.length > maxLength ? text.slice(0, maxLength) : text;
+}
+
+function numberField(record: Record<string, unknown>, key: string): number | undefined {
+  const value = record[key];
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
 }
 
 function mapHttpError(status: number, detail: string): LumoraApiError {

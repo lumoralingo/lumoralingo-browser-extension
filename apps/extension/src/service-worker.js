@@ -372,6 +372,10 @@ async function handleMessage(message, sender) {
       return lookupWord(message);
     case "OWH_ADD_UNKNOWN_WORD":
       return addUnknownWord(message);
+    case "OWH_MARK_KNOWN":
+      return markLumoraProficiency(message, "mastered");
+    case "OWH_MARK_LEARNING":
+      return markLumoraProficiency(message, "learning");
     case "OWH_IMPORT_WORDLIST":
       return importWordList(message);
     case "OWH_GET_WORDLIST_STATUS":
@@ -1070,6 +1074,18 @@ async function addUnknownWord(message) {
   const surface = String(message.surface ?? message.word ?? message.canonical ?? "").trim();
   const canonical = normalizeWord(String(message.canonical ?? surface));
   const definition = cachedLookupResult(message.definition ?? message.result, canonical);
+  const session = await readLumoraSession();
+  if (session) {
+    return addLumoraLearningWord({
+      surface: surface || canonical,
+      canonical,
+      definition,
+      sourceId: message.sourceId ?? message.pageUrl ?? null,
+      sourceTitle: message.sourceTitle ?? message.pageTitle ?? null,
+      contextSentence: message.contextSentence ?? message.context ?? null
+    });
+  }
+
   const localState = await getLocalWordbookState();
   const { list, entry, added } = addUnknownWordToList({
     list: localState.unknownWordList,
@@ -1084,10 +1100,102 @@ async function addUnknownWord(message) {
   await writeLookupCache(cacheKey, definition);
   return {
     ok: true,
+    mode: "local",
     added,
     entry,
     revision: list.revision
   };
+}
+
+async function addLumoraLearningWord(input) {
+  const validSession = await ensureValidLumoraAccessToken(await readLumoraSession());
+  if (!validSession?.accessToken) {
+    return {
+      ok: false,
+      category: "signed_out",
+      error: "Not signed in to LumoraLingo."
+    };
+  }
+
+  try {
+    const client = new LumoraAuthClient({ backendOrigin: validSession.backendOrigin });
+    const logged = await client.logVocabulary(validSession.accessToken, {
+      word: input.surface || input.canonical,
+      sourceType: "browser_extension",
+      sourceId: input.sourceId,
+      sourceTitle: input.sourceTitle,
+      contextSentence: input.contextSentence
+    });
+    const highlight = await refreshLumoraHighlightState({ force: true, session: validSession });
+    const canonical = logged.canonical || input.canonical;
+    if (input.definition) {
+      const cacheKey = `${canonical}|${input.definition.source}|${hashString("")}`;
+      await writeLookupCache(cacheKey, input.definition);
+    }
+    return {
+      ok: true,
+      mode: "lumoralingo",
+      added: logged.status !== "duplicate_skipped",
+      status: logged.status,
+      entry: {
+        id: `unfamiliar:word:${canonical}`,
+        surface: input.surface || canonical,
+        canonical,
+        variants: [canonical],
+        status: "learning",
+        highlight: true,
+        source: "unfamiliar"
+      },
+      revision: highlight.cache?.revision ?? null,
+      highlight: publicHighlightCache(highlight.cache),
+      stale: Boolean(highlight.stale),
+      refreshError: highlight.ok ? null : highlight.error ?? null
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      category: error instanceof LumoraApiError ? error.category : "network",
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+
+async function markLumoraProficiency(message, status) {
+  const surface = String(message.surface ?? message.word ?? message.canonical ?? "").trim();
+  const canonical = normalizeWord(String(message.canonical ?? surface));
+  const validSession = await ensureValidLumoraAccessToken(await readLumoraSession());
+  if (!validSession?.accessToken) {
+    return {
+      ok: false,
+      category: "signed_out",
+      error: "Not signed in to LumoraLingo."
+    };
+  }
+
+  try {
+    const client = new LumoraAuthClient({ backendOrigin: validSession.backendOrigin });
+    const result = await client.updateProficiency(validSession.accessToken, {
+      word: surface || canonical,
+      status
+    });
+    const highlight = await refreshLumoraHighlightState({ force: true, session: validSession });
+    return {
+      ok: true,
+      mode: "lumoralingo",
+      word: result.word || canonical,
+      newStatus: result.newStatus,
+      revision: highlight.cache?.revision ?? null,
+      highlight: publicHighlightCache(highlight.cache),
+      stale: Boolean(highlight.stale),
+      refreshError: highlight.ok ? null : highlight.error ?? null
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      category: error instanceof LumoraApiError ? error.category : "network",
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
 }
 
 async function getWordListStatus() {

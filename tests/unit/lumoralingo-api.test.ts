@@ -172,6 +172,62 @@ describe("LumoraAuthClient", () => {
     });
   });
 
+  test("logs vocabulary and updates proficiency", async () => {
+    const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/vocabulary/log")) {
+        expect(JSON.parse(String(init?.body))).toMatchObject({
+          word: "take care",
+          source_type: "browser_extension",
+          source_id: "https://example.com/page"
+        });
+        return jsonResponse({ status: "logged", id: 12 });
+      }
+      if (url.endsWith("/api/proficiency/word")) {
+        expect(init?.method).toBe("PUT");
+        expect(JSON.parse(String(init?.body))).toEqual({
+          word: "apple",
+          status: "mastered"
+        });
+        return jsonResponse({
+          status: "success",
+          word: "apple",
+          new_status: "mastered",
+          review_items_updated: 1,
+          review_items_removed: 0
+        });
+      }
+      throw new Error(`Unexpected url: ${url}`);
+    });
+
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl
+    });
+    await expect(
+      client.logVocabulary("access-1", {
+        word: "Take  Care",
+        sourceId: "https://example.com/page",
+        sourceTitle: "Example",
+        contextSentence: "Please take care of it."
+      })
+    ).resolves.toEqual({
+      status: "logged",
+      id: 12,
+      canonical: "take care"
+    });
+    await expect(
+      client.updateProficiency("access-1", {
+        word: "Apple",
+        status: "mastered"
+      })
+    ).resolves.toMatchObject({
+      status: "success",
+      word: "apple",
+      newStatus: "mastered"
+    });
+  });
+
   test("loads highlight-state and respects 304", async () => {
     const snapshotBody = {
       schema_version: 1,

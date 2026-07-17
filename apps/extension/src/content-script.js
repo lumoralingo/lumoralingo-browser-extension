@@ -14,6 +14,8 @@
 
   let diagnosticsEnabled = false;
   let vocabulary = new Map();
+  let entrySourceByCanonical = new Map();
+  let wordbookSource = "local";
   let occurrenceIndex = 0;
   let mutationTimer = 0;
   let scanInProgress = false;
@@ -146,9 +148,11 @@
     }
 
     highlightingDisabled = false;
+    wordbookSource = String(wordbookResponse.source ?? wordbookResponse.wordbook?.source ?? "local");
     diagnostics.revision = wordbookResponse.wordbook.revision;
     const vocabStartedAt = performance.now();
     vocabulary = buildVocabulary(wordbookResponse.wordbook.words ?? []);
+    entrySourceByCanonical = buildEntrySources(wordbookResponse.wordbook.words ?? []);
     diagnostics.timing.vocabBuildMs = performance.now() - vocabStartedAt;
 
     await scanRoot(document.body, "initial", { force: true });
@@ -302,6 +306,22 @@
       }
     }
     return nextVocabulary;
+  }
+
+  function buildEntrySources(words) {
+    const sources = new Map();
+    for (const word of words) {
+      const canonical = normalize(word.surface ?? word.canonical);
+      if (!canonical) {
+        continue;
+      }
+      sources.set(canonical, word.source === "unfamiliar" ? "unfamiliar" : word.source === "wordbook" ? "wordbook" : "local");
+    }
+    return sources;
+  }
+
+  function isLumoraWordbook() {
+    return wordbookSource === "lumoralingo";
   }
 
   function installMutationObserver(root = document.documentElement) {
@@ -1072,10 +1092,20 @@
     }
 
     popup.dataset.state = "success";
+    const surface = target.word;
+    const canonical = normalize(target.word);
     completeLookupPopup(popup, response.result, {
-      allowAdd: Boolean(target.allowAdd ?? isSingleToken(target.word)),
-      onAdd: async (button) => {
-        await addLookupResultToUnknown(target.word, response.result, button);
+      learningActions: learningActionsFor(canonical, {
+        allowAdd: Boolean(target.allowAdd ?? isSingleToken(target.word))
+      }),
+      onLearningAction: async (action, button) => {
+        await runLearningAction(action, {
+          surface,
+          canonical,
+          result: response.result,
+          context: target.context,
+          button
+        });
       }
     });
     positionPopup(popup, target.rect);
@@ -1140,12 +1170,43 @@
     }
 
     popup.dataset.state = "success";
-    completeLookupPopup(popup, response.result);
+    const surface = target.dataset.owhWord;
+    const canonical = target.dataset.owhCanonical;
+    completeLookupPopup(popup, response.result, {
+      learningActions: learningActionsFor(canonical, { allowAdd: false }),
+      onLearningAction: async (action, button) => {
+        await runLearningAction(action, {
+          surface,
+          canonical,
+          result: response.result,
+          context: nearestSentence(target),
+          button
+        });
+      }
+    });
     positionPopup(popup, target.getBoundingClientRect());
     popupRenderDurations.push(performance.now() - renderStartedAt);
     diagnostics.timing.popupRenderP95Ms = percentile(popupRenderDurations, 95);
     refreshDiagnostics();
     writeDiagnostics();
+  }
+
+  function learningActionsFor(canonical, options = {}) {
+    const normalized = normalize(canonical);
+    const inVocabulary = Boolean(normalized && vocabulary.has(normalized));
+    if (isLumoraWordbook()) {
+      if (inVocabulary) {
+        return [{ action: "mark-known", label: "Mark Known" }];
+      }
+      if (options.allowAdd) {
+        return [{ action: "add-learning", label: "Add to Learning" }];
+      }
+      return [];
+    }
+    if (options.allowAdd && !inVocabulary) {
+      return [{ action: "add-learning", label: "Add to unknown words" }];
+    }
+    return [];
   }
 
   function lookupProgressNode() {
@@ -1355,22 +1416,33 @@
       root.append(issues);
     }
 
-    if (options.allowAdd && !root.querySelector("[data-owh-final-actions]")) {
-      const row = document.createElement("div");
-      row.setAttribute("data-owh-final-actions", "");
-      row.style.setProperty("margin-top", "2px", "important");
-      const addButton = document.createElement("button");
-      addButton.type = "button";
-      addButton.textContent = "Add to unknown words";
-      applyButtonStyle(addButton);
-      addButton.addEventListener("click", () => {
-        void options.onAdd?.(addButton);
-      });
-      row.append(addButton);
-      root.append(row);
-    }
-
+    appendLearningActionButtons(root, options);
     popup.dataset.state = "success";
+  }
+
+  function appendLearningActionButtons(root, options = {}) {
+    const actions = Array.isArray(options.learningActions) ? options.learningActions : [];
+    if (actions.length === 0 || root.querySelector("[data-owh-final-actions]")) {
+      return;
+    }
+    const row = document.createElement("div");
+    row.setAttribute("data-owh-final-actions", "");
+    row.style.setProperty("margin-top", "2px", "important");
+    row.style.setProperty("display", "flex", "important");
+    row.style.setProperty("flex-wrap", "wrap", "important");
+    row.style.setProperty("gap", "6px", "important");
+    for (const action of actions) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = action.label;
+      button.dataset.owhLearningAction = action.action;
+      applyButtonStyle(button);
+      button.addEventListener("click", () => {
+        void options.onLearningAction?.(action.action, button);
+      });
+      row.append(button);
+    }
+    root.append(row);
   }
 
   function completeProviderLookupSlot(popup, result) {
@@ -1568,25 +1640,76 @@
     }
   }
 
-  async function addLookupResultToUnknown(surface, result, button) {
+  async function runLearningAction(action, input) {
+    if (action === "add-learning") {
+      await addLookupResultToUnknown(input.surface, input.result, input.button, input.context);
+      return;
+    }
+    if (action === "mark-known") {
+      await markWordKnown(input.surface, input.canonical, input.button);
+    }
+  }
+
+  async function addLookupResultToUnknown(surface, result, button, context = "") {
     button.disabled = true;
+    const previousLabel = button.textContent;
     button.textContent = "Adding...";
     const response = await sendMessage({
       type: "OWH_ADD_UNKNOWN_WORD",
       word: surface,
       canonical: normalize(result.word ?? surface),
-      definition: result
+      definition: result,
+      context,
+      contextSentence: context,
+      pageUrl: location.href,
+      pageTitle: document.title,
+      sourceId: location.href,
+      sourceTitle: document.title
     });
 
     if (!response.ok) {
       button.disabled = false;
-      button.textContent = "Add failed";
+      button.textContent = previousLabel || "Add failed";
       return;
     }
 
+    if (response.revision) {
+      diagnostics.revision = response.revision;
+    }
+    if (response.mode === "lumoralingo") {
+      wordbookSource = "lumoralingo";
+    }
     addVocabularyEntry(response.entry);
     await rescanForCanonical(response.entry.canonical);
     button.textContent = response.added ? "Added" : "Already added";
+    if (response.refreshError) {
+      button.title = response.refreshError;
+    }
+  }
+
+  async function markWordKnown(surface, canonical, button) {
+    button.disabled = true;
+    const previousLabel = button.textContent;
+    button.textContent = "Saving...";
+    const response = await sendMessage({
+      type: "OWH_MARK_KNOWN",
+      word: surface,
+      canonical: normalize(canonical ?? surface)
+    });
+    if (!response.ok) {
+      button.disabled = false;
+      button.textContent = previousLabel || "Mark Known failed";
+      return;
+    }
+    if (response.revision) {
+      diagnostics.revision = response.revision;
+    }
+    removeVocabularyEntry(response.word || canonical || surface);
+    unwrapHighlightsForCanonical(response.word || canonical || surface);
+    button.textContent = "Marked Known";
+    if (response.refreshError) {
+      button.title = response.refreshError;
+    }
   }
 
   function addVocabularyEntry(entry) {
@@ -1604,6 +1727,36 @@
         wordId: entry.id,
         canonical
       });
+    }
+    if (canonical) {
+      entrySourceByCanonical.set(canonical, entry.source === "unfamiliar" ? "unfamiliar" : entry.source === "wordbook" ? "wordbook" : "local");
+    }
+  }
+
+  function removeVocabularyEntry(value) {
+    const canonical = normalize(value);
+    if (!canonical) {
+      return;
+    }
+    for (const [key, match] of [...vocabulary.entries()]) {
+      if (key === canonical || match.canonical === canonical) {
+        vocabulary.delete(key);
+      }
+    }
+    entrySourceByCanonical.delete(canonical);
+  }
+
+  function unwrapHighlightsForCanonical(value) {
+    const canonical = normalize(value);
+    if (!canonical) {
+      return;
+    }
+    const highlights = collectMatchingElements(`.${HIGHLIGHT_CLASS}`);
+    for (const highlight of highlights) {
+      const nodeCanonical = normalize(highlight.getAttribute("data-owh-canonical") ?? "");
+      if (nodeCanonical === canonical) {
+        highlight.replaceWith(document.createTextNode(highlight.textContent ?? ""));
+      }
     }
   }
 
@@ -1655,19 +1808,7 @@
       wrapper.append(providerErrorsNode(result.errors));
     }
 
-    if (options.allowAdd) {
-      const row = document.createElement("div");
-      row.style.setProperty("margin-top", "2px", "important");
-      const addButton = document.createElement("button");
-      addButton.type = "button";
-      addButton.textContent = "Add to unknown words";
-      applyButtonStyle(addButton);
-      addButton.addEventListener("click", () => {
-        void options.onAdd?.(addButton);
-      });
-      row.append(addButton);
-      wrapper.append(row);
-    }
+    appendLearningActionButtons(wrapper, options);
     return wrapper;
   }
 
