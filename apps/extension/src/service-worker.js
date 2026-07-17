@@ -38,6 +38,7 @@ import {
   LumoraAuthClient,
   buildHighlightSnapshotCache,
   buildSession,
+  buildWordbookFromHighlightSnapshot,
   publicHighlightCache,
   normalizeBackendOrigin,
   sessionIdentity,
@@ -441,6 +442,31 @@ async function getWordbook(site) {
   }
 
   const startedAt = performance.now();
+  const lumoraSession = await readLumoraSession();
+  if (lumoraSession) {
+    const highlight = await getLumoraHighlightState();
+    if (highlight.cache) {
+      return {
+        ok: true,
+        diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
+        wordbookFetchMs: performance.now() - startedAt,
+        source: "lumoralingo",
+        stale: Boolean(highlight.stale),
+        wordbook: buildWordbookFromHighlightSnapshot(highlight.cache)
+      };
+    }
+    if (!shouldUseLocalWordbookOnly(config)) {
+      return {
+        ok: false,
+        diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
+        wordbookFetchMs: performance.now() - startedAt,
+        source: "lumoralingo",
+        category: highlight.category ?? "network",
+        error: highlight.error ?? "Highlight state is unavailable."
+      };
+    }
+  }
+
   const localState = await getLocalWordbookState();
   const localWordbook = mergeWordbooks({
     importedWordList: localState.importedWordList,
@@ -453,6 +479,7 @@ async function getWordbook(site) {
       ok: true,
       diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
       wordbookFetchMs: performance.now() - startedAt,
+      source: "local",
       wordbook: localWordbook
     };
   }
@@ -486,6 +513,7 @@ async function getBackendWordbook(site, config, startedAt) {
     ok: true,
     diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
     wordbookFetchMs: elapsedMs,
+    source: "mock-backend",
     wordbook: body
   };
 }

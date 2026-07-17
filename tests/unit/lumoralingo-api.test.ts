@@ -5,6 +5,7 @@ import {
   buildEffectiveHighlightSets,
   buildHighlightSnapshotCache,
   buildSession,
+  buildWordbookFromHighlightSnapshot,
   countHighlightSnapshot,
   normalizeBackendOrigin,
   parseHighlightStateResponse,
@@ -250,6 +251,30 @@ describe("highlight-state helpers", () => {
 
   test("rejects malformed snapshot bodies", () => {
     expect(() => parseHighlightStateResponse({})).toThrow(LumoraApiError);
+  });
+
+  test("builds content-script wordbook entries from snapshot", () => {
+    const snapshot = parseHighlightStateResponse({
+      schema_version: 1,
+      revision: "sha256:feed",
+      generated_at: "2026-07-14T00:00:00Z",
+      wordbook: { words: ["book"], phrases: ["take care"] },
+      unfamiliar: { words: ["learn"], phrases: [] },
+      mastered: { words: ["book"], phrases: [] }
+    });
+    const wordbook = buildWordbookFromHighlightSnapshot({
+      ...snapshot,
+      stale: false
+    });
+    expect(wordbook).toMatchObject({
+      revision: "sha256:feed",
+      source: "lumoralingo",
+      stale: false
+    });
+    expect(wordbook.words.map((entry) => [entry.surface, entry.source])).toEqual([
+      ["learn", "unfamiliar"]
+    ]);
+    expect(wordbook.phrases.map((entry) => entry.surface)).toEqual(["take care"]);
   });
 });
 

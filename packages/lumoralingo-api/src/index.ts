@@ -412,6 +412,83 @@ export function publicHighlightCache(
   };
 }
 
+export interface HighlightWordbookEntry {
+  id: string;
+  surface: string;
+  variants: string[];
+  status: "learning";
+  highlight: true;
+  source: "unfamiliar" | "wordbook";
+  kind: "word" | "phrase";
+}
+
+export interface HighlightWordbook {
+  revision: string;
+  lang: "en";
+  source: "lumoralingo";
+  stale: boolean;
+  words: HighlightWordbookEntry[];
+  phrases: HighlightWordbookEntry[];
+}
+
+export function buildWordbookFromHighlightSnapshot(
+  snapshot: Pick<
+    HighlightSnapshotCache,
+    "revision" | "stale" | "wordbook" | "unfamiliar" | "mastered"
+  >
+): HighlightWordbook {
+  const effective = buildEffectiveHighlightSets(snapshot);
+  const words: HighlightWordbookEntry[] = [
+    ...effective.studyWords.map((surface) => ({
+      id: `unfamiliar:word:${surface}`,
+      surface,
+      variants: [surface],
+      status: "learning" as const,
+      highlight: true as const,
+      source: "unfamiliar" as const,
+      kind: "word" as const
+    })),
+    ...effective.wordbookWords.map((surface) => ({
+      id: `wordbook:word:${surface}`,
+      surface,
+      variants: [surface],
+      status: "learning" as const,
+      highlight: true as const,
+      source: "wordbook" as const,
+      kind: "word" as const
+    }))
+  ];
+  const phrases: HighlightWordbookEntry[] = [
+    ...effective.studyPhrases.map((surface) => ({
+      id: `unfamiliar:phrase:${surface}`,
+      surface,
+      variants: [surface],
+      status: "learning" as const,
+      highlight: true as const,
+      source: "unfamiliar" as const,
+      kind: "phrase" as const
+    })),
+    ...effective.wordbookPhrases.map((surface) => ({
+      id: `wordbook:phrase:${surface}`,
+      surface,
+      variants: [surface],
+      status: "learning" as const,
+      highlight: true as const,
+      source: "wordbook" as const,
+      kind: "phrase" as const
+    }))
+  ];
+
+  return {
+    revision: snapshot.revision,
+    lang: "en",
+    source: "lumoralingo",
+    stale: Boolean(snapshot.stale),
+    words,
+    phrases
+  };
+}
+
 export class LumoraAuthClient {
   readonly backendOrigin: string;
   private readonly fetchImpl: FetchLike;
