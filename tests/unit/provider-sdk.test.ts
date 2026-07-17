@@ -526,7 +526,64 @@ describe("provider-sdk authenticated providers", () => {
     });
   });
 
-  test("keeps the provider timeout active while a response stream is still open", async () => {
+  test("treats the streaming timeout as an idle deadline instead of a total duration", async () => {
+    const encoder = new TextEncoder();
+    const events = [
+      { choices: [{ delta: { content: '{"english":"Active stream' } }] },
+      { choices: [{ delta: { content: '","simple_english":"Still active' } }] },
+      { choices: [{ delta: { content: '","chinese":"持续返回"}' } }] },
+      "[DONE]"
+    ];
+    const provider = createOpenAICompatibleContextProvider(
+      async (_url, init) => {
+        let index = 0;
+        let aborted = false;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              init?.signal?.addEventListener("abort", () => {
+                aborted = true;
+                controller.error(new TypeError("BodyStreamBuffer was aborted"));
+              }, { once: true });
+            },
+            async pull(controller) {
+              await new Promise((resolve) => setTimeout(resolve, 40));
+              if (aborted) {
+                return;
+              }
+              const event = events[index];
+              const data = event === "[DONE]" ? event : JSON.stringify(event);
+              controller.enqueue(encoder.encode(`data: ${data}\n\n`));
+              index += 1;
+              if (index === events.length) {
+                controller.close();
+              }
+            }
+          }),
+          { status: 200, headers: { "content-type": "text/event-stream" } }
+        );
+      },
+      {
+        apiKey: "stream-key",
+        baseUrl: "https://llm.example/v1",
+        model: "stream-model",
+        timeoutMs: 100
+      }
+    );
+
+    const result = await provider.explainStream(
+      { word: "resilient", lang: "en", context: "A resilient learner." },
+      () => undefined
+    );
+
+    expect(result).toMatchObject({
+      english: "Active stream",
+      simpleEnglish: "Still active",
+      chinese: "持续返回"
+    });
+  });
+
+  test("times out when a response stream stops producing data", async () => {
     const encoder = new TextEncoder();
     const provider = createOpenAICompatibleContextProvider(
       async (_url, init) =>

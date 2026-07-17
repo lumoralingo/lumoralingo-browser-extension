@@ -534,6 +534,134 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
   }
 });
 
+test("Lumora learning actions update page highlights and subsequent lookup state", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await saveOptions({ providerId: "backend", sendContext: true });
+  const extensionId = await getExtensionId(context);
+  const optionsPage = await context.newPage();
+  let contentPage: Page | null = null;
+  let signedIn = false;
+
+  try {
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
+    await optionsPage.locator("#lumoraPassword").fill("secret");
+    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    signedIn = true;
+
+    contentPage = await context.newPage();
+    const learningLogs: string[] = [];
+    contentPage.on("console", (message) => {
+      if (message.text().includes("[LumoraLingo][learning]")) {
+        learningLogs.push(message.text());
+      }
+    });
+    await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await contentPage.evaluate(() => {
+      const filler = document.createDocumentFragment();
+      for (let index = 0; index < 220; index += 1) {
+        const paragraph = document.createElement("p");
+        paragraph.textContent = `Neutral filler node ${index}.`;
+        filler.append(paragraph);
+      }
+      document.body.append(filler);
+      const paragraph = document.createElement("p");
+      paragraph.dataset.testid = "repeated-learning-word";
+      paragraph.textContent = "before another before";
+      document.body.append(paragraph);
+    });
+    await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(0);
+
+    await doubleClickWord(contentPage, "before");
+    await contentPage.locator("[data-owh-lookup-trigger]").click();
+    let popup = contentPage.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    await contentPage.evaluate(() => {
+      const state = globalThis as typeof globalThis & {
+        __owhAddCompletion?: { highlightCount: number } | null;
+      };
+      state.__owhAddCompletion = null;
+      const button = document.querySelector<HTMLButtonElement>("[data-owh-learning-action='add-learning']");
+      if (!button) {
+        throw new Error("Add to Learning button was not found.");
+      }
+      const observer = new MutationObserver(() => {
+        if (button.textContent !== "Added" && button.textContent !== "Already added") {
+          return;
+        }
+        state.__owhAddCompletion = {
+          highlightCount: document.querySelectorAll(
+            "[data-testid='repeated-learning-word'] [data-owh-canonical='before']"
+          ).length
+        };
+        observer.disconnect();
+      });
+      observer.observe(button, { childList: true, characterData: true, subtree: true });
+    });
+    await popup.getByRole("button", { name: "Add to Learning" }).click();
+    await expect(popup.getByRole("button", { name: "Added" })).toBeVisible();
+    expect(
+      await contentPage.evaluate(() =>
+        (globalThis as typeof globalThis & {
+          __owhAddCompletion?: { highlightCount: number } | null;
+        }).__owhAddCompletion
+      )
+    ).toEqual({ highlightCount: 2 });
+    await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(3);
+    expect(learningLogs.some((message) => message.includes("add:start"))).toBe(true);
+    expect(learningLogs.some((message) => message.includes("add:response"))).toBe(true);
+    expect(learningLogs.some((message) => message.includes("add:complete"))).toBe(true);
+    expect(learningLogs.some((message) => message.includes("add:no-highlights"))).toBe(false);
+
+    await contentPage.keyboard.press("Escape");
+    await doubleClickWord(contentPage, "before");
+    await contentPage.locator("[data-owh-lookup-trigger]").click();
+    popup = contentPage.locator("[data-owh-popup]");
+    await expect(popup.getByRole("button", { name: "Mark Known" })).toBeVisible();
+    await expect(popup.getByRole("button", { name: "Add to Learning" })).toHaveCount(0);
+
+    await popup.getByRole("button", { name: "Mark Known" }).click();
+    await expect(popup.getByRole("button", { name: "Marked Known" })).toBeVisible();
+    await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(0);
+
+    await contentPage.keyboard.press("Escape");
+    await doubleClickWord(contentPage, "before");
+    await contentPage.locator("[data-owh-lookup-trigger]").click();
+    popup = contentPage.locator("[data-owh-popup]");
+    await expect(popup.getByRole("button", { name: "Mark Learning" })).toBeVisible();
+
+    await popup.getByRole("button", { name: "Mark Learning" }).click();
+    await expect(popup.getByRole("button", { name: "Marked Learning" })).toBeVisible();
+    await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(3);
+
+    await contentPage.keyboard.press("Escape");
+    await doubleClickWord(contentPage, "before");
+    await contentPage.locator("[data-owh-lookup-trigger]").click();
+    popup = contentPage.locator("[data-owh-popup]");
+    await expect(popup.getByRole("button", { name: "Mark Known" })).toBeVisible();
+
+    const vocabularyRequests = mockBackend.requests.filter(
+      (request) => request.path === "/api/vocabulary/log"
+    );
+    expect(vocabularyRequests).toHaveLength(1);
+    const mutationIndex = mockBackend.requests.indexOf(vocabularyRequests[0]);
+    const mutationRefreshes = mockBackend.requests
+      .slice(mutationIndex + 1)
+      .filter((request) => request.path === "/api/extension/v1/highlight-state");
+    expect(
+      mutationRefreshes.some((request) => request.headers["if-none-match"] === undefined)
+    ).toBe(true);
+  } finally {
+    await contentPage?.close();
+    if (signedIn) {
+      await optionsPage.locator("#lumora-logout").click().catch(() => undefined);
+    }
+    await optionsPage.close();
+  }
+});
+
 test("options page keeps a clear neutral top-level hierarchy", async () => {
   const extensionId = await getExtensionId(context);
   const page = await context.newPage();
@@ -750,7 +878,10 @@ test("options keeps independent LLM profiles and switches them without overwriti
 test("active LLM profile drives contextual explanations through its custom endpoint", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
-  const profile = mockLlmProfile("mock-context-model");
+  const profile = {
+    ...mockLlmProfile("mock-context-model"),
+    timeoutMs: 700
+  };
   try {
     await saveOptions({
       providerId: "backend",
@@ -822,7 +953,7 @@ test("active LLM profile drives contextual explanations through its custom endpo
   }
 });
 
-test("stream timeout is normalized and partial lookup results are not cached", async () => {
+test("stream idle timeout preserves partial context and is not cached", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
   const profile = {
@@ -848,8 +979,11 @@ test("stream timeout is normalized and partial lookup results are not cached", a
     const providerSlot = popup.locator("[data-owh-lookup-slot='providers']");
     const contextSlot = popup.locator("[data-owh-lookup-slot='context']");
     await expect(providerSlot).toHaveAttribute("data-state", "success");
-    await expect(contextSlot).toHaveAttribute("data-state", "error");
+    await expect(contextSlot).toHaveAttribute("data-state", "partial");
+    await expect(contextSlot).toContainText("Started");
+    await expect(contextSlot).toContainText("Response incomplete: no new stream data arrived before the timeout.");
     await expect(contextSlot).toContainText("Provider lookup timed out after 500 ms.");
+    await expect(contextSlot).not.toContainText("Provider issues");
     await expect(popup).not.toContainText("BodyStreamBuffer was aborted");
     await expect(popup).toHaveAttribute("data-state", "success");
     await expect(popup).toHaveAttribute("data-cache-hit", "false");
@@ -858,7 +992,8 @@ test("stream timeout is normalized and partial lookup results are not cached", a
     await expect(popup).toHaveCount(0);
     await doubleClickWord(page, "resilient");
     await page.locator("[data-owh-lookup-trigger]").click();
-    await expect(contextSlot).toHaveAttribute("data-state", "error");
+    await expect(contextSlot).toHaveAttribute("data-state", "partial");
+    await expect(contextSlot).toContainText("Started");
     await expect(popup).toHaveAttribute("data-cache-hit", "false");
 
     await expect
@@ -881,7 +1016,7 @@ test("stream timeout is normalized and partial lookup results are not cached", a
   }
 });
 
-test("an LLM-only stream deadline renders a structured timeout", async () => {
+test("an LLM-only idle timeout keeps the partial streamed response", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
   const profile = {
@@ -905,9 +1040,9 @@ test("an LLM-only stream deadline renders a structured timeout", async () => {
     await page.locator("[data-owh-lookup-trigger]").click();
 
     const popup = page.locator("[data-owh-popup]");
-    await expect(popup).toHaveAttribute("data-state", "timeout");
-    await expect(popup).toContainText("Lookup timed out.");
-    await expect(popup).toContainText("llm:Mock compatible LLM");
+    await expect(popup).toHaveAttribute("data-state", "partial");
+    await expect(popup).toContainText("Started");
+    await expect(popup).toContainText("Response incomplete: no new stream data arrived before the timeout.");
     await expect(popup).toContainText("Provider lookup timed out after 500 ms.");
     await expect(popup).not.toContainText("BodyStreamBuffer was aborted");
   } finally {

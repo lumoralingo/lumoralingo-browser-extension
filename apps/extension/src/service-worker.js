@@ -102,6 +102,14 @@ let lumoraLoginAttemptGeneration = 0;
 let lumoraSessionCommitQueue = Promise.resolve();
 let lumoraHighlightCacheCommitQueue = Promise.resolve();
 
+function logLearningEvent(event, details = {}) {
+  console.info(`[LumoraLingo][learning-worker] ${event}`, details);
+}
+
+function warnLearningEvent(event, details = {}) {
+  console.warn(`[LumoraLingo][learning-worker] ${event}`, details);
+}
+
 const LOOKUP_CACHE_INVALIDATION_KEYS = new Set([
   "backendBaseUrl",
   "authToken",
@@ -675,6 +683,14 @@ async function lookupConfiguredProviders(config, input, dictionaryProviderIds, t
     if (explanationResponse.ok) {
       contextExplanation = explanationResponse.result;
     } else {
+      if (explanationResponse.partialResult) {
+        contextExplanation = {
+          ...explanationResponse.partialResult,
+          incomplete: true,
+          errorStatus: explanationResponse.status,
+          errorMessage: explanationResponse.error
+        };
+      }
       errors.push({
         source: `llm:${activeLlmProfile.name || activeLlmProfile.protocol}`,
         status: explanationResponse.status,
@@ -725,6 +741,7 @@ async function explainContext(config, input, profile = resolveActiveLlmProfile(c
       error: `Unsupported LLM provider protocol: ${profile.protocol}`
     };
   }
+  let partialResult = null;
   try {
     const explanationInput = {
       word: input.word,
@@ -736,7 +753,10 @@ async function explainContext(config, input, profile = resolveActiveLlmProfile(c
     let result;
     if (typeof options.onContextProgress === "function" && typeof provider.explainStream === "function") {
       try {
-        result = await provider.explainStream(explanationInput, options.onContextProgress);
+        result = await provider.explainStream(explanationInput, (progress) => {
+          partialResult = progress;
+          options.onContextProgress(progress);
+        });
       } catch (error) {
         if (options.signal?.aborted || !shouldFallbackFromStreaming(error)) {
           throw error;
@@ -751,7 +771,10 @@ async function explainContext(config, input, profile = resolveActiveLlmProfile(c
       result
     };
   } catch (error) {
-    return providerErrorResponse(error);
+    return {
+      ...providerErrorResponse(error),
+      ...(partialResult ? { partialResult } : {})
+    };
   }
 }
 
@@ -1081,8 +1104,15 @@ async function importWordList(message) {
 async function addUnknownWord(message) {
   const surface = String(message.surface ?? message.word ?? message.canonical ?? "").trim();
   const canonical = normalizeWord(String(message.canonical ?? surface));
+  const operationId = String(message.operationId ?? "") || null;
   const definition = cachedLookupResult(message.definition ?? message.result, canonical);
   const session = await readLumoraSession();
+  logLearningEvent("add:route", {
+    operationId,
+    mode: session ? "lumoralingo" : "local",
+    canonical,
+    termLength: canonical.length
+  });
   if (session) {
     return addLumoraLearningWord({
       surface: surface || canonical,
@@ -1090,7 +1120,8 @@ async function addUnknownWord(message) {
       definition,
       sourceId: message.sourceId ?? message.pageUrl ?? null,
       sourceTitle: message.sourceTitle ?? message.pageTitle ?? null,
-      contextSentence: message.contextSentence ?? message.context ?? null
+      contextSentence: message.contextSentence ?? message.context ?? null,
+      operationId
     });
   }
 
@@ -1116,6 +1147,11 @@ async function addUnknownWord(message) {
 }
 
 async function addLumoraLearningWord(input) {
+  logLearningEvent("add:mutation-start", {
+    operationId: input.operationId ?? null,
+    canonical: input.canonical,
+    termLength: input.canonical.length
+  });
   const validSession = await ensureValidLumoraAccessToken(await readLumoraSession());
   if (!validSession?.accessToken) {
     return {
@@ -1136,14 +1172,18 @@ async function addLumoraLearningWord(input) {
       })
     );
     const logged = request.value;
-    const highlight = await refreshLumoraHighlightState({ force: true, session: request.session });
     const canonical = logged.canonical || input.canonical;
+    const sync = await afterWordbookMutation(request.session, {
+      operationId: input.operationId,
+      action: "add-learning"
+    });
     if (input.definition) {
       const cacheKey = `${canonical}|${input.definition.source}|${hashString("")}`;
       await writeLookupCache(cacheKey, input.definition);
     }
-    return {
+    const response = {
       ok: true,
+      operationId: input.operationId ?? null,
       mode: "lumoralingo",
       added: logged.status !== "duplicate_skipped",
       status: logged.status,
@@ -1156,14 +1196,26 @@ async function addLumoraLearningWord(input) {
         highlight: true,
         source: "unfamiliar"
       },
-      revision: highlight.cache?.revision ?? null,
-      highlight: publicHighlightCache(highlight.cache),
-      stale: Boolean(highlight.stale),
-      refreshError: highlight.ok && !highlight.stale ? null : highlight.error ?? "Highlight state refresh failed."
+      ...sync
     };
+    logLearningEvent("add:mutation-complete", {
+      operationId: input.operationId ?? null,
+      status: response.status,
+      added: response.added,
+      revision: response.revision,
+      stale: response.stale,
+      refreshError: response.refreshError
+    });
+    return response;
   } catch (error) {
+    warnLearningEvent("add:mutation-failed", {
+      operationId: input.operationId ?? null,
+      category: error instanceof LumoraApiError ? error.category : "network",
+      error: error instanceof Error ? error.message : String(error)
+    });
     return {
       ok: false,
+      operationId: input.operationId ?? null,
       category: error instanceof LumoraApiError ? error.category : "network",
       error: error instanceof Error ? error.message : String(error)
     };
@@ -1239,14 +1291,36 @@ async function runLumoraAuthenticated(session, operation) {
   }
 }
 
-async function afterWordbookMutation(session) {
-  const highlight = await refreshLumoraHighlightState({ force: true, session });
-  return {
+async function afterWordbookMutation(session, options = {}) {
+  const startedAt = performance.now();
+  logLearningEvent("snapshot:refresh-start", {
+    operationId: options.operationId ?? null,
+    action: options.action ?? "wordbook-mutation",
+    bypassEtag: true
+  });
+  const highlight = await refreshLumoraHighlightState({
+    force: true,
+    bypassEtag: true,
+    session
+  });
+  const result = {
     revision: highlight.cache?.revision ?? null,
     highlight: publicHighlightCache(highlight.cache),
+    wordbook: highlight.cache ? buildWordbookFromHighlightSnapshot(highlight.cache) : null,
     stale: Boolean(highlight.stale),
     refreshError: highlight.ok && !highlight.stale ? null : highlight.error ?? "Highlight state refresh failed."
   };
+  logLearningEvent("snapshot:refresh-complete", {
+    operationId: options.operationId ?? null,
+    action: options.action ?? "wordbook-mutation",
+    ok: highlight.ok,
+    stale: result.stale,
+    revision: result.revision,
+    refreshError: result.refreshError,
+    counts: result.highlight?.counts ?? null,
+    durationMs: Math.round((performance.now() - startedAt) * 10) / 10
+  });
+  return result;
 }
 
 async function listLumoraWordbooks() {
@@ -1364,10 +1438,18 @@ async function deleteLumoraWordbook(message) {
 async function markLumoraProficiency(message, status) {
   const surface = String(message.surface ?? message.word ?? message.canonical ?? "").trim();
   const canonical = normalizeWord(String(message.canonical ?? surface));
+  const operationId = String(message.operationId ?? "") || null;
+  logLearningEvent("proficiency:mutation-start", {
+    operationId,
+    action: status,
+    canonical,
+    termLength: canonical.length
+  });
   const validSession = await ensureValidLumoraAccessToken(await readLumoraSession());
   if (!validSession?.accessToken) {
     return {
       ok: false,
+      operationId,
       category: "signed_out",
       error: "Not signed in to LumoraLingo."
     };
@@ -1381,20 +1463,45 @@ async function markLumoraProficiency(message, status) {
       })
     );
     const result = request.value;
-    const highlight = await refreshLumoraHighlightState({ force: true, session: request.session });
-    return {
+    const sync = await afterWordbookMutation(request.session, {
+      operationId,
+      action: status === "mastered" ? "mark-known" : "mark-learning"
+    });
+    const response = {
       ok: true,
+      operationId,
       mode: "lumoralingo",
       word: result.word || canonical,
       newStatus: result.newStatus,
-      revision: highlight.cache?.revision ?? null,
-      highlight: publicHighlightCache(highlight.cache),
-      stale: Boolean(highlight.stale),
-      refreshError: highlight.ok && !highlight.stale ? null : highlight.error ?? "Highlight state refresh failed."
+      entry: {
+        id: `unfamiliar:word:${result.word || canonical}`,
+        surface: surface || result.word || canonical,
+        canonical: result.word || canonical,
+        variants: [result.word || canonical],
+        status: "learning",
+        highlight: true,
+        source: "unfamiliar"
+      },
+      ...sync
     };
+    logLearningEvent("proficiency:mutation-complete", {
+      operationId,
+      action: status,
+      revision: response.revision,
+      stale: response.stale,
+      refreshError: response.refreshError
+    });
+    return response;
   } catch (error) {
+    warnLearningEvent("proficiency:mutation-failed", {
+      operationId,
+      action: status,
+      category: error instanceof LumoraApiError ? error.category : "network",
+      error: error instanceof Error ? error.message : String(error)
+    });
     return {
       ok: false,
+      operationId,
       category: error instanceof LumoraApiError ? error.category : "network",
       error: error instanceof Error ? error.message : String(error)
     };
@@ -1630,7 +1737,13 @@ function normalizeCachedContextExplanation(value) {
     chinese,
     stages,
     source: optionalString(value.source) ?? "llm",
-    model: optionalString(value.model)
+    model: optionalString(value.model),
+    incomplete: Boolean(value.incomplete),
+    errorStatus:
+      typeof value.errorStatus === "number" || typeof value.errorStatus === "string"
+        ? value.errorStatus
+        : undefined,
+    errorMessage: optionalString(value.errorMessage)
   };
 }
 
@@ -2659,11 +2772,15 @@ async function refreshLumoraHighlightState(options = {}) {
     }
 
     const existing = await readLumoraHighlightCache(identity);
-    const etag = options.etag ?? existing?.etag ?? null;
+    const etag = options.bypassEtag ? null : options.etag ?? existing?.etag ?? null;
 
     try {
       const request = await runLumoraAuthenticated(validSession, (session) =>
-        new LumoraAuthClient({ backendOrigin: session.backendOrigin }).getHighlightState(session.accessToken, etag)
+        new LumoraAuthClient({ backendOrigin: session.backendOrigin }).getHighlightState(
+          session.accessToken,
+          etag,
+          { bypassCache: Boolean(options.bypassEtag) }
+        )
       );
       const result = request.value;
       if (result.notModified && existing) {
@@ -2827,7 +2944,8 @@ async function broadcastHighlightStateUpdate(cache) {
         type: "OWH_HIGHLIGHT_STATE_UPDATED",
         source: "lumoralingo",
         revision: cache.revision,
-        stale: Boolean(cache.stale)
+        stale: Boolean(cache.stale),
+        wordbook: buildWordbookFromHighlightSnapshot(cache)
       }
     : {
         type: "OWH_HIGHLIGHT_STATE_UPDATED",

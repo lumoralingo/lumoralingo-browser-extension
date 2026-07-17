@@ -559,12 +559,14 @@ export class LumoraAuthClient {
 
   async getHighlightState(
     accessToken: string,
-    etag?: string | null
+    etag?: string | null,
+    options: { bypassCache?: boolean } = {}
   ): Promise<HighlightStateFetchResult> {
     const response = await this.request(
       "/api/extension/v1/highlight-state",
       {
         method: "GET",
+        ...(options.bypassCache ? { cache: "no-store" as const } : {}),
         headers: {
           authorization: `Bearer ${accessToken}`,
           ...(etag ? { "if-none-match": etag } : {})

@@ -575,7 +575,10 @@ export function createOpenAICompatibleContextProvider(
       headers,
       body: JSON.stringify(requestBody)
     };
-    const consumeResponse = async (response: Response): Promise<NormalizedContextExplanation> => {
+    const consumeResponse = async (
+      response: Response,
+      onActivity?: () => void
+    ): Promise<NormalizedContextExplanation> => {
       if (!response.ok) {
         const body = await readResponseBody(response);
         throw new ProviderHttpError(readOpenAIErrorMessage(body, response.statusText), response.status);
@@ -585,6 +588,7 @@ export function createOpenAICompatibleContextProvider(
           source: "openai-compatible",
           model,
           onProgress,
+          onActivity,
           readDelta: readOpenAIStreamDelta,
           readError: (body) => readStreamError(body, readOpenAIErrorMessage)
         });
@@ -596,7 +600,15 @@ export function createOpenAICompatibleContextProvider(
         model
       };
     };
-    return fetchAndConsumeWithTimeout(fetchImpl, url, requestInit, options.timeoutMs, input.signal, consumeResponse);
+    return fetchAndConsumeWithTimeout(
+      fetchImpl,
+      url,
+      requestInit,
+      options.timeoutMs,
+      input.signal,
+      consumeResponse,
+      { resetTimeoutOnActivity: streaming }
+    );
   };
 
   return {
@@ -653,7 +665,10 @@ export function createAnthropicContextProvider(
         ...(streaming ? { stream: true } : {})
       })
     };
-    const consumeResponse = async (response: Response): Promise<NormalizedContextExplanation> => {
+    const consumeResponse = async (
+      response: Response,
+      onActivity?: () => void
+    ): Promise<NormalizedContextExplanation> => {
       if (!response.ok) {
         const body = await readResponseBody(response);
         throw new ProviderHttpError(readAnthropicErrorMessage(body, response.statusText), response.status);
@@ -663,6 +678,7 @@ export function createAnthropicContextProvider(
           source: "anthropic",
           model,
           onProgress,
+          onActivity,
           readDelta: readAnthropicStreamDelta,
           readError: (body) => readStreamError(body, readAnthropicErrorMessage)
         });
@@ -674,7 +690,15 @@ export function createAnthropicContextProvider(
         model
       };
     };
-    return fetchAndConsumeWithTimeout(fetchImpl, url, requestInit, options.timeoutMs, input.signal, consumeResponse);
+    return fetchAndConsumeWithTimeout(
+      fetchImpl,
+      url,
+      requestInit,
+      options.timeoutMs,
+      input.signal,
+      consumeResponse,
+      { resetTimeoutOnActivity: streaming }
+    );
   };
 
   return {
@@ -737,7 +761,10 @@ export function createGeminiContextProvider(
         }
       })
     };
-    const consumeResponse = async (response: Response): Promise<NormalizedContextExplanation> => {
+    const consumeResponse = async (
+      response: Response,
+      onActivity?: () => void
+    ): Promise<NormalizedContextExplanation> => {
       if (!response.ok) {
         const body = await readResponseBody(response);
         throw new ProviderHttpError(readGoogleErrorMessage(body, response.statusText), response.status);
@@ -747,6 +774,7 @@ export function createGeminiContextProvider(
           source: "gemini",
           model,
           onProgress,
+          onActivity,
           readDelta: readGeminiStreamDelta,
           readError: (body) => readStreamError(body, readGoogleErrorMessage)
         });
@@ -758,7 +786,15 @@ export function createGeminiContextProvider(
         model
       };
     };
-    return fetchAndConsumeWithTimeout(fetchImpl, url, requestInit, options.timeoutMs, input.signal, consumeResponse);
+    return fetchAndConsumeWithTimeout(
+      fetchImpl,
+      url,
+      requestInit,
+      options.timeoutMs,
+      input.signal,
+      consumeResponse,
+      { resetTimeoutOnActivity: streaming }
+    );
   };
 
   return {
@@ -778,6 +814,7 @@ interface ContextExplanationStreamOptions {
   source: string;
   model: string;
   onProgress?: (progress: NormalizedContextExplanation) => void;
+  onActivity?: () => void;
   readDelta: (body: unknown) => string | undefined;
   readError: (body: unknown) => { message: string; status: number } | undefined;
 }
@@ -826,7 +863,7 @@ async function readContextExplanationEventStream(
         model: options.model
       });
     }
-  });
+  }, options.onActivity);
 
   if (!rawText.trim()) {
     throw new Error(`The ${options.source} stream returned no text content.`);
@@ -838,7 +875,11 @@ async function readContextExplanationEventStream(
   };
 }
 
-async function readServerSentEvents(response: Response, onEvent: (event: ServerSentEvent) => void): Promise<void> {
+async function readServerSentEvents(
+  response: Response,
+  onEvent: (event: ServerSentEvent) => void,
+  onActivity?: () => void
+): Promise<void> {
   if (!response.body) {
     throw new Error("The provider returned an empty response stream.");
   }
@@ -882,6 +923,9 @@ async function readServerSentEvents(response: Response, onEvent: (event: ServerS
 
   while (true) {
     const { done, value } = await reader.read();
+    if (value && value.byteLength > 0) {
+      onActivity?.();
+    }
     buffer += decoder.decode(value, { stream: !done });
     let newlineIndex = buffer.indexOf("\n");
     while (newlineIndex >= 0) {
@@ -1214,7 +1258,8 @@ async function fetchAndConsumeWithTimeout<T>(
   init: RequestInit,
   timeoutMs: number | undefined,
   signal: AbortSignal | undefined,
-  consume: (response: Response) => Promise<T>
+  consume: (response: Response, onActivity?: () => void) => Promise<T>,
+  options: { resetTimeoutOnActivity?: boolean } = {}
 ): Promise<T> {
   const abortScope = createProviderAbortScope(timeoutMs, signal);
 
@@ -1223,7 +1268,9 @@ async function fetchAndConsumeWithTimeout<T>(
       ...init,
       signal: abortScope.signal ?? init.signal
     });
-    return await consume(response);
+    const onActivity = options.resetTimeoutOnActivity ? abortScope.touch : undefined;
+    onActivity?.();
+    return await consume(response, onActivity);
   } catch (error) {
     throw abortScope.normalize(error);
   } finally {
@@ -1235,6 +1282,23 @@ function createProviderAbortScope(timeoutMs?: number, parentSignal?: AbortSignal
   const controller = new AbortController();
   let owner: "parent" | "timeout" | undefined;
   let timeoutError: ProviderTimeoutError | undefined;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const armTimeout = () => {
+    if (!timeoutMs || controller.signal.aborted) {
+      return;
+    }
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+    timeout = setTimeout(() => {
+      if (controller.signal.aborted) {
+        return;
+      }
+      owner = "timeout";
+      timeoutError = new ProviderTimeoutError(timeoutMs);
+      controller.abort(timeoutError);
+    }, timeoutMs);
+  };
   const abortFromParent = () => {
     if (controller.signal.aborted) {
       return;
@@ -1242,16 +1306,7 @@ function createProviderAbortScope(timeoutMs?: number, parentSignal?: AbortSignal
     owner = "parent";
     controller.abort(parentSignal?.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   };
-  const timeout = timeoutMs
-    ? setTimeout(() => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        owner = "timeout";
-        timeoutError = new ProviderTimeoutError(timeoutMs);
-        controller.abort(timeoutError);
-      }, timeoutMs)
-    : null;
+  armTimeout();
   if (parentSignal?.aborted) {
     abortFromParent();
   } else {
@@ -1260,6 +1315,11 @@ function createProviderAbortScope(timeoutMs?: number, parentSignal?: AbortSignal
 
   return {
     signal: timeoutMs || parentSignal ? controller.signal : undefined,
+    touch: () => {
+      if (!owner) {
+        armTimeout();
+      }
+    },
     normalize(error: unknown): unknown {
       if (owner === "timeout") {
         return timeoutError ?? new ProviderTimeoutError(timeoutMs);

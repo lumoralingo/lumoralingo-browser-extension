@@ -27,15 +27,6 @@ const LUMORA_ACCESS_TOKEN = "lumora-access-token";
 const LUMORA_REFRESH_TOKEN = "lumora-refresh-token";
 const LUMORA_EMAIL = "learner@example.com";
 
-const lumoraHighlightState = {
-  schema_version: 1,
-  revision: "sha256:mock-lumora-v1",
-  generated_at: "2026-07-16T00:00:00Z",
-  wordbook: { words: ["resilient"], phrases: ["take care"] },
-  unfamiliar: { words: ["study"], phrases: [] },
-  mastered: { words: ["mastered"], phrases: [] }
-};
-
 const wordbook = {
   revision: "mock-v0.1",
   lang: "en",
@@ -107,6 +98,8 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
   const lookupCounts = new Map<string, number>();
   let lumoraAccessToken = LUMORA_ACCESS_TOKEN;
   let lumoraRefreshCount = 0;
+  let lumoraHighlightVersion = 1;
+  let lumoraHighlightState = createLumoraHighlightState(lumoraHighlightVersion);
 
   const server = createServer(async (request, response) => {
     const requestUrl = new URL(request.url ?? "/", `http://${host}`);
@@ -134,6 +127,8 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       lookupCounts.clear();
       lumoraAccessToken = LUMORA_ACCESS_TOKEN;
       lumoraRefreshCount = 0;
+      lumoraHighlightVersion = 1;
+      lumoraHighlightState = createLumoraHighlightState(lumoraHighlightVersion);
       writeJson(response, 200, { ok: true });
       return;
     }
@@ -197,13 +192,82 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         writeJson(response, 401, { detail: "Not authenticated" });
         return;
       }
-      const etag = 'W/"mock-lumora-v1"';
+      const etag = `W/"mock-lumora-v${lumoraHighlightVersion}"`;
       if (request.headers["if-none-match"] === etag) {
         response.writeHead(304, { ETag: etag });
         response.end();
         return;
       }
       writeJson(response, 200, lumoraHighlightState, { ETag: etag });
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/vocabulary/log" && request.method === "POST") {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      const mutationBody = body as { word?: string };
+      const canonical = canonicalizeLumoraEntry(mutationBody.word);
+      if (!canonical) {
+        writeJson(response, 422, { detail: "Word is required" });
+        return;
+      }
+      const kind = canonical.includes(" ") ? "phrases" : "words";
+      const wasUnfamiliar = lumoraHighlightState.unfamiliar[kind].includes(canonical);
+      const wasMastered = lumoraHighlightState.mastered[kind].includes(canonical);
+      if (!wasUnfamiliar || wasMastered) {
+        addUnique(lumoraHighlightState.unfamiliar[kind], canonical);
+        removeValue(lumoraHighlightState.mastered[kind], canonical);
+        lumoraHighlightVersion += 1;
+        updateLumoraHighlightRevision(lumoraHighlightState, lumoraHighlightVersion);
+      }
+      writeJson(response, 200, {
+        status: wasUnfamiliar && !wasMastered ? "duplicate_skipped" : "logged",
+        id: 1000 + lumoraHighlightVersion,
+        canonical
+      });
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/proficiency/word" && request.method === "PUT") {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      const mutationBody = body as { word?: string; status?: string };
+      const canonical = canonicalizeLumoraEntry(mutationBody.word);
+      if (!canonical || (mutationBody.status !== "mastered" && mutationBody.status !== "learning")) {
+        writeJson(response, 422, { detail: "Word and supported status are required" });
+        return;
+      }
+      const kind = canonical.includes(" ") ? "phrases" : "words";
+      const before = JSON.stringify({
+        unfamiliar: lumoraHighlightState.unfamiliar[kind],
+        mastered: lumoraHighlightState.mastered[kind]
+      });
+      if (mutationBody.status === "mastered") {
+        removeValue(lumoraHighlightState.unfamiliar[kind], canonical);
+        addUnique(lumoraHighlightState.mastered[kind], canonical);
+      } else {
+        removeValue(lumoraHighlightState.mastered[kind], canonical);
+        addUnique(lumoraHighlightState.unfamiliar[kind], canonical);
+      }
+      const after = JSON.stringify({
+        unfamiliar: lumoraHighlightState.unfamiliar[kind],
+        mastered: lumoraHighlightState.mastered[kind]
+      });
+      if (before !== after) {
+        lumoraHighlightVersion += 1;
+        updateLumoraHighlightRevision(lumoraHighlightState, lumoraHighlightVersion);
+      }
+      writeJson(response, 200, {
+        status: "success",
+        word: canonical,
+        new_status: mutationBody.status,
+        review_items_updated: mutationBody.status === "learning" ? 1 : 0,
+        review_items_removed: mutationBody.status === "mastered" ? 1 : 0
+      });
       return;
     }
 
@@ -353,6 +417,53 @@ function isAuthorized(request: IncomingMessage, token: string): boolean {
 
 function isLumoraAuthorized(request: IncomingMessage, accessToken: string): boolean {
   return request.headers.authorization === `Bearer ${accessToken}`;
+}
+
+function createLumoraHighlightState(version: number): {
+  schema_version: number;
+  revision: string;
+  generated_at: string;
+  wordbook: { words: string[]; phrases: string[] };
+  unfamiliar: { words: string[]; phrases: string[] };
+  mastered: { words: string[]; phrases: string[] };
+} {
+  return {
+    schema_version: 1,
+    revision: `sha256:mock-lumora-v${version}`,
+    generated_at: "2026-07-16T00:00:00Z",
+    wordbook: { words: ["resilient"], phrases: ["take care"] },
+    unfamiliar: { words: ["study"], phrases: [] },
+    mastered: { words: ["mastered"], phrases: [] }
+  };
+}
+
+function updateLumoraHighlightRevision(
+  state: ReturnType<typeof createLumoraHighlightState>,
+  version: number
+): void {
+  state.revision = `sha256:mock-lumora-v${version}`;
+  state.generated_at = new Date().toISOString();
+}
+
+function canonicalizeLumoraEntry(value: unknown): string {
+  return String(value ?? "")
+    .trim()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/gu, " ")
+    .toLocaleLowerCase("en-US");
+}
+
+function addUnique(values: string[], value: string): void {
+  if (!values.includes(value)) {
+    values.push(value);
+  }
+}
+
+function removeValue(values: string[], value: string): void {
+  const index = values.indexOf(value);
+  if (index >= 0) {
+    values.splice(index, 1);
+  }
 }
 
 async function readJsonBody(request: IncomingMessage): Promise<unknown> {

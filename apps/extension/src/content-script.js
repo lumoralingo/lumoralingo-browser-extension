@@ -36,8 +36,10 @@
   let pendingContextProgress = null;
   let contextExplanationInstance = 0;
   let suppressHoverLookupUntil = 0;
+  let learningOperationIndex = 0;
 
   const pendingMutationRoots = new Set();
+  const pendingLearningMutations = new Map();
   const scannedTextNodes = new WeakSet();
   const mutationScanDurations = [];
   const hoverLookupDurations = [];
@@ -176,7 +178,15 @@
   }
 
   async function applyHighlightStateUpdate(message) {
+    logLearningEvent("state-update:start", {
+      operationId: message?.operationId ?? null,
+      incomingRevision: message?.revision ?? message?.wordbook?.revision ?? null,
+      currentRevision: diagnostics.revision,
+      reset: Boolean(message?.reset),
+      hasInlineWordbook: Boolean(message?.wordbook)
+    });
     if (message?.reset) {
+      pendingLearningMutations.clear();
       diagnostics.revision = null;
       wordbookSource = "local";
       applyWordbookEntries({ words: [], phrases: [] });
@@ -189,6 +199,11 @@
     }
     const nextRevision = message?.revision ?? message?.wordbook?.revision ?? null;
     if (nextRevision && nextRevision === diagnostics.revision) {
+      logLearningEvent("state-update:skipped", {
+        operationId: message?.operationId ?? null,
+        revision: nextRevision,
+        reason: "revision-already-selected"
+      });
       return;
     }
     if (message?.wordbook) {
@@ -199,6 +214,11 @@
       await scanRoot(document.body, "revision", { force: true });
       refreshDiagnostics();
       writeDiagnostics();
+      logLearningEvent("state-update:complete", {
+        operationId: message?.operationId ?? null,
+        revision: diagnostics.revision,
+        highlightCount: collectMatchingElements(`.${HIGHLIGHT_CLASS}`).length
+      });
       return;
     }
     await loadAndApplyWordbook(performance.now(), { reconcile: true });
@@ -219,6 +239,40 @@
       ...(Array.isArray(wordbook?.mastered?.words) ? wordbook.mastered.words : []),
       ...(Array.isArray(wordbook?.mastered?.phrases) ? wordbook.mastered.phrases : [])
     ].map(normalize).filter(Boolean));
+    applyPendingLearningMutations(wordbook?.revision ?? null);
+  }
+
+  function applyPendingLearningMutations(revision) {
+    for (const [canonical, pending] of pendingLearningMutations) {
+      const inVocabulary = vocabulary.has(canonical) || highlightMatcher.phrases.has(canonical);
+      const isMastered = masteredEntries.has(canonical);
+      const confirmed = pending.state === "learning"
+        ? inVocabulary && !isMastered
+        : !inVocabulary && isMastered;
+      if (confirmed) {
+        pendingLearningMutations.delete(canonical);
+        logLearningEvent("pending-state:confirmed", {
+          operationId: pending.operationId,
+          action: pending.state,
+          canonical,
+          revision
+        });
+        continue;
+      }
+      if (pending.state === "learning") {
+        masteredEntries.delete(canonical);
+        addVocabularyEntry(pending.entry);
+      } else {
+        removeVocabularyEntry(canonical);
+        masteredEntries.add(canonical);
+      }
+      logLearningEvent("pending-state:overlaid", {
+        operationId: pending.operationId,
+        action: pending.state,
+        canonical,
+        revision
+      });
+    }
   }
 
   function sendMessage(message) {
@@ -386,10 +440,6 @@
     }
 
     const observer = new MutationObserver((mutations) => {
-      if (scanInProgress) {
-        return;
-      }
-
       for (const mutation of mutations) {
         if (shouldIgnoreMutation(mutation)) {
           continue;
@@ -463,6 +513,10 @@
     window.clearTimeout(mutationTimer);
     mutationTimer = window.setTimeout(async () => {
       if (highlightingDisabled) {
+        return;
+      }
+      if (scanInProgress) {
+        scheduleMutationScan();
         return;
       }
       const roots = Array.from(pendingMutationRoots);
@@ -1447,6 +1501,20 @@
       );
       slot.dataset.state = "success";
       popup.dataset.contextState = "success";
+    } else if (response.partialResult) {
+      body.replaceChildren(
+        contextExplanationNode({
+          ...response.partialResult,
+          incomplete: true,
+          errorStatus: response.status,
+          errorMessage: response.error ?? "Context explanation did not finish."
+        }, {
+          showTitle: false,
+          chineseExpanded: isContextChineseExpanded(body)
+        })
+      );
+      slot.dataset.state = "partial";
+      popup.dataset.contextState = "partial";
     } else {
       const issue = providerErrorsNode([
         {
@@ -1486,7 +1554,9 @@
     }
 
     appendLearningActionButtons(root, options);
-    popup.dataset.state = "success";
+    const hasCompletedProvider =
+      Array.isArray(result.providerResults) && result.providerResults.length > 0;
+    popup.dataset.state = result.contextExplanation?.incomplete && !hasCompletedProvider ? "partial" : "success";
   }
 
   function appendLearningActionButtons(root, options = {}) {
@@ -1569,8 +1639,9 @@
           chineseExpanded: isContextChineseExpanded(body)
         })
       );
-      slot.dataset.state = "success";
-      popup.dataset.contextState = "success";
+      const state = result.contextExplanation.incomplete ? "partial" : "success";
+      slot.dataset.state = state;
+      popup.dataset.contextState = state;
       return;
     }
     if (slot.dataset.state === "loading") {
@@ -1689,6 +1760,7 @@
     highlightMatcher = { words: vocabulary, phrases: new Map() };
     entrySourceByCanonical = new Map();
     masteredEntries = new Set();
+    pendingLearningMutations.clear();
     pendingMutationRoots.clear();
     window.clearTimeout(mutationTimer);
     closeLookupTrigger();
@@ -1734,6 +1806,14 @@
   }
 
   async function addLookupResultToUnknown(surface, result, button, context = "") {
+    const operationId = nextLearningOperationId();
+    const requestedCanonical = normalize(result.word ?? surface);
+    logLearningEvent("add:start", {
+      operationId,
+      canonical: requestedCanonical,
+      currentRevision: diagnostics.revision,
+      wordbookSource
+    });
     button.disabled = true;
     const previousLabel = button.textContent;
     button.textContent = "Adding...";
@@ -1747,59 +1827,117 @@
       pageUrl: location.href,
       pageTitle: document.title,
       sourceId: location.href,
-      sourceTitle: document.title
+      sourceTitle: document.title,
+      operationId
+    });
+
+    logLearningEvent("add:response", {
+      operationId,
+      ok: Boolean(response?.ok),
+      mode: response?.mode ?? null,
+      status: response?.status ?? response?.category ?? null,
+      responseRevision: response?.revision ?? null,
+      stale: Boolean(response?.stale),
+      refreshError: response?.refreshError ?? null,
+      hasWordbook: Boolean(response?.wordbook)
     });
 
     if (!response.ok) {
       button.disabled = false;
-      button.textContent = previousLabel || "Add failed";
+      button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry add";
+      button.title = response.error ?? "Unable to add this word to learning.";
       return;
     }
 
-    if (response.revision) {
-      diagnostics.revision = response.revision;
-    }
     if (response.mode === "lumoralingo") {
       wordbookSource = "lumoralingo";
-      if (!response.stale && !response.refreshError) {
-        await loadAndApplyWordbook(performance.now(), { reconcile: true });
+      const entry = response.entry ?? {
+        id: `unfamiliar:word:${requestedCanonical}`,
+        surface: surface || requestedCanonical,
+        canonical: requestedCanonical,
+        variants: [surface, requestedCanonical].filter(Boolean),
+        source: "unfamiliar"
+      };
+      const canonical = normalize(entry.canonical ?? result.word ?? surface);
+      pendingLearningMutations.set(canonical, {
+        state: "learning",
+        entry,
+        operationId
+      });
+      if (response.wordbook && !response.stale && !response.refreshError) {
+        await applyHighlightStateUpdate({
+          source: "lumoralingo",
+          wordbook: response.wordbook,
+          operationId
+        });
       }
+      masteredEntries.delete(canonical);
+      addVocabularyEntry(entry);
+      await rescanForCanonical(canonical);
       button.textContent = response.added ? "Added" : "Already added";
+      button.removeAttribute("title");
       if (response.refreshError) {
         button.title = response.refreshError;
+      }
+      const finalHighlightCount = highlightCountForCanonical(canonical);
+      const completionDetails = {
+        operationId,
+        canonical,
+        revision: diagnostics.revision,
+        matcherHasCanonical: vocabulary.has(canonical) || highlightMatcher.phrases.has(canonical),
+        highlightCount: finalHighlightCount,
+        pendingSnapshotConfirmation: pendingLearningMutations.has(canonical)
+      };
+      logLearningEvent("add:complete", completionDetails);
+      if (finalHighlightCount === 0) {
+        console.warn("[LumoraLingo][learning] add:no-highlights", completionDetails);
       }
       return;
     }
     addVocabularyEntry(response.entry);
     await rescanForCanonical(response.entry.canonical);
     button.textContent = response.added ? "Added" : "Already added";
+    button.removeAttribute("title");
     if (response.refreshError) {
       button.title = response.refreshError;
     }
   }
 
   async function markWordKnown(surface, canonical, button) {
+    const operationId = nextLearningOperationId();
     button.disabled = true;
     const previousLabel = button.textContent;
     button.textContent = "Saving...";
     const response = await sendMessage({
       type: "OWH_MARK_KNOWN",
       word: surface,
-      canonical: normalize(canonical ?? surface)
+      canonical: normalize(canonical ?? surface),
+      operationId
     });
     if (!response.ok) {
       button.disabled = false;
-      button.textContent = previousLabel || "Mark Known failed";
+      button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry Mark Known";
+      button.title = response.error ?? "Unable to mark this word as known.";
       return;
     }
-    if (response.revision) {
-      diagnostics.revision = response.revision;
-    }
     if (response.mode === "lumoralingo") {
-      if (!response.stale && !response.refreshError) {
-        await loadAndApplyWordbook(performance.now(), { reconcile: true });
+      const normalized = normalize(response.word || canonical || surface);
+      pendingLearningMutations.set(normalized, {
+        state: "mastered",
+        operationId
+      });
+      if (response.wordbook && !response.stale && !response.refreshError) {
+        await applyHighlightStateUpdate({
+          source: "lumoralingo",
+          wordbook: response.wordbook,
+          operationId
+        });
       }
+      removeVocabularyEntry(normalized);
+      masteredEntries.add(normalized);
+      unwrapHighlightsForCanonical(normalized);
       button.textContent = "Marked Known";
+      button.removeAttribute("title");
       if (response.refreshError) {
         button.title = response.refreshError;
       }
@@ -1814,26 +1952,47 @@
   }
 
   async function markWordLearning(surface, canonical, button) {
+    const operationId = nextLearningOperationId();
     button.disabled = true;
     const previousLabel = button.textContent;
     button.textContent = "Saving...";
     const response = await sendMessage({
       type: "OWH_MARK_LEARNING",
       word: surface,
-      canonical: normalize(canonical ?? surface)
+      canonical: normalize(canonical ?? surface),
+      operationId
     });
     if (!response.ok) {
       button.disabled = false;
-      button.textContent = previousLabel || "Mark Learning failed";
+      button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry Mark Learning";
+      button.title = response.error ?? "Unable to mark this word as learning.";
       return;
     }
-    if (response.revision) {
-      diagnostics.revision = response.revision;
+    const normalized = normalize(response.word || canonical || surface);
+    const entry = response.entry ?? {
+      id: `unfamiliar:word:${normalized}`,
+      surface: surface || normalized,
+      canonical: normalized,
+      variants: [surface, normalized].filter(Boolean),
+      source: "unfamiliar"
+    };
+    pendingLearningMutations.set(normalized, {
+      state: "learning",
+      entry,
+      operationId
+    });
+    if (response.wordbook && !response.stale && !response.refreshError) {
+      await applyHighlightStateUpdate({
+        source: "lumoralingo",
+        wordbook: response.wordbook,
+        operationId
+      });
     }
-    if (!response.stale && !response.refreshError) {
-      await loadAndApplyWordbook(performance.now(), { reconcile: true });
-    }
+    masteredEntries.delete(normalized);
+    addVocabularyEntry(entry);
+    await rescanForCanonical(normalized);
     button.textContent = "Marked Learning";
+    button.removeAttribute("title");
     if (response.refreshError) {
       button.title = response.refreshError;
     }
@@ -1870,6 +2029,7 @@
         vocabulary.delete(key);
       }
     }
+    highlightMatcher.phrases.delete(canonical);
     entrySourceByCanonical.delete(canonical);
   }
 
@@ -1896,6 +2056,12 @@
       return;
     }
     const startedAt = performance.now();
+    const beforeCount = highlightCountForCanonical(normalized);
+    logLearningEvent("rescan:start", {
+      canonical: normalized,
+      beforeCount,
+      revision: diagnostics.revision
+    });
     scanInProgress = true;
     try {
       const textNodes = collectTextNodes(document.body, { force: true });
@@ -1914,6 +2080,29 @@
     diagnostics.timing.mutationScanP95Ms = percentile(mutationScanDurations, 95);
     refreshDiagnostics();
     writeDiagnostics();
+    logLearningEvent("rescan:complete", {
+      canonical: normalized,
+      beforeCount,
+      afterCount: highlightCountForCanonical(normalized),
+      durationMs: Math.round((performance.now() - startedAt) * 10) / 10,
+      revision: diagnostics.revision
+    });
+  }
+
+  function highlightCountForCanonical(value) {
+    const canonical = normalize(value);
+    return collectMatchingElements(`.${HIGHLIGHT_CLASS}`).filter(
+      (node) => normalize(node.getAttribute("data-owh-canonical") ?? "") === canonical
+    ).length;
+  }
+
+  function nextLearningOperationId() {
+    learningOperationIndex += 1;
+    return `learning-${Date.now().toString(36)}-${learningOperationIndex.toString(36)}`;
+  }
+
+  function logLearningEvent(event, details = {}) {
+    console.info(`[LumoraLingo][learning] ${event}`, details);
   }
 
   function resultNode(result, options = {}) {
@@ -1976,8 +2165,19 @@
     const source = document.createElement("small");
     source.setAttribute("data-owh-context-status", "");
     source.textContent = `source: ${explanation.source}${explanation.model ? ` / ${explanation.model}` : ""}${
-      options.streaming ? " · generating…" : ""
+      options.streaming ? " · generating…" : explanation.incomplete ? " · incomplete" : ""
     }`;
+    if (explanation.incomplete) {
+      const warning = document.createElement("p");
+      warning.setAttribute("data-owh-context-incomplete", "");
+      warning.setAttribute("data-owh-progress-error", "");
+      warning.textContent = explanation.errorStatus === "timeout"
+        ? `Response incomplete: no new stream data arrived before the timeout. ${explanation.errorMessage ?? ""}`.trim()
+        : `Response incomplete. ${explanation.errorMessage ?? ""}`.trim();
+      warning.style.setProperty("margin", "2px 0", "important");
+      warning.style.setProperty("color", "#92400e", "important");
+      section.append(warning);
+    }
     if (options.showTitle !== false) {
       section.prepend(title);
     }

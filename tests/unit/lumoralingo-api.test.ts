@@ -390,6 +390,9 @@ describe("LumoraAuthClient", () => {
       notModified: true,
       etag: 'W/"highlight-state-abc"'
     });
+
+    await client.getHighlightState("access-1", null, { bypassCache: true });
+    expect(fetchImpl.mock.calls[2]?.[1]?.cache).toBe("no-store");
   });
 });
 
