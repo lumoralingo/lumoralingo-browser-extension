@@ -1286,8 +1286,8 @@
     wrapper.style.setProperty("gap", "10px", "important");
     wrapper.style.setProperty("width", "100%", "important");
     wrapper.append(
-      lookupProgressSlot("providers", "Dictionary", "Loading dictionary…"),
-      lookupProgressSlot("context", "AI Context", "Loading context explanation…")
+      lookupProgressSlot("context", "AI Context", "Loading context explanation…"),
+      lookupProgressSlot("providers", "Dictionary", "Loading dictionary…")
     );
     return wrapper;
   }

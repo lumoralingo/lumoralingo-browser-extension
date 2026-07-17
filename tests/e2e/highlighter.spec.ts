@@ -946,6 +946,8 @@ test("AI context can render before a slower dictionary result", async () => {
     const popup = page.locator("[data-owh-popup]");
     const providerSlot = popup.locator("[data-owh-lookup-slot='providers']");
     const contextSlot = popup.locator("[data-owh-lookup-slot='context']");
+    await expect(popup.locator("[data-owh-lookup-slot]").first()).toHaveAttribute("data-owh-lookup-slot", "context");
+    await expect(popup.locator("[data-owh-lookup-slot]").last()).toHaveAttribute("data-owh-lookup-slot", "providers");
     await expect(contextSlot).toHaveAttribute("data-state", "streaming");
     await expect(contextSlot).toContainText("In this context");
     await expect(providerSlot).toHaveAttribute("data-state", "loading");
