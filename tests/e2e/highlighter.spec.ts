@@ -662,6 +662,89 @@ test("Lumora learning actions update page highlights and subsequent lookup state
   }
 });
 
+test("Add to Learning enables an inactive site and survives highlight-state failure", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await saveOptions({
+    providerId: "backend",
+    enableLocalhostByDefault: false,
+    siteAllowlist: [],
+    siteBlocklist: []
+  });
+  const extensionId = await getExtensionId(context);
+  const optionsPage = await context.newPage();
+  let contentPage: Page | null = null;
+  let signedIn = false;
+
+  try {
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
+    await optionsPage.locator("#lumoraPassword").fill("secret");
+    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    signedIn = true;
+    await fetch(`${mockBackend.baseUrl}/__fail-lumora-highlight`, { method: "POST" });
+
+    contentPage = await context.newPage();
+    const learningLogs: string[] = [];
+    contentPage.on("console", (message) => {
+      if (message.text().includes("[LumoraLingo][learning]")) {
+        learningLogs.push(message.text());
+      }
+    });
+    await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await expect(contentPage.locator("#__owh_diagnostics__")).toHaveCount(0);
+
+    await doubleClickWord(contentPage, "before");
+    await contentPage.locator("[data-owh-lookup-trigger]").click();
+    const popup = contentPage.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    await popup.getByRole("button", { name: /Add to (Learning|unknown words)/ }).click();
+    await expect(popup.getByRole("button", { name: "Added" })).toBeVisible();
+    await expect.poll(
+      () => contentPage?.locator("[data-owh-canonical='before']").count(),
+      { message: learningLogs.join("\n") }
+    ).toBe(1);
+
+    const activation = await optionsPage.evaluate(() => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: {
+          storage: {
+            local: {
+              get: (keys: string[], callback: (values: Record<string, unknown>) => void) => void;
+            };
+          };
+        };
+      }).chrome;
+      return new Promise<Record<string, unknown>>((resolve) => {
+        extensionChrome.storage.local.get(["siteAllowlist", "lumoraHighlightCache"], resolve);
+      });
+    });
+    expect(activation.siteAllowlist).toEqual(["127.0.0.1"]);
+    expect(activation.lumoraHighlightCache).toMatchObject({
+      stale: true,
+      revision: expect.stringMatching(/^optimistic:/),
+      unfamiliar: { words: expect.arrayContaining(["before"]) }
+    });
+
+    await contentPage.reload();
+    await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(1);
+  } finally {
+    await contentPage?.close();
+    if (signedIn) {
+      await optionsPage.locator("#lumora-logout").click().catch(() => undefined);
+    }
+    await optionsPage.close();
+    await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+    await saveOptions({
+      providerId: "backend",
+      enableLocalhostByDefault: true,
+      siteAllowlist: [],
+      siteBlocklist: []
+    });
+  }
+});
+
 test("options page keeps a clear neutral top-level hierarchy", async () => {
   const extensionId = await getExtensionId(context);
   const page = await context.newPage();

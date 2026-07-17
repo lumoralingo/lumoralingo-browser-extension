@@ -15,7 +15,7 @@
 
   let diagnosticsEnabled = false;
   let vocabulary = new Map();
-  let highlightMatcher = { words: new Map(), phrases: new Map() };
+  let highlightMatcher = { words: vocabulary, phrases: new Map() };
   let entrySourceByCanonical = new Map();
   let masteredEntries = new Set();
   let wordbookSource = "local";
@@ -1812,7 +1812,8 @@
       operationId,
       canonical: requestedCanonical,
       currentRevision: diagnostics.revision,
-      wordbookSource
+      wordbookSource,
+      highlightingDisabled
     });
     button.disabled = true;
     const previousLabel = button.textContent;
@@ -1851,6 +1852,7 @@
 
     if (response.mode === "lumoralingo") {
       wordbookSource = "lumoralingo";
+      const siteHighlightingEnabled = await enableSiteHighlightingForLearning(operationId);
       const entry = response.entry ?? {
         id: `unfamiliar:word:${requestedCanonical}`,
         surface: surface || requestedCanonical,
@@ -1886,7 +1888,9 @@
         revision: diagnostics.revision,
         matcherHasCanonical: vocabulary.has(canonical) || highlightMatcher.phrases.has(canonical),
         highlightCount: finalHighlightCount,
-        pendingSnapshotConfirmation: pendingLearningMutations.has(canonical)
+        pendingSnapshotConfirmation: pendingLearningMutations.has(canonical),
+        highlightingDisabled,
+        siteHighlightingEnabled
       };
       logLearningEvent("add:complete", completionDetails);
       if (finalHighlightCount === 0) {
@@ -2013,6 +2017,12 @@
         wordId: entry.id,
         canonical
       });
+      if (highlightMatcher.words !== vocabulary) {
+        highlightMatcher.words.set(normalized, {
+          wordId: entry.id,
+          canonical
+        });
+      }
     }
     if (canonical) {
       entrySourceByCanonical.set(canonical, entry.source === "unfamiliar" ? "unfamiliar" : entry.source === "wordbook" ? "wordbook" : "local");
@@ -2049,6 +2059,11 @@
 
   async function rescanForCanonical(canonical) {
     if (highlightingDisabled) {
+      console.warn("[LumoraLingo][learning] rescan:skipped", {
+        canonical: normalize(canonical),
+        reason: "site-highlighting-disabled",
+        revision: diagnostics.revision
+      });
       return;
     }
     const normalized = normalize(canonical);
@@ -2094,6 +2109,43 @@
     return collectMatchingElements(`.${HIGHLIGHT_CLASS}`).filter(
       (node) => normalize(node.getAttribute("data-owh-canonical") ?? "") === canonical
     ).length;
+  }
+
+  async function enableSiteHighlightingForLearning(operationId) {
+    if (!highlightingDisabled) {
+      return true;
+    }
+    const configResponse = await sendMessage({ type: "OWH_GET_CONFIG" });
+    const blocked = arrayOfStrings(configResponse?.config?.siteBlocklist).includes(location.hostname);
+    if (blocked) {
+      console.warn("[LumoraLingo][learning] site-activation:blocked", {
+        operationId,
+        host: location.hostname,
+        reason: "site-is-explicitly-blocked"
+      });
+      return false;
+    }
+
+    highlightingDisabled = false;
+    const response = await sendMessage({
+      type: "OWH_ENABLE_HIGHLIGHTING_FOR_SITE",
+      site: location.href
+    });
+    if (!response?.ok) {
+      highlightingDisabled = true;
+      console.warn("[LumoraLingo][learning] site-activation:failed", {
+        operationId,
+        host: location.hostname,
+        error: response?.error ?? "Unable to enable highlighting."
+      });
+      return false;
+    }
+    logLearningEvent("site-activation:enabled", {
+      operationId,
+      host: location.hostname,
+      allowlisted: Boolean(response.siteAllowlist?.includes?.(location.hostname))
+    });
+    return true;
   }
 
   function nextLearningOperationId() {

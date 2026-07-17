@@ -100,6 +100,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
   let lumoraRefreshCount = 0;
   let lumoraHighlightVersion = 1;
   let lumoraHighlightState = createLumoraHighlightState(lumoraHighlightVersion);
+  let failLumoraHighlightState = false;
 
   const server = createServer(async (request, response) => {
     const requestUrl = new URL(request.url ?? "/", `http://${host}`);
@@ -129,6 +130,13 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       lumoraRefreshCount = 0;
       lumoraHighlightVersion = 1;
       lumoraHighlightState = createLumoraHighlightState(lumoraHighlightVersion);
+      failLumoraHighlightState = false;
+      writeJson(response, 200, { ok: true });
+      return;
+    }
+
+    if (requestUrl.pathname === "/__fail-lumora-highlight" && request.method === "POST") {
+      failLumoraHighlightState = true;
       writeJson(response, 200, { ok: true });
       return;
     }
@@ -190,6 +198,10 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     if (requestUrl.pathname === "/api/extension/v1/highlight-state" && request.method === "GET") {
       if (!isLumoraAuthorized(request, lumoraAccessToken)) {
         writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      if (failLumoraHighlightState) {
+        writeJson(response, 503, { detail: "Highlight state is temporarily unavailable" });
         return;
       }
       const etag = `W/"mock-lumora-v${lumoraHighlightVersion}"`;

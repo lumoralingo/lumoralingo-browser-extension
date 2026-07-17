@@ -1175,7 +1175,9 @@ async function addLumoraLearningWord(input) {
     const canonical = logged.canonical || input.canonical;
     const sync = await afterWordbookMutation(request.session, {
       operationId: input.operationId,
-      action: "add-learning"
+      action: "add-learning",
+      canonical,
+      state: "learning"
     });
     if (input.definition) {
       const cacheKey = `${canonical}|${input.definition.source}|${hashString("")}`;
@@ -1310,6 +1312,25 @@ async function afterWordbookMutation(session, options = {}) {
     stale: Boolean(highlight.stale),
     refreshError: highlight.ok && !highlight.stale ? null : highlight.error ?? "Highlight state refresh failed."
   };
+  if (
+    options.canonical &&
+    options.state &&
+    !wordbookConfirmsLearningState(result.wordbook, options.canonical, options.state)
+  ) {
+    const optimisticCache = await writeOptimisticLearningCache(
+      session,
+      options.canonical,
+      options.state
+    );
+    if (optimisticCache) {
+      result.revision = optimisticCache.revision;
+      result.highlight = publicHighlightCache(optimisticCache);
+      result.wordbook = buildWordbookFromHighlightSnapshot(optimisticCache);
+      result.stale = true;
+      result.optimistic = true;
+      result.refreshError = result.refreshError ?? "Highlight snapshot has not confirmed the learning change yet.";
+    }
+  }
   logLearningEvent("snapshot:refresh-complete", {
     operationId: options.operationId ?? null,
     action: options.action ?? "wordbook-mutation",
@@ -1317,10 +1338,62 @@ async function afterWordbookMutation(session, options = {}) {
     stale: result.stale,
     revision: result.revision,
     refreshError: result.refreshError,
+    optimistic: Boolean(result.optimistic),
     counts: result.highlight?.counts ?? null,
     durationMs: Math.round((performance.now() - startedAt) * 10) / 10
   });
   return result;
+}
+
+function wordbookConfirmsLearningState(wordbook, canonicalValue, state) {
+  const canonical = normalizeWord(canonicalValue);
+  const key = canonical.includes(" ") ? "phrases" : "words";
+  const highlighted = Array.isArray(wordbook?.[key]) && wordbook[key].some(
+    (entry) => normalizeWord(entry?.surface ?? entry?.canonical ?? "") === canonical
+  );
+  const mastered = Array.isArray(wordbook?.mastered?.[key]) && wordbook.mastered[key].some(
+    (entry) => normalizeWord(entry) === canonical
+  );
+  return state === "learning" ? highlighted && !mastered : !highlighted && mastered;
+}
+
+async function writeOptimisticLearningCache(session, canonicalValue, state) {
+  let identity;
+  try {
+    identity = sessionIdentity(session.backendOrigin, session.userId);
+  } catch {
+    return null;
+  }
+  const canonical = normalizeWord(canonicalValue);
+  const key = canonical.includes(" ") ? "phrases" : "words";
+  const existing = await readLumoraHighlightCache(identity);
+  const cache = {
+    identity,
+    etag: null,
+    revision: `optimistic:${Date.now().toString(36)}:${hashString(`${state}:${canonical}`)}`,
+    fetchedAt: new Date().toISOString(),
+    stale: true,
+    schemaVersion: existing?.schemaVersion ?? 1,
+    wordbook: cloneHighlightEntries(existing?.wordbook),
+    unfamiliar: cloneHighlightEntries(existing?.unfamiliar),
+    mastered: cloneHighlightEntries(existing?.mastered)
+  };
+  if (state === "learning") {
+    cache.unfamiliar[key] = uniqueStrings([...cache.unfamiliar[key], canonical]).sort();
+    cache.mastered[key] = cache.mastered[key].filter((entry) => entry !== canonical);
+  } else {
+    cache.unfamiliar[key] = cache.unfamiliar[key].filter((entry) => entry !== canonical);
+    cache.mastered[key] = uniqueStrings([...cache.mastered[key], canonical]).sort();
+  }
+  const written = await writeLumoraHighlightCache(cache, { generation: lumoraSessionGeneration });
+  return written ? cache : null;
+}
+
+function cloneHighlightEntries(entries) {
+  return {
+    words: arrayOfStrings(entries?.words),
+    phrases: arrayOfStrings(entries?.phrases)
+  };
 }
 
 async function listLumoraWordbooks() {
@@ -1465,7 +1538,9 @@ async function markLumoraProficiency(message, status) {
     const result = request.value;
     const sync = await afterWordbookMutation(request.session, {
       operationId,
-      action: status === "mastered" ? "mark-known" : "mark-learning"
+      action: status === "mastered" ? "mark-known" : "mark-learning",
+      canonical: result.word || canonical,
+      state: status
     });
     const response = {
       ok: true,
@@ -2254,7 +2329,12 @@ async function enableHighlightingForSite(site, tabId) {
 
   const config = await getConfig();
   const siteBlocklist = arrayOfStrings(config.siteBlocklist).filter((host) => host !== hostname).sort();
-  await chrome.storage.local.set({ siteBlocklist });
+  const localhostEnabled =
+    config.enableLocalhostByDefault && (hostname === "127.0.0.1" || hostname === "localhost");
+  const siteAllowlist = config.enableAllSites || localhostEnabled
+    ? arrayOfStrings(config.siteAllowlist)
+    : uniqueStrings([...arrayOfStrings(config.siteAllowlist), hostname]).sort();
+  await chrome.storage.local.set({ siteAllowlist, siteBlocklist });
   lookupCache.clear();
   await updateContextMenuForSite(site);
 
@@ -2268,6 +2348,7 @@ async function enableHighlightingForSite(site, tabId) {
     ok: true,
     action: "enabled",
     host: hostname,
+    siteAllowlist,
     siteBlocklist
   };
 }
