@@ -411,7 +411,8 @@ test("options page automatically saves backend configuration", async () => {
   const extensionId = await getExtensionId(context);
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/options.html`);
-  await expect(page.locator("button[type='submit']")).toHaveCount(0);
+  await expect(page.locator("button[type='submit']:not(#lumora-login)")).toHaveCount(0);
+  await expect(page.locator("#lumora-login")).toHaveAttribute("type", "submit");
   await expect(page.locator("#test-connection, #clear-cache")).toHaveCount(0);
   await expect(page.locator(".save-bar")).toHaveCount(0);
   await expect(page.locator("#status")).toBeHidden();
@@ -459,6 +460,80 @@ test("options page automatically saves backend configuration", async () => {
   await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, sendContext: true, lookupTimeoutMs: 5000 });
 });
 
+test("options signs in through the MV3 worker and revalidates highlight state", async () => {
+  const extensionId = await getExtensionId(context);
+  const page = await context.newPage();
+  let contentPage: Page | null = null;
+  let signedOut = false;
+  await page.goto(`chrome-extension://${extensionId}/options.html`);
+
+  try {
+    await page.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await page.locator("#lumoraEmail").fill("learner@example.com");
+    await page.locator("#lumoraPassword").fill("secret");
+    await page.locator("#lumoraPassword").press("Enter");
+
+    await expect(page.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    await expect(page.locator("#lumora-account-status")).toHaveText("learner@example.com");
+    await expect(page.locator("#lumoraPassword")).toHaveValue("");
+    await expect(page.locator("#lumora-highlight-status")).toContainText("3 effective");
+
+    const accountPaths = mockBackend.requests
+      .map((request) => request.path)
+      .filter((path) => path.startsWith("/api/auth/") || path === "/api/extension/v1/highlight-state");
+    expect(accountPaths.indexOf("/api/auth/login")).toBeLessThan(accountPaths.indexOf("/api/auth/me"));
+    expect(accountPaths.indexOf("/api/auth/me")).toBeLessThan(
+      accountPaths.indexOf("/api/extension/v1/highlight-state")
+    );
+
+    const initialHighlightRequests = mockBackend.requests.filter(
+      (request) => request.path === "/api/extension/v1/highlight-state"
+    ).length;
+    await page.evaluate(async () => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: { runtime: { sendMessage: (message: unknown) => Promise<unknown> } };
+      }).chrome;
+      await extensionChrome.runtime.sendMessage({ type: "OWH_GET_LUMORA_HIGHLIGHT_STATE" });
+    });
+    await expect
+      .poll(
+        () =>
+          mockBackend.requests.filter(
+            (request) => request.path === "/api/extension/v1/highlight-state"
+          ).length
+      )
+      .toBeGreaterThan(initialHighlightRequests);
+
+    await fetch(`${mockBackend.baseUrl}/__expire-lumora-access`, { method: "POST" });
+    await page.locator("#lumora-refresh-highlight").click();
+    await expect(page.locator("#status")).toHaveText("Highlight state refreshed.");
+    expect(
+      mockBackend.requests.filter((request) => request.path === "/api/auth/refresh")
+    ).toHaveLength(1);
+
+    contentPage = await context.newPage();
+    await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await contentPage.evaluate(() => {
+      const paragraph = document.createElement("p");
+      paragraph.dataset.testid = "lumora-phrase";
+      paragraph.textContent = "Please take care while studying.";
+      document.body.append(paragraph);
+    });
+    await expect(contentPage.locator("[data-owh-canonical='take care']")).toHaveCount(1);
+
+    await page.locator("#lumora-logout").click();
+    await expect(page.locator("#lumora-signed-in-status")).toHaveText("Signed out");
+    signedOut = true;
+    await expect(contentPage.locator("[data-owh-canonical='take care']")).toHaveCount(0);
+  } finally {
+    if (!signedOut) {
+      await page.locator("#lumora-logout").click().catch(() => undefined);
+    }
+    await contentPage?.close();
+    await page.close();
+  }
+});
+
 test("options page keeps a clear neutral top-level hierarchy", async () => {
   const extensionId = await getExtensionId(context);
   const page = await context.newPage();
@@ -486,6 +561,16 @@ test("options page keeps a clear neutral top-level hierarchy", async () => {
     }
     const inputBackground = getComputedStyle(siteAllowlist).backgroundColor;
     const panelStyle = readStyle(".panel");
+    const controlStyle = (selector: string) => {
+      const style = readStyle(selector);
+      return {
+        minHeight: style.minHeight,
+        borderColor: style.borderColor,
+        borderRadius: style.borderRadius,
+        background: style.backgroundColor,
+        padding: style.padding
+      };
+    };
 
     return {
       bodyBackground: getComputedStyle(document.body).backgroundColor,
@@ -495,6 +580,10 @@ test("options page keeps a clear neutral top-level hierarchy", async () => {
       manualSaveButtonCount: document.querySelectorAll("button[type='submit'][form='options-form']").length,
       persistentStatusBarCount: document.querySelectorAll(".save-bar").length,
       statusInitiallyHidden: document.querySelector<HTMLElement>("#status")?.hidden,
+      accountFields: {
+        email: controlStyle("#lumoraEmail"),
+        password: controlStyle("#lumoraPassword")
+      },
       panel: {
         background: panelStyle.backgroundColor,
         borderColor: panelStyle.borderColor,
@@ -520,6 +609,10 @@ test("options page keeps a clear neutral top-level hierarchy", async () => {
   expect(visualContract.manualSaveButtonCount).toBe(0);
   expect(visualContract.persistentStatusBarCount).toBe(0);
   expect(visualContract.statusInitiallyHidden).toBe(true);
+  expect(visualContract.accountFields.email).toEqual(visualContract.accountFields.password);
+  expect(visualContract.accountFields.email.minHeight).toBe("42px");
+  await expect(page.locator("#lumoraEmail")).toHaveAttribute("type", "email");
+  await expect(page.locator("#myMemoryEmail")).toHaveAttribute("type", "email");
   expect(visualContract.panel).toEqual({
     background: "rgb(255, 255, 255)",
     borderColor: "rgb(221, 225, 231)",
@@ -536,7 +629,7 @@ test("options page keeps a clear neutral top-level hierarchy", async () => {
   );
 
   const navLinks = page.locator("[data-section-nav]");
-  await expect(navLinks).toHaveCount(4);
+  await expect(navLinks).toHaveCount(5);
   const desktopNav = await page.locator(".settings-nav").boundingBox();
   const desktopPanel = await page.locator("#section-wordlists").boundingBox();
   expect(desktopNav).toBeTruthy();

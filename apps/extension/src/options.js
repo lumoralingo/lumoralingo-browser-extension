@@ -8,6 +8,7 @@ import {
   normalizeLlmProfiles,
   validateLlmProfile
 } from "./llm-provider-config.js";
+import { normalizeBackendOrigin } from "./lumoralingo-api.js";
 
 const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
 
@@ -99,14 +100,9 @@ void loadOptions().catch((error) =>
 );
 
 function registerEventHandlers() {
-  form.addEventListener("submit", async (event) => {
+  byId("lumora-login-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    try {
-      await saveOptions({ requestPermissions: true });
-      await refreshWordListStatus();
-    } catch {
-      // saveOptions reports storage failures through the shared status node.
-    }
+    await signInLumoraAccount();
   });
 
   form.addEventListener("change", async (event) => {
@@ -233,7 +229,6 @@ function registerEventHandlers() {
 
   byId("test-llm-connection").addEventListener("click", testActiveLlmProvider);
 
-  byId("lumora-login").addEventListener("click", signInLumoraAccount);
   byId("lumora-refresh-highlight").addEventListener("click", refreshLumoraHighlightState);
   byId("lumora-logout").addEventListener("click", signOutLumoraAccount);
   byId("lumora-import-wordbook").addEventListener("click", importLumoraWordbookFile);
@@ -1097,7 +1092,7 @@ async function importLumoraWordbookFile() {
     const response = await chrome.runtime.sendMessage({
       type: "OWH_IMPORT_LUMORA_WORDBOOK",
       fileName: file.name,
-      text: await file.text()
+      bytes: Array.from(new Uint8Array(await file.arrayBuffer()))
     });
     if (!response?.ok) {
       setStatus(response?.error ?? "Wordbook upload failed.", { state: "error", dismissAfterMs: 0 });
@@ -1190,11 +1185,22 @@ async function handleLumoraWordbookListClick(event) {
 }
 
 async function signInLumoraAccount() {
-  const backendOrigin = byId("lumoraBackendOrigin").value.trim();
+  const backendInput = byId("lumoraBackendOrigin");
+  const rawBackendOrigin = backendInput.value.trim();
   const email = byId("lumoraEmail").value.trim();
   const password = byId("lumoraPassword").value;
-  if (!backendOrigin || !email || !password) {
+  if (!rawBackendOrigin || !email || !password) {
     setStatus("Backend origin, email, and password are required.", { state: "error", dismissAfterMs: 0 });
+    return;
+  }
+
+  let backendOrigin;
+  try {
+    backendOrigin = normalizeBackendOrigin(rawBackendOrigin);
+    backendInput.value = backendOrigin;
+  } catch (error) {
+    backendInput.focus();
+    setStatus(errorMessage(error), { state: "error", dismissAfterMs: 0 });
     return;
   }
 

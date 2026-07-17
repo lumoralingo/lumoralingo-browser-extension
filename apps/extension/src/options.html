@@ -34,7 +34,7 @@
             <a class="settings-nav-link" href="#section-llm" data-section-nav="llm">AI explanations</a>
           </div>
         </nav>
-        <form id="options-form">
+        <div id="options-form">
           <section class="panel" id="section-account" aria-labelledby="account-heading" data-section-id="account">
             <h2 class="section-heading" id="account-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
@@ -56,27 +56,30 @@
                 <dt>Highlight sync</dt>
                 <dd id="lumora-highlight-status">—</dd>
               </dl>
-              <div class="field-grid">
-                <label class="field span-2">
-                  <span class="field-label">Backend origin</span>
-                  <input id="lumoraBackendOrigin" name="lumoraBackendOrigin" type="url" autocomplete="off" placeholder="https://app.example.com" data-no-autosave>
-                  <span class="field-hint">Origin only. Production backends require HTTPS. Localhost may use HTTP.</span>
-                </label>
-                <label class="field">
-                  <span class="field-label">Email</span>
-                  <input id="lumoraEmail" name="lumoraEmail" type="email" autocomplete="username" data-no-autosave>
-                </label>
-                <label class="field">
-                  <span class="field-label">Password</span>
-                  <input id="lumoraPassword" name="lumoraPassword" type="password" autocomplete="current-password" data-no-autosave>
-                </label>
-              </div>
-              <div class="button-row">
-                <button class="button" id="lumora-login" type="button">Sign in</button>
-                <button class="button soft" id="lumora-refresh-highlight" type="button">Refresh highlight state</button>
-                <button class="button soft" id="lumora-logout" type="button">Sign out</button>
-              </div>
-              <p class="field-hint">Password is used only for the current login request and is never stored. Registration is not available in this version.</p>
+              <form id="lumora-login-form">
+                <div class="field-grid">
+                  <label class="field span-2">
+                    <span class="field-label">Backend origin</span>
+                    <input id="lumoraBackendOrigin" name="lumoraBackendOrigin" type="url" autocomplete="off" spellcheck="false" placeholder="https://app.example.com" required data-no-autosave>
+                    <span class="field-hint">Origin only. Production backends require HTTPS. Localhost may use HTTP.</span>
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Email</span>
+                    <input id="lumoraEmail" name="lumoraEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required data-no-autosave>
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Password</span>
+                    <input id="lumoraPassword" name="lumoraPassword" type="password" autocomplete="current-password" aria-describedby="lumora-password-hint" required data-no-autosave>
+                  </label>
+                </div>
+                <div class="button-row">
+                  <button class="button" id="lumora-login" type="submit">Sign in</button>
+                  <button class="button soft" id="lumora-refresh-highlight" type="button">Refresh highlight state</button>
+                  <button class="button soft" id="lumora-logout" type="button">Sign out</button>
+                </div>
+                <p class="field-hint" id="lumora-password-hint">Password is used only for the current login request and is not stored by this extension. Registration is not available in this version.</p>
+                <p class="field-hint">When signed in, Add to Learning sends the selected word, page URL and title, and its sentence context to the connected LumoraLingo backend.</p>
+              </form>
 
               <div class="subsection" id="lumora-wordbooks-panel">
                 <h3 class="subsection-title">Shared Wordbooks</h3>
@@ -257,7 +260,7 @@
                     </label>
                     <label class="field">
                       <span class="field-label">MyMemory email</span>
-                      <input id="myMemoryEmail" name="myMemoryEmail" type="text" autocomplete="off">
+                      <input id="myMemoryEmail" name="myMemoryEmail" type="email" autocomplete="off" autocapitalize="none" spellcheck="false">
                     </label>
                     <label class="field">
                       <span class="field-label">Google Translate API key</span>
@@ -473,7 +476,7 @@
               </div>
             </div>
           </section>
-        </form>
+        </div>
       </main>
     </div>
 

@@ -17,6 +17,7 @@
   let vocabulary = new Map();
   let highlightMatcher = { words: new Map(), phrases: new Map() };
   let entrySourceByCanonical = new Map();
+  let masteredEntries = new Set();
   let wordbookSource = "local";
   let occurrenceIndex = 0;
   let mutationTimer = 0;
@@ -130,7 +131,7 @@
     }
   }
 
-  async function loadAndApplyWordbook(totalStartedAt = performance.now()) {
+  async function loadAndApplyWordbook(totalStartedAt = performance.now(), options = {}) {
     const wordbookResponse = await sendMessage({
       type: "OWH_GET_WORDBOOK",
       site: location.href
@@ -161,6 +162,9 @@
     applyWordbookEntries(wordbookResponse.wordbook);
     diagnostics.timing.vocabBuildMs = performance.now() - vocabStartedAt;
 
+    if (options.reconcile) {
+      unwrapHighlights();
+    }
     await scanRoot(document.body, "initial", { force: true });
     installMutationObserver();
     installOpenShadowRootObservers(document.body);
@@ -172,6 +176,14 @@
   }
 
   async function applyHighlightStateUpdate(message) {
+    if (message?.reset) {
+      diagnostics.revision = null;
+      wordbookSource = "local";
+      applyWordbookEntries({ words: [], phrases: [] });
+      unwrapHighlights();
+      await loadAndApplyWordbook(performance.now());
+      return;
+    }
     if (highlightingDisabled) {
       return;
     }
@@ -189,7 +201,7 @@
       writeDiagnostics();
       return;
     }
-    await loadAndApplyWordbook(performance.now());
+    await loadAndApplyWordbook(performance.now(), { reconcile: true });
   }
 
   function applyWordbookEntries(wordbook) {
@@ -203,6 +215,10 @@
       highlightMatcher = { words: vocabulary, phrases: new Map() };
     }
     entrySourceByCanonical = buildEntrySources([...words, ...phrases]);
+    masteredEntries = new Set([
+      ...(Array.isArray(wordbook?.mastered?.words) ? wordbook.mastered.words : []),
+      ...(Array.isArray(wordbook?.mastered?.phrases) ? wordbook.mastered.phrases : [])
+    ].map(normalize).filter(Boolean));
   }
 
   function sendMessage(message) {
@@ -1220,7 +1236,6 @@
 
     popup.dataset.state = "success";
     const surface = target.dataset.owhWord;
-    const canonical = target.dataset.owhCanonical;
     completeLookupPopup(popup, response.result, {
       learningActions: learningActionsFor(canonical, { allowAdd: false }),
       onLearningAction: async (action, button) => {
@@ -1242,8 +1257,13 @@
 
   function learningActionsFor(canonical, options = {}) {
     const normalized = normalize(canonical);
-    const inVocabulary = Boolean(normalized && vocabulary.has(normalized));
+    const inVocabulary = Boolean(
+      normalized && (vocabulary.has(normalized) || highlightMatcher.phrases.has(normalized))
+    );
     if (isLumoraWordbook()) {
+      if (masteredEntries.has(normalized)) {
+        return [{ action: "mark-learning", label: "Mark Learning" }];
+      }
       if (inVocabulary) {
         return [{ action: "mark-known", label: "Mark Known" }];
       }
@@ -1666,6 +1686,9 @@
   function disableHighlightingForCurrentPage() {
     highlightingDisabled = true;
     vocabulary = new Map();
+    highlightMatcher = { words: vocabulary, phrases: new Map() };
+    entrySourceByCanonical = new Map();
+    masteredEntries = new Set();
     pendingMutationRoots.clear();
     window.clearTimeout(mutationTimer);
     closeLookupTrigger();
@@ -1684,8 +1707,15 @@
 
   function unwrapHighlights() {
     const highlights = collectMatchingElements(`.${HIGHLIGHT_CLASS}`);
+    const affectedParents = new Set();
     for (const highlight of highlights) {
+      if (highlight.parentNode) {
+        affectedParents.add(highlight.parentNode);
+      }
       highlight.replaceWith(document.createTextNode(highlight.textContent ?? ""));
+    }
+    for (const parent of affectedParents) {
+      parent.normalize();
     }
   }
 
@@ -1696,6 +1726,10 @@
     }
     if (action === "mark-known") {
       await markWordKnown(input.surface, input.canonical, input.button);
+      return;
+    }
+    if (action === "mark-learning") {
+      await markWordLearning(input.surface, input.canonical, input.button);
     }
   }
 
@@ -1727,6 +1761,14 @@
     }
     if (response.mode === "lumoralingo") {
       wordbookSource = "lumoralingo";
+      if (!response.stale && !response.refreshError) {
+        await loadAndApplyWordbook(performance.now(), { reconcile: true });
+      }
+      button.textContent = response.added ? "Added" : "Already added";
+      if (response.refreshError) {
+        button.title = response.refreshError;
+      }
+      return;
     }
     addVocabularyEntry(response.entry);
     await rescanForCanonical(response.entry.canonical);
@@ -1753,9 +1795,45 @@
     if (response.revision) {
       diagnostics.revision = response.revision;
     }
+    if (response.mode === "lumoralingo") {
+      if (!response.stale && !response.refreshError) {
+        await loadAndApplyWordbook(performance.now(), { reconcile: true });
+      }
+      button.textContent = "Marked Known";
+      if (response.refreshError) {
+        button.title = response.refreshError;
+      }
+      return;
+    }
     removeVocabularyEntry(response.word || canonical || surface);
     unwrapHighlightsForCanonical(response.word || canonical || surface);
     button.textContent = "Marked Known";
+    if (response.refreshError) {
+      button.title = response.refreshError;
+    }
+  }
+
+  async function markWordLearning(surface, canonical, button) {
+    button.disabled = true;
+    const previousLabel = button.textContent;
+    button.textContent = "Saving...";
+    const response = await sendMessage({
+      type: "OWH_MARK_LEARNING",
+      word: surface,
+      canonical: normalize(canonical ?? surface)
+    });
+    if (!response.ok) {
+      button.disabled = false;
+      button.textContent = previousLabel || "Mark Learning failed";
+      return;
+    }
+    if (response.revision) {
+      diagnostics.revision = response.revision;
+    }
+    if (!response.stale && !response.refreshError) {
+      await loadAndApplyWordbook(performance.now(), { reconcile: true });
+    }
+    button.textContent = "Marked Learning";
     if (response.refreshError) {
       button.title = response.refreshError;
     }

@@ -12,7 +12,8 @@ This project is built around local, deterministic validation first.
 - Free Dictionary API lookup sends only the canonical word in the request URL. Datamuse lookup also sends only the canonical word plus non-sensitive result-shaping parameters.
 - Translation providers send the canonical word, source language, and target language to the selected service. MyMemory can include the configured email. Google Cloud Translation, Microsoft Translator, DeepL, and DeepLX use user-supplied credentials when enabled.
 - Backend, custom HTTP provider, DeepL, and enabled LLM context lookup can send the surrounding sentence when `sendContext` is enabled. LLM context lookup asks for staged English, simplified English, and Chinese explanations. Free Dictionary API, Datamuse, MyMemory, Google Cloud Translation, Microsoft Translator, and DeepLX do not receive the sentence context from the built-in adapters.
-- Access tokens, refresh tokens, LLM provider profiles, and API keys are stored in `chrome.storage.local` and are not written into diagnostics or benchmark reports. Extension storage is local browser storage, not an encrypted password vault.
+- When connected to a LumoraLingo account, Add to Learning sends the selected word, full page URL, page title, and surrounding sentence to that backend. Account highlight-state and Shared Wordbook data are cached in extension-local storage and scoped by backend origin and account ID.
+- LumoraLingo access tokens use `chrome.storage.session` when available; refresh tokens, other backend tokens, LLM provider profiles, and API keys use `chrome.storage.local`. These secrets are not written into diagnostics or benchmark reports. Extension storage is browser-local storage, not an encrypted password vault.
 - Unknown-word TXT/JSON exports contain user word-list data and cached definitions. Users control when those files are created.
 
 ## Diagnostics

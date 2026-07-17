@@ -208,7 +208,8 @@ h1 {
   font-weight: 650;
 }
 
-form {
+form,
+#options-form {
   display: grid;
   min-width: 0;
   gap: 16px;
@@ -336,6 +337,7 @@ label.field {
 
 input[type="text"],
 input[type="url"],
+input[type="email"],
 input[type="password"],
 input[type="file"],
 input[type="number"],

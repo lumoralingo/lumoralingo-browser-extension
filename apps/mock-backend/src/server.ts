@@ -23,6 +23,18 @@ export interface StartMockBackendOptions {
 }
 
 const DEFAULT_TOKEN = "test-token";
+const LUMORA_ACCESS_TOKEN = "lumora-access-token";
+const LUMORA_REFRESH_TOKEN = "lumora-refresh-token";
+const LUMORA_EMAIL = "learner@example.com";
+
+const lumoraHighlightState = {
+  schema_version: 1,
+  revision: "sha256:mock-lumora-v1",
+  generated_at: "2026-07-16T00:00:00Z",
+  wordbook: { words: ["resilient"], phrases: ["take care"] },
+  unfamiliar: { words: ["study"], phrases: [] },
+  mastered: { words: ["mastered"], phrases: [] }
+};
 
 const wordbook = {
   revision: "mock-v0.1",
@@ -93,6 +105,8 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
   const token = options.token ?? DEFAULT_TOKEN;
   const requests: BackendRequestLog[] = [];
   const lookupCounts = new Map<string, number>();
+  let lumoraAccessToken = LUMORA_ACCESS_TOKEN;
+  let lumoraRefreshCount = 0;
 
   const server = createServer(async (request, response) => {
     const requestUrl = new URL(request.url ?? "/", `http://${host}`);
@@ -118,7 +132,87 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     if (requestUrl.pathname === "/__reset" && request.method === "POST") {
       requests.length = 0;
       lookupCounts.clear();
+      lumoraAccessToken = LUMORA_ACCESS_TOKEN;
+      lumoraRefreshCount = 0;
       writeJson(response, 200, { ok: true });
+      return;
+    }
+
+    if (requestUrl.pathname === "/__expire-lumora-access" && request.method === "POST") {
+      lumoraAccessToken = "expired-lumora-access-token";
+      writeJson(response, 200, { ok: true });
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/auth/login" && request.method === "POST") {
+      const loginBody = body as { email?: string; password?: string };
+      if (loginBody.email !== LUMORA_EMAIL || loginBody.password !== "secret") {
+        writeJson(response, 401, { detail: "Invalid email or password" });
+        return;
+      }
+      lumoraAccessToken = LUMORA_ACCESS_TOKEN;
+      lumoraRefreshCount = 0;
+      writeJson(response, 200, {
+        access_token: lumoraAccessToken,
+        refresh_token: LUMORA_REFRESH_TOKEN,
+        token_type: "bearer",
+        expires_in: 3600
+      });
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/auth/refresh" && request.method === "POST") {
+      const refreshBody = body as { refresh_token?: string };
+      if (refreshBody.refresh_token !== LUMORA_REFRESH_TOKEN) {
+        writeJson(response, 401, { detail: "Refresh token is invalid" });
+        return;
+      }
+      lumoraRefreshCount += 1;
+      lumoraAccessToken = `${LUMORA_ACCESS_TOKEN}-${lumoraRefreshCount}`;
+      writeJson(response, 200, {
+        access_token: lumoraAccessToken,
+        refresh_token: LUMORA_REFRESH_TOKEN,
+        token_type: "bearer",
+        expires_in: 3600
+      });
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/auth/me" && request.method === "GET") {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      writeJson(response, 200, { id: 42, email: LUMORA_EMAIL, is_active: true });
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/auth/logout" && request.method === "POST") {
+      writeJson(response, 200, { status: "ok" });
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/extension/v1/highlight-state" && request.method === "GET") {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      const etag = 'W/"mock-lumora-v1"';
+      if (request.headers["if-none-match"] === etag) {
+        response.writeHead(304, { ETag: etag });
+        response.end();
+        return;
+      }
+      writeJson(response, 200, lumoraHighlightState, { ETag: etag });
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/settings/wordbooks" && request.method === "GET") {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      writeJson(response, 200, { items: [] });
       return;
     }
 
@@ -257,6 +351,10 @@ function isAuthorized(request: IncomingMessage, token: string): boolean {
   return request.headers.authorization === `Bearer ${token}`;
 }
 
+function isLumoraAuthorized(request: IncomingMessage, accessToken: string): boolean {
+  return request.headers.authorization === `Bearer ${accessToken}`;
+}
+
 async function readJsonBody(request: IncomingMessage): Promise<unknown> {
   if (request.method === "GET" || request.method === "HEAD") {
     return null;
@@ -324,8 +422,13 @@ function lookupResultFor(word: string): unknown {
   };
 }
 
-function writeJson(response: import("node:http").ServerResponse, status: number, body: unknown): void {
-  response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+function writeJson(
+  response: import("node:http").ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {}
+): void {
+  response.writeHead(status, { "content-type": "application/json; charset=utf-8", ...headers });
   response.end(JSON.stringify(body));
 }
 

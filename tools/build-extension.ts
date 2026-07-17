@@ -1,8 +1,12 @@
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import ts from "typescript";
 import { extensionDistDir, extensionSourceDir } from "../packages/test-harness/src/paths.js";
+
+const execFileAsync = promisify(execFile);
 
 export type ExtensionBuildMode = "test" | "dev" | "prod";
 
@@ -26,6 +30,7 @@ export async function buildExtension(mode = readBuildMode()): Promise<void> {
     globalName: "__OWH_CORE_HIGHLIGHTER__"
   });
   await writeBuildConfig(mode);
+  await validateJavaScriptSyntax();
 }
 
 export function readBuildMode(
@@ -79,6 +84,14 @@ async function writeRuntimeModule(
     ? `${transpiled.outputText}\nglobalThis.${options.globalName} = {\n  buildVocabulary,\n  buildHighlightMatcher,\n  findTextMatches,\n  compareHighlights,\n  normalizeSurface,\n  highlightKey\n};\n`
     : transpiled.outputText;
   await writeFile(`${extensionDistDir}/${outputFileName}`, body, "utf8");
+}
+
+async function validateJavaScriptSyntax(): Promise<void> {
+  const entries = await readdir(extensionDistDir, { recursive: true });
+  const scripts = entries.filter((entry) => entry.endsWith(".js"));
+  await Promise.all(
+    scripts.map((entry) => execFileAsync(process.execPath, ["--check", resolve(extensionDistDir, entry)]))
+  );
 }
 
 function isMainModule(): boolean {

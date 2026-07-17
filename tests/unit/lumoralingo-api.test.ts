@@ -79,6 +79,35 @@ describe("token and user parsing", () => {
 });
 
 describe("LumoraAuthClient", () => {
+  test("binds the default fetch implementation to the worker global", async () => {
+    const fetchImpl = vi.fn(async function (this: unknown, input: string) {
+      expect(this).toBe(globalThis);
+      if (String(input).endsWith("/api/auth/login")) {
+        return jsonResponse({
+          access_token: "access-1",
+          refresh_token: "refresh-1",
+          token_type: "bearer",
+          expires_in: 3600
+        });
+      }
+      if (String(input).endsWith("/api/auth/me")) {
+        return jsonResponse({ id: 9, email: "user@example.com", is_active: true });
+      }
+      throw new Error(`Unexpected url: ${input}`);
+    });
+    vi.stubGlobal("fetch", fetchImpl);
+
+    try {
+      const client = new LumoraAuthClient({ backendOrigin: "https://app.example.com" });
+      await expect(client.login("user@example.com", "secret")).resolves.toMatchObject({
+        user: { id: "9", email: "user@example.com" }
+      });
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("login uses snake_case endpoints and returns user profile", async () => {
     const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
       if (String(input).endsWith("/api/auth/login")) {
@@ -331,7 +360,7 @@ describe("LumoraAuthClient", () => {
       mastered: { words: ["apple"], phrases: [] }
     };
     const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
-      expect(String(input)).toContain("/api/learning/highlight-state");
+      expect(String(input)).toBe("https://app.example.com/api/extension/v1/highlight-state");
       const headers = new Headers(init?.headers);
       if (headers.get("if-none-match") === 'W/"highlight-state-abc"') {
         return new Response(null, {
@@ -400,6 +429,23 @@ describe("highlight-state helpers", () => {
 
   test("rejects malformed snapshot bodies", () => {
     expect(() => parseHighlightStateResponse({})).toThrow(LumoraApiError);
+    expect(() =>
+      parseHighlightStateResponse({
+        schema_version: 1,
+        revision: "sha256:missing-mastered",
+        wordbook: { words: [], phrases: [] },
+        unfamiliar: { words: [], phrases: [] }
+      })
+    ).toThrow(/mastered/);
+    expect(() =>
+      parseHighlightStateResponse({
+        schema_version: 2,
+        revision: "sha256:future",
+        wordbook: { words: [], phrases: [] },
+        unfamiliar: { words: [], phrases: [] },
+        mastered: { words: [], phrases: [] }
+      })
+    ).toThrow(/unsupported/);
   });
 
   test("builds content-script wordbook entries from snapshot", () => {
@@ -424,6 +470,7 @@ describe("highlight-state helpers", () => {
       ["learn", "unfamiliar"]
     ]);
     expect(wordbook.phrases.map((entry) => entry.surface)).toEqual(["take care"]);
+    expect(wordbook.mastered).toEqual({ words: ["book"], phrases: [] });
   });
 });
 

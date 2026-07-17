@@ -307,11 +307,11 @@ export function parseHighlightStateResponse(body: unknown): HighlightStateSnapsh
   if (!revision) {
     throw new LumoraApiError("protocol", "Highlight state response is missing revision.");
   }
-  const schemaVersionRaw = record.schema_version ?? record.schemaVersion ?? 1;
+  const schemaVersionRaw = record.schema_version ?? record.schemaVersion;
   const schemaVersion =
     typeof schemaVersionRaw === "number" ? schemaVersionRaw : Number(schemaVersionRaw);
-  if (!Number.isFinite(schemaVersion) || schemaVersion < 1) {
-    throw new LumoraApiError("protocol", "Highlight state schema_version is invalid.");
+  if (schemaVersion !== 1) {
+    throw new LumoraApiError("protocol", "Highlight state schema_version is unsupported.");
   }
   const generatedAt =
     stringField(record, "generated_at") ??
@@ -322,9 +322,9 @@ export function parseHighlightStateResponse(body: unknown): HighlightStateSnapsh
     schemaVersion,
     revision,
     generatedAt,
-    wordbook: parseHighlightEntries(record.wordbook),
-    unfamiliar: parseHighlightEntries(record.unfamiliar),
-    mastered: parseHighlightEntries(record.mastered)
+    wordbook: parseRequiredHighlightEntries(record.wordbook, "wordbook"),
+    unfamiliar: parseRequiredHighlightEntries(record.unfamiliar, "unfamiliar"),
+    mastered: parseRequiredHighlightEntries(record.mastered, "mastered")
   };
 }
 
@@ -449,6 +449,7 @@ export interface HighlightWordbook {
   stale: boolean;
   words: HighlightWordbookEntry[];
   phrases: HighlightWordbookEntry[];
+  mastered: HighlightEntries;
 }
 
 export function buildWordbookFromHighlightSnapshot(
@@ -505,7 +506,11 @@ export function buildWordbookFromHighlightSnapshot(
     source: "lumoralingo",
     stale: Boolean(snapshot.stale),
     words,
-    phrases
+    phrases,
+    mastered: {
+      words: effective.masteredWords,
+      phrases: effective.masteredPhrases
+    }
   };
 }
 
@@ -517,7 +522,7 @@ export class LumoraAuthClient {
 
   constructor(options: LumoraAuthClientOptions) {
     this.backendOrigin = normalizeBackendOrigin(options.backendOrigin);
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.fetchImpl = (options.fetchImpl ?? globalThis.fetch).bind(globalThis);
     this.timeoutMs = options.timeoutMs ?? 15_000;
   }
 
@@ -557,7 +562,7 @@ export class LumoraAuthClient {
     etag?: string | null
   ): Promise<HighlightStateFetchResult> {
     const response = await this.request(
-      "/api/learning/highlight-state",
+      "/api/extension/v1/highlight-state",
       {
         method: "GET",
         headers: {
@@ -800,6 +805,25 @@ export class LumoraAuthClient {
 function stringField(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];
   return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function parseRequiredHighlightEntries(value: unknown, field: string): HighlightEntries {
+  if (!value || typeof value !== "object") {
+    throw new LumoraApiError("protocol", `Highlight state response is missing ${field}.`);
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    !Array.isArray(record.words) ||
+    !record.words.every((item) => typeof item === "string") ||
+    !Array.isArray(record.phrases) ||
+    !record.phrases.every((item) => typeof item === "string")
+  ) {
+    throw new LumoraApiError(
+      "protocol",
+      `Highlight state ${field} must contain string word and phrase arrays.`
+    );
+  }
+  return parseHighlightEntries(value);
 }
 
 function normalizeCanonicalList(value: unknown): string[] {

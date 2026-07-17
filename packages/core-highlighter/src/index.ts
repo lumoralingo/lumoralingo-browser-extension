@@ -64,6 +64,7 @@ interface TrieNode {
 }
 
 const ENGLISH_TOKEN_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
+const PHRASE_TRIE_CACHE = new WeakMap<HighlightMatcher, TrieNode>();
 
 export function normalizeSurface(value: string): string {
   return String(value ?? "")
@@ -149,7 +150,9 @@ export function buildHighlightMatcher(input: {
     });
   }
 
-  return { words, phrases };
+  const matcher = { words, phrases };
+  PHRASE_TRIE_CACHE.set(matcher, buildPhraseTrie(phrases));
+  return matcher;
 }
 
 export function findTextMatches(
@@ -163,7 +166,11 @@ export function findTextMatches(
     return [];
   }
 
-  const phraseTrie = buildPhraseTrie(matcher.phrases);
+  let phraseTrie = PHRASE_TRIE_CACHE.get(matcher);
+  if (!phraseTrie) {
+    phraseTrie = buildPhraseTrie(matcher.phrases);
+    PHRASE_TRIE_CACHE.set(matcher, phraseTrie);
+  }
   const onlyCanonical = options.onlyCanonical ? normalizeSurface(options.onlyCanonical) : null;
   const matches: TextMatch[] = [];
   let index = 0;
