@@ -234,6 +234,7 @@ function registerEventHandlers() {
   byId("test-llm-connection").addEventListener("click", testActiveLlmProvider);
 
   byId("lumora-login").addEventListener("click", signInLumoraAccount);
+  byId("lumora-refresh-highlight").addEventListener("click", refreshLumoraHighlightState);
   byId("lumora-logout").addEventListener("click", signOutLumoraAccount);
 
   wordListFileInput.addEventListener("change", importSelectedWordList);
@@ -930,6 +931,7 @@ async function refreshLumoraSessionStatus() {
     byId("lumora-signed-in-status").textContent = "Unavailable";
     byId("lumora-backend-status").textContent = "—";
     byId("lumora-account-status").textContent = "—";
+    byId("lumora-highlight-status").textContent = "—";
     return;
   }
   const session = response.session;
@@ -937,6 +939,7 @@ async function refreshLumoraSessionStatus() {
     byId("lumora-signed-in-status").textContent = "Signed out";
     byId("lumora-backend-status").textContent = byId("lumoraBackendOrigin").value.trim() || "Not set";
     byId("lumora-account-status").textContent = "—";
+    byId("lumora-highlight-status").textContent = "—";
     return;
   }
   byId("lumora-signed-in-status").textContent = "Signed in";
@@ -947,6 +950,52 @@ async function refreshLumoraSessionStatus() {
   }
   if (session.email && !byId("lumoraEmail").value.trim()) {
     setValue("lumoraEmail", session.email);
+  }
+  await refreshLumoraHighlightStatus();
+}
+
+async function refreshLumoraHighlightStatus() {
+  const response = await chrome.runtime.sendMessage({ type: "OWH_GET_LUMORA_HIGHLIGHT_STATE" });
+  if (!response?.ok && !response?.highlight?.revision) {
+    byId("lumora-highlight-status").textContent = response?.error ?? "Unavailable";
+    return;
+  }
+  const highlight = response.highlight;
+  if (!highlight?.revision) {
+    byId("lumora-highlight-status").textContent = response?.error ?? "Not loaded";
+    return;
+  }
+  const counts = highlight.counts;
+  const countLabel = counts
+    ? `${counts.effectiveHighlights} effective (${counts.unfamiliarWords + counts.unfamiliarPhrases} unfamiliar, ${counts.wordbookWords + counts.wordbookPhrases} wordbook, ${counts.masteredWords + counts.masteredPhrases} mastered)`
+    : "loaded";
+  const staleLabel = highlight.stale || response.stale ? " · may be stale" : "";
+  const syncedAt = highlight.lastSuccessAt ? ` · ${formatDate(highlight.lastSuccessAt)}` : "";
+  byId("lumora-highlight-status").textContent = `${countLabel}${staleLabel}${syncedAt}`;
+}
+
+async function refreshLumoraHighlightState() {
+  byId("lumora-refresh-highlight").disabled = true;
+  setStatus("Refreshing highlight state…", { state: "pending", dismissAfterMs: 0 });
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE" });
+    await refreshLumoraHighlightStatus();
+    if (!response?.ok && !response?.highlight?.revision) {
+      setStatus(response?.error ?? "Highlight refresh failed.", { state: "error", dismissAfterMs: 0 });
+      return;
+    }
+    if (response?.stale) {
+      setStatus(response?.error ?? "Using cached highlight state; refresh may be stale.", {
+        state: "warning",
+        dismissAfterMs: 0
+      });
+      return;
+    }
+    setStatus("Highlight state refreshed.", { state: "success" });
+  } catch (error) {
+    setStatus(`Highlight refresh failed: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+  } finally {
+    byId("lumora-refresh-highlight").disabled = false;
   }
 }
 

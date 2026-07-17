@@ -43,6 +43,59 @@ export type LumoraAuthErrorCategory =
   | "protocol"
   | "signed_out";
 
+export interface HighlightEntries {
+  words: string[];
+  phrases: string[];
+}
+
+export interface HighlightStateSnapshot {
+  schemaVersion: number;
+  revision: string;
+  generatedAt: string;
+  wordbook: HighlightEntries;
+  unfamiliar: HighlightEntries;
+  mastered: HighlightEntries;
+}
+
+export interface HighlightStateFetchResult {
+  notModified: boolean;
+  etag: string | null;
+  snapshot?: HighlightStateSnapshot;
+}
+
+export interface HighlightSnapshotCache {
+  identity: string;
+  etag: string | null;
+  revision: string;
+  fetchedAt: string;
+  stale: boolean;
+  schemaVersion: number;
+  wordbook: HighlightEntries;
+  unfamiliar: HighlightEntries;
+  mastered: HighlightEntries;
+}
+
+export interface EffectiveHighlightSets {
+  studyWords: string[];
+  studyPhrases: string[];
+  wordbookWords: string[];
+  wordbookPhrases: string[];
+  masteredWords: string[];
+  masteredPhrases: string[];
+  effectiveWords: string[];
+  effectivePhrases: string[];
+}
+
+export interface HighlightSnapshotCounts {
+  wordbookWords: number;
+  wordbookPhrases: number;
+  unfamiliarWords: number;
+  unfamiliarPhrases: number;
+  masteredWords: number;
+  masteredPhrases: number;
+  effectiveHighlights: number;
+}
+
 export class LumoraApiError extends Error {
   readonly category: LumoraAuthErrorCategory;
   readonly status?: number;
@@ -202,6 +255,163 @@ export function shouldRefreshAccessToken(
   return session.accessTokenExpiresAt - skewMs <= now;
 }
 
+export function emptyHighlightEntries(): HighlightEntries {
+  return { words: [], phrases: [] };
+}
+
+export function canonicalizeWordbookEntry(value: string): string {
+  return String(value ?? "")
+    .trim()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/gu, " ")
+    .replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+export function parseHighlightEntries(value: unknown): HighlightEntries {
+  if (!value || typeof value !== "object") {
+    return emptyHighlightEntries();
+  }
+  const record = value as Record<string, unknown>;
+  return {
+    words: normalizeCanonicalList(record.words),
+    phrases: normalizeCanonicalList(record.phrases)
+  };
+}
+
+export function parseHighlightStateResponse(body: unknown): HighlightStateSnapshot {
+  if (!body || typeof body !== "object") {
+    throw new LumoraApiError("protocol", "Highlight state response was empty.");
+  }
+  const record = body as Record<string, unknown>;
+  const revision = stringField(record, "revision");
+  if (!revision) {
+    throw new LumoraApiError("protocol", "Highlight state response is missing revision.");
+  }
+  const schemaVersionRaw = record.schema_version ?? record.schemaVersion ?? 1;
+  const schemaVersion =
+    typeof schemaVersionRaw === "number" ? schemaVersionRaw : Number(schemaVersionRaw);
+  if (!Number.isFinite(schemaVersion) || schemaVersion < 1) {
+    throw new LumoraApiError("protocol", "Highlight state schema_version is invalid.");
+  }
+  const generatedAt =
+    stringField(record, "generated_at") ??
+    stringField(record, "generatedAt") ??
+    new Date(0).toISOString();
+
+  return {
+    schemaVersion,
+    revision,
+    generatedAt,
+    wordbook: parseHighlightEntries(record.wordbook),
+    unfamiliar: parseHighlightEntries(record.unfamiliar),
+    mastered: parseHighlightEntries(record.mastered)
+  };
+}
+
+export function buildHighlightSnapshotCache(input: {
+  identity: string;
+  etag: string | null;
+  snapshot: HighlightStateSnapshot;
+  fetchedAt?: string;
+  stale?: boolean;
+}): HighlightSnapshotCache {
+  return {
+    identity: input.identity,
+    etag: input.etag,
+    revision: input.snapshot.revision,
+    fetchedAt: input.fetchedAt ?? new Date().toISOString(),
+    stale: Boolean(input.stale),
+    schemaVersion: input.snapshot.schemaVersion,
+    wordbook: input.snapshot.wordbook,
+    unfamiliar: input.snapshot.unfamiliar,
+    mastered: input.snapshot.mastered
+  };
+}
+
+export function buildEffectiveHighlightSets(
+  snapshot: Pick<HighlightStateSnapshot, "wordbook" | "unfamiliar" | "mastered">
+): EffectiveHighlightSets {
+  const masteredWords = toCanonicalSet(snapshot.mastered.words);
+  const masteredPhrases = toCanonicalSet(snapshot.mastered.phrases);
+  const studyWords = toCanonicalSet(snapshot.unfamiliar.words);
+  const studyPhrases = toCanonicalSet(snapshot.unfamiliar.phrases);
+  const wordbookWords = toCanonicalSet(snapshot.wordbook.words);
+  const wordbookPhrases = toCanonicalSet(snapshot.wordbook.phrases);
+
+  for (const word of masteredWords) {
+    studyWords.delete(word);
+    wordbookWords.delete(word);
+  }
+  for (const phrase of masteredPhrases) {
+    studyPhrases.delete(phrase);
+    wordbookPhrases.delete(phrase);
+  }
+  for (const word of studyWords) {
+    wordbookWords.delete(word);
+  }
+  for (const phrase of studyPhrases) {
+    wordbookPhrases.delete(phrase);
+  }
+
+  const studyWordList = sortedSet(studyWords);
+  const studyPhraseList = sortedSet(studyPhrases);
+  const wordbookWordList = sortedSet(wordbookWords);
+  const wordbookPhraseList = sortedSet(wordbookPhrases);
+
+  return {
+    studyWords: studyWordList,
+    studyPhrases: studyPhraseList,
+    wordbookWords: wordbookWordList,
+    wordbookPhrases: wordbookPhraseList,
+    masteredWords: sortedSet(masteredWords),
+    masteredPhrases: sortedSet(masteredPhrases),
+    effectiveWords: sortedSet(new Set([...studyWordList, ...wordbookWordList])),
+    effectivePhrases: sortedSet(new Set([...studyPhraseList, ...wordbookPhraseList]))
+  };
+}
+
+export function countHighlightSnapshot(
+  snapshot: Pick<HighlightStateSnapshot, "wordbook" | "unfamiliar" | "mastered">
+): HighlightSnapshotCounts {
+  const effective = buildEffectiveHighlightSets(snapshot);
+  return {
+    wordbookWords: snapshot.wordbook.words.length,
+    wordbookPhrases: snapshot.wordbook.phrases.length,
+    unfamiliarWords: snapshot.unfamiliar.words.length,
+    unfamiliarPhrases: snapshot.unfamiliar.phrases.length,
+    masteredWords: snapshot.mastered.words.length,
+    masteredPhrases: snapshot.mastered.phrases.length,
+    effectiveHighlights: effective.effectiveWords.length + effective.effectivePhrases.length
+  };
+}
+
+export function publicHighlightCache(
+  cache: HighlightSnapshotCache | null | undefined
+): {
+  identitySelected: boolean;
+  revision: string | null;
+  stale: boolean;
+  lastSuccessAt: string | null;
+  counts: HighlightSnapshotCounts | null;
+} {
+  if (!cache) {
+    return {
+      identitySelected: false,
+      revision: null,
+      stale: false,
+      lastSuccessAt: null,
+      counts: null
+    };
+  }
+  return {
+    identitySelected: true,
+    revision: cache.revision,
+    stale: Boolean(cache.stale),
+    lastSuccessAt: cache.fetchedAt,
+    counts: countHighlightSnapshot(cache)
+  };
+}
+
 export class LumoraAuthClient {
   readonly backendOrigin: string;
   private readonly fetchImpl: FetchLike;
@@ -245,6 +455,35 @@ export class LumoraAuthClient {
     return parseUserResponse(await readJson(response));
   }
 
+  async getHighlightState(
+    accessToken: string,
+    etag?: string | null
+  ): Promise<HighlightStateFetchResult> {
+    const response = await this.request(
+      "/api/learning/highlight-state",
+      {
+        method: "GET",
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          ...(etag ? { "if-none-match": etag } : {})
+        }
+      },
+      { acceptStatuses: [304] }
+    );
+    const responseEtag = response.headers.get("ETag") || etag || null;
+    if (response.status === 304) {
+      return {
+        notModified: true,
+        etag: responseEtag
+      };
+    }
+    return {
+      notModified: false,
+      etag: responseEtag,
+      snapshot: parseHighlightStateResponse(await readJson(response))
+    };
+  }
+
   async logout(accessToken?: string): Promise<void> {
     try {
       await this.request("/api/auth/logout", {
@@ -271,9 +510,14 @@ export class LumoraAuthClient {
     return parseTokenResponse(await readJson(response));
   }
 
-  private async request(path: string, init: RequestInit = {}): Promise<Response> {
+  private async request(
+    path: string,
+    init: RequestInit = {},
+    options: { acceptStatuses?: number[] } = {}
+  ): Promise<Response> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const acceptStatuses = new Set(options.acceptStatuses ?? []);
     try {
       const response = await this.fetchImpl(`${this.backendOrigin}${path}`, {
         ...init,
@@ -284,7 +528,7 @@ export class LumoraAuthClient {
           ...Object.fromEntries(new Headers(init.headers ?? {}).entries())
         }
       });
-      if (response.ok) {
+      if (response.ok || acceptStatuses.has(response.status)) {
         return response;
       }
       throw mapHttpError(response.status, await safeErrorMessage(response));
@@ -308,6 +552,35 @@ export class LumoraAuthClient {
 function stringField(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];
   return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function normalizeCanonicalList(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const unique = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== "string") {
+      continue;
+    }
+    const canonical = canonicalizeWordbookEntry(item);
+    if (canonical.length >= 2) {
+      unique.add(canonical);
+    }
+  }
+  return [...unique].sort((left, right) => left.localeCompare(right));
+}
+
+function toCanonicalSet(values: string[] = []): Set<string> {
+  return new Set(
+    values
+      .map(canonicalizeWordbookEntry)
+      .filter((value) => value.length >= 2)
+  );
+}
+
+function sortedSet(values: Set<string>): string[] {
+  return [...values].sort((left, right) => left.localeCompare(right));
 }
 
 function mapHttpError(status: number, detail: string): LumoraApiError {

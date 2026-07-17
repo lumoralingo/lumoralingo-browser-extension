@@ -2,10 +2,15 @@ import { describe, expect, test, vi } from "vitest";
 import {
   LumoraApiError,
   LumoraAuthClient,
+  buildEffectiveHighlightSets,
+  buildHighlightSnapshotCache,
   buildSession,
+  countHighlightSnapshot,
   normalizeBackendOrigin,
+  parseHighlightStateResponse,
   parseTokenResponse,
   parseUserResponse,
+  publicHighlightCache,
   sessionIdentity,
   shouldRefreshAccessToken,
   toPublicSession
@@ -165,13 +170,99 @@ describe("LumoraAuthClient", () => {
       status: 403
     });
   });
+
+  test("loads highlight-state and respects 304", async () => {
+    const snapshotBody = {
+      schema_version: 1,
+      revision: "sha256:abc",
+      generated_at: "2026-07-14T00:00:00Z",
+      wordbook: { words: ["Apple"], phrases: ["take care"] },
+      unfamiliar: { words: ["banana"], phrases: [] },
+      mastered: { words: ["apple"], phrases: [] }
+    };
+    const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
+      expect(String(input)).toContain("/api/learning/highlight-state");
+      const headers = new Headers(init?.headers);
+      if (headers.get("if-none-match") === 'W/"highlight-state-abc"') {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            ETag: 'W/"highlight-state-abc"'
+          }
+        });
+      }
+      return jsonResponse(snapshotBody, 200, {
+        ETag: 'W/"highlight-state-abc"'
+      });
+    });
+
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl
+    });
+    const first = await client.getHighlightState("access-1");
+    expect(first.notModified).toBe(false);
+    expect(first.etag).toBe('W/"highlight-state-abc"');
+    expect(first.snapshot?.wordbook.words).toEqual(["apple"]);
+    expect(first.snapshot?.mastered.words).toEqual(["apple"]);
+
+    const second = await client.getHighlightState("access-1", 'W/"highlight-state-abc"');
+    expect(second).toEqual({
+      notModified: true,
+      etag: 'W/"highlight-state-abc"'
+    });
+  });
 });
 
-function jsonResponse(body: unknown, status = 200): Response {
+describe("highlight-state helpers", () => {
+  test("parses snapshot and applies mastery precedence", () => {
+    const snapshot = parseHighlightStateResponse({
+      schema_version: 1,
+      revision: "sha256:xyz",
+      generated_at: "2026-07-14T00:00:00Z",
+      wordbook: { words: ["Book", "Learn"], phrases: ["take care"] },
+      unfamiliar: { words: ["Learn"], phrases: ["figure out"] },
+      mastered: { words: ["book"], phrases: [] }
+    });
+    const effective = buildEffectiveHighlightSets(snapshot);
+    expect(effective.studyWords).toEqual(["learn"]);
+    expect(effective.wordbookWords).toEqual([]);
+    expect(effective.masteredWords).toEqual(["book"]);
+    expect(effective.effectiveWords).toEqual(["learn"]);
+    expect(effective.effectivePhrases).toEqual(["figure out", "take care"]);
+
+    const cache = buildHighlightSnapshotCache({
+      identity: sessionIdentity("https://app.example.com", "1"),
+      etag: 'W/"highlight-state-xyz"',
+      snapshot,
+      fetchedAt: "2026-07-14T00:00:01Z"
+    });
+    expect(publicHighlightCache(cache)).toMatchObject({
+      identitySelected: true,
+      revision: "sha256:xyz",
+      stale: false,
+      counts: {
+        effectiveHighlights: 3
+      }
+    });
+    expect(countHighlightSnapshot(snapshot).unfamiliarWords).toBe(1);
+  });
+
+  test("rejects malformed snapshot bodies", () => {
+    expect(() => parseHighlightStateResponse({})).toThrow(LumoraApiError);
+  });
+});
+
+function jsonResponse(
+  body: unknown,
+  status = 200,
+  headers: Record<string, string> = {}
+): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
-      "content-type": "application/json"
+      "content-type": "application/json",
+      ...headers
     }
   });
 }

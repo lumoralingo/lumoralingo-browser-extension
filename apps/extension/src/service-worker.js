@@ -36,7 +36,9 @@ import {
 import {
   LumoraApiError,
   LumoraAuthClient,
+  buildHighlightSnapshotCache,
   buildSession,
+  publicHighlightCache,
   normalizeBackendOrigin,
   sessionIdentity,
   shouldRefreshAccessToken,
@@ -51,6 +53,7 @@ const DEFAULT_CONFIG = {
   authToken: BUILD_CONFIG.authTokenDefault ?? "",
   authRefreshToken: BUILD_CONFIG.authRefreshTokenDefault ?? "",
   lumoraSession: null,
+  lumoraHighlightCache: null,
   providerId: "free-dictionary-api",
   enabledDictionaryProviderIds: ["free-dictionary-api", "datamuse"],
   enabledTranslationProviderIds: BUILD_CONFIG.mode === "test" ? [] : ["mymemory-translate"],
@@ -89,7 +92,9 @@ const LOOKUP_STREAM_PORT_NAME = "owh-lookup-stream";
 const LUMORA_SESSION_STORAGE_KEY = "lumoraSession";
 const LUMORA_ACCESS_TOKEN_SESSION_KEY = "lumoraAccessToken";
 const LUMORA_BACKEND_ORIGIN_KEY = "lumoraBackendOrigin";
+const LUMORA_HIGHLIGHT_CACHE_KEY = "lumoraHighlightCache";
 let lumoraRefreshPromise = null;
+let lumoraHighlightRefreshPromise = null;
 
 const LOOKUP_CACHE_INVALIDATION_KEYS = new Set([
   "backendBaseUrl",
@@ -384,6 +389,10 @@ async function handleMessage(message, sender) {
       return loginLumoraAccount(message);
     case "OWH_LUMORA_LOGOUT":
       return logoutLumoraAccount();
+    case "OWH_GET_LUMORA_HIGHLIGHT_STATE":
+      return getLumoraHighlightStatePublic(message);
+    case "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE":
+      return refreshLumoraHighlightStatePublic(message);
     default:
       return { ok: false, error: `Unknown message type: ${message?.type}` };
   }
@@ -1928,9 +1937,11 @@ async function loginLumoraAccount(message) {
       await clearLumoraSessionState();
     }
     await writeLumoraSession(session);
+    const highlight = await refreshLumoraHighlightState({ force: true, session });
     return {
       ok: true,
-      session: toPublicSession(session)
+      session: toPublicSession(session),
+      highlight: publicHighlightCache(highlight.cache)
     };
   } catch (error) {
     return {
@@ -1948,7 +1959,7 @@ async function logoutLumoraAccount() {
     await client.logout(session.accessToken);
   }
   await clearLumoraSessionState();
-  return { ok: true, session: null };
+  return { ok: true, session: null, highlight: publicHighlightCache(null) };
 }
 
 async function readLumoraSession() {
@@ -2007,10 +2018,173 @@ async function writeLumoraSession(session) {
 }
 
 async function clearLumoraSessionState() {
-  await chrome.storage.local.remove([LUMORA_SESSION_STORAGE_KEY]);
+  await chrome.storage.local.remove([LUMORA_SESSION_STORAGE_KEY, LUMORA_HIGHLIGHT_CACHE_KEY]);
   if (chrome.storage.session?.remove) {
     await chrome.storage.session.remove(LUMORA_ACCESS_TOKEN_SESSION_KEY);
   }
+  lumoraHighlightRefreshPromise = null;
+}
+
+async function getLumoraHighlightStatePublic(message = {}) {
+  const force = Boolean(message?.force);
+  const result = force
+    ? await refreshLumoraHighlightState({ force: true })
+    : await getLumoraHighlightState();
+  return {
+    ok: result.ok,
+    stale: result.stale,
+    category: result.category ?? null,
+    error: result.error ?? null,
+    highlight: publicHighlightCache(result.cache)
+  };
+}
+
+async function refreshLumoraHighlightStatePublic(message = {}) {
+  return getLumoraHighlightStatePublic({ ...message, force: true });
+}
+
+async function getLumoraHighlightState() {
+  const session = await readLumoraSession();
+  if (!session) {
+    return {
+      ok: false,
+      stale: false,
+      category: "signed_out",
+      error: "Not signed in to LumoraLingo.",
+      cache: null
+    };
+  }
+
+  const identity = sessionIdentity(session.backendOrigin, session.userId);
+  const cached = await readLumoraHighlightCache(identity);
+  if (cached) {
+    void refreshLumoraHighlightState({ session, identity, etag: cached.etag }).catch(() => {
+      // Background revalidation is best-effort; callers already have a cache.
+    });
+    return {
+      ok: true,
+      stale: Boolean(cached.stale),
+      cache: cached
+    };
+  }
+
+  return refreshLumoraHighlightState({ session, identity, force: true });
+}
+
+async function refreshLumoraHighlightState(options = {}) {
+  if (lumoraHighlightRefreshPromise && !options.force) {
+    return lumoraHighlightRefreshPromise;
+  }
+
+  const task = (async () => {
+    const rawSession = options.session ?? (await readLumoraSession());
+    const validSession = rawSession ? await ensureValidLumoraAccessToken(rawSession) : null;
+    if (!validSession?.accessToken) {
+      if (rawSession) {
+        await clearLumoraSessionState();
+      }
+      return {
+        ok: false,
+        stale: false,
+        category: "signed_out",
+        error: rawSession ? "LumoraLingo session expired." : "Not signed in to LumoraLingo.",
+        cache: null
+      };
+    }
+
+    const identity = options.identity ?? sessionIdentity(validSession.backendOrigin, validSession.userId);
+    const existing = await readLumoraHighlightCache(identity);
+    const etag = options.etag ?? existing?.etag ?? null;
+
+    try {
+      const client = new LumoraAuthClient({ backendOrigin: validSession.backendOrigin });
+      const result = await client.getHighlightState(validSession.accessToken, etag);
+      if (result.notModified && existing) {
+        const refreshed = {
+          ...existing,
+          etag: result.etag ?? existing.etag,
+          stale: false,
+          fetchedAt: new Date().toISOString()
+        };
+        await writeLumoraHighlightCache(refreshed);
+        return {
+          ok: true,
+          stale: false,
+          cache: refreshed
+        };
+      }
+      if (!result.snapshot) {
+        throw new LumoraApiError("protocol", "Highlight state response was empty.");
+      }
+      const cache = buildHighlightSnapshotCache({
+        identity,
+        etag: result.etag,
+        snapshot: result.snapshot,
+        fetchedAt: new Date().toISOString(),
+        stale: false
+      });
+      await writeLumoraHighlightCache(cache);
+      return {
+        ok: true,
+        stale: false,
+        cache
+      };
+    } catch (error) {
+      if (existing) {
+        const staleCache = {
+          ...existing,
+          stale: true
+        };
+        await writeLumoraHighlightCache(staleCache);
+        return {
+          ok: true,
+          stale: true,
+          category: error instanceof LumoraApiError ? error.category : "network",
+          error: error instanceof Error ? error.message : String(error),
+          cache: staleCache
+        };
+      }
+      return {
+        ok: false,
+        stale: false,
+        category: error instanceof LumoraApiError ? error.category : "network",
+        error: error instanceof Error ? error.message : String(error),
+        cache: null
+      };
+    }
+  })();
+
+  if (!options.force || !lumoraHighlightRefreshPromise) {
+    lumoraHighlightRefreshPromise = task.finally(() => {
+      if (lumoraHighlightRefreshPromise === task) {
+        lumoraHighlightRefreshPromise = null;
+      }
+    });
+    return lumoraHighlightRefreshPromise;
+  }
+
+  return task;
+}
+
+async function readLumoraHighlightCache(identity) {
+  const stored = await chrome.storage.local.get(LUMORA_HIGHLIGHT_CACHE_KEY);
+  const cache = stored[LUMORA_HIGHLIGHT_CACHE_KEY];
+  if (!cache || typeof cache !== "object") {
+    return null;
+  }
+  if (identity && cache.identity !== identity) {
+    return null;
+  }
+  if (!cache.revision || !cache.wordbook || !cache.unfamiliar || !cache.mastered) {
+    return null;
+  }
+  return cache;
+}
+
+async function writeLumoraHighlightCache(cache) {
+  await chrome.storage.local.set({
+    [LUMORA_HIGHLIGHT_CACHE_KEY]: cache
+  });
 }
 
 async function ensureValidLumoraAccessToken(session) {
