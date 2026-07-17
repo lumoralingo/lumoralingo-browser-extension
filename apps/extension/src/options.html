@@ -27,13 +27,56 @@
         <nav class="settings-nav" aria-label="Settings sections">
           <p class="settings-nav-label">Sections</p>
           <div class="settings-nav-list">
-            <a class="settings-nav-link" href="#section-wordlists" data-section-nav="wordlists" aria-current="location">Word lists</a>
+            <a class="settings-nav-link" href="#section-account" data-section-nav="account" aria-current="location">Account</a>
+            <a class="settings-nav-link" href="#section-wordlists" data-section-nav="wordlists">Word lists</a>
             <a class="settings-nav-link" href="#section-sites" data-section-nav="sites">Site access</a>
             <a class="settings-nav-link" href="#section-providers" data-section-nav="providers">Lookup providers</a>
             <a class="settings-nav-link" href="#section-llm" data-section-nav="llm">AI explanations</a>
           </div>
         </nav>
         <form id="options-form">
+          <section class="panel" id="section-account" aria-labelledby="account-heading" data-section-id="account">
+            <h2 class="section-heading" id="account-heading">
+              <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
+                <span class="section-title-group">
+                  <span class="section-title">LumoraLingo account</span>
+                  <span class="section-description">Connect a Cloud or self-hosted backend with an existing account.</span>
+                </span>
+                <span class="section-chevron" aria-hidden="true"></span>
+              </button>
+            </h2>
+            <div data-section-body>
+              <dl class="status-grid" id="lumora-session-status">
+                <dt>Status</dt>
+                <dd id="lumora-signed-in-status">Signed out</dd>
+                <dt>Backend</dt>
+                <dd id="lumora-backend-status">Not set</dd>
+                <dt>Account</dt>
+                <dd id="lumora-account-status">—</dd>
+              </dl>
+              <div class="field-grid">
+                <label class="field span-2">
+                  <span class="field-label">Backend origin</span>
+                  <input id="lumoraBackendOrigin" name="lumoraBackendOrigin" type="url" autocomplete="off" placeholder="https://app.example.com" data-no-autosave>
+                  <span class="field-hint">Origin only. Production backends require HTTPS. Localhost may use HTTP.</span>
+                </label>
+                <label class="field">
+                  <span class="field-label">Email</span>
+                  <input id="lumoraEmail" name="lumoraEmail" type="email" autocomplete="username" data-no-autosave>
+                </label>
+                <label class="field">
+                  <span class="field-label">Password</span>
+                  <input id="lumoraPassword" name="lumoraPassword" type="password" autocomplete="current-password" data-no-autosave>
+                </label>
+              </div>
+              <div class="button-row">
+                <button class="button" id="lumora-login" type="button">Sign in</button>
+                <button class="button soft" id="lumora-logout" type="button">Sign out</button>
+              </div>
+              <p class="field-hint">Password is used only for the current login request and is never stored. Registration is not available in this version.</p>
+            </div>
+          </section>
+
           <section class="panel" id="section-wordlists" aria-labelledby="wordlist-heading" data-section-id="wordlists">
             <h2 class="section-heading" id="wordlist-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">

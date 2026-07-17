@@ -1,0 +1,177 @@
+import { describe, expect, test, vi } from "vitest";
+import {
+  LumoraApiError,
+  LumoraAuthClient,
+  buildSession,
+  normalizeBackendOrigin,
+  parseTokenResponse,
+  parseUserResponse,
+  sessionIdentity,
+  shouldRefreshAccessToken,
+  toPublicSession
+} from "../../packages/lumoralingo-api/src/index.js";
+
+describe("normalizeBackendOrigin", () => {
+  test("accepts https origin and strips trailing slash via URL.origin", () => {
+    expect(normalizeBackendOrigin("https://app.example.com/")).toBe("https://app.example.com");
+  });
+
+  test("allows http localhost", () => {
+    expect(normalizeBackendOrigin("http://127.0.0.1:8000")).toBe("http://127.0.0.1:8000");
+  });
+
+  test("rejects path, credentials, and non-https remote http", () => {
+    expect(() => normalizeBackendOrigin("https://app.example.com/api")).toThrow(LumoraApiError);
+    expect(() => normalizeBackendOrigin("https://user:pass@app.example.com")).toThrow(LumoraApiError);
+    expect(() => normalizeBackendOrigin("http://app.example.com")).toThrow(LumoraApiError);
+  });
+});
+
+describe("token and user parsing", () => {
+  test("parses snake_case token pair", () => {
+    expect(
+      parseTokenResponse({
+        access_token: "a",
+        refresh_token: "r",
+        token_type: "bearer",
+        expires_in: 3600
+      })
+    ).toEqual({
+      accessToken: "a",
+      refreshToken: "r",
+      tokenType: "bearer",
+      expiresIn: 3600
+    });
+  });
+
+  test("builds identity-scoped session and public view", () => {
+    const session = buildSession({
+      backendOrigin: "https://app.example.com",
+      user: { id: "42", email: "user@example.com", isActive: true },
+      tokens: {
+        accessToken: "a",
+        refreshToken: "r",
+        tokenType: "bearer",
+        expiresIn: 60
+      },
+      now: 1_000_000
+    });
+
+    expect(sessionIdentity(session.backendOrigin, session.userId)).toBe(
+      JSON.stringify(["https://app.example.com", "42"])
+    );
+    expect(toPublicSession(session)).toEqual({
+      backendOrigin: "https://app.example.com",
+      userId: "42",
+      email: "user@example.com",
+      accessTokenExpiresAt: 1_060_000,
+      signedIn: true
+    });
+    expect(shouldRefreshAccessToken(session, { now: 1_010_000, skewMs: 60_000 })).toBe(true);
+    expect(parseUserResponse({ id: 7, email: "a@b.c", is_active: true }).id).toBe("7");
+  });
+});
+
+describe("LumoraAuthClient", () => {
+  test("login uses snake_case endpoints and returns user profile", async () => {
+    const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
+      if (String(input).endsWith("/api/auth/login")) {
+        expect(init?.credentials).toBe("omit");
+        expect(JSON.parse(String(init?.body))).toEqual({
+          email: "user@example.com",
+          password: "secret"
+        });
+        return jsonResponse({
+          access_token: "access-1",
+          refresh_token: "refresh-1",
+          token_type: "bearer",
+          expires_in: 3600
+        });
+      }
+      if (String(input).endsWith("/api/auth/me")) {
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer access-1");
+        return jsonResponse({
+          id: 9,
+          email: "user@example.com",
+          is_active: true
+        });
+      }
+      throw new Error(`Unexpected url: ${input}`);
+    });
+
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl
+    });
+    const result = await client.login("user@example.com", "secret");
+    expect(result.tokens.accessToken).toBe("access-1");
+    expect(result.user).toEqual({
+      id: "9",
+      email: "user@example.com",
+      username: undefined,
+      isActive: true
+    });
+  });
+
+  test("refresh is single-flight and rotates tokens", async () => {
+    let inflight = 0;
+    let maxInflight = 0;
+    const fetchImpl = vi.fn(async (input: string) => {
+      if (!String(input).endsWith("/api/auth/refresh")) {
+        throw new Error(`Unexpected url: ${input}`);
+      }
+      inflight += 1;
+      maxInflight = Math.max(maxInflight, inflight);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      inflight -= 1;
+      return jsonResponse({
+        access_token: "access-2",
+        refresh_token: "refresh-2",
+        token_type: "bearer",
+        expires_in: 120
+      });
+    });
+
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl
+    });
+    const [left, right] = await Promise.all([
+      client.refresh("refresh-1"),
+      client.refresh("refresh-1")
+    ]);
+    expect(left).toEqual(right);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(maxInflight).toBe(1);
+  });
+
+  test("maps 401 and 403 to stable categories", async () => {
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl: async () =>
+        jsonResponse({ detail: "Invalid email or password" }, 401)
+    });
+    await expect(client.login("a@b.c", "bad")).rejects.toMatchObject({
+      category: "auth_failed",
+      status: 401
+    });
+
+    const locked = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl: async () => jsonResponse({ detail: "Account is deactivated" }, 403)
+    });
+    await expect(locked.login("a@b.c", "x")).rejects.toMatchObject({
+      category: "account_unavailable",
+      status: 403
+    });
+  });
+});
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json"
+    }
+  });
+}

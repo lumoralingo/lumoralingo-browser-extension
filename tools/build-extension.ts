@@ -21,6 +21,7 @@ export async function buildExtension(mode = readBuildMode()): Promise<void> {
   await writeRuntimeModule("packages/local-wordbook/src/index.ts", "local-wordbook.js");
   await writeRuntimeModule("packages/provider-sdk/src/index.ts", "provider-sdk.js");
   await writeRuntimeModule("packages/llm-provider-config/src/index.ts", "llm-provider-config.js");
+  await writeRuntimeModule("packages/lumoralingo-api/src/index.ts", "lumoralingo-api.js");
   await writeBuildConfig(mode);
 }
 

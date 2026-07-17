@@ -33,13 +33,24 @@ import {
   resolveActiveLlmProfile,
   validateLlmProfile
 } from "./llm-provider-config.js";
+import {
+  LumoraApiError,
+  LumoraAuthClient,
+  buildSession,
+  normalizeBackendOrigin,
+  sessionIdentity,
+  shouldRefreshAccessToken,
+  toPublicSession
+} from "./lumoralingo-api.js";
 
 const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
 
 const DEFAULT_CONFIG = {
   backendBaseUrl: "http://127.0.0.1:5123/v1",
+  lumoraBackendOrigin: "",
   authToken: BUILD_CONFIG.authTokenDefault ?? "",
   authRefreshToken: BUILD_CONFIG.authRefreshTokenDefault ?? "",
+  lumoraSession: null,
   providerId: "free-dictionary-api",
   enabledDictionaryProviderIds: ["free-dictionary-api", "datamuse"],
   enabledTranslationProviderIds: BUILD_CONFIG.mode === "test" ? [] : ["mymemory-translate"],
@@ -75,10 +86,17 @@ const lookupCache = new Map();
 const LOCAL_WORDLIST_STORAGE_KEYS = ["importedWordList", "unknownWordList", "wordbookRevision"];
 const CONTEXT_MENU_DISABLE_SITE_ID = "owh-disable-highlighting-site";
 const LOOKUP_STREAM_PORT_NAME = "owh-lookup-stream";
+const LUMORA_SESSION_STORAGE_KEY = "lumoraSession";
+const LUMORA_ACCESS_TOKEN_SESSION_KEY = "lumoraAccessToken";
+const LUMORA_BACKEND_ORIGIN_KEY = "lumoraBackendOrigin";
+let lumoraRefreshPromise = null;
+
 const LOOKUP_CACHE_INVALIDATION_KEYS = new Set([
   "backendBaseUrl",
   "authToken",
   "authRefreshToken",
+  "lumoraBackendOrigin",
+  "lumoraSession",
   "providerId",
   "enabledDictionaryProviderIds",
   "enabledTranslationProviderIds",
@@ -360,6 +378,12 @@ async function handleMessage(message, sender) {
       return clearUnknownWords();
     case "OWH_TEST_LLM_PROVIDER":
       return testLlmProvider(message);
+    case "OWH_GET_LUMORA_SESSION":
+      return getLumoraSessionPublic();
+    case "OWH_LUMORA_LOGIN":
+      return loginLumoraAccount(message);
+    case "OWH_LUMORA_LOGOUT":
+      return logoutLumoraAccount();
     default:
       return { ok: false, error: `Unknown message type: ${message?.type}` };
   }
@@ -374,6 +398,8 @@ function publicConfig(config) {
   const activeLlmProfile = resolveActiveLlmProfile(config);
   return {
     backendBaseUrl: config.backendBaseUrl,
+    lumoraBackendOrigin: config.lumoraBackendOrigin ?? "",
+    lumoraSignedIn: Boolean(config.lumoraSession?.userId),
     providerId: config.providerId,
     enabledDictionaryProviderIds: arrayOfStrings(config.enabledDictionaryProviderIds),
     enabledTranslationProviderIds: arrayOfStrings(config.enabledTranslationProviderIds),
@@ -1852,6 +1878,198 @@ async function refreshAccessToken(config) {
   config.authToken = String(body.accessToken);
   await chrome.storage.local.set({ authToken: config.authToken });
   return config.authToken;
+}
+
+async function getLumoraSessionPublic() {
+  const session = await readLumoraSession();
+  return {
+    ok: true,
+    session: toPublicSession(session)
+  };
+}
+
+async function loginLumoraAccount(message) {
+  const email = String(message?.email ?? "").trim();
+  const password = String(message?.password ?? "");
+  if (!email || !password) {
+    return {
+      ok: false,
+      category: "auth_failed",
+      error: "Email and password are required."
+    };
+  }
+
+  let backendOrigin;
+  try {
+    backendOrigin = normalizeBackendOrigin(message?.backendOrigin ?? message?.backendBaseUrl ?? "");
+  } catch (error) {
+    return {
+      ok: false,
+      category: error instanceof LumoraApiError ? error.category : "invalid_origin",
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
+
+  const permission = await ensureLumoraHostPermission(backendOrigin);
+  if (!permission.granted) {
+    return {
+      ok: false,
+      category: "permission_denied",
+      error: "Host permission was not granted for this backend origin."
+    };
+  }
+
+  try {
+    const previous = await readLumoraSession();
+    const client = new LumoraAuthClient({ backendOrigin });
+    const { tokens, user } = await client.login(email, password);
+    const session = buildSession({ backendOrigin, user, tokens });
+    if (previous && sessionIdentity(previous.backendOrigin, previous.userId) !== sessionIdentity(session.backendOrigin, session.userId)) {
+      await clearLumoraSessionState();
+    }
+    await writeLumoraSession(session);
+    return {
+      ok: true,
+      session: toPublicSession(session)
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      category: error instanceof LumoraApiError ? error.category : "network",
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+
+async function logoutLumoraAccount() {
+  const session = await readLumoraSession();
+  if (session?.backendOrigin) {
+    const client = new LumoraAuthClient({ backendOrigin: session.backendOrigin });
+    await client.logout(session.accessToken);
+  }
+  await clearLumoraSessionState();
+  return { ok: true, session: null };
+}
+
+async function readLumoraSession() {
+  const stored = await chrome.storage.local.get([LUMORA_SESSION_STORAGE_KEY, LUMORA_BACKEND_ORIGIN_KEY]);
+  const session = stored[LUMORA_SESSION_STORAGE_KEY];
+  if (!session || typeof session !== "object") {
+    return null;
+  }
+
+  let accessToken = String(session.accessToken ?? "");
+  if (chrome.storage.session?.get) {
+    const sessionStore = await chrome.storage.session.get(LUMORA_ACCESS_TOKEN_SESSION_KEY);
+    if (sessionStore[LUMORA_ACCESS_TOKEN_SESSION_KEY]) {
+      accessToken = String(sessionStore[LUMORA_ACCESS_TOKEN_SESSION_KEY]);
+    }
+  }
+
+  if (!session.backendOrigin || !session.userId || !session.refreshToken) {
+    return null;
+  }
+
+  return {
+    backendOrigin: String(session.backendOrigin),
+    userId: String(session.userId),
+    email: String(session.email ?? ""),
+    accessToken,
+    refreshToken: String(session.refreshToken),
+    accessTokenExpiresAt: Number(session.accessTokenExpiresAt) || 0
+  };
+}
+
+async function writeLumoraSession(session) {
+  const localSession = {
+    backendOrigin: session.backendOrigin,
+    userId: String(session.userId),
+    email: session.email,
+    refreshToken: session.refreshToken,
+    accessTokenExpiresAt: session.accessTokenExpiresAt
+  };
+  await chrome.storage.local.set({
+    [LUMORA_BACKEND_ORIGIN_KEY]: session.backendOrigin,
+    [LUMORA_SESSION_STORAGE_KEY]: localSession
+  });
+  if (chrome.storage.session?.set) {
+    await chrome.storage.session.set({
+      [LUMORA_ACCESS_TOKEN_SESSION_KEY]: session.accessToken
+    });
+  } else {
+    await chrome.storage.local.set({
+      [LUMORA_SESSION_STORAGE_KEY]: {
+        ...localSession,
+        accessToken: session.accessToken
+      }
+    });
+  }
+}
+
+async function clearLumoraSessionState() {
+  await chrome.storage.local.remove([LUMORA_SESSION_STORAGE_KEY]);
+  if (chrome.storage.session?.remove) {
+    await chrome.storage.session.remove(LUMORA_ACCESS_TOKEN_SESSION_KEY);
+  }
+}
+
+async function ensureValidLumoraAccessToken(session) {
+  if (!session) {
+    return null;
+  }
+  if (!shouldRefreshAccessToken(session) && session.accessToken) {
+    return session;
+  }
+  return refreshLumoraSession(session);
+}
+
+async function refreshLumoraSession(session) {
+  if (!session?.refreshToken || !session.backendOrigin) {
+    await clearLumoraSessionState();
+    return null;
+  }
+  if (lumoraRefreshPromise) {
+    return lumoraRefreshPromise;
+  }
+
+  lumoraRefreshPromise = (async () => {
+    try {
+      const client = new LumoraAuthClient({ backendOrigin: session.backendOrigin });
+      const tokens = await client.refresh(session.refreshToken);
+      const next = {
+        ...session,
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        accessTokenExpiresAt: Date.now() + tokens.expiresIn * 1000
+      };
+      await writeLumoraSession(next);
+      return next;
+    } catch {
+      await clearLumoraSessionState();
+      return null;
+    } finally {
+      lumoraRefreshPromise = null;
+    }
+  })();
+
+  return lumoraRefreshPromise;
+}
+
+async function ensureLumoraHostPermission(backendOrigin) {
+  const originPattern = `${backendOrigin}/*`;
+  if (!chrome.permissions?.contains) {
+    return { granted: true };
+  }
+  try {
+    const url = new URL(backendOrigin);
+    if (url.hostname === "127.0.0.1" || url.hostname === "localhost") {
+      return { granted: true };
+    }
+  } catch {
+    return { granted: false };
+  }
+  const already = await chrome.permissions.contains({ origins: [originPattern] }).catch(() => false);
+  return { granted: Boolean(already) };
 }
 
 function trimTrailingSlash(value) {

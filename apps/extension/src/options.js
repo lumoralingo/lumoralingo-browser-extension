@@ -13,6 +13,7 @@ const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
 
 const DEFAULTS = {
   backendBaseUrl: "http://127.0.0.1:5123/v1",
+  lumoraBackendOrigin: "",
   authToken: BUILD_CONFIG.authTokenDefault ?? "",
   authRefreshToken: BUILD_CONFIG.authRefreshTokenDefault ?? "",
   providerId: "free-dictionary-api",
@@ -232,6 +233,9 @@ function registerEventHandlers() {
 
   byId("test-llm-connection").addEventListener("click", testActiveLlmProvider);
 
+  byId("lumora-login").addEventListener("click", signInLumoraAccount);
+  byId("lumora-logout").addEventListener("click", signOutLumoraAccount);
+
   wordListFileInput.addEventListener("change", importSelectedWordList);
   byId("import-wordlist").addEventListener("click", importSelectedWordList);
   byId("export-unknown-txt").addEventListener("click", () => exportUnknownWords("txt"));
@@ -253,6 +257,7 @@ async function loadOptions() {
   };
 
   setValue("backendBaseUrl", values.backendBaseUrl);
+  setValue("lumoraBackendOrigin", values.lumoraBackendOrigin);
   setValue("authToken", values.authToken);
   setValue("authRefreshToken", values.authRefreshToken);
   setValue("providerId", values.providerId);
@@ -292,6 +297,7 @@ async function loadOptions() {
     });
   }
   await refreshWordListStatus();
+  await refreshLumoraSessionStatus();
 }
 
 function readForm() {
@@ -316,6 +322,7 @@ function readForm() {
       };
   return {
     backendBaseUrl: byId("backendBaseUrl").value.trim(),
+    lumoraBackendOrigin: byId("lumoraBackendOrigin").value.trim(),
     authToken: byId("authToken").value,
     authRefreshToken: byId("authRefreshToken").value,
     providerId,
@@ -672,6 +679,7 @@ function shouldRequestPermissionsForChange(target) {
   }
   const permissionFieldIds = new Set([
     "backendBaseUrl",
+    "lumoraBackendOrigin",
     "deepLApiBaseUrl",
     "deepLXBaseUrl",
     "customHttpProviderConfig"
@@ -710,6 +718,7 @@ function configuredPermissionOrigins(values) {
   });
   const urls = [
     values.backendBaseUrl,
+    values.lumoraBackendOrigin,
     values.deepLApiBaseUrl,
     values.deepLXBaseUrl,
     customProviderBaseUrl(values.customHttpProviderConfig),
@@ -913,6 +922,97 @@ async function refreshWordListStatus() {
     response.unknown.updatedAt ? `, updated ${formatDate(response.unknown.updatedAt)}` : ""
   }`;
   byId("revision-status").textContent = response.wordbookRevision ?? "None";
+}
+
+async function refreshLumoraSessionStatus() {
+  const response = await chrome.runtime.sendMessage({ type: "OWH_GET_LUMORA_SESSION" });
+  if (!response?.ok) {
+    byId("lumora-signed-in-status").textContent = "Unavailable";
+    byId("lumora-backend-status").textContent = "—";
+    byId("lumora-account-status").textContent = "—";
+    return;
+  }
+  const session = response.session;
+  if (!session?.signedIn) {
+    byId("lumora-signed-in-status").textContent = "Signed out";
+    byId("lumora-backend-status").textContent = byId("lumoraBackendOrigin").value.trim() || "Not set";
+    byId("lumora-account-status").textContent = "—";
+    return;
+  }
+  byId("lumora-signed-in-status").textContent = "Signed in";
+  byId("lumora-backend-status").textContent = session.backendOrigin;
+  byId("lumora-account-status").textContent = session.email || session.userId;
+  if (session.backendOrigin && !byId("lumoraBackendOrigin").value.trim()) {
+    setValue("lumoraBackendOrigin", session.backendOrigin);
+  }
+  if (session.email && !byId("lumoraEmail").value.trim()) {
+    setValue("lumoraEmail", session.email);
+  }
+}
+
+async function signInLumoraAccount() {
+  const backendOrigin = byId("lumoraBackendOrigin").value.trim();
+  const email = byId("lumoraEmail").value.trim();
+  const password = byId("lumoraPassword").value;
+  if (!backendOrigin || !email || !password) {
+    setStatus("Backend origin, email, and password are required.", { state: "error", dismissAfterMs: 0 });
+    return;
+  }
+
+  byId("lumora-login").disabled = true;
+  setStatus("Signing in…", { state: "pending", dismissAfterMs: 0 });
+  try {
+    const originPattern = originPatternForUrl(backendOrigin);
+    if (originPattern && chrome.permissions?.request) {
+      const granted = await chrome.permissions.request({ origins: [originPattern] }).catch(() => false);
+      if (!granted) {
+        setStatus("Host permission was not granted for this backend origin.", {
+          state: "error",
+          dismissAfterMs: 0
+        });
+        return;
+      }
+    }
+    await chrome.storage.local.set({ lumoraBackendOrigin: backendOrigin });
+    const response = await chrome.runtime.sendMessage({
+      type: "OWH_LUMORA_LOGIN",
+      backendOrigin,
+      email,
+      password
+    });
+    byId("lumoraPassword").value = "";
+    if (!response?.ok) {
+      setStatus(response?.error ?? "Sign in failed.", { state: "error", dismissAfterMs: 0 });
+      await refreshLumoraSessionStatus();
+      return;
+    }
+    setStatus(`Signed in as ${response.session?.email ?? email}.`, { state: "success" });
+    await refreshLumoraSessionStatus();
+  } catch (error) {
+    byId("lumoraPassword").value = "";
+    setStatus(`Sign in failed: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+  } finally {
+    byId("lumora-login").disabled = false;
+  }
+}
+
+async function signOutLumoraAccount() {
+  byId("lumora-logout").disabled = true;
+  setStatus("Signing out…", { state: "pending", dismissAfterMs: 0 });
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "OWH_LUMORA_LOGOUT" });
+    byId("lumoraPassword").value = "";
+    if (!response?.ok) {
+      setStatus(response?.error ?? "Sign out failed.", { state: "error", dismissAfterMs: 0 });
+      return;
+    }
+    setStatus("Signed out.", { state: "success" });
+    await refreshLumoraSessionStatus();
+  } catch (error) {
+    setStatus(`Sign out failed: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+  } finally {
+    byId("lumora-logout").disabled = false;
+  }
 }
 
 async function exportUnknownWords(format) {
