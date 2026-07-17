@@ -9,7 +9,8 @@ import {
   createHttpDictionaryProvider,
   createMyMemoryTranslationProvider,
   createOpenAICompatibleContextProvider,
-  ProviderHttpError
+  ProviderHttpError,
+  ProviderTimeoutError
 } from "../../packages/provider-sdk/src/index.js";
 
 function eventStreamResponse(events: unknown[]): Response {
@@ -174,6 +175,62 @@ describe("provider-sdk Free Dictionary provider", () => {
       status: 404,
       message: "No definition found."
     });
+  });
+
+  test("normalizes browser body-stream aborts caused by its deadline", async () => {
+    const parent = new AbortController();
+    const provider = createFreeDictionaryProvider(
+      async (_url, init) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              init?.signal?.addEventListener(
+                "abort",
+                () => setTimeout(() => controller.error(new TypeError("BodyStreamBuffer was aborted")), 20),
+                { once: true }
+              );
+            }
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        ),
+      { timeoutMs: 20 }
+    );
+
+    const lookup = provider.lookup({ word: "resilient", lang: "en", signal: parent.signal });
+    setTimeout(() => parent.abort(new DOMException("Lookup cancelled.", "AbortError")), 30);
+    const error = await lookup.catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(ProviderTimeoutError);
+    expect(error).toMatchObject({
+      name: "ProviderTimeoutError",
+      timeoutMs: 20,
+      message: "Provider lookup timed out after 20 ms."
+    });
+  });
+
+  test("preserves parent cancellation when the response body reports a browser abort", async () => {
+    const parent = new AbortController();
+    const provider = createFreeDictionaryProvider(
+      async (_url, init) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              init?.signal?.addEventListener(
+                "abort",
+                () => controller.error(new TypeError("BodyStreamBuffer was aborted")),
+                { once: true }
+              );
+            }
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        ),
+      { timeoutMs: 100 }
+    );
+
+    const lookup = provider.lookup({ word: "resilient", lang: "en", signal: parent.signal });
+    parent.abort(new DOMException("Lookup cancelled.", "AbortError"));
+
+    await expect(lookup).rejects.toMatchObject({ name: "AbortError", message: "Lookup cancelled." });
   });
 });
 
@@ -483,7 +540,7 @@ describe("provider-sdk authenticated providers", () => {
               );
               init?.signal?.addEventListener(
                 "abort",
-                () => controller.error(init.signal?.reason ?? new DOMException("Aborted", "AbortError")),
+                () => controller.error(new TypeError("BodyStreamBuffer was aborted")),
                 { once: true }
               );
             }
@@ -504,7 +561,11 @@ describe("provider-sdk authenticated providers", () => {
         { word: "resilient", lang: "en", context: "A resilient learner." },
         (update) => progress.push(update.text)
       )
-    ).rejects.toMatchObject({ name: "AbortError" });
+    ).rejects.toMatchObject({
+      name: "ProviderTimeoutError",
+      timeoutMs: 25,
+      message: "Provider lookup timed out after 25 ms."
+    });
     expect(progress[0]).toContain("Started");
   });
 

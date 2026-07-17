@@ -25,7 +25,8 @@ import {
   createMicrosoftTranslatorProvider,
   createMyMemoryTranslationProvider,
   createOpenAICompatibleContextProvider,
-  ProviderHttpError
+  ProviderHttpError,
+  ProviderTimeoutError
 } from "./provider-sdk.js";
 import {
   isLlmProfileReady,
@@ -556,7 +557,7 @@ async function lookupWord(message, options = {}) {
   });
 
   const memoryCacheHit = lookupCache.get(cacheKey);
-  if (isLookupCacheEntryFresh(memoryCacheHit, { ttlMs: LOOKUP_CACHE_TTL_MS })) {
+  if (isLookupCacheEntryFresh(memoryCacheHit, { ttlMs: LOOKUP_CACHE_TTL_MS }) && !hasProviderIssues(memoryCacheHit.result)) {
     return {
       ok: true,
       cacheHit: true,
@@ -602,12 +603,13 @@ async function lookupWord(message, options = {}) {
         cacheHit: false,
         status: lookupResponse.status,
         elapsedMs,
-        error: lookupResponse.error
+        error: lookupResponse.error,
+        errors: lookupResponse.errors
       };
     }
 
     const result = cachedLookupResult(lookupResponse.result, canonical);
-    if (cacheGeneration === lookupCacheGeneration) {
+    if (cacheGeneration === lookupCacheGeneration && result.errors.length === 0) {
       const cachedAt = Date.now();
       setMemoryLookupCacheEntry(cacheKey, { cachedAt, result });
       await writeLookupCache(cacheKey, result, cachedAt);
@@ -640,12 +642,12 @@ async function lookupConfiguredProviders(config, input, dictionaryProviderIds, t
     ...dictionaryProviderIds.map((providerId) => ({
       category: "dictionary",
       providerId,
-      promise: lookupDictionaryProviderById(config, providerId, input)
+      promise: lookupDictionaryProviderById(config, providerId, input).catch(providerErrorResponse)
     })),
     ...translationProviderIds.map((providerId) => ({
       category: "translation",
       providerId,
-      promise: lookupTranslationProviderById(config, providerId, input)
+      promise: lookupTranslationProviderById(config, providerId, input).catch(providerErrorResponse)
     }))
   ];
   const explanationPromise = shouldExplainContext
@@ -723,28 +725,20 @@ async function explainContext(config, input, profile = resolveActiveLlmProfile(c
       error: `Unsupported LLM provider protocol: ${profile.protocol}`
     };
   }
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Number(profile.timeoutMs || 15_000));
-  const abortFromParent = () => controller.abort(options.signal?.reason);
-  if (options.signal?.aborted) {
-    abortFromParent();
-  } else {
-    options.signal?.addEventListener("abort", abortFromParent, { once: true });
-  }
   try {
     const explanationInput = {
       word: input.word,
       lang: input.lang,
       context: input.context,
       targetLang: config.targetLanguage,
-      signal: controller.signal
+      signal: options.signal
     };
     let result;
     if (typeof options.onContextProgress === "function" && typeof provider.explainStream === "function") {
       try {
         result = await provider.explainStream(explanationInput, options.onContextProgress);
       } catch (error) {
-        if (controller.signal.aborted || !shouldFallbackFromStreaming(error)) {
+        if (options.signal?.aborted || !shouldFallbackFromStreaming(error)) {
           throw error;
         }
         result = await provider.explain(explanationInput);
@@ -758,9 +752,6 @@ async function explainContext(config, input, profile = resolveActiveLlmProfile(c
     };
   } catch (error) {
     return providerErrorResponse(error);
-  } finally {
-    clearTimeout(timeout);
-    options.signal?.removeEventListener("abort", abortFromParent);
   }
 }
 
@@ -952,6 +943,13 @@ function providerErrorResponse(error) {
     return {
       ok: false,
       status: error.status,
+      error: error.message
+    };
+  }
+  if (error instanceof ProviderTimeoutError) {
+    return {
+      ok: false,
+      status: "timeout",
       error: error.message
     };
   }
@@ -1484,12 +1482,16 @@ async function getStoredLookupCacheHit(canonical, cacheKey, options = {}) {
   return withLookupCacheStorageLock(async () => {
     const stored = await chrome.storage.local.get(["lookupCacheByWord", "unknownWordList"]);
     const normalized = normalizeLookupCacheStore(stored.lookupCacheByWord);
-    if (normalized.changed) {
+    const cached = normalized.store.entries[cacheKey];
+    const hasStaleProviderIssues = Boolean(cached && hasProviderIssues(cached.result));
+    if (hasStaleProviderIssues) {
+      delete normalized.store.entries[cacheKey];
+    }
+    if (normalized.changed || hasStaleProviderIssues) {
       await chrome.storage.local.set({ lookupCacheByWord: normalized.store });
     }
 
-    const cached = normalized.store.entries[cacheKey];
-    if (cached) {
+    if (cached && !hasStaleProviderIssues) {
       return cached;
     }
 
@@ -1544,6 +1546,10 @@ function setMemoryLookupCacheEntry(cacheKey, entry) {
     }
     lookupCache.delete(oldestKey);
   }
+}
+
+function hasProviderIssues(result) {
+  return Array.isArray(result?.errors) && result.errors.length > 0;
 }
 
 function cachedLookupResult(value, fallbackWord) {

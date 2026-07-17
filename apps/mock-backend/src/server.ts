@@ -443,6 +443,21 @@ async function writeOpenAIStream(
   });
   response.flushHeaders();
 
+  if (model === "mock-timeout-context-model") {
+    response.write(
+      `data: ${JSON.stringify({
+        id: "mock-context-explanation",
+        model,
+        choices: [{ index: 0, delta: { content: '{"english":"Started' }, finish_reason: null }]
+      })}\n\n`
+    );
+    await delay(1500);
+    if (!response.destroyed && !response.writableEnded) {
+      response.end();
+    }
+    return;
+  }
+
   if (model === "mock-context-model") {
     await delay(450);
   }

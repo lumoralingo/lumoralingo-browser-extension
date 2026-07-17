@@ -822,6 +822,100 @@ test("active LLM profile drives contextual explanations through its custom endpo
   }
 });
 
+test("stream timeout is normalized and partial lookup results are not cached", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await clearLookupCache();
+  const profile = {
+    ...mockLlmProfile("mock-timeout-context-model"),
+    timeoutMs: 500
+  };
+  let page: Page | undefined;
+  try {
+    await saveOptions({
+      providerId: "backend",
+      llmEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id
+    });
+    page = await context.newPage();
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+
+    await doubleClickWord(page, "resilient");
+    await page.locator("[data-owh-lookup-trigger]").click();
+
+    const popup = page.locator("[data-owh-popup]");
+    const providerSlot = popup.locator("[data-owh-lookup-slot='providers']");
+    const contextSlot = popup.locator("[data-owh-lookup-slot='context']");
+    await expect(providerSlot).toHaveAttribute("data-state", "success");
+    await expect(contextSlot).toHaveAttribute("data-state", "error");
+    await expect(contextSlot).toContainText("Provider lookup timed out after 500 ms.");
+    await expect(popup).not.toContainText("BodyStreamBuffer was aborted");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    await expect(popup).toHaveAttribute("data-cache-hit", "false");
+
+    await page.keyboard.press("Escape");
+    await expect(popup).toHaveCount(0);
+    await doubleClickWord(page, "resilient");
+    await page.locator("[data-owh-lookup-trigger]").click();
+    await expect(contextSlot).toHaveAttribute("data-state", "error");
+    await expect(popup).toHaveAttribute("data-cache-hit", "false");
+
+    await expect
+      .poll(async () => {
+        const response = await fetch(`${mockBackend.baseUrl}/__requests`);
+        const log = (await response.json()) as { requests: Array<{ path: string }> };
+        return log.requests.filter((request) => request.path === "/v1/lookup").length;
+      })
+      .toBe(2);
+    await expect
+      .poll(async () => {
+        const response = await fetch(`${mockBackend.baseUrl}/__requests`);
+        const log = (await response.json()) as { requests: Array<{ path: string }> };
+        return log.requests.filter((request) => request.path === "/v1/llm/chat/completions").length;
+      })
+      .toBe(2);
+  } finally {
+    await page?.close();
+    await saveOptions({ providerId: "backend" });
+  }
+});
+
+test("an LLM-only stream deadline renders a structured timeout", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await clearLookupCache();
+  const profile = {
+    ...mockLlmProfile("mock-timeout-context-model"),
+    timeoutMs: 500
+  };
+  let page: Page | undefined;
+  try {
+    await saveOptions({
+      providerId: "backend",
+      enabledDictionaryProviderIds: [],
+      llmEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id
+    });
+    page = await context.newPage();
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+
+    await doubleClickWord(page, "resilient");
+    await page.locator("[data-owh-lookup-trigger]").click();
+
+    const popup = page.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "timeout");
+    await expect(popup).toContainText("Lookup timed out.");
+    await expect(popup).toContainText("llm:Mock compatible LLM");
+    await expect(popup).toContainText("Provider lookup timed out after 500 ms.");
+    await expect(popup).not.toContainText("BodyStreamBuffer was aborted");
+  } finally {
+    await page?.close();
+    await saveOptions({ providerId: "backend" });
+  }
+});
+
 test("AI context can render before a slower dictionary result", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();

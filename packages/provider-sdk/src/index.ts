@@ -162,6 +162,13 @@ export class ProviderHttpError extends Error {
   }
 }
 
+export class ProviderTimeoutError extends Error {
+  constructor(readonly timeoutMs?: number) {
+    super(timeoutMs ? `Provider lookup timed out after ${timeoutMs} ms.` : "Provider lookup timed out.");
+    this.name = "ProviderTimeoutError";
+  }
+}
+
 export function createHttpDictionaryProvider(
   config: HttpProviderConfig,
   fetchImpl: typeof fetch = fetch
@@ -191,30 +198,24 @@ export function createHttpDictionaryProvider(
         body = JSON.stringify(renderTemplate(config.lookup.body ?? defaultLookupBody(), input));
       }
 
-      const controller = new AbortController();
-      const timeout = config.lookup.timeoutMs
-        ? setTimeout(() => controller.abort(new Error("Provider lookup timed out.")), config.lookup.timeoutMs)
-        : null;
-      const abortInput = () => controller.abort(input.signal?.reason);
-      input.signal?.addEventListener("abort", abortInput, { once: true });
+      const abortScope = createProviderAbortScope(config.lookup.timeoutMs, input.signal);
 
       try {
         const response = await fetchImpl(url, {
           method,
           headers,
           body,
-          signal: config.lookup.timeoutMs || input.signal ? controller.signal : undefined
+          signal: abortScope.signal
         });
         const responseBody = await readResponseBody(response);
         if (!response.ok) {
           throw new ProviderHttpError(readErrorMessage(responseBody, response.statusText), response.status);
         }
         return normalizeLookupResult(responseBody, config, input.word);
+      } catch (error) {
+        throw abortScope.normalize(error);
       } finally {
-        if (timeout) {
-          clearTimeout(timeout);
-        }
-        input.signal?.removeEventListener("abort", abortInput);
+        abortScope.cleanup();
       }
     }
   };
@@ -233,28 +234,22 @@ export function createFreeDictionaryProvider(
     async lookup(input) {
       const word = input.word.trim().toLocaleLowerCase("en-US");
       const url = new URL(encodeURIComponent(word), ensureTrailingSlash(baseUrl));
-      const controller = new AbortController();
-      const timeout = options.timeoutMs
-        ? setTimeout(() => controller.abort(new Error("Provider lookup timed out.")), options.timeoutMs)
-        : null;
-      const abortInput = () => controller.abort(input.signal?.reason);
-      input.signal?.addEventListener("abort", abortInput, { once: true });
+      const abortScope = createProviderAbortScope(options.timeoutMs, input.signal);
 
       try {
         const response = await fetchImpl(url, {
           method: "GET",
-          signal: options.timeoutMs || input.signal ? controller.signal : undefined
+          signal: abortScope.signal
         });
         const body = await readResponseBody(response);
         if (!response.ok) {
           throw new ProviderHttpError(readFreeDictionaryErrorMessage(body, response.status), response.status);
         }
         return normalizeFreeDictionaryResult(body, word);
+      } catch (error) {
+        throw abortScope.normalize(error);
       } finally {
-        if (timeout) {
-          clearTimeout(timeout);
-        }
-        input.signal?.removeEventListener("abort", abortInput);
+        abortScope.cleanup();
       }
     }
   };
@@ -279,8 +274,13 @@ export function createDatamuseProvider(
       url.searchParams.set("ipa", "1");
       url.searchParams.set("max", String(options.maxResults ?? 5));
 
-      const response = await fetchWithTimeout(fetchImpl, url, { method: "GET" }, options.timeoutMs, input.signal);
-      const body = await readResponseBody(response);
+      const { response, body } = await fetchResponseBodyWithTimeout(
+        fetchImpl,
+        url,
+        { method: "GET" },
+        options.timeoutMs,
+        input.signal
+      );
       if (!response.ok) {
         throw new ProviderHttpError(readErrorMessage(body, response.statusText), response.status);
       }
@@ -312,8 +312,13 @@ export function createMyMemoryTranslationProvider(
         url.searchParams.set("de", options.email);
       }
 
-      const response = await fetchWithTimeout(fetchImpl, url, { method: "GET" }, options.timeoutMs, input.signal);
-      const body = await readResponseBody(response);
+      const { response, body } = await fetchResponseBodyWithTimeout(
+        fetchImpl,
+        url,
+        { method: "GET" },
+        options.timeoutMs,
+        input.signal
+      );
       if (!response.ok) {
         throw new ProviderHttpError(readErrorMessage(body, response.statusText), response.status);
       }
@@ -351,8 +356,13 @@ export function createGoogleTranslateProvider(
       url.searchParams.set("target", targetLang);
       url.searchParams.set("format", "text");
 
-      const response = await fetchWithTimeout(fetchImpl, url, { method: "POST" }, options.timeoutMs, input.signal);
-      const body = await readResponseBody(response);
+      const { response, body } = await fetchResponseBodyWithTimeout(
+        fetchImpl,
+        url,
+        { method: "POST" },
+        options.timeoutMs,
+        input.signal
+      );
       if (!response.ok) {
         throw new ProviderHttpError(readGoogleErrorMessage(body, response.statusText), response.status);
       }
@@ -395,7 +405,7 @@ export function createMicrosoftTranslatorProvider(
         headers.set("ocp-apim-subscription-region", options.region);
       }
 
-      const response = await fetchWithTimeout(
+      const { response, body } = await fetchResponseBodyWithTimeout(
         fetchImpl,
         url,
         {
@@ -406,7 +416,6 @@ export function createMicrosoftTranslatorProvider(
         options.timeoutMs,
         input.signal
       );
-      const body = await readResponseBody(response);
       if (!response.ok) {
         throw new ProviderHttpError(readMicrosoftErrorMessage(body, response.statusText), response.status);
       }
@@ -438,7 +447,7 @@ export function createDeepLProvider(
       }
       const sourceLang = normalizeSourceLang(options.sourceLang ?? input.lang, "deepl").toUpperCase();
       const targetLang = normalizeTargetLang(options.targetLang, "deepl");
-      const response = await fetchWithTimeout(
+      const { response, body } = await fetchResponseBodyWithTimeout(
         fetchImpl,
         baseUrl,
         {
@@ -457,7 +466,6 @@ export function createDeepLProvider(
         options.timeoutMs,
         input.signal
       );
-      const body = await readResponseBody(response);
       if (!response.ok) {
         throw new ProviderHttpError(readDeepLErrorMessage(body, response.statusText), response.status);
       }
@@ -491,7 +499,7 @@ export function createDeepLXProvider(
         headers.set("authorization", `Bearer ${options.apiKey}`);
         headers.set("x-api-key", options.apiKey);
       }
-      const response = await fetchWithTimeout(
+      const { response, body } = await fetchResponseBodyWithTimeout(
         fetchImpl,
         deepLXTranslateUrl(baseUrl, endpoint),
         {
@@ -506,7 +514,6 @@ export function createDeepLXProvider(
         options.timeoutMs,
         input.signal
       );
-      const body = await readResponseBody(response);
       if (!response.ok) {
         throw new ProviderHttpError(readErrorMessage(body, response.statusText), response.status);
       }
@@ -589,10 +596,7 @@ export function createOpenAICompatibleContextProvider(
         model
       };
     };
-    if (streaming) {
-      return fetchAndConsumeWithTimeout(fetchImpl, url, requestInit, options.timeoutMs, input.signal, consumeResponse);
-    }
-    return consumeResponse(await fetchWithTimeout(fetchImpl, url, requestInit, options.timeoutMs, input.signal));
+    return fetchAndConsumeWithTimeout(fetchImpl, url, requestInit, options.timeoutMs, input.signal, consumeResponse);
   };
 
   return {
@@ -670,10 +674,7 @@ export function createAnthropicContextProvider(
         model
       };
     };
-    if (streaming) {
-      return fetchAndConsumeWithTimeout(fetchImpl, url, requestInit, options.timeoutMs, input.signal, consumeResponse);
-    }
-    return consumeResponse(await fetchWithTimeout(fetchImpl, url, requestInit, options.timeoutMs, input.signal));
+    return fetchAndConsumeWithTimeout(fetchImpl, url, requestInit, options.timeoutMs, input.signal, consumeResponse);
   };
 
   return {
@@ -757,10 +758,7 @@ export function createGeminiContextProvider(
         model
       };
     };
-    if (streaming) {
-      return fetchAndConsumeWithTimeout(fetchImpl, url, requestInit, options.timeoutMs, input.signal, consumeResponse);
-    }
-    return consumeResponse(await fetchWithTimeout(fetchImpl, url, requestInit, options.timeoutMs, input.signal));
+    return fetchAndConsumeWithTimeout(fetchImpl, url, requestInit, options.timeoutMs, input.signal, consumeResponse);
   };
 
   return {
@@ -1197,33 +1195,17 @@ function normalizedTranslationResult(input: {
   };
 }
 
-async function fetchWithTimeout(
+async function fetchResponseBodyWithTimeout(
   fetchImpl: typeof fetch,
   input: RequestInfo | URL,
   init: RequestInit,
   timeoutMs?: number,
   signal?: AbortSignal
-): Promise<Response> {
-  const controller = new AbortController();
-  const timeout = timeoutMs ? setTimeout(() => controller.abort(new Error("Provider lookup timed out.")), timeoutMs) : null;
-  const abortInput = () => controller.abort(signal?.reason);
-  if (signal?.aborted) {
-    abortInput();
-  } else {
-    signal?.addEventListener("abort", abortInput, { once: true });
-  }
-
-  try {
-    return await fetchImpl(input, {
-      ...init,
-      signal: timeoutMs || signal ? controller.signal : init.signal
-    });
-  } finally {
-    if (timeout) {
-      clearTimeout(timeout);
-    }
-    signal?.removeEventListener("abort", abortInput);
-  }
+): Promise<{ response: Response; body: unknown }> {
+  return fetchAndConsumeWithTimeout(fetchImpl, input, init, timeoutMs, signal, async (response) => ({
+    response,
+    body: await readResponseBody(response)
+  }));
 }
 
 async function fetchAndConsumeWithTimeout<T>(
@@ -1234,27 +1216,66 @@ async function fetchAndConsumeWithTimeout<T>(
   signal: AbortSignal | undefined,
   consume: (response: Response) => Promise<T>
 ): Promise<T> {
-  const controller = new AbortController();
-  const timeout = timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
-  const abortInput = () => controller.abort(signal?.reason);
-  if (signal?.aborted) {
-    abortInput();
-  } else {
-    signal?.addEventListener("abort", abortInput, { once: true });
-  }
+  const abortScope = createProviderAbortScope(timeoutMs, signal);
 
   try {
     const response = await fetchImpl(input, {
       ...init,
-      signal: timeoutMs || signal ? controller.signal : init.signal
+      signal: abortScope.signal ?? init.signal
     });
     return await consume(response);
+  } catch (error) {
+    throw abortScope.normalize(error);
   } finally {
-    if (timeout) {
-      clearTimeout(timeout);
-    }
-    signal?.removeEventListener("abort", abortInput);
+    abortScope.cleanup();
   }
+}
+
+function createProviderAbortScope(timeoutMs?: number, parentSignal?: AbortSignal) {
+  const controller = new AbortController();
+  let owner: "parent" | "timeout" | undefined;
+  let timeoutError: ProviderTimeoutError | undefined;
+  const abortFromParent = () => {
+    if (controller.signal.aborted) {
+      return;
+    }
+    owner = "parent";
+    controller.abort(parentSignal?.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+  };
+  const timeout = timeoutMs
+    ? setTimeout(() => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        owner = "timeout";
+        timeoutError = new ProviderTimeoutError(timeoutMs);
+        controller.abort(timeoutError);
+      }, timeoutMs)
+    : null;
+  if (parentSignal?.aborted) {
+    abortFromParent();
+  } else {
+    parentSignal?.addEventListener("abort", abortFromParent, { once: true });
+  }
+
+  return {
+    signal: timeoutMs || parentSignal ? controller.signal : undefined,
+    normalize(error: unknown): unknown {
+      if (owner === "timeout") {
+        return timeoutError ?? new ProviderTimeoutError(timeoutMs);
+      }
+      if (owner === "parent") {
+        return parentSignal?.reason ?? error;
+      }
+      return error;
+    },
+    cleanup() {
+      if (timeout) {
+        clearTimeout(timeout);
+      }
+      parentSignal?.removeEventListener("abort", abortFromParent);
+    }
+  };
 }
 
 function normalizeSourceLang(value: string | undefined, provider: string): string {
