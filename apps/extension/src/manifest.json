@@ -33,7 +33,7 @@
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
-      "js": ["build-config.js", "content-script.js"],
+      "js": ["build-config.js", "core-highlighter.js", "content-script.js"],
       "css": ["content-style.css"],
       "run_at": "document_idle",
       "all_frames": true

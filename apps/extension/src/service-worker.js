@@ -2457,6 +2457,37 @@ async function writeLumoraHighlightCache(cache) {
   await chrome.storage.local.set({
     [LUMORA_HIGHLIGHT_CACHE_KEY]: cache
   });
+  await broadcastHighlightStateUpdate(cache);
+}
+
+async function broadcastHighlightStateUpdate(cache) {
+  if (!cache?.revision || !chrome.tabs?.query) {
+    return;
+  }
+  const wordbook = buildWordbookFromHighlightSnapshot(cache);
+  const message = {
+    type: "OWH_HIGHLIGHT_STATE_UPDATED",
+    source: "lumoralingo",
+    revision: cache.revision,
+    stale: Boolean(cache.stale),
+    wordbook
+  };
+  const tabs = await chrome.tabs.query({}).catch(() => []);
+  await Promise.all(
+    (tabs ?? []).map(
+      (tab) =>
+        new Promise((resolve) => {
+          if (!tab?.id) {
+            resolve();
+            return;
+          }
+          chrome.tabs.sendMessage(tab.id, message, () => {
+            void chrome.runtime.lastError;
+            resolve();
+          });
+        })
+    )
+  );
 }
 
 async function ensureValidLumoraAccessToken(session) {

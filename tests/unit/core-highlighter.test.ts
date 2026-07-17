@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildVocabulary, compareHighlights, findTextMatches } from "../../packages/core-highlighter/src/index.js";
+import {
+  buildHighlightMatcher,
+  buildVocabulary,
+  compareHighlights,
+  findTextMatches
+} from "../../packages/core-highlighter/src/index.js";
 
 describe("core highlighter", () => {
   it("matches English words case-insensitively and uses backend variants only", () => {
@@ -54,6 +59,35 @@ describe("core highlighter", () => {
     ]);
 
     expect(findTextMatches("mastered hidden", vocabulary)).toEqual([]);
+  });
+
+  it("matches hyphen and curly apostrophe tokens", () => {
+    const matcher = buildHighlightMatcher({
+      words: [
+        { id: "w1", surface: "well-known", status: "learning", highlight: true },
+        { id: "w2", surface: "can't", status: "learning", highlight: true }
+      ]
+    });
+    const matches = findTextMatches("A well-known idea that can’t wait.", matcher);
+    expect(matches.map((match) => match.canonical)).toEqual(["well-known", "can't"]);
+  });
+
+  it("prefers longest phrase over shorter phrase and words", () => {
+    const matcher = buildHighlightMatcher({
+      words: [
+        { id: "w_take", surface: "take", status: "learning", highlight: true },
+        { id: "w_care", surface: "care", status: "learning", highlight: true }
+      ],
+      phrases: [
+        { id: "p1", surface: "take care", status: "learning", highlight: true },
+        { id: "p2", surface: "take care of", status: "learning", highlight: true }
+      ]
+    });
+
+    const matches = findTextMatches("Please take care of the details carefully.", matcher);
+    expect(matches.map((match) => [match.canonical, match.kind])).toEqual([
+      ["take care of", "phrase"]
+    ]);
   });
 
   it("diffs expected and actual highlights as multisets", () => {

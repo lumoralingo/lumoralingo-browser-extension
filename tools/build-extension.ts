@@ -22,6 +22,9 @@ export async function buildExtension(mode = readBuildMode()): Promise<void> {
   await writeRuntimeModule("packages/provider-sdk/src/index.ts", "provider-sdk.js");
   await writeRuntimeModule("packages/llm-provider-config/src/index.ts", "llm-provider-config.js");
   await writeRuntimeModule("packages/lumoralingo-api/src/index.ts", "lumoralingo-api.js");
+  await writeRuntimeModule("packages/core-highlighter/src/index.ts", "core-highlighter.js", {
+    globalName: "__OWH_CORE_HIGHLIGHTER__"
+  });
   await writeBuildConfig(mode);
 }
 
@@ -54,15 +57,28 @@ async function writeBuildConfig(mode: ExtensionBuildMode): Promise<void> {
   );
 }
 
-async function writeRuntimeModule(sourcePath: string, outputFileName: string): Promise<void> {
+async function writeRuntimeModule(
+  sourcePath: string,
+  outputFileName: string,
+  options: { globalName?: string } = {}
+): Promise<void> {
   const source = await readFile(sourcePath, "utf8");
-  const transpiled = ts.transpileModule(source, {
+  const prepared = options.globalName
+    ? source
+        .replace(/^export type[^\n]*\n/gm, "")
+        .replace(/^export interface[\s\S]*?^}\n/gm, "")
+        .replace(/^export /gm, "")
+    : source;
+  const transpiled = ts.transpileModule(prepared, {
     compilerOptions: {
-      module: ts.ModuleKind.ES2022,
+      module: options.globalName ? ts.ModuleKind.None : ts.ModuleKind.ES2022,
       target: ts.ScriptTarget.ES2022
     }
   });
-  await writeFile(`${extensionDistDir}/${outputFileName}`, transpiled.outputText, "utf8");
+  const body = options.globalName
+    ? `${transpiled.outputText}\nglobalThis.${options.globalName} = {\n  buildVocabulary,\n  buildHighlightMatcher,\n  findTextMatches,\n  compareHighlights,\n  normalizeSurface,\n  highlightKey\n};\n`
+    : transpiled.outputText;
+  await writeFile(`${extensionDistDir}/${outputFileName}`, body, "utf8");
 }
 
 function isMainModule(): boolean {

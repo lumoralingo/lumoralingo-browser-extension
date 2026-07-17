@@ -5,7 +5,8 @@
   const SHADOW_STYLE_ID = "__owh_shadow_style__";
   const LIQUID_GLASS_FILTER_ID = "__owh_liquid_glass_filter__";
   const LIQUID_GLASS_SVG_ID = "__owh_liquid_glass_svg__";
-  const TOKEN_RE = /[A-Za-z]+(?:'[A-Za-z]+)?/g;
+  const CORE = globalThis.__OWH_CORE_HIGHLIGHTER__ ?? null;
+  const TOKEN_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
   const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION", "CODE", "PRE"]);
   const MUTATION_DEBOUNCE_MS = 40;
   const SELECTION_LOOKUP_DEBOUNCE_MS = 80;
@@ -14,6 +15,7 @@
 
   let diagnosticsEnabled = false;
   let vocabulary = new Map();
+  let highlightMatcher = { words: new Map(), phrases: new Map() };
   let entrySourceByCanonical = new Map();
   let wordbookSource = "local";
   let occurrenceIndex = 0;
@@ -86,6 +88,11 @@
       sendResponse({ ok: true });
       return false;
     }
+    if (message?.type === "OWH_HIGHLIGHT_STATE_UPDATED") {
+      void applyHighlightStateUpdate(message);
+      sendResponse({ ok: true });
+      return false;
+    }
     return false;
   });
 
@@ -151,8 +158,7 @@
     wordbookSource = String(wordbookResponse.source ?? wordbookResponse.wordbook?.source ?? "local");
     diagnostics.revision = wordbookResponse.wordbook.revision;
     const vocabStartedAt = performance.now();
-    vocabulary = buildVocabulary(wordbookResponse.wordbook.words ?? []);
-    entrySourceByCanonical = buildEntrySources(wordbookResponse.wordbook.words ?? []);
+    applyWordbookEntries(wordbookResponse.wordbook);
     diagnostics.timing.vocabBuildMs = performance.now() - vocabStartedAt;
 
     await scanRoot(document.body, "initial", { force: true });
@@ -163,6 +169,40 @@
     refreshDiagnostics();
     writeDiagnostics();
     installHoverHandlers();
+  }
+
+  async function applyHighlightStateUpdate(message) {
+    if (highlightingDisabled) {
+      return;
+    }
+    const nextRevision = message?.revision ?? message?.wordbook?.revision ?? null;
+    if (nextRevision && nextRevision === diagnostics.revision) {
+      return;
+    }
+    if (message?.wordbook) {
+      wordbookSource = String(message.source ?? message.wordbook.source ?? wordbookSource);
+      diagnostics.revision = message.wordbook.revision ?? nextRevision;
+      applyWordbookEntries(message.wordbook);
+      unwrapHighlights();
+      await scanRoot(document.body, "revision", { force: true });
+      refreshDiagnostics();
+      writeDiagnostics();
+      return;
+    }
+    await loadAndApplyWordbook(performance.now());
+  }
+
+  function applyWordbookEntries(wordbook) {
+    const words = Array.isArray(wordbook?.words) ? wordbook.words : [];
+    const phrases = Array.isArray(wordbook?.phrases) ? wordbook.phrases : [];
+    if (CORE?.buildHighlightMatcher) {
+      highlightMatcher = CORE.buildHighlightMatcher({ words, phrases });
+      vocabulary = highlightMatcher.words;
+    } else {
+      vocabulary = buildVocabulary([...words, ...phrases]);
+      highlightMatcher = { words: vocabulary, phrases: new Map() };
+    }
+    entrySourceByCanonical = buildEntrySources([...words, ...phrases]);
   }
 
   function sendMessage(message) {
@@ -601,6 +641,15 @@
   function findMatches(text, onlyCanonical = null) {
     if (highlightingDisabled) {
       return [];
+    }
+    if (CORE?.findTextMatches) {
+      return CORE.findTextMatches(text, highlightMatcher, { onlyCanonical }).map((match) => ({
+        start: match.start,
+        end: match.end,
+        text: match.text,
+        wordId: match.wordId,
+        canonical: match.canonical
+      }));
     }
     const matches = [];
     const canonicalFilter = onlyCanonical ? normalize(onlyCanonical) : null;
@@ -2366,7 +2415,14 @@
   }
 
   function normalize(value) {
-    return String(value ?? "").toLocaleLowerCase("en-US");
+    if (CORE?.normalizeSurface) {
+      return CORE.normalizeSurface(value);
+    }
+    return String(value ?? "")
+      .trim()
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/\s+/gu, " ")
+      .toLocaleLowerCase("en-US");
   }
 
   function arrayOfStrings(value) {
