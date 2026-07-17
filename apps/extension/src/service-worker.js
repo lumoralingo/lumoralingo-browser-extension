@@ -81,7 +81,7 @@ const DEFAULT_CONFIG = {
   sendContext: true,
   diagnosticsEnabled: Boolean(BUILD_CONFIG.diagnosticsEnabledDefault),
   enableLocalhostByDefault: Boolean(BUILD_CONFIG.enableLocalhostByDefaultDefault),
-  enableAllSites: false,
+  enableAllSites: true,
   siteAllowlist: [],
   siteBlocklist: [],
   lookupTimeoutMs: 5000

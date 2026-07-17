@@ -42,7 +42,7 @@ const DEFAULTS = {
   lookupTimeoutMs: 5000,
   sendContext: true,
   diagnosticsEnabled: true,
-  enableAllSites: false,
+  enableAllSites: true,
   enableLocalhostByDefault: Boolean(BUILD_CONFIG.enableLocalhostByDefaultDefault),
   siteAllowlist: [],
   siteBlocklist: []

@@ -27,7 +27,7 @@
   let activeLookupTrigger = null;
   let activeLookupTriggerSignature = "";
   let highlightingDisabled = false;
-  let hoverHandlersInstalled = false;
+  let highlightLookupHandlersInstalled = false;
   let doubleClickLookupInstalled = false;
   let popupDismissHandlersInstalled = false;
   let selectionLookupTimer = 0;
@@ -118,6 +118,7 @@
     try {
       installMutationObserver();
       installOpenShadowRootObservers(document.body);
+      installHighlightLookupHandlers();
       installDoubleClickLookup();
       installPopupDismissHandlers();
 
@@ -174,7 +175,6 @@
 
     refreshDiagnostics();
     writeDiagnostics();
-    installHoverHandlers();
   }
 
   async function applyHighlightStateUpdate(message) {
@@ -679,6 +679,9 @@
           highlight.dataset.owhCanonical = match.canonical;
           highlight.dataset.owhOccurrence = occurrenceId;
           highlight.dataset.owhContainer = containerTestId;
+          highlight.tabIndex = 0;
+          highlight.setAttribute("role", "button");
+          highlight.setAttribute("aria-label", `Look up ${match.text}`);
           applyHighlightStyle(highlight);
           fragment.append(highlight);
 
@@ -878,20 +881,20 @@
     node.textContent = JSON.stringify(diagnostics);
   }
 
-  function installHoverHandlers() {
-    if (hoverHandlersInstalled) {
+  function installHighlightLookupHandlers() {
+    if (highlightLookupHandlersInstalled) {
       return;
     }
-    hoverHandlersInstalled = true;
+    highlightLookupHandlersInstalled = true;
     document.addEventListener(
       "mouseover",
       (event) => {
         if (performance.now() < suppressHoverLookupUntil) {
           return;
         }
-        const target = event.target?.closest?.(`.${HIGHLIGHT_CLASS}`);
+        const target = highlightTargetFromEvent(event);
         if (target) {
-          void showPopup(target);
+          showHighlightLookupTrigger(target);
         }
       },
       true
@@ -900,13 +903,81 @@
     document.addEventListener(
       "focusin",
       (event) => {
-        const target = event.target?.closest?.(`.${HIGHLIGHT_CLASS}`);
+        const target = highlightTargetFromEvent(event);
         if (target) {
-          void showPopup(target);
+          showHighlightLookupTrigger(target);
         }
       },
       true
     );
+
+    document.addEventListener(
+      "click",
+      (event) => {
+        const target = highlightTargetFromEvent(event);
+        if (
+          !target ||
+          event.button !== 0 ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey
+        ) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        showHighlightLookupTrigger(target);
+      },
+      true
+    );
+
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key !== "Enter" && event.key !== " ") {
+          return;
+        }
+        const target = highlightTargetFromEvent(event);
+        if (!target) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        openHighlightPopup(target);
+      },
+      true
+    );
+  }
+
+  function highlightTargetFromEvent(event) {
+    for (const node of event.composedPath?.() ?? []) {
+      if (node instanceof Element && node.classList.contains(HIGHLIGHT_CLASS)) {
+        return node;
+      }
+    }
+    return event.target instanceof Element ? event.target.closest(`.${HIGHLIGHT_CLASS}`) : null;
+  }
+
+  function openHighlightPopup(target) {
+    const popup = document.querySelector("[data-owh-popup]");
+    if (activePopupTarget === target && popup) {
+      positionPopup(popup, target.getBoundingClientRect());
+      return;
+    }
+    void showPopup(target);
+  }
+
+  function showHighlightLookupTrigger(target) {
+    showLookupTrigger({
+      word: target.dataset.owhWord ?? target.textContent ?? "",
+      canonical: target.dataset.owhCanonical ?? "",
+      kind: "word",
+      rect: target.getBoundingClientRect(),
+      context: nearestSentence(target),
+      allowAdd: false,
+      highlightTarget: target
+    });
   }
 
   function installDoubleClickLookup() {
@@ -1070,7 +1141,11 @@
       window.clearTimeout(selectionLookupTimer);
       suppressHoverLookupUntil = performance.now() + 400;
       closeLookupTrigger();
-      void showManualLookupPopup(target);
+      if (target.highlightTarget?.isConnected) {
+        void showPopup(target.highlightTarget);
+      } else {
+        void showManualLookupPopup(target);
+      }
     });
     document.documentElement.append(button);
     activeLookupTrigger = button;
@@ -1173,10 +1248,11 @@
     positionPopup(popup, target.rect);
 
     const lookupStartedAt = performance.now();
+    const canonical = normalize(target.canonical ?? target.word);
     const response = await lookupMessage({
       type: "OWH_LOOKUP",
       word: target.word,
-      canonical: normalize(target.word),
+      canonical,
       context: target.context,
       lookupKind: target.kind ?? "word"
     }, (update) => {
@@ -1212,7 +1288,6 @@
 
     popup.dataset.state = "success";
     const surface = target.word;
-    const canonical = normalize(target.word);
     completeLookupPopup(popup, response.result, {
       learningActions: learningActionsFor(canonical, {
         allowAdd: Boolean(target.allowAdd ?? isSingleToken(target.word))
@@ -1577,7 +1652,10 @@
       button.dataset.owhLearningAction = action.action;
       applyButtonStyle(button);
       button.addEventListener("click", () => {
-        void options.onLearningAction?.(action.action, button);
+        const currentAction = button.dataset.owhLearningAction;
+        if (currentAction) {
+          void options.onLearningAction?.(currentAction, button);
+        }
       });
       row.append(button);
     }
@@ -1876,8 +1954,7 @@
       masteredEntries.delete(canonical);
       addVocabularyEntry(entry);
       await rescanForCanonical(canonical);
-      button.textContent = response.added ? "Added" : "Already added";
-      button.removeAttribute("title");
+      setLearningActionButton(button, "mark-known", "Mark Known");
       if (response.refreshError) {
         button.title = response.refreshError;
       }
@@ -1940,8 +2017,7 @@
       removeVocabularyEntry(normalized);
       masteredEntries.add(normalized);
       unwrapHighlightsForCanonical(normalized);
-      button.textContent = "Marked Known";
-      button.removeAttribute("title");
+      setLearningActionButton(button, "mark-learning", "Mark Learning");
       if (response.refreshError) {
         button.title = response.refreshError;
       }
@@ -1995,11 +2071,17 @@
     masteredEntries.delete(normalized);
     addVocabularyEntry(entry);
     await rescanForCanonical(normalized);
-    button.textContent = "Marked Learning";
-    button.removeAttribute("title");
+    setLearningActionButton(button, "mark-known", "Mark Known");
     if (response.refreshError) {
       button.title = response.refreshError;
     }
+  }
+
+  function setLearningActionButton(button, action, label) {
+    button.disabled = false;
+    button.dataset.owhLearningAction = action;
+    button.textContent = label;
+    button.removeAttribute("title");
   }
 
   function addVocabularyEntry(entry) {
@@ -2405,7 +2487,7 @@
     style.setProperty("border-bottom", "2px solid #0f766e", "important");
     style.setProperty("border-radius", "2px", "important");
     style.setProperty("color", "inherit", "important");
-    style.setProperty("cursor", "help", "important");
+    style.setProperty("cursor", "pointer", "important");
     style.setProperty("padding", "0 1px", "important");
   }
 

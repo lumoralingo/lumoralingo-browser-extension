@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { startBenchSite, type StartedBenchSite } from "../../apps/bench-site/src/server.js";
 import { startMockBackend, type StartedMockBackend } from "../../apps/mock-backend/src/server.js";
@@ -90,7 +90,7 @@ test("hostile-css keeps highlights and popup visible", async () => {
 
   const resilient = page.locator("[data-owh-canonical='resilient']").first();
   await expect(resilient).toBeVisible();
-  await resilient.hover();
+  await openHighlightLookup(page, resilient);
 
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toBeVisible();
@@ -106,7 +106,7 @@ test("mock YouTube captions re-highlight after segment changes and close stale p
   const initialDiagnostics = await waitForCleanDiagnostics(page);
   expect(initialDiagnostics.correctness.actual).toBe(2);
 
-  await page.locator("[data-owh-canonical='resilient']").first().hover();
+  await openHighlightLookup(page, page.locator("[data-owh-canonical='resilient']").first());
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toBeVisible();
   await expect(popup).toHaveAttribute("data-state", "success");
@@ -119,7 +119,7 @@ test("mock YouTube captions re-highlight after segment changes and close stale p
   await expect(page.locator("[data-owh-canonical='study']")).toHaveText("studies");
 });
 
-test("hover lookup shows popup result and reuses cache", async () => {
+test("highlight hover shows a lookup trigger and its click reuses cache", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
   const page = await context.newPage();
@@ -127,15 +127,27 @@ test("hover lookup shows popup result and reuses cache", async () => {
 
   await readDiagnostics(page);
   const resilient = page.locator("[data-owh-canonical='resilient']").first();
-  await resilient.hover();
+  await expect(resilient).toHaveAttribute("role", "button");
+  await expect(resilient).toHaveAttribute("tabindex", "0");
+  const highlightBox = await resilient.boundingBox();
+  expect(highlightBox).not.toBeNull();
+  await page.mouse.move(
+    highlightBox!.x + highlightBox!.width / 2,
+    highlightBox!.y + highlightBox!.height / 2
+  );
 
   const popup = page.locator("[data-owh-popup]");
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(trigger).toBeVisible();
+  await expect(popup).toHaveCount(0);
+  await trigger.click();
   await expect(popup).toBeVisible();
   await expect(popup).toContainText("有韧性的");
   await expect(popup).toContainText("source: mock");
 
-  await page.locator("body").hover({ position: { x: 1, y: 1 } });
-  await resilient.hover();
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+  await openHighlightLookup(page, resilient);
   await expect(popup).toHaveAttribute("data-cache-hit", "true");
 
   const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
@@ -158,7 +170,7 @@ test("lookup cache invalidates automatically when lookup configuration changes",
     await readDiagnostics(page);
 
     const resilient = page.locator("[data-owh-canonical='resilient']").first();
-    await resilient.hover();
+    await openHighlightLookup(page, resilient);
     await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
     await expect.poll(() => readLookupCacheEntryCount(optionsPage)).toBe(1);
 
@@ -166,7 +178,7 @@ test("lookup cache invalidates automatically when lookup configuration changes",
     await saveOptions({ providerId: "backend", targetLanguage: "fr" });
     await expect.poll(() => readLookupCacheEntryCount(optionsPage)).toBe(0);
 
-    await resilient.hover();
+    await openHighlightLookup(page, resilient);
     await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
     const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
     const log = (await logResponse.json()) as { requests: Array<{ path: string }> };
@@ -342,7 +354,7 @@ test("selected sentence uses translation providers without dictionary lookup", a
   await page.close();
 });
 
-test("hover lookup shows authentication error on 401", async () => {
+test("highlight lookup shows authentication error on 401", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   const page = await context.newPage();
   await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
@@ -350,7 +362,7 @@ test("hover lookup shows authentication error on 401", async () => {
 
   try {
     await saveOptions({ authToken: "bad-token" });
-    await page.locator("[data-owh-canonical='art']").first().hover();
+    await openHighlightLookup(page, page.locator("[data-owh-canonical='art']").first());
 
     const popup = page.locator("[data-owh-popup]");
     await expect(popup).toBeVisible();
@@ -385,14 +397,14 @@ test("service worker refreshes expired access token and retries wordbook", async
   }
 });
 
-test("hover lookup can retry after timeout", async () => {
+test("highlight lookup can retry after timeout", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await saveOptions({ authToken: "test-token", lookupTimeoutMs: 900 });
   const page = await context.newPage();
   await page.goto(`${benchSite.baseUrl}/cases/timeout.html`);
   await readDiagnostics(page);
 
-  await page.locator("[data-owh-canonical='timeout']").first().hover();
+  await openHighlightLookup(page, page.locator("[data-owh-canonical='timeout']").first());
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toBeVisible();
   await expect(popup).toHaveAttribute("data-state", "timeout");
@@ -588,7 +600,7 @@ test("Lumora learning actions update page highlights and subsequent lookup state
         throw new Error("Add to Learning button was not found.");
       }
       const observer = new MutationObserver(() => {
-        if (button.textContent !== "Added" && button.textContent !== "Already added") {
+        if (button.textContent !== "Mark Known") {
           return;
         }
         state.__owhAddCompletion = {
@@ -601,7 +613,7 @@ test("Lumora learning actions update page highlights and subsequent lookup state
       observer.observe(button, { childList: true, characterData: true, subtree: true });
     });
     await popup.getByRole("button", { name: "Add to Learning" }).click();
-    await expect(popup.getByRole("button", { name: "Added" })).toBeVisible();
+    await expect(popup.getByRole("button", { name: "Mark Known" })).toBeEnabled();
     expect(
       await contentPage.evaluate(() =>
         (globalThis as typeof globalThis & {
@@ -615,31 +627,20 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     expect(learningLogs.some((message) => message.includes("add:complete"))).toBe(true);
     expect(learningLogs.some((message) => message.includes("add:no-highlights"))).toBe(false);
 
-    await contentPage.keyboard.press("Escape");
-    await doubleClickWord(contentPage, "before");
-    await contentPage.locator("[data-owh-lookup-trigger]").click();
-    popup = contentPage.locator("[data-owh-popup]");
-    await expect(popup.getByRole("button", { name: "Mark Known" })).toBeVisible();
     await expect(popup.getByRole("button", { name: "Add to Learning" })).toHaveCount(0);
 
     await popup.getByRole("button", { name: "Mark Known" }).click();
-    await expect(popup.getByRole("button", { name: "Marked Known" })).toBeVisible();
+    await expect(popup.getByRole("button", { name: "Mark Learning" })).toBeEnabled();
     await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(0);
 
-    await contentPage.keyboard.press("Escape");
-    await doubleClickWord(contentPage, "before");
-    await contentPage.locator("[data-owh-lookup-trigger]").click();
-    popup = contentPage.locator("[data-owh-popup]");
-    await expect(popup.getByRole("button", { name: "Mark Learning" })).toBeVisible();
-
     await popup.getByRole("button", { name: "Mark Learning" }).click();
-    await expect(popup.getByRole("button", { name: "Marked Learning" })).toBeVisible();
+    await expect(popup.getByRole("button", { name: "Mark Known" })).toBeEnabled();
     await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(3);
 
     await contentPage.keyboard.press("Escape");
-    await doubleClickWord(contentPage, "before");
-    await contentPage.locator("[data-owh-lookup-trigger]").click();
+    await openHighlightLookup(contentPage, contentPage.locator("[data-owh-canonical='before']").first());
     popup = contentPage.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
     await expect(popup.getByRole("button", { name: "Mark Known" })).toBeVisible();
 
     const vocabularyRequests = mockBackend.requests.filter(
@@ -700,11 +701,16 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
     const popup = contentPage.locator("[data-owh-popup]");
     await expect(popup).toHaveAttribute("data-state", "success");
     await popup.getByRole("button", { name: /Add to (Learning|unknown words)/ }).click();
-    await expect(popup.getByRole("button", { name: "Added" })).toBeVisible();
+    await expect(popup.getByRole("button", { name: "Mark Known" })).toBeEnabled();
     await expect.poll(
       () => contentPage?.locator("[data-owh-canonical='before']").count(),
       { message: learningLogs.join("\n") }
     ).toBe(1);
+
+    await contentPage.keyboard.press("Escape");
+    await openHighlightLookup(contentPage, contentPage.locator("[data-owh-canonical='before']"));
+    await expect(contentPage.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+    await expect(contentPage.locator("[data-owh-popup]").getByRole("button", { name: "Mark Known" })).toBeVisible();
 
     const activation = await optionsPage.evaluate(() => {
       const extensionChrome = (globalThis as typeof globalThis & {
@@ -742,6 +748,25 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
       siteAllowlist: [],
       siteBlocklist: []
     });
+  }
+});
+
+test("new installations enable all sites by default and preserve an opt-out", async () => {
+  const freshInstall = await launchExtensionContext();
+  const page = await freshInstall.context.newPage();
+  try {
+    const extensionId = await getExtensionId(freshInstall.context);
+    await page.goto(`chrome-extension://${extensionId}/options.html`);
+    const toggle = page.locator("#enableAllSites");
+    await expect(toggle).toBeChecked();
+    await expect.poll(() => readStoredBoolean(page, "enableAllSites")).toBe(true);
+
+    await toggle.uncheck();
+    await expect.poll(() => readStoredBoolean(page, "enableAllSites")).toBe(false);
+    await page.reload();
+    await expect(toggle).not.toBeChecked();
+  } finally {
+    await freshInstall.context.close();
   }
 });
 
@@ -1461,7 +1486,7 @@ test("custom HTTP provider lookup uses declarative mapping without remote code",
     const page = await context.newPage();
     await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
     await readDiagnostics(page);
-    await page.locator("[data-owh-canonical='resilient']").first().hover();
+    await openHighlightLookup(page, page.locator("[data-owh-canonical='resilient']").first());
 
     const popup = page.locator("[data-owh-popup]");
     await expect(popup).toBeVisible();
@@ -1491,7 +1516,7 @@ test("lookup request respects provider and context options", async () => {
     const page = await context.newPage();
     await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
     await readDiagnostics(page);
-    await page.locator("[data-owh-canonical='resilient']").first().hover();
+    await openHighlightLookup(page, page.locator("[data-owh-canonical='resilient']").first());
     await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
 
     const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
@@ -1602,7 +1627,7 @@ test("double-click lookup can add a word to unknown list and highlight it immedi
 
     await page.reload();
     await expect(page.locator("[data-owh-canonical='before']")).toHaveText("before");
-    await page.locator("[data-owh-canonical='before']").hover();
+    await openHighlightLookup(page, page.locator("[data-owh-canonical='before']"));
     await expect(page.locator("[data-owh-popup]")).toContainText("mock definition for before");
     await page.close();
   } finally {
@@ -1800,6 +1825,39 @@ async function readLookupCacheEntryCount(page: Page): Promise<number> {
       });
     });
   });
+}
+
+async function readStoredBoolean(page: Page, key: string): Promise<boolean | undefined> {
+  return page.evaluate((storageKey) => {
+    const extensionChrome = (globalThis as typeof globalThis & {
+      chrome: {
+        storage: {
+          local: {
+            get: (keys: string[], callback: (values: Record<string, unknown>) => void) => void;
+          };
+        };
+      };
+    }).chrome;
+    return new Promise<boolean | undefined>((resolve) => {
+      extensionChrome.storage.local.get([storageKey], (values) => {
+        resolve(typeof values[storageKey] === "boolean" ? values[storageKey] : undefined);
+      });
+    });
+  }, key);
+}
+
+async function openHighlightLookup(page: Page, highlight: Locator): Promise<void> {
+  const trigger = await revealHighlightLookupTrigger(page, highlight);
+  await trigger.click();
+}
+
+async function revealHighlightLookupTrigger(page: Page, highlight: Locator): Promise<Locator> {
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect.poll(async () => {
+    await highlight.dispatchEvent("mouseover");
+    return trigger.isVisible();
+  }).toBe(true);
+  return trigger;
 }
 
 async function resetLocalWordbook(): Promise<void> {
