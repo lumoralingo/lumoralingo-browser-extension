@@ -60,3 +60,18 @@
   outline: 2px solid #0f766e !important;
   outline-offset: 2px !important;
 }
+
+[data-owh-quick-actions] > button:hover {
+  background: rgba(255, 255, 255, 0.42) !important;
+}
+
+[data-owh-quick-actions] > button:focus-visible {
+  background: rgba(255, 255, 255, 0.52) !important;
+  outline: 2px solid #0f766e !important;
+  outline-offset: -2px !important;
+}
+
+[data-owh-quick-actions] > button:disabled {
+  cursor: wait !important;
+  opacity: 0.72 !important;
+}

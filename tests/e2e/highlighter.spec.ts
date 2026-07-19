@@ -13,6 +13,7 @@ import { getExtensionId, launchExtensionContext, setExtensionStorage } from "../
 let benchSite: StartedBenchSite;
 let mockBackend: StartedMockBackend;
 let context: BrowserContext;
+const QUICK_MARK_KNOWN_USED_KEY = "quickMarkKnownUsed";
 
 test.beforeAll(async () => {
   benchSite = await startBenchSite();
@@ -138,8 +139,21 @@ test("highlight hover shows a lookup trigger and its click reuses cache", async 
 
   const popup = page.locator("[data-owh-popup]");
   const trigger = page.locator("[data-owh-lookup-trigger]");
+  const actions = page.locator("[data-owh-quick-actions]");
   await expect(trigger).toBeVisible();
+  await expect(actions).toBeVisible();
   await expect(popup).toHaveCount(0);
+
+  await trigger.hover();
+  await page.waitForTimeout(180);
+  await expect(actions).toBeVisible();
+  await page.mouse.move(1, 1);
+  await expect(actions).toHaveCount(0);
+  await page.mouse.move(
+    highlightBox!.x + highlightBox!.width / 2,
+    highlightBox!.y + highlightBox!.height / 2
+  );
+  await expect(trigger).toBeVisible();
   await trigger.click();
   await expect(popup).toBeVisible();
   await expect(popup).toContainText("有韧性的");
@@ -548,6 +562,7 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
 
 test("Lumora learning actions update page highlights and subsequent lookup state", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await setExtensionStorage(context, { [QUICK_MARK_KNOWN_USED_KEY]: false });
   await saveOptions({ providerId: "backend", sendContext: true });
   const extensionId = await getExtensionId(context);
   const optionsPage = await context.newPage();
@@ -570,6 +585,38 @@ test("Lumora learning actions update page highlights and subsequent lookup state
         learningLogs.push(message.text());
       }
     });
+    await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+
+    const resilient = contentPage.locator("[data-owh-canonical='resilient']").first();
+    await expect(resilient).toBeVisible();
+    await resilient.hover();
+    let quickActions = contentPage.locator("[data-owh-quick-actions]");
+    await expect(quickActions).toHaveAttribute("data-owh-mark-known-label", "expanded");
+    await expect(quickActions.locator("button")).toHaveCount(2);
+    const quickMarkKnown = quickActions.locator("[data-owh-mark-known-trigger]");
+    await expect(quickMarkKnown.locator("[data-owh-quick-action-label]")).toBeVisible();
+    await expect(quickMarkKnown.locator("[data-owh-quick-action-label]")).toHaveText("Mark Known");
+    await quickMarkKnown.click();
+    await expect(contentPage.locator("[data-owh-canonical='resilient']")).toHaveCount(0);
+    await expect.poll(() => readStoredBoolean(optionsPage, QUICK_MARK_KNOWN_USED_KEY)).toBe(true);
+    expect(mockBackend.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(0);
+    expect(
+      mockBackend.requests.find((request) => request.path === "/api/proficiency/word")?.body
+    ).toMatchObject({ word: "resilient", status: "mastered" });
+
+    await contentPage.goto(`${benchSite.baseUrl}/cases/long-page-scroll.html`);
+    const study = contentPage.locator("[data-owh-canonical='study']").first();
+    await expect(study).toBeVisible();
+    await study.hover();
+    quickActions = contentPage.locator("[data-owh-quick-actions]");
+    await expect(quickActions).toHaveAttribute("data-owh-mark-known-label", "compact");
+    await expect(quickActions.locator("[data-owh-mark-known-trigger]")).toBeVisible();
+    await expect(
+      quickActions.locator("[data-owh-mark-known-trigger] [data-owh-quick-action-label]")
+    ).toBeHidden();
+    await contentPage.mouse.move(1, 1);
+    await expect(quickActions).toHaveCount(0);
+
     await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
     await contentPage.evaluate(() => {
       const filler = document.createDocumentFragment();
@@ -659,6 +706,7 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     if (signedIn) {
       await optionsPage.locator("#lumora-logout").click().catch(() => undefined);
     }
+    await setExtensionStorage(context, { [QUICK_MARK_KNOWN_USED_KEY]: false });
     await optionsPage.close();
   }
 });

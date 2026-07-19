@@ -5,11 +5,13 @@
   const SHADOW_STYLE_ID = "__owh_shadow_style__";
   const LIQUID_GLASS_FILTER_ID = "__owh_liquid_glass_filter__";
   const LIQUID_GLASS_SVG_ID = "__owh_liquid_glass_svg__";
+  const QUICK_MARK_KNOWN_USED_KEY = "quickMarkKnownUsed";
   const CORE = globalThis.__OWH_CORE_HIGHLIGHTER__ ?? null;
   const TOKEN_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
   const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION", "CODE", "PRE"]);
   const MUTATION_DEBOUNCE_MS = 40;
   const SELECTION_LOOKUP_DEBOUNCE_MS = 80;
+  const HIGHLIGHT_ACTIONS_CLOSE_DELAY_MS = 140;
   const MAX_SELECTION_LOOKUP_CHARS = 500;
   const WRAP_CHUNK_TEXT_NODE_COUNT = 100;
 
@@ -26,6 +28,9 @@
   let activePopupTarget = null;
   let activeLookupTrigger = null;
   let activeLookupTriggerSignature = "";
+  let activeLookupHighlightTarget = null;
+  let lookupTriggerCloseTimer = 0;
+  let quickMarkKnownUsed = false;
   let highlightingDisabled = false;
   let highlightLookupHandlersInstalled = false;
   let doubleClickLookupInstalled = false;
@@ -100,7 +105,13 @@
   });
 
   chrome.storage?.onChanged?.addListener((changes, areaName) => {
-    if (areaName !== "local" || !changes.siteBlocklist) {
+    if (areaName !== "local") {
+      return;
+    }
+    if (changes[QUICK_MARK_KNOWN_USED_KEY]) {
+      quickMarkKnownUsed = changes[QUICK_MARK_KNOWN_USED_KEY].newValue === true;
+    }
+    if (!changes.siteBlocklist) {
       return;
     }
     const blocklist = arrayOfStrings(changes.siteBlocklist.newValue);
@@ -116,6 +127,7 @@
   async function initialize() {
     const totalStartedAt = performance.now();
     try {
+      await loadQuickMarkKnownPreference();
       installMutationObserver();
       installOpenShadowRootObservers(document.body);
       installHighlightLookupHandlers();
@@ -132,6 +144,27 @@
       refreshDiagnostics();
       writeDiagnostics();
     }
+  }
+
+  async function loadQuickMarkKnownPreference() {
+    try {
+      const stored = await chrome.storage.local.get([QUICK_MARK_KNOWN_USED_KEY]);
+      quickMarkKnownUsed = stored[QUICK_MARK_KNOWN_USED_KEY] === true;
+    } catch (error) {
+      console.warn("[LumoraLingo] Unable to read the quick Mark Known preference.", error);
+    }
+  }
+
+  function rememberQuickMarkKnownUse() {
+    if (quickMarkKnownUsed) {
+      return;
+    }
+    quickMarkKnownUsed = true;
+    void Promise.resolve(
+      chrome.storage.local.set({ [QUICK_MARK_KNOWN_USED_KEY]: true })
+    ).catch((error) => {
+      console.warn("[LumoraLingo] Unable to save the quick Mark Known preference.", error);
+    });
   }
 
   async function loadAndApplyWordbook(totalStartedAt = performance.now(), options = {}) {
@@ -455,6 +488,12 @@
           if (activePopupTarget && (node === activePopupTarget || node.contains?.(activePopupTarget))) {
             closePopup();
           }
+          if (
+            activeLookupHighlightTarget &&
+            (node === activeLookupHighlightTarget || node.contains?.(activeLookupHighlightTarget))
+          ) {
+            closeLookupTrigger();
+          }
           if (activeLookupTrigger && (node === activeLookupTrigger || node.contains?.(activeLookupTrigger))) {
             closeLookupTrigger();
           }
@@ -643,6 +682,7 @@
         element.id === DIAGNOSTICS_ID ||
         element.classList?.contains(HIGHLIGHT_CLASS) ||
         element.hasAttribute("data-owh-popup") ||
+        element.hasAttribute("data-owh-quick-actions") ||
         element.hasAttribute("data-owh-lookup-trigger")
     );
   }
@@ -894,8 +934,28 @@
         }
         const target = highlightTargetFromEvent(event);
         if (target) {
+          cancelHighlightActionsClose();
           showHighlightLookupTrigger(target);
         }
+      },
+      true
+    );
+
+    document.addEventListener(
+      "mouseout",
+      (event) => {
+        const target = highlightTargetFromEvent(event);
+        if (!target || target !== activeLookupHighlightTarget) {
+          return;
+        }
+        const relatedTarget = event.relatedTarget;
+        if (
+          relatedTarget instanceof Node &&
+          (target.contains(relatedTarget) || activeLookupTrigger?.contains(relatedTarget))
+        ) {
+          return;
+        }
+        scheduleHighlightActionsClose();
       },
       true
     );
@@ -905,6 +965,7 @@
       (event) => {
         const target = highlightTargetFromEvent(event);
         if (target) {
+          cancelHighlightActionsClose();
           showHighlightLookupTrigger(target);
         }
       },
@@ -1043,8 +1104,8 @@
         if (!(target instanceof Element)) {
           return;
         }
-        const lookupTriggerTarget = target.closest?.("[data-owh-lookup-trigger]");
-        if (!lookupTriggerTarget) {
+        const lookupActionsTarget = target.closest?.("[data-owh-quick-actions]");
+        if (!lookupActionsTarget) {
           window.clearTimeout(selectionLookupTimer);
           closeLookupTrigger();
         }
@@ -1054,7 +1115,7 @@
         if (
           popup.contains(target) ||
           target.closest?.(`.${HIGHLIGHT_CLASS}`) ||
-          lookupTriggerTarget
+          lookupActionsTarget
         ) {
           return;
         }
@@ -1118,17 +1179,34 @@
   }
 
   function showLookupTrigger(target) {
-    const signature = lookupTriggerSignature(target);
+    cancelHighlightActionsClose();
+    const showMarkKnown = Boolean(
+      target.highlightTarget &&
+      learningActionsFor(target.canonical).some((action) => action.action === "mark-known")
+    );
+    const showMarkKnownLabel = showMarkKnown && !quickMarkKnownUsed;
+    const signature = lookupTriggerSignature(target, { showMarkKnown, showMarkKnownLabel });
     if (activeLookupTrigger?.isConnected && activeLookupTriggerSignature === signature) {
+      activeLookupHighlightTarget = target.highlightTarget ?? null;
       positionLookupTrigger(activeLookupTrigger, target.rect);
       return;
     }
 
     closeLookupTrigger();
     ensureLiquidGlassFilter();
+    const actions = document.createElement("div");
+    actions.setAttribute("data-owh-quick-actions", "");
+    actions.setAttribute("role", "toolbar");
+    actions.setAttribute("aria-label", "Word actions");
+    actions.dataset.owhMarkKnownLabel = showMarkKnown
+      ? showMarkKnownLabel ? "expanded" : "compact"
+      : "none";
+    applyLookupActionsStyle(actions);
+    actions.append(lookupTriggerSheen());
+
     const button = document.createElement("button");
     button.type = "button";
-    button.replaceChildren(lookupTriggerSheen(), lookupTriggerIcon());
+    button.replaceChildren(lookupTriggerIcon());
     button.setAttribute("data-owh-lookup-trigger", "");
     button.dataset.owhLookupKind = target.kind ?? "word";
     const label = target.kind === "selection" ? "Translate selection" : `Look up ${target.word}`;
@@ -1147,17 +1225,65 @@
         void showManualLookupPopup(target);
       }
     });
-    document.documentElement.append(button);
-    activeLookupTrigger = button;
+    actions.append(button);
+
+    if (showMarkKnown) {
+      const markKnownButton = document.createElement("button");
+      markKnownButton.type = "button";
+      markKnownButton.setAttribute("data-owh-mark-known-trigger", "");
+      markKnownButton.dataset.owhState = "ready";
+      const markKnownLabel = document.createElement("span");
+      markKnownLabel.setAttribute("data-owh-quick-action-label", "");
+      markKnownLabel.textContent = "Mark Known";
+      applyQuickActionLabelStyle(markKnownLabel, showMarkKnownLabel);
+      markKnownButton.replaceChildren(markKnownTriggerIcon(), markKnownLabel);
+      markKnownButton.setAttribute("aria-label", `Mark ${target.word} as known`);
+      markKnownButton.title = `Mark ${target.word} as known`;
+      applyQuickMarkKnownStyle(markKnownButton, showMarkKnownLabel);
+      markKnownButton.addEventListener("click", async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        rememberQuickMarkKnownUse();
+        const succeeded = await runLearningAction("mark-known", {
+          surface: target.word,
+          canonical: target.canonical,
+          button: markKnownButton,
+          quickAction: true
+        });
+        if (succeeded && activeLookupTrigger === actions) {
+          closeLookupTrigger();
+        }
+      });
+      actions.append(markKnownButton);
+    }
+
+    if (target.highlightTarget) {
+      actions.addEventListener("pointerenter", cancelHighlightActionsClose);
+      actions.addEventListener("pointerleave", (event) => {
+        if (
+          event.relatedTarget instanceof Node &&
+          target.highlightTarget?.contains(event.relatedTarget)
+        ) {
+          return;
+        }
+        scheduleHighlightActionsClose();
+      });
+    }
+
+    document.documentElement.append(actions);
+    activeLookupTrigger = actions;
     activeLookupTriggerSignature = signature;
-    positionLookupTrigger(button, target.rect);
+    activeLookupHighlightTarget = target.highlightTarget ?? null;
+    positionLookupTrigger(actions, target.rect);
   }
 
-  function lookupTriggerSignature(target) {
+  function lookupTriggerSignature(target, options = {}) {
     const rect = target.rect ?? {};
     return [
       target.kind ?? "word",
       target.word,
+      options.showMarkKnown ? "mark-known" : "lookup-only",
+      options.showMarkKnownLabel ? "expanded" : "compact",
       Math.round(rect.left ?? 0),
       Math.round(rect.top ?? 0),
       Math.round(rect.width ?? 0),
@@ -1182,6 +1308,43 @@
     svg.append(circle, line);
     applyLookupTriggerIconStyle(svg);
     return svg;
+  }
+
+  function markKnownTriggerIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    circle.setAttribute("cx", "12");
+    circle.setAttribute("cy", "12");
+    circle.setAttribute("r", "8.5");
+    const check = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    check.setAttribute("d", "m8 12.5 2.6 2.5 5.5-6");
+    svg.append(circle, check);
+    applyLookupTriggerIconStyle(svg);
+    return svg;
+  }
+
+  function cancelHighlightActionsClose() {
+    window.clearTimeout(lookupTriggerCloseTimer);
+    lookupTriggerCloseTimer = 0;
+  }
+
+  function scheduleHighlightActionsClose() {
+    if (!activeLookupHighlightTarget) {
+      return;
+    }
+    cancelHighlightActionsClose();
+    lookupTriggerCloseTimer = window.setTimeout(() => {
+      if (
+        activeLookupHighlightTarget?.matches(":hover") ||
+        activeLookupTrigger?.matches(":hover")
+      ) {
+        return;
+      }
+      closeLookupTrigger();
+    }, HIGHLIGHT_ACTIONS_CLOSE_DELAY_MS);
   }
 
   function lookupTriggerSheen() {
@@ -1827,9 +1990,11 @@
   }
 
   function closeLookupTrigger() {
+    cancelHighlightActionsClose();
     activeLookupTrigger?.remove();
     activeLookupTrigger = null;
     activeLookupTriggerSignature = "";
+    activeLookupHighlightTarget = null;
   }
 
   function disableHighlightingForCurrentPage() {
@@ -1871,15 +2036,15 @@
 
   async function runLearningAction(action, input) {
     if (action === "add-learning") {
-      await addLookupResultToUnknown(input.surface, input.result, input.button, input.context);
-      return;
+      return addLookupResultToUnknown(input.surface, input.result, input.button, input.context);
     }
     if (action === "mark-known") {
-      await markWordKnown(input.surface, input.canonical, input.button);
-      return;
+      return markWordKnown(input.surface, input.canonical, input.button, {
+        quickAction: Boolean(input.quickAction)
+      });
     }
     if (action === "mark-learning") {
-      await markWordLearning(input.surface, input.canonical, input.button);
+      return markWordLearning(input.surface, input.canonical, input.button);
     }
   }
 
@@ -1982,13 +2147,18 @@
     if (response.refreshError) {
       button.title = response.refreshError;
     }
+    return true;
   }
 
-  async function markWordKnown(surface, canonical, button) {
+  async function markWordKnown(surface, canonical, button, options = {}) {
     const operationId = nextLearningOperationId();
     button.disabled = true;
-    const previousLabel = button.textContent;
-    button.textContent = "Saving...";
+    const previousLabel = button.querySelector("[data-owh-quick-action-label]")?.textContent ?? button.textContent;
+    if (options.quickAction) {
+      setQuickMarkKnownButtonState(button, "Saving...", "saving");
+    } else {
+      button.textContent = "Saving...";
+    }
     const response = await sendMessage({
       type: "OWH_MARK_KNOWN",
       word: surface,
@@ -1997,9 +2167,14 @@
     });
     if (!response.ok) {
       button.disabled = false;
-      button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry Mark Known";
+      const retryLabel = previousLabel ? `Retry ${previousLabel}` : "Retry Mark Known";
+      if (options.quickAction) {
+        setQuickMarkKnownButtonState(button, retryLabel, "error");
+      } else {
+        button.textContent = retryLabel;
+      }
       button.title = response.error ?? "Unable to mark this word as known.";
-      return;
+      return false;
     }
     if (response.mode === "lumoralingo") {
       const normalized = normalize(response.word || canonical || surface);
@@ -2017,18 +2192,23 @@
       removeVocabularyEntry(normalized);
       masteredEntries.add(normalized);
       unwrapHighlightsForCanonical(normalized);
-      setLearningActionButton(button, "mark-learning", "Mark Learning");
+      if (!options.quickAction) {
+        setLearningActionButton(button, "mark-learning", "Mark Learning");
+      }
       if (response.refreshError) {
         button.title = response.refreshError;
       }
-      return;
+      return true;
     }
     removeVocabularyEntry(response.word || canonical || surface);
     unwrapHighlightsForCanonical(response.word || canonical || surface);
-    button.textContent = "Marked Known";
+    if (!options.quickAction) {
+      button.textContent = "Marked Known";
+    }
     if (response.refreshError) {
       button.title = response.refreshError;
     }
+    return true;
   }
 
   async function markWordLearning(surface, canonical, button) {
@@ -2075,6 +2255,18 @@
     if (response.refreshError) {
       button.title = response.refreshError;
     }
+  }
+
+  function setQuickMarkKnownButtonState(button, label, state) {
+    const labelNode = button.querySelector("[data-owh-quick-action-label]");
+    if (labelNode) {
+      labelNode.textContent = label;
+      applyQuickActionLabelStyle(labelNode, true);
+    }
+    button.dataset.owhState = state;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    applyQuickMarkKnownStyle(button, true);
   }
 
   function setLearningActionButton(button, action, label) {
@@ -2602,14 +2794,14 @@
     style.setProperty("padding", "0", "important");
   }
 
-  function applyLookupTriggerStyle(button) {
-    const style = button.style;
+  function applyLookupActionsStyle(actions) {
+    const style = actions.style;
     style.setProperty("display", "flex", "important");
     style.setProperty("align-items", "center", "important");
-    style.setProperty("justify-content", "center", "important");
     style.setProperty("position", "fixed", "important");
     style.setProperty("z-index", "2147483647", "important");
     style.setProperty("overflow", "hidden", "important");
+    style.setProperty("box-sizing", "border-box", "important");
     style.setProperty("border", "1px solid rgba(255, 255, 255, 0.58)", "important");
     style.setProperty("border-radius", "999px", "important");
     style.setProperty(
@@ -2625,10 +2817,56 @@
       "0 8px 24px rgba(15, 23, 42, 0.20), inset 0 1px 1px rgba(255, 255, 255, 0.86), inset 0 -10px 16px rgba(255, 255, 255, 0.10), inset 0 0 0 1px rgba(255, 255, 255, 0.24)",
       "important"
     );
-    style.setProperty("cursor", "pointer", "important");
-    style.setProperty("width", "34px", "important");
+    style.setProperty("width", "auto", "important");
     style.setProperty("height", "34px", "important");
     style.setProperty("padding", "0", "important");
+    style.setProperty("font", "600 12px/1 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+  }
+
+  function applyLookupTriggerStyle(button) {
+    const style = button.style;
+    style.setProperty("appearance", "none", "important");
+    style.setProperty("display", "inline-flex", "important");
+    style.setProperty("align-items", "center", "important");
+    style.setProperty("justify-content", "center", "important");
+    style.setProperty("position", "relative", "important");
+    style.setProperty("z-index", "1", "important");
+    style.setProperty("box-sizing", "border-box", "important");
+    style.setProperty("flex", "0 0 34px", "important");
+    style.setProperty("width", "34px", "important");
+    style.setProperty("height", "100%", "important");
+    style.setProperty("margin", "0", "important");
+    style.setProperty("padding", "0", "important");
+    style.setProperty("border", "0", "important");
+    style.setProperty("border-radius", "0", "important");
+    style.setProperty("background", "transparent", "important");
+    style.setProperty("box-shadow", "none", "important");
+    style.setProperty("color", "inherit", "important");
+    style.setProperty("cursor", "pointer", "important");
+    style.setProperty("font", "inherit", "important");
+  }
+
+  function applyQuickMarkKnownStyle(button, expanded) {
+    applyLookupTriggerStyle(button);
+    const style = button.style;
+    style.setProperty("gap", expanded ? "6px" : "0", "important");
+    style.setProperty("flex-basis", expanded ? "112px" : "34px", "important");
+    style.setProperty("width", expanded ? "112px" : "34px", "important");
+    style.setProperty("padding", expanded ? "0 10px 0 8px" : "0", "important");
+    style.setProperty("border-left", "1px solid rgba(8, 47, 73, 0.18)", "important");
+  }
+
+  function applyQuickActionLabelStyle(label, visible) {
+    const style = label.style;
+    style.setProperty("display", visible ? "block" : "none", "important");
+    style.setProperty("position", "relative", "important");
+    style.setProperty("z-index", "1", "important");
+    style.setProperty("margin", "0", "important");
+    style.setProperty("padding", "0", "important");
+    style.setProperty("border", "0", "important");
+    style.setProperty("white-space", "nowrap", "important");
+    style.setProperty("color", "inherit", "important");
+    style.setProperty("font", "inherit", "important");
   }
 
   function applyLookupTriggerIconStyle(svg) {
@@ -2698,7 +2936,17 @@
 
   function positionLookupTrigger(button, rect) {
     const margin = 8;
-    const top = Math.max(margin, Math.min(window.innerHeight - button.offsetHeight - margin, rect.top - button.offsetHeight - 4));
+    const gap = 4;
+    const spaceAbove = rect.top - margin;
+    const spaceBelow = window.innerHeight - rect.bottom - margin;
+    const preferredTop =
+      spaceAbove >= button.offsetHeight + gap || spaceAbove >= spaceBelow
+        ? rect.top - button.offsetHeight - gap
+        : rect.bottom + gap;
+    const top = Math.max(
+      margin,
+      Math.min(window.innerHeight - button.offsetHeight - margin, preferredTop)
+    );
     const left = Math.max(margin, Math.min(window.innerWidth - button.offsetWidth - margin, rect.left));
     button.style.top = `${top}px`;
     button.style.left = `${left}px`;
