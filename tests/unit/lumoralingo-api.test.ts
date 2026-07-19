@@ -360,7 +360,7 @@ describe("LumoraAuthClient", () => {
       mastered: { words: ["apple"], phrases: [] }
     };
     const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
-      expect(String(input)).toBe("https://app.example.com/api/extension/v1/highlight-state");
+      expect(String(input)).toBe("https://app.example.com/api/learning/highlight-state");
       const headers = new Headers(init?.headers);
       if (headers.get("if-none-match") === 'W/"highlight-state-abc"') {
         return new Response(null, {

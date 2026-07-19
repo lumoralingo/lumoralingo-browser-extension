@@ -563,7 +563,7 @@ export class LumoraAuthClient {
     options: { bypassCache?: boolean } = {}
   ): Promise<HighlightStateFetchResult> {
     const response = await this.request(
-      "/api/extension/v1/highlight-state",
+      "/api/learning/highlight-state",
       {
         method: "GET",
         ...(options.bypassCache ? { cache: "no-store" as const } : {}),

@@ -492,14 +492,14 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
 
     const accountPaths = mockBackend.requests
       .map((request) => request.path)
-      .filter((path) => path.startsWith("/api/auth/") || path === "/api/extension/v1/highlight-state");
+      .filter((path) => path.startsWith("/api/auth/") || path === "/api/learning/highlight-state");
     expect(accountPaths.indexOf("/api/auth/login")).toBeLessThan(accountPaths.indexOf("/api/auth/me"));
     expect(accountPaths.indexOf("/api/auth/me")).toBeLessThan(
-      accountPaths.indexOf("/api/extension/v1/highlight-state")
+      accountPaths.indexOf("/api/learning/highlight-state")
     );
 
     const initialHighlightRequests = mockBackend.requests.filter(
-      (request) => request.path === "/api/extension/v1/highlight-state"
+      (request) => request.path === "/api/learning/highlight-state"
     ).length;
     await page.evaluate(async () => {
       const extensionChrome = (globalThis as typeof globalThis & {
@@ -511,7 +511,7 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
       .poll(
         () =>
           mockBackend.requests.filter(
-            (request) => request.path === "/api/extension/v1/highlight-state"
+            (request) => request.path === "/api/learning/highlight-state"
           ).length
       )
       .toBeGreaterThan(initialHighlightRequests);
@@ -650,7 +650,7 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     const mutationIndex = mockBackend.requests.indexOf(vocabularyRequests[0]);
     const mutationRefreshes = mockBackend.requests
       .slice(mutationIndex + 1)
-      .filter((request) => request.path === "/api/extension/v1/highlight-state");
+      .filter((request) => request.path === "/api/learning/highlight-state");
     expect(
       mutationRefreshes.some((request) => request.headers["if-none-match"] === undefined)
     ).toBe(true);

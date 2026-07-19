@@ -195,7 +195,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       return;
     }
 
-    if (requestUrl.pathname === "/api/extension/v1/highlight-state" && request.method === "GET") {
+    if (requestUrl.pathname === "/api/learning/highlight-state" && request.method === "GET") {
       if (!isLumoraAuthorized(request, lumoraAccessToken)) {
         writeJson(response, 401, { detail: "Not authenticated" });
         return;
