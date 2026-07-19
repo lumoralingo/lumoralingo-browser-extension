@@ -3108,6 +3108,7 @@
   function applyHighlightStyle(highlight) {
     const style = highlight.style;
     style.setProperty("display", "inline", "important");
+    style.setProperty("pointer-events", "auto", "important");
     style.setProperty("background", "#ffe66d", "important");
     style.setProperty("border-bottom", "2px solid #0f766e", "important");
     style.setProperty("border-radius", "2px", "important");

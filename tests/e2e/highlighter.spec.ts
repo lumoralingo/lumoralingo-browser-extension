@@ -91,6 +91,9 @@ test("hostile-css keeps highlights and popup visible", async () => {
 
   const resilient = page.locator("[data-owh-canonical='resilient']").first();
   await expect(resilient).toBeVisible();
+  await expect(resilient.locator("xpath=..")).toHaveCSS("pointer-events", "none");
+  await resilient.hover();
+  await expect(page.locator("[data-owh-quick-actions]")).toBeVisible();
   await openHighlightLookup(page, resilient);
 
   const popup = page.locator("[data-owh-popup]");
