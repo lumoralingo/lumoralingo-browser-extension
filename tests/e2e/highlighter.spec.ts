@@ -96,6 +96,8 @@ test("hostile-css keeps highlights and popup visible", async () => {
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toBeVisible();
   await expect(popup).toHaveAttribute("data-state", "success");
+  await expect(popup).toHaveAttribute("data-owh-glass-tone", "light");
+  await expect(popup.getByRole("button", { name: "Close" })).toHaveCount(0);
   await expect(popup).toContainText("有韧性的");
 });
 
@@ -123,6 +125,8 @@ test("mock YouTube captions re-highlight after segment changes and close stale p
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toBeVisible();
   await expect(popup).toHaveAttribute("data-state", "success");
+  await expect(popup).toHaveAttribute("data-owh-glass-tone", "dark");
+  await expect(popup.getByRole("button", { name: "Close" })).toHaveCount(0);
 
   await page.locator("#next-caption").click();
   await expect(popup).toHaveCount(0);
@@ -170,6 +174,7 @@ test("highlight hover shows a lookup trigger and its click reuses cache", async 
   await expect(popup).toBeVisible();
   await expect(popup).toContainText("有韧性的");
   await expect(popup).toContainText("source: mock");
+  await expect(popup).toHaveAttribute("data-owh-glass-tone", "light");
 
   await page.keyboard.press("Escape");
   await expect(popup).toHaveCount(0);
@@ -656,10 +661,10 @@ test("Lumora learning actions update page highlights and subsequent lookup state
       state.__owhAddCompletion = null;
       const button = document.querySelector<HTMLButtonElement>("[data-owh-learning-action='add-learning']");
       if (!button) {
-        throw new Error("Add to Learning button was not found.");
+        throw new Error("Add button was not found.");
       }
       const observer = new MutationObserver(() => {
-        if (button.textContent !== "Mark Known") {
+        if (!button.querySelector("[data-owh-wordbook-icon='added']")) {
           return;
         }
         state.__owhAddCompletion = {
@@ -671,8 +676,13 @@ test("Lumora learning actions update page highlights and subsequent lookup state
       });
       observer.observe(button, { childList: true, characterData: true, subtree: true });
     });
-    await popup.getByRole("button", { name: "Add to Learning" }).click();
-    await expect(popup.getByRole("button", { name: "Mark Known" })).toBeEnabled();
+    let wordbookToggle = popup.locator("[data-owh-popup-wordbook-toggle]");
+    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
+    await wordbookToggle.click();
+    await expect(wordbookToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+    await contentPage.waitForTimeout(160);
+    await expect(contentPage.locator("[data-owh-lookup-trigger]")).toHaveCount(0);
     expect(
       await contentPage.evaluate(() =>
         (globalThis as typeof globalThis & {
@@ -686,21 +696,22 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     expect(learningLogs.some((message) => message.includes("add:complete"))).toBe(true);
     expect(learningLogs.some((message) => message.includes("add:no-highlights"))).toBe(false);
 
-    await expect(popup.getByRole("button", { name: "Add to Learning" })).toHaveCount(0);
-
-    await popup.getByRole("button", { name: "Mark Known" }).click();
-    await expect(popup.getByRole("button", { name: "Mark Learning" })).toBeEnabled();
+    await wordbookToggle.click();
+    await expect(wordbookToggle).toHaveAttribute("aria-pressed", "false");
+    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
     await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(0);
 
-    await popup.getByRole("button", { name: "Mark Learning" }).click();
-    await expect(popup.getByRole("button", { name: "Mark Known" })).toBeEnabled();
+    await wordbookToggle.click();
+    await expect(wordbookToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
     await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(3);
 
     await contentPage.keyboard.press("Escape");
     await openHighlightLookup(contentPage, contentPage.locator("[data-owh-canonical='before']").first());
     popup = contentPage.locator("[data-owh-popup]");
     await expect(popup).toHaveAttribute("data-state", "success");
-    await expect(popup.getByRole("button", { name: "Mark Known" })).toBeVisible();
+    wordbookToggle = popup.locator("[data-owh-popup-wordbook-toggle]");
+    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
 
     const vocabularyRequests = mockBackend.requests.filter(
       (request) => request.path === "/api/vocabulary/log"
@@ -760,8 +771,11 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
     await contentPage.locator("[data-owh-lookup-trigger]").click();
     const popup = contentPage.locator("[data-owh-popup]");
     await expect(popup).toHaveAttribute("data-state", "success");
-    await popup.getByRole("button", { name: /Add to (Learning|unknown words)/ }).click();
-    await expect(popup.getByRole("button", { name: "Mark Known" })).toBeEnabled();
+    const wordbookToggle = popup.locator("[data-owh-popup-wordbook-toggle]");
+    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
+    await wordbookToggle.click();
+    await expect(wordbookToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
     await expect.poll(
       () => contentPage?.locator("[data-owh-canonical='before']").count(),
       { message: learningLogs.join("\n") }
@@ -770,7 +784,9 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
     await contentPage.keyboard.press("Escape");
     await openHighlightLookup(contentPage, contentPage.locator("[data-owh-canonical='before']"));
     await expect(contentPage.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
-    await expect(contentPage.locator("[data-owh-popup]").getByRole("button", { name: "Mark Known" })).toBeVisible();
+    await expect(
+      contentPage.locator("[data-owh-popup] [data-owh-wordbook-icon='added']")
+    ).toBeVisible();
 
     const activation = await optionsPage.evaluate(() => {
       const extensionChrome = (globalThis as typeof globalThis & {
@@ -1092,13 +1108,22 @@ test("active LLM profile drives contextual explanations through its custom endpo
     await expect(popup).toContainText("Context");
     await expect(popup).toContainText("able to recover after difficulty");
     const chineseStage = contextSlot.locator("[data-owh-context-stage='chinese']");
+    const simpleStage = contextSlot.locator("[data-owh-context-stage='simple-english']");
+    const simpleToggle = contextSlot.locator("[data-owh-context-simple-toggle]");
     const chineseToggle = contextSlot.locator("[data-owh-context-chinese-toggle]");
+    await expect(simpleStage).toBeHidden();
     await expect(chineseStage).toBeHidden();
+    await expect(simpleToggle).toBeVisible();
     await expect(chineseToggle).toBeVisible();
+    await expect(simpleToggle).toHaveAttribute("aria-expanded", "false");
     await expect(chineseToggle).toHaveAttribute("aria-expanded", "false");
-    await expect(chineseToggle).toContainText("查看中文解释");
+    await expect(simpleToggle).toContainText("Simple English");
+    await expect(chineseToggle).toContainText("中文解释");
     await expect(chineseToggle.locator("svg[aria-hidden='true']")).toBeVisible();
-    expect(await chineseToggle.evaluate((button) => button === button.parentElement?.lastElementChild)).toBe(true);
+    expect(await simpleToggle.evaluate((button) => button.parentElement === button.nextElementSibling?.parentElement)).toBe(true);
+    await simpleToggle.click();
+    await expect(simpleToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(simpleStage).toBeVisible();
     await chineseToggle.click();
     await expect(chineseToggle).toHaveAttribute("aria-expanded", "true");
     await expect(chineseStage).toBeVisible();
@@ -1682,7 +1707,7 @@ test("double-click lookup can add a word to unknown list and highlight it immedi
     await expect(popup).toHaveAttribute("data-state", "success");
     await expect(popup).toContainText("mock definition for before");
     await popup.getByRole("button", { name: "Add to unknown words" }).click();
-    await expect(popup.getByRole("button")).toHaveText("Added");
+    await expect(popup.getByRole("button", { name: "Added" })).toBeVisible();
     await expect(page.locator("[data-owh-canonical='before']")).toHaveText("before");
 
     await page.reload();
@@ -1708,7 +1733,7 @@ test("unknown words export as txt and json with definitions and metadata", async
     const popup = page.locator("[data-owh-popup]");
     await expect(popup).toHaveAttribute("data-state", "success");
     await popup.getByRole("button", { name: "Add to unknown words" }).click();
-    await expect(popup.getByRole("button")).toHaveText("Added");
+    await expect(popup.getByRole("button", { name: "Added" })).toBeVisible();
     await page.close();
 
     const extensionId = await getExtensionId(context);

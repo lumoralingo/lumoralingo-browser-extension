@@ -4,6 +4,7 @@
   const EXPECTED_ID = "owh-expected";
   const SHADOW_STYLE_ID = "__owh_shadow_style__";
   const LIQUID_GLASS_FILTER_ID = "__owh_liquid_glass_filter__";
+  const LIQUID_GLASS_POPUP_FILTER_ID = "__owh_liquid_glass_popup_filter__";
   const LIQUID_GLASS_SVG_ID = "__owh_liquid_glass_svg__";
   const QUICK_MARK_KNOWN_USED_KEY = "quickMarkKnownUsed";
   const CORE = globalThis.__OWH_CORE_HIGHLIGHTER__ ?? null;
@@ -1050,6 +1051,9 @@
       "dblclick",
       (event) => {
         window.clearTimeout(selectionLookupTimer);
+        if (isLookupUiEvent(event)) {
+          return;
+        }
         const target = readLookupTarget(event);
         if (!target) {
           return;
@@ -1062,6 +1066,10 @@
     document.addEventListener(
       "mouseup",
       (event) => {
+        if (isLookupUiEvent(event)) {
+          window.clearTimeout(selectionLookupTimer);
+          return;
+        }
         scheduleSelectionLookupTrigger({ x: event.clientX, y: event.clientY });
       },
       true
@@ -1085,9 +1093,21 @@
         if (event.key === "Escape") {
           return;
         }
+        if (isLookupUiEvent(event)) {
+          window.clearTimeout(selectionLookupTimer);
+          return;
+        }
         scheduleSelectionLookupTrigger();
       },
       true
+    );
+  }
+
+  function isLookupUiEvent(event) {
+    return (event.composedPath?.() ?? []).some(
+      (node) =>
+        node instanceof Element &&
+        (node.hasAttribute("data-owh-popup") || node.hasAttribute("data-owh-quick-actions"))
     );
   }
 
@@ -1437,36 +1457,47 @@
     if (document.getElementById(filterId)) {
       return filterId;
     }
-
-    let svg = document.getElementById(LIQUID_GLASS_SVG_ID);
-    if (!svg) {
-      svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.id = LIQUID_GLASS_SVG_ID;
-      svg.setAttribute("width", "0");
-      svg.setAttribute("height", "0");
-      svg.setAttribute("aria-hidden", "true");
-      svg.style.setProperty("position", "fixed", "important");
-      svg.style.setProperty("width", "0", "important");
-      svg.style.setProperty("height", "0", "important");
-      svg.style.setProperty("overflow", "hidden", "important");
-      svg.style.setProperty("pointer-events", "none", "important");
-      svg.append(document.createElementNS("http://www.w3.org/2000/svg", "defs"));
-      document.documentElement.append(svg);
-    }
-
-    const mapUrl = liquidGlassDisplacementMap(width, height);
+    const mapUrl = liquidGlassDisplacementMap(width, height, {
+      radius: height / 2,
+      edgeDepth: 5,
+      resolution: 2
+    });
     if (!mapUrl) {
       return "";
     }
+    installLiquidGlassFilter(filterId, width, height, mapUrl, [9.2, 8.6, 8]);
+    return filterId;
+  }
 
-    const element = (name, attributes = {}) => {
-      const node = document.createElementNS("http://www.w3.org/2000/svg", name);
-      for (const [key, value] of Object.entries(attributes)) {
-        node.setAttribute(key, String(value));
-      }
-      return node;
-    };
-    const filter = element("filter", {
+  function refreshPopupLiquidGlassFilter(popup) {
+    const width = Math.round(popup.offsetWidth);
+    const height = Math.round(popup.offsetHeight);
+    if (width <= 0 || height <= 0) {
+      return;
+    }
+    const signature = `${width}x${height}`;
+    if (popup.dataset.owhGlassFilterSize === signature) {
+      return;
+    }
+    const mapUrl = liquidGlassDisplacementMap(width, height, {
+      radius: Math.min(20, width / 2, height / 2),
+      edgeDepth: 8,
+      resolution: 1
+    });
+    if (!mapUrl) {
+      return;
+    }
+    installLiquidGlassFilter(LIQUID_GLASS_POPUP_FILTER_ID, width, height, mapUrl, [14, 13, 12]);
+    popup.dataset.owhGlassFilterSize = signature;
+    const backdropFilter = `blur(0.5px) url(#${LIQUID_GLASS_POPUP_FILTER_ID}) blur(5px) saturate(1.16) brightness(1.02)`;
+    popup.style.setProperty("backdrop-filter", backdropFilter, "important");
+    popup.style.setProperty("-webkit-backdrop-filter", backdropFilter, "important");
+  }
+
+  function installLiquidGlassFilter(filterId, width, height, mapUrl, scales) {
+    document.getElementById(filterId)?.remove();
+    const svg = ensureLiquidGlassSvg();
+    const filter = liquidGlassSvgElement("filter", {
       id: filterId,
       x: 0,
       y: 0,
@@ -1476,7 +1507,7 @@
       primitiveUnits: "userSpaceOnUse",
       "color-interpolation-filters": "sRGB"
     });
-    const map = element("feImage", {
+    const map = liquidGlassSvgElement("feImage", {
       href: mapUrl,
       x: 0,
       y: 0,
@@ -1486,7 +1517,7 @@
       result: "owh-glass-map"
     });
     const channel = (name, scale, values) => {
-      const displaced = element("feDisplacementMap", {
+      const displaced = liquidGlassSvgElement("feDisplacementMap", {
         in: "SourceGraphic",
         in2: "owh-glass-map",
         scale,
@@ -1494,7 +1525,7 @@
         yChannelSelector: "G",
         result: `owh-glass-${name}-source`
       });
-      const matrix = element("feColorMatrix", {
+      const matrix = liquidGlassSvgElement("feColorMatrix", {
         in: `owh-glass-${name}-source`,
         type: "matrix",
         values,
@@ -1502,16 +1533,16 @@
       });
       return [displaced, matrix];
     };
-    const red = channel("red", 9.2, "1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0");
-    const green = channel("green", 8.6, "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0");
-    const blue = channel("blue", 8, "0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0");
-    const redGreen = element("feBlend", {
+    const red = channel("red", scales[0], "1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0");
+    const green = channel("green", scales[1], "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0");
+    const blue = channel("blue", scales[2], "0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0");
+    const redGreen = liquidGlassSvgElement("feBlend", {
       in: "owh-glass-red",
       in2: "owh-glass-green",
       mode: "screen",
       result: "owh-glass-red-green"
     });
-    const output = element("feBlend", {
+    const output = liquidGlassSvgElement("feBlend", {
       in: "owh-glass-red-green",
       in2: "owh-glass-blue",
       mode: "screen"
@@ -1519,11 +1550,38 @@
 
     filter.append(map, ...red, ...green, ...blue, redGreen, output);
     svg.querySelector("defs")?.append(filter);
-    return filterId;
   }
 
-  function liquidGlassDisplacementMap(width, height) {
-    const resolution = 2;
+  function ensureLiquidGlassSvg() {
+    let svg = document.getElementById(LIQUID_GLASS_SVG_ID);
+    if (svg) {
+      return svg;
+    }
+    svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.id = LIQUID_GLASS_SVG_ID;
+    svg.setAttribute("width", "0");
+    svg.setAttribute("height", "0");
+    svg.setAttribute("aria-hidden", "true");
+    svg.style.setProperty("position", "fixed", "important");
+    svg.style.setProperty("width", "0", "important");
+    svg.style.setProperty("height", "0", "important");
+    svg.style.setProperty("overflow", "hidden", "important");
+    svg.style.setProperty("pointer-events", "none", "important");
+    svg.append(document.createElementNS("http://www.w3.org/2000/svg", "defs"));
+    document.documentElement.append(svg);
+    return svg;
+  }
+
+  function liquidGlassSvgElement(name, attributes = {}) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [key, value] of Object.entries(attributes)) {
+      node.setAttribute(key, String(value));
+    }
+    return node;
+  }
+
+  function liquidGlassDisplacementMap(width, height, options = {}) {
+    const resolution = options.resolution ?? 2;
     const canvas = document.createElement("canvas");
     canvas.width = width * resolution;
     canvas.height = height * resolution;
@@ -1533,24 +1591,34 @@
     }
 
     const pixels = context.createImageData(canvas.width, canvas.height);
-    const radius = height / 2;
-    const edgeDepth = 5;
+    const radius = Math.max(1, Math.min(options.radius ?? height / 2, width / 2, height / 2));
+    const edgeDepth = Math.max(1, Math.min(options.edgeDepth ?? 5, radius));
+    const halfWidth = width / 2;
+    const halfHeight = height / 2;
     for (let pixelY = 0; pixelY < canvas.height; pixelY += 1) {
       const y = (pixelY + 0.5) / resolution;
       for (let pixelX = 0; pixelX < canvas.width; pixelX += 1) {
         const x = (pixelX + 0.5) / resolution;
-        let normalX = 0;
-        let normalY = y < radius ? -1 : 1;
-        let distanceFromEdge = Math.min(y, height - y);
-
-        if (x < radius || x > width - radius) {
-          const centerX = x < radius ? radius : width - radius;
-          const deltaX = x - centerX;
-          const deltaY = y - radius;
-          const distance = Math.hypot(deltaX, deltaY);
-          normalX = distance > 0 ? deltaX / distance : 0;
-          normalY = distance > 0 ? deltaY / distance : 0;
-          distanceFromEdge = radius - distance;
+        const relativeX = x - halfWidth;
+        const relativeY = y - halfHeight;
+        const quadrantX = Math.abs(relativeX) - (halfWidth - radius);
+        const quadrantY = Math.abs(relativeY) - (halfHeight - radius);
+        const outsideX = Math.max(quadrantX, 0);
+        const outsideY = Math.max(quadrantY, 0);
+        const signedDistance = Math.hypot(outsideX, outsideY) + Math.min(Math.max(quadrantX, quadrantY), 0) - radius;
+        const distanceFromEdge = -signedDistance;
+        let normalX;
+        let normalY;
+        if (quadrantX > 0 && quadrantY > 0) {
+          const length = Math.hypot(quadrantX, quadrantY) || 1;
+          normalX = Math.sign(relativeX) * quadrantX / length;
+          normalY = Math.sign(relativeY) * quadrantY / length;
+        } else if (quadrantX > quadrantY) {
+          normalX = Math.sign(relativeX) || 1;
+          normalY = 0;
+        } else {
+          normalX = 0;
+          normalY = Math.sign(relativeY) || 1;
         }
 
         const offset = (pixelY * canvas.width + pixelX) * 4;
@@ -1577,7 +1645,7 @@
     const requestId = latestPopupRequestId + 1;
     latestPopupRequestId = requestId;
     activePopupTarget = null;
-    const popup = getPopup();
+    const popup = getPopup(target);
     popup.dataset.state = "loading";
     popup.dataset.providerState = "loading";
     popup.dataset.contextState = "loading";
@@ -1615,7 +1683,7 @@
       popup.dataset.state = String(response.status ?? "error");
       popup.replaceChildren(errorNode(response, () => {
         void showManualLookupPopup(target);
-      }, closePopup));
+      }));
       positionPopup(popup, target.rect);
       popupRenderDurations.push(performance.now() - renderStartedAt);
       diagnostics.timing.popupRenderP95Ms = percentile(popupRenderDurations, 95);
@@ -1651,7 +1719,10 @@
     const requestId = latestPopupRequestId + 1;
     latestPopupRequestId = requestId;
     activePopupTarget = target;
-    const popup = getPopup();
+    const popup = getPopup({
+      rect: target.getBoundingClientRect(),
+      highlightTarget: target
+    });
     popup.dataset.state = "loading";
     popup.dataset.providerState = "loading";
     popup.dataset.contextState = "loading";
@@ -1692,7 +1763,7 @@
       popup.dataset.state = String(response.status ?? "error");
       popup.replaceChildren(errorNode(response, () => {
         void showPopup(target);
-      }, closePopup));
+      }));
       positionPopup(popup, target.getBoundingClientRect());
       popupRenderDurations.push(performance.now() - renderStartedAt);
       diagnostics.timing.popupRenderP95Ms = percentile(popupRenderDurations, 95);
@@ -1749,9 +1820,7 @@
     const wrapper = document.createElement("div");
     wrapper.setAttribute("data-owh-progressive-result", "");
     wrapper.setAttribute("aria-live", "polite");
-    wrapper.style.setProperty("display", "grid", "important");
-    wrapper.style.setProperty("gap", "10px", "important");
-    wrapper.style.setProperty("width", "100%", "important");
+    applyPopupContentStyle(wrapper);
     wrapper.append(
       lookupProgressSlot("context", "AI Context", "Loading context explanation…"),
       lookupProgressSlot("providers", "Dictionary", "Loading dictionary…")
@@ -1781,10 +1850,12 @@
 
   function applyLookupProgressSlotStyle(section) {
     applyPopupSectionStyle(section);
-    section.style.setProperty("padding", "8px", "important");
-    section.style.setProperty("border", "1px solid #e2e8f0", "important");
-    section.style.setProperty("border-radius", "6px", "important");
-    section.style.setProperty("background", "#f8fafc", "important");
+    section.style.setProperty("position", "relative", "important");
+    section.style.setProperty("padding", "0", "important");
+    section.style.setProperty("border", "0", "important");
+    section.style.setProperty("border-radius", "0", "important");
+    section.style.setProperty("background", "transparent", "important");
+    section.style.setProperty("box-shadow", "none", "important");
   }
 
   function handleLookupProgress(progress) {
@@ -1874,7 +1945,7 @@
     if (response.ok && response.result) {
       const node = singleProviderResultNode(response.result);
       node.setAttribute("data-owh-provider-result", providerResult.providerId ?? "provider");
-      body.append(node);
+      body.insertBefore(node, body.querySelector("[data-owh-provider-errors]"));
       slot.dataset.succeeded = String(Number(slot.dataset.succeeded ?? 0) + 1);
     } else {
       const issue = providerErrorsNode([
@@ -1909,7 +1980,7 @@
       body.replaceChildren(
         contextExplanationNode(response.result, {
           showTitle: false,
-          chineseExpanded: isContextChineseExpanded(body)
+          expandedStageIds: expandedContextStageIds(body)
         })
       );
       slot.dataset.state = "success";
@@ -1923,7 +1994,7 @@
           errorMessage: response.error ?? "Context explanation did not finish."
         }, {
           showTitle: false,
-          chineseExpanded: isContextChineseExpanded(body)
+          expandedStageIds: expandedContextStageIds(body)
         })
       );
       slot.dataset.state = "partial";
@@ -1945,9 +2016,10 @@
   }
 
   function completeLookupPopup(popup, result, options = {}) {
+    const popupOptions = { ...options, popup };
     const root = popup.querySelector("[data-owh-progressive-result]");
     if (!root) {
-      popup.replaceChildren(resultNode(result, options));
+      popup.replaceChildren(resultNode(result, popupOptions));
       popup.dataset.state = "success";
       return;
     }
@@ -1963,10 +2035,11 @@
     ) {
       const issues = providerErrorsNode(result.errors);
       issues.setAttribute("data-owh-final-errors", "");
-      root.append(issues);
+      const providerBody = popup.querySelector("[data-owh-lookup-slot='providers'] [data-owh-slot-body]");
+      (providerBody ?? root).append(issues);
     }
 
-    appendLearningActionButtons(root, options);
+    appendLearningActionButtons(root, popupOptions);
     const hasCompletedProvider =
       Array.isArray(result.providerResults) && result.providerResults.length > 0;
     popup.dataset.state = result.contextExplanation?.incomplete && !hasCompletedProvider ? "partial" : "success";
@@ -1974,30 +2047,124 @@
 
   function appendLearningActionButtons(root, options = {}) {
     const actions = Array.isArray(options.learningActions) ? options.learningActions : [];
-    if (actions.length === 0 || root.querySelector("[data-owh-final-actions]")) {
+    if (actions.length === 0) {
       return;
     }
-    const row = document.createElement("div");
-    row.setAttribute("data-owh-final-actions", "");
-    row.style.setProperty("margin-top", "2px", "important");
-    row.style.setProperty("display", "flex", "important");
-    row.style.setProperty("flex-wrap", "wrap", "important");
-    row.style.setProperty("gap", "6px", "important");
+    const popup = options.popup ?? root.closest("[data-owh-popup]");
+    let row = root.querySelector("[data-owh-final-actions]");
+    const rowAlreadyRendered = Boolean(row);
     for (const action of actions) {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = action.label;
       button.dataset.owhLearningAction = action.action;
-      applyButtonStyle(button);
       button.addEventListener("click", () => {
         const currentAction = button.dataset.owhLearningAction;
         if (currentAction) {
           void options.onLearningAction?.(currentAction, button);
         }
       });
+      if (popup && isPopupWordbookAction(action.action)) {
+        popup.querySelector("[data-owh-popup-wordbook-toggle]")?.remove();
+        applyPopupWordbookToggleStyle(button);
+        setPopupWordbookToggleState(button, action.action);
+        placePopupWordbookToggle(root, popup, button);
+        continue;
+      }
+      if (rowAlreadyRendered) {
+        continue;
+      }
+      if (!row) {
+        row = document.createElement("div");
+        row.setAttribute("data-owh-final-actions", "");
+        row.style.setProperty("margin-top", "2px", "important");
+        row.style.setProperty("display", "flex", "important");
+        row.style.setProperty("flex-wrap", "wrap", "important");
+        row.style.setProperty("gap", "6px", "important");
+      }
+      button.textContent = action.label;
+      applyButtonStyle(button);
       row.append(button);
     }
-    root.append(row);
+    if (row && !row.isConnected) {
+      root.append(row);
+    }
+  }
+
+  function isPopupWordbookAction(action) {
+    return action === "mark-known" || action === "mark-learning" || (action === "add-learning" && isLumoraWordbook());
+  }
+
+  function setPopupWordbookToggleState(button, action) {
+    const added = action === "mark-known";
+    button.disabled = false;
+    button.dataset.owhLearningAction = action;
+    button.dataset.owhState = "ready";
+    button.setAttribute("aria-pressed", String(added));
+    button.setAttribute("aria-label", added ? "Remove from wordbook" : "Add to wordbook");
+    button.removeAttribute("title");
+    button.replaceChildren(popupWordbookToggleIcon(added ? "added" : "add"));
+  }
+
+  function setPopupWordbookTogglePending(button) {
+    const removing = button.dataset.owhLearningAction === "mark-known";
+    button.disabled = true;
+    button.dataset.owhState = "saving";
+    button.setAttribute("aria-label", removing ? "Removing from wordbook" : "Adding to wordbook");
+    button.removeAttribute("title");
+    button.replaceChildren(popupWordbookToggleIcon("saving"));
+  }
+
+  function promotePopupWordbookToggle(button, action) {
+    const popup = button.closest("[data-owh-popup]");
+    if (!popup) {
+      return false;
+    }
+    const row = button.closest("[data-owh-final-actions]");
+    popup.querySelector("[data-owh-popup-wordbook-toggle]")?.remove();
+    button.removeAttribute("data-owh-popup-action");
+    applyPopupWordbookToggleStyle(button);
+    setPopupWordbookToggleState(button, action);
+    const root = popup.querySelector("[data-owh-popup-content]") ?? popup;
+    placePopupWordbookToggle(root, popup, button);
+    if (row && row.querySelector("button") === null) {
+      row.remove();
+    }
+    return true;
+  }
+
+  function placePopupWordbookToggle(root, popup, button) {
+    const slotTitle = Array.from(root.querySelectorAll("[data-owh-slot-title]")).find((title) => {
+      const slot = title.closest("[data-owh-lookup-slot]");
+      return slot?.dataset.state !== "skipped";
+    });
+    const entryTitle = root.querySelector("[data-owh-entry-title]");
+    const title = slotTitle ?? root.querySelector("section > strong") ?? entryTitle;
+    if (title) {
+      title.setAttribute("data-owh-wordbook-heading", "");
+      title.append(button);
+      return;
+    }
+    popup.append(button);
+  }
+
+  function popupWordbookToggleIcon(state) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    svg.setAttribute("data-owh-wordbook-icon", state);
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute(
+      "d",
+      state === "saving"
+        ? "M19.4 8.5A8 8 0 1 0 20 12"
+        : state === "added"
+          ? "m5.5 12.5 4 4 9-10"
+          : "M12 5v14M5 12h14"
+    );
+    svg.append(path);
+    applyPopupWordbookToggleIconStyle(svg);
+    return svg;
   }
 
   function completeProviderLookupSlot(popup, result) {
@@ -2052,7 +2219,7 @@
       body.replaceChildren(
         contextExplanationNode(result.contextExplanation, {
           showTitle: false,
-          chineseExpanded: isContextChineseExpanded(body)
+          expandedStageIds: expandedContextStageIds(body)
         })
       );
       const state = result.contextExplanation.incomplete ? "partial" : "success";
@@ -2129,7 +2296,7 @@
       contextExplanationNode(update.contextExplanation, {
         streaming: true,
         showTitle: false,
-        chineseExpanded: isContextChineseExpanded(body)
+        expandedStageIds: expandedContextStageIds(body)
       })
     );
     slot.dataset.state = "streaming";
@@ -2139,7 +2306,7 @@
     positionPopup(update.popup, update.rect());
   }
 
-  function getPopup() {
+  function getPopup(target) {
     let popup = document.querySelector("[data-owh-popup]");
     if (!popup) {
       popup = document.createElement("div");
@@ -2147,7 +2314,9 @@
       popup.className = "owh-popup";
       document.documentElement.append(popup);
     }
-    applyPopupStyle(popup);
+    const tone = target ? lookupSurfaceTone(target) : "light";
+    popup.dataset.owhGlassTone = tone;
+    applyPopupStyle(popup, tone);
     return popup;
   }
 
@@ -2233,9 +2402,15 @@
       wordbookSource,
       highlightingDisabled
     });
-    button.disabled = true;
+    const popupToggle = button.hasAttribute("data-owh-popup-wordbook-toggle");
+    const previousAction = button.dataset.owhLearningAction ?? "add-learning";
     const previousLabel = button.textContent;
-    button.textContent = "Adding...";
+    if (popupToggle) {
+      setPopupWordbookTogglePending(button);
+    } else {
+      button.disabled = true;
+      button.textContent = "Adding...";
+    }
     const response = await sendMessage({
       type: "OWH_ADD_UNKNOWN_WORD",
       word: surface,
@@ -2262,8 +2437,12 @@
     });
 
     if (!response.ok) {
-      button.disabled = false;
-      button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry add";
+      if (popupToggle) {
+        setPopupWordbookToggleState(button, previousAction);
+      } else {
+        button.disabled = false;
+        button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry add";
+      }
       button.title = response.error ?? "Unable to add this word to learning.";
       return;
     }
@@ -2327,11 +2506,17 @@
 
   async function markWordKnown(surface, canonical, button, options = {}) {
     const operationId = nextLearningOperationId();
-    button.disabled = true;
+    const popupToggle = button.hasAttribute("data-owh-popup-wordbook-toggle");
+    const previousAction = button.dataset.owhLearningAction ?? "mark-known";
     const previousLabel = button.querySelector("[data-owh-quick-action-label]")?.textContent ?? button.textContent;
     if (options.quickAction) {
+      button.disabled = true;
       setQuickMarkKnownButtonState(button, "Saving...", "saving");
+    } else if (popupToggle) {
+      activePopupTarget = null;
+      setPopupWordbookTogglePending(button);
     } else {
+      button.disabled = true;
       button.textContent = "Saving...";
     }
     const response = await sendMessage({
@@ -2345,6 +2530,8 @@
       const retryLabel = previousLabel ? `Retry ${previousLabel}` : "Retry Mark Known";
       if (options.quickAction) {
         setQuickMarkKnownButtonState(button, retryLabel, "error");
+      } else if (popupToggle) {
+        setPopupWordbookToggleState(button, previousAction);
       } else {
         button.textContent = retryLabel;
       }
@@ -2388,9 +2575,15 @@
 
   async function markWordLearning(surface, canonical, button) {
     const operationId = nextLearningOperationId();
-    button.disabled = true;
+    const popupToggle = button.hasAttribute("data-owh-popup-wordbook-toggle");
+    const previousAction = button.dataset.owhLearningAction ?? "mark-learning";
     const previousLabel = button.textContent;
-    button.textContent = "Saving...";
+    if (popupToggle) {
+      setPopupWordbookTogglePending(button);
+    } else {
+      button.disabled = true;
+      button.textContent = "Saving...";
+    }
     const response = await sendMessage({
       type: "OWH_MARK_LEARNING",
       word: surface,
@@ -2398,8 +2591,12 @@
       operationId
     });
     if (!response.ok) {
-      button.disabled = false;
-      button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry Mark Learning";
+      if (popupToggle) {
+        setPopupWordbookToggleState(button, previousAction);
+      } else {
+        button.disabled = false;
+        button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry Mark Learning";
+      }
       button.title = response.error ?? "Unable to mark this word as learning.";
       return;
     }
@@ -2445,6 +2642,13 @@
   }
 
   function setLearningActionButton(button, action, label) {
+    if (button.hasAttribute("data-owh-popup-wordbook-toggle")) {
+      setPopupWordbookToggleState(button, action);
+      return;
+    }
+    if (isPopupWordbookAction(action) && promotePopupWordbookToggle(button, action)) {
+      return;
+    }
     button.disabled = false;
     button.dataset.owhLearningAction = action;
     button.textContent = label;
@@ -2608,9 +2812,7 @@
 
   function resultNode(result, options = {}) {
     const wrapper = document.createElement("div");
-    wrapper.style.setProperty("display", "grid", "important");
-    wrapper.style.setProperty("gap", "8px", "important");
-    wrapper.style.setProperty("width", "100%", "important");
+    applyPopupContentStyle(wrapper);
 
     if (result.contextExplanation?.text) {
       wrapper.append(contextExplanationNode(result.contextExplanation));
@@ -2637,24 +2839,33 @@
     }
     const title = document.createElement("strong");
     title.textContent = "Context";
+    if (options.showTitle !== false) {
+      section.append(title);
+    }
     const stages = Array.isArray(explanation.stages) && explanation.stages.length > 0 ? explanation.stages : null;
-    let chineseStageNode = null;
+    const expandedStageIds = options.expandedStageIds instanceof Set ? options.expandedStageIds : new Set();
+    const supplementalStages = [];
     if (stages) {
       for (const stage of stages) {
         const stageNode = document.createElement("div");
         stageNode.setAttribute("data-owh-context-stage", stage.id ?? "stage");
+        const supplementalKind = supplementalContextStageKind(stage);
         const stageTitle = document.createElement("b");
         stageTitle.textContent = stage.label;
         const stageText = document.createElement("p");
         stageText.textContent = stage.text;
-        stageNode.append(stageTitle, stageText);
+        stageNode.append(...(supplementalKind ? [stageText] : [stageTitle, stageText]));
         applyPopupStageStyle(stageNode);
-        if (isChineseContextStage(stage)) {
+        if (supplementalKind) {
           contextExplanationInstance += 1;
-          stageNode.id = `owh-context-chinese-${contextExplanationInstance}`;
-          stageNode.setAttribute("data-owh-context-chinese", "");
-          setContextChineseStageExpanded(stageNode, Boolean(options.chineseExpanded));
-          chineseStageNode = stageNode;
+          stageNode.id = `owh-context-${supplementalKind}-${contextExplanationInstance}`;
+          stageNode.setAttribute("data-owh-context-supplemental", supplementalKind);
+          if (supplementalKind === "chinese") {
+            stageNode.setAttribute("data-owh-context-chinese", "");
+          }
+          setContextStageExpanded(stageNode, expandedStageIds.has(supplementalKind));
+          supplementalStages.push({ kind: supplementalKind, node: stageNode });
+          continue;
         }
         section.append(stageNode);
       }
@@ -2676,59 +2887,79 @@
         ? `Response incomplete: no new stream data arrived before the timeout. ${explanation.errorMessage ?? ""}`.trim()
         : `Response incomplete. ${explanation.errorMessage ?? ""}`.trim();
       warning.style.setProperty("margin", "2px 0", "important");
-      warning.style.setProperty("color", "#92400e", "important");
+      warning.style.setProperty("color", "var(--owh-popup-warning)", "important");
       section.append(warning);
     }
-    if (options.showTitle !== false) {
-      section.prepend(title);
-    }
     section.append(source);
-    if (chineseStageNode) {
-      section.append(contextChineseToggleNode(chineseStageNode, Boolean(options.chineseExpanded)));
+    if (supplementalStages.length > 0) {
+      const controls = document.createElement("div");
+      controls.setAttribute("data-owh-context-stage-actions", "");
+      applyContextStageActionsStyle(controls);
+      for (const stage of supplementalStages) {
+        controls.append(contextStageToggleNode(stage.node, stage.kind, expandedStageIds.has(stage.kind)));
+      }
+      section.append(controls, ...supplementalStages.map((stage) => stage.node));
     }
     applyPopupSectionStyle(section);
     return section;
   }
 
-  function isChineseContextStage(stage) {
+  function supplementalContextStageKind(stage) {
     const id = String(stage?.id ?? "").toLowerCase();
     const lang = String(stage?.lang ?? "").toLowerCase();
-    return id === "chinese" || lang === "zh" || lang.startsWith("zh-");
+    if (id === "simple-english" || id === "simple_english" || id === "simple") {
+      return "simple-english";
+    }
+    if (id === "chinese" || lang === "zh" || lang.startsWith("zh-")) {
+      return "chinese";
+    }
+    return null;
   }
 
-  function isContextChineseExpanded(container) {
-    return container.querySelector("[data-owh-context-chinese-toggle][aria-expanded='true']") !== null;
+  function expandedContextStageIds(container) {
+    return new Set(
+      Array.from(container.querySelectorAll("[data-owh-context-stage-toggle][aria-expanded='true']"))
+        .map((button) => button.getAttribute("data-owh-context-stage-toggle"))
+        .filter(Boolean)
+    );
   }
 
-  function setContextChineseStageExpanded(stage, expanded) {
+  function setContextStageExpanded(stage, expanded) {
     stage.hidden = !expanded;
     if (expanded) {
       stage.removeAttribute("aria-hidden");
       applyPopupStageStyle(stage);
+      stage.style.setProperty("margin-top", "8px", "important");
       return;
     }
     stage.setAttribute("aria-hidden", "true");
     stage.style.setProperty("display", "none", "important");
   }
 
-  function contextChineseToggleNode(chineseStage, expanded) {
+  function contextStageToggleNode(stage, kind, expanded) {
     const button = document.createElement("button");
     button.type = "button";
-    button.setAttribute("data-owh-context-chinese-toggle", "");
-    button.setAttribute("aria-controls", chineseStage.id);
+    button.setAttribute("data-owh-context-stage-toggle", kind);
+    if (kind === "chinese") {
+      button.setAttribute("data-owh-context-chinese-toggle", "");
+    } else {
+      button.setAttribute("data-owh-context-simple-toggle", "");
+    }
+    button.setAttribute("aria-controls", stage.id);
     button.setAttribute("aria-expanded", String(expanded));
 
     const label = document.createElement("span");
+    label.textContent = kind === "chinese" ? "中文解释" : "Simple English";
     const updateState = (nextExpanded) => {
       button.setAttribute("aria-expanded", String(nextExpanded));
-      button.setAttribute("aria-label", nextExpanded ? "收起中文解释" : "查看中文解释");
-      button.title = nextExpanded ? "收起中文解释" : "查看中文解释";
-      label.textContent = nextExpanded ? "收起中文解释" : "查看中文解释";
-      setContextChineseStageExpanded(chineseStage, nextExpanded);
+      const name = kind === "chinese" ? "中文解释" : "Simple English";
+      button.setAttribute("aria-label", `${nextExpanded ? "Hide" : "Show"} ${name}`);
+      button.title = `${nextExpanded ? "Hide" : "Show"} ${name}`;
+      setContextStageExpanded(stage, nextExpanded);
     };
 
-    button.append(contextChineseToggleIcon(), label);
-    applyContextChineseToggleStyle(button);
+    button.append(kind === "chinese" ? contextChineseToggleIcon() : contextSimpleEnglishToggleIcon(), label);
+    applyContextStageToggleStyle(button);
     updateState(expanded);
     button.addEventListener("click", () => {
       updateState(button.getAttribute("aria-expanded") !== "true");
@@ -2739,6 +2970,20 @@
       }
     });
     return button;
+  }
+
+  function contextSimpleEnglishToggleIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    for (const data of ["M4 19 9.5 5h2L17 19", "M6 14h9", "m18 5 .7 1.6L20.5 7l-1.8.5L18 9l-.7-1.5L15.5 7l1.8-.4Z"]) {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", data);
+      svg.append(path);
+    }
+    applyContextStageToggleIconStyle(svg);
+    return svg;
   }
 
   function contextChineseToggleIcon() {
@@ -2759,13 +3004,14 @@
       path.setAttribute("d", data);
       svg.append(path);
     }
-    applyContextChineseToggleIconStyle(svg);
+    applyContextStageToggleIconStyle(svg);
     return svg;
   }
 
   function singleProviderResultNode(result) {
     const section = document.createElement("section");
     const title = document.createElement("strong");
+    title.setAttribute("data-owh-entry-title", "");
     title.textContent = result.word ?? "lookup";
     if (result.phonetic) {
       title.textContent = `${title.textContent} ${result.phonetic}`;
@@ -2791,6 +3037,7 @@
 
   function providerErrorsNode(errors) {
     const section = document.createElement("section");
+    section.setAttribute("data-owh-provider-errors", "");
     const title = document.createElement("strong");
     title.textContent = "Provider issues";
     const list = document.createElement("ul");
@@ -2801,11 +3048,35 @@
     }
     section.append(title, list);
     applyPopupSectionStyle(section);
+    applyProviderErrorsStyle(section);
     return section;
   }
 
-  function errorNode(response, onRetry, onClose) {
+  function applyProviderErrorsStyle(section) {
+    const style = section.style;
+    style.setProperty("gap", "4px", "important");
+    style.setProperty("margin", "6px 0 0", "important");
+    style.setProperty("padding", "8px 10px", "important");
+    style.setProperty("border", "0", "important");
+    style.setProperty("border-left", "2px solid var(--owh-popup-warning)", "important");
+    style.setProperty("border-radius", "8px", "important");
+    style.setProperty("background", "var(--owh-popup-warning-surface)", "important");
+    style.setProperty("color", "var(--owh-popup-muted)", "important");
+    const title = section.querySelector("strong");
+    if (title) {
+      title.style.setProperty("margin", "0", "important");
+      title.style.setProperty("color", "var(--owh-popup-warning)", "important");
+      title.style.setProperty("font", "600 11px/1.3 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    }
+    const list = section.querySelector("ul");
+    if (list) {
+      list.style.setProperty("font", "12px/1.45 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    }
+  }
+
+  function errorNode(response, onRetry) {
     const wrapper = document.createElement("div");
+    applyPopupContentStyle(wrapper);
     const message = document.createElement("p");
     if (response.status === 401) {
       message.textContent = "Authentication required.";
@@ -2822,29 +3093,16 @@
     applyButtonStyle(retry);
     retry.addEventListener("click", onRetry);
 
-    const close = popupCloseButton(onClose);
-
     const actions = document.createElement("div");
     actions.style.setProperty("display", "flex", "important");
     actions.style.setProperty("gap", "8px", "important");
     actions.append(retry);
-    wrapper.append(close);
     wrapper.append(message);
     if (Array.isArray(response.errors) && response.errors.length > 0) {
       wrapper.append(providerErrorsNode(response.errors));
     }
     wrapper.append(actions);
     return wrapper;
-  }
-
-  function popupCloseButton(onClose) {
-    const close = document.createElement("button");
-    close.type = "button";
-    close.textContent = "x";
-    close.setAttribute("aria-label", "Close");
-    applyPopupCloseButtonStyle(close);
-    close.addEventListener("click", onClose);
-    return close;
   }
 
   function applyHighlightStyle(highlight) {
@@ -2858,25 +3116,90 @@
     style.setProperty("padding", "0 1px", "important");
   }
 
-  function applyPopupStyle(popup) {
+  function applyPopupStyle(popup, tone) {
     const style = popup.style;
-    style.setProperty("display", "flex", "important");
-    style.setProperty("align-items", "center", "important");
-    style.setProperty("justify-content", "center", "important");
+    const dark = tone === "dark";
+    const palette = dark
+      ? {
+          "--owh-popup-text": "rgba(248, 252, 253, 0.96)",
+          "--owh-popup-muted": "rgba(211, 226, 232, 0.70)",
+          "--owh-popup-surface": "rgba(255, 255, 255, 0.07)",
+          "--owh-popup-surface-hover": "rgba(255, 255, 255, 0.13)",
+          "--owh-popup-divider": "rgba(255, 255, 255, 0.14)",
+          "--owh-popup-dictionary-accent": "#aab4b9",
+          "--owh-popup-border": "rgba(255, 255, 255, 0.13)",
+          "--owh-popup-button-border": "rgba(255, 255, 255, 0.18)",
+          "--owh-popup-highlight": "rgba(255, 255, 255, 0.13)",
+          "--owh-popup-accent": "#c5cdd1",
+          "--owh-popup-warning": "#b8c0c4",
+          "--owh-popup-warning-surface": "rgba(255, 255, 255, 0.055)"
+        }
+      : {
+          "--owh-popup-text": "rgba(12, 24, 31, 0.94)",
+          "--owh-popup-muted": "rgba(54, 75, 85, 0.72)",
+          "--owh-popup-surface": "rgba(255, 255, 255, 0.46)",
+          "--owh-popup-surface-hover": "rgba(255, 255, 255, 0.72)",
+          "--owh-popup-divider": "rgba(54, 65, 72, 0.14)",
+          "--owh-popup-dictionary-accent": "#7a858b",
+          "--owh-popup-border": "rgba(46, 69, 79, 0.13)",
+          "--owh-popup-button-border": "rgba(72, 82, 88, 0.22)",
+          "--owh-popup-highlight": "rgba(255, 255, 255, 0.68)",
+          "--owh-popup-accent": "#58646a",
+          "--owh-popup-warning": "#687278",
+          "--owh-popup-warning-surface": "rgba(80, 90, 96, 0.065)"
+        };
+    for (const [property, value] of Object.entries(palette)) {
+      style.setProperty(property, value, "important");
+    }
+    style.setProperty("display", "grid", "important");
+    style.setProperty("align-items", "start", "important");
     style.setProperty("position", "fixed", "important");
     style.setProperty("z-index", "2147483647", "important");
+    style.setProperty("box-sizing", "border-box", "important");
+    style.setProperty("isolation", "isolate", "important");
     style.setProperty("width", "min(420px, calc(100vw - 16px))", "important");
     style.setProperty("height", "auto", "important");
     style.setProperty("max-height", "calc(100vh - 16px)", "important");
     style.setProperty("overflow", "auto", "important");
-    style.setProperty("min-height", "44px", "important");
-    style.setProperty("padding", "10px 34px 10px 12px", "important");
-    style.setProperty("border", "1px solid #0f172a", "important");
-    style.setProperty("border-radius", "6px", "important");
-    style.setProperty("background", "#ffffff", "important");
-    style.setProperty("box-shadow", "0 10px 28px rgba(15, 23, 42, 0.24)", "important");
-    style.setProperty("color", "#0f172a", "important");
-    style.setProperty("font", "13px/1.45 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    style.setProperty("overscroll-behavior", "contain", "important");
+    style.setProperty("min-height", "66px", "important");
+    style.setProperty("padding", "18px", "important");
+    style.setProperty("border", "1px solid var(--owh-popup-border)", "important");
+    style.setProperty("border-radius", "20px", "important");
+    style.setProperty("background", dark ? "rgba(18, 21, 24, 0.76)" : "rgba(236, 238, 240, 0.76)", "important");
+    style.setProperty("backdrop-filter", "blur(16px) saturate(1.16) brightness(1.02)", "important");
+    style.setProperty("-webkit-backdrop-filter", "blur(16px) saturate(1.16) brightness(1.02)", "important");
+    style.setProperty(
+      "box-shadow",
+      dark
+        ? "0 18px 48px rgba(0, 0, 0, 0.38), 0 3px 10px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16)"
+        : "0 18px 48px rgba(18, 37, 46, 0.20), 0 3px 10px rgba(18, 37, 46, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.82)",
+      "important"
+    );
+    style.setProperty("color", "var(--owh-popup-text)", "important");
+    style.setProperty("color-scheme", dark ? "dark" : "light", "important");
+    style.setProperty("font", "13px/1.5 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    style.setProperty("text-rendering", "optimizeLegibility", "important");
+  }
+
+  function applyPopupContentStyle(content) {
+    const style = content.style;
+    content.setAttribute("data-owh-popup-content", "");
+    style.setProperty("display", "grid", "important");
+    style.setProperty("position", "relative", "important");
+    style.setProperty("z-index", "1", "important");
+    style.setProperty("box-sizing", "border-box", "important");
+    style.setProperty("width", "100%", "important");
+    style.setProperty("min-width", "0", "important");
+    style.setProperty("gap", "14px", "important");
+    style.setProperty("padding", "0", "important");
+    style.setProperty("border", "0", "important");
+    style.setProperty("border-radius", "0", "important");
+    style.setProperty("background", "transparent", "important");
+    style.setProperty("backdrop-filter", "none", "important");
+    style.setProperty("-webkit-backdrop-filter", "none", "important");
+    style.setProperty("box-shadow", "none", "important");
+    style.setProperty("color", "var(--owh-popup-text)", "important");
   }
 
   function applyPopupSectionStyle(section) {
@@ -2886,7 +3209,8 @@
     style.setProperty("margin", "0", "important");
     style.setProperty("padding", "0", "important");
     style.setProperty("border", "0", "important");
-    style.setProperty("color", "#0f172a", "important");
+    style.setProperty("min-width", "0", "important");
+    style.setProperty("color", "var(--owh-popup-text)", "important");
     for (const paragraph of section.querySelectorAll("p, ul")) {
       paragraph.style.setProperty("margin", "0", "important");
       paragraph.style.setProperty("padding", "0", "important");
@@ -2905,47 +3229,67 @@
     const title = stage.querySelector("b");
     if (title) {
       title.style.setProperty("font", "600 12px/1.35 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
-      title.style.setProperty("color", "#334155", "important");
+      title.style.setProperty("color", "var(--owh-popup-muted)", "important");
     }
   }
 
   function applyButtonStyle(button) {
     const style = button.style;
-    style.setProperty("display", "inline-block", "important");
-    style.setProperty("border", "1px solid #0f766e", "important");
-    style.setProperty("border-radius", "4px", "important");
-    style.setProperty("background", "#f0fdfa", "important");
-    style.setProperty("color", "#0f172a", "important");
+    button.setAttribute("data-owh-popup-action", "");
+    style.setProperty("appearance", "none", "important");
+    style.setProperty("display", "inline-flex", "important");
+    style.setProperty("align-items", "center", "important");
+    style.setProperty("justify-content", "center", "important");
+    style.setProperty("position", "relative", "important");
+    style.setProperty("inset", "auto", "important");
+    style.setProperty("box-sizing", "border-box", "important");
+    style.setProperty("min-height", "30px", "important");
+    style.setProperty("margin", "0", "important");
+    style.setProperty("border", "1px solid var(--owh-popup-button-border)", "important");
+    style.setProperty("border-radius", "999px", "important");
+    style.setProperty("color", "var(--owh-popup-text)", "important");
     style.setProperty("cursor", "pointer", "important");
-    style.setProperty("font", "inherit", "important");
-    style.setProperty("padding", "4px 8px", "important");
+    style.setProperty("font", "600 12px/1.2 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    style.setProperty("padding", "6px 11px", "important");
   }
 
-  function applyContextChineseToggleStyle(button) {
+  function applyContextStageActionsStyle(actions) {
+    const style = actions.style;
+    style.setProperty("display", "flex", "important");
+    style.setProperty("align-items", "center", "important");
+    style.setProperty("gap", "8px", "important");
+    style.setProperty("width", "100%", "important");
+    style.setProperty("margin", "8px 0 0", "important");
+    style.setProperty("padding", "0", "important");
+  }
+
+  function applyContextStageToggleStyle(button) {
     const style = button.style;
     style.setProperty("display", "inline-flex", "important");
     style.setProperty("align-items", "center", "important");
-    style.setProperty("justify-self", "start", "important");
-    style.setProperty("gap", "4px", "important");
-    style.setProperty("width", "auto", "important");
-    style.setProperty("min-height", "0", "important");
-    style.setProperty("margin", "3px 0 0", "important");
-    style.setProperty("padding", "1px 0", "important");
-    style.setProperty("border", "0", "important");
-    style.setProperty("border-radius", "2px", "important");
-    style.setProperty("background", "transparent", "important");
-    style.setProperty("box-shadow", "none", "important");
-    style.setProperty("color", "#0f766e", "important");
+    style.setProperty("justify-content", "center", "important");
+    style.setProperty("position", "relative", "important");
+    style.setProperty("inset", "auto", "important");
+    style.setProperty("appearance", "none", "important");
+    style.setProperty("flex", "1 1 0", "important");
+    style.setProperty("gap", "6px", "important");
+    style.setProperty("min-width", "0", "important");
+    style.setProperty("min-height", "32px", "important");
+    style.setProperty("margin", "0", "important");
+    style.setProperty("padding", "6px 10px", "important");
+    style.setProperty("border", "1px solid var(--owh-popup-button-border)", "important");
+    style.setProperty("border-radius", "999px", "important");
+    style.setProperty("color", "var(--owh-popup-accent)", "important");
     style.setProperty("cursor", "pointer", "important");
-    style.setProperty("font", "500 11px/1.4 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    style.setProperty("font", "600 11.5px/1.2 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
   }
 
-  function applyContextChineseToggleIconStyle(icon) {
+  function applyContextStageToggleIconStyle(icon) {
     const style = icon.style;
     style.setProperty("display", "block", "important");
-    style.setProperty("width", "13px", "important");
-    style.setProperty("height", "13px", "important");
-    style.setProperty("flex", "0 0 13px", "important");
+    style.setProperty("width", "14px", "important");
+    style.setProperty("height", "14px", "important");
+    style.setProperty("flex", "0 0 14px", "important");
     style.setProperty("fill", "none", "important");
     style.setProperty("stroke", "currentColor", "important");
     style.setProperty("stroke-width", "1.8", "important");
@@ -2953,20 +3297,49 @@
     style.setProperty("stroke-linejoin", "round", "important");
   }
 
-  function applyPopupCloseButtonStyle(button) {
+  function applyPopupWordbookToggleStyle(button) {
     const style = button.style;
-    style.setProperty("position", "absolute", "important");
-    style.setProperty("top", "6px", "important");
-    style.setProperty("right", "6px", "important");
-    style.setProperty("width", "22px", "important");
-    style.setProperty("height", "22px", "important");
+    button.setAttribute("data-owh-popup-wordbook-toggle", "");
+    style.setProperty("appearance", "none", "important");
+    style.setProperty("display", "inline-flex", "important");
+    style.setProperty("align-items", "center", "important");
+    style.setProperty("justify-content", "center", "important");
+    style.setProperty("gap", "0", "important");
+    style.setProperty("position", "static", "important");
+    style.setProperty("z-index", "auto", "important");
+    style.setProperty("top", "auto", "important");
+    style.setProperty("right", "auto", "important");
+    style.setProperty("bottom", "auto", "important");
+    style.setProperty("left", "auto", "important");
+    style.setProperty("box-sizing", "border-box", "important");
+    style.setProperty("width", "24px", "important");
+    style.setProperty("min-width", "24px", "important");
+    style.setProperty("height", "24px", "important");
+    style.setProperty("min-height", "24px", "important");
     style.setProperty("border", "0", "important");
-    style.setProperty("border-radius", "999px", "important");
+    style.setProperty("border-radius", "0", "important");
     style.setProperty("background", "transparent", "important");
-    style.setProperty("color", "#475569", "important");
+    style.setProperty("box-shadow", "none", "important");
+    style.setProperty("color", "var(--owh-popup-accent)", "important");
     style.setProperty("cursor", "pointer", "important");
-    style.setProperty("font", "16px/1 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    style.setProperty("font", "inherit", "important");
+    style.setProperty("margin", "-3px 0 -3px auto", "important");
     style.setProperty("padding", "0", "important");
+    style.setProperty("vertical-align", "middle", "important");
+  }
+
+  function applyPopupWordbookToggleIconStyle(icon) {
+    const style = icon.style;
+    style.setProperty("display", "block", "important");
+    style.setProperty("width", "18px", "important");
+    style.setProperty("height", "18px", "important");
+    style.setProperty("flex", "0 0 18px", "important");
+    style.setProperty("fill", "none", "important");
+    style.setProperty("stroke", "currentColor", "important");
+    style.setProperty("stroke-width", "2", "important");
+    style.setProperty("stroke-linecap", "round", "important");
+    style.setProperty("stroke-linejoin", "round", "important");
+    style.setProperty("pointer-events", "none", "important");
   }
 
   function applyLookupActionsStyle(actions, tone, filterId, width) {
@@ -3137,6 +3510,7 @@
 
   function positionPopup(popup, rect) {
     popupAnchorRects.set(popup, rect);
+    refreshPopupLiquidGlassFilter(popup);
     const margin = 8;
     const popupHeight = popup.getBoundingClientRect().height;
     const spaceBelow = window.innerHeight - rect.bottom - margin;
@@ -3146,8 +3520,8 @@
       : rect.top - popupHeight - margin;
     const top = Math.max(margin, Math.min(window.innerHeight - popupHeight - margin, preferredTop));
     const left = Math.max(margin, Math.min(window.innerWidth - popup.offsetWidth - margin, rect.left));
-    popup.style.top = `${top}px`;
-    popup.style.left = `${left}px`;
+    popup.style.setProperty("top", `${top}px`, "important");
+    popup.style.setProperty("left", `${left}px`, "important");
   }
 
   function positionLookupTrigger(button, rect) {
