@@ -1193,16 +1193,19 @@
     }
 
     closeLookupTrigger();
-    ensureLiquidGlassFilter();
+    const glassWidth = showMarkKnown ? showMarkKnownLabel ? 149 : 69 : 36;
+    const glassFilterId = ensureLiquidGlassFilter(glassWidth);
     const actions = document.createElement("div");
     actions.setAttribute("data-owh-quick-actions", "");
     actions.setAttribute("role", "toolbar");
     actions.setAttribute("aria-label", "Word actions");
+    const glassTone = lookupSurfaceTone(target);
+    actions.dataset.owhGlassTone = glassTone;
     actions.dataset.owhMarkKnownLabel = showMarkKnown
       ? showMarkKnownLabel ? "expanded" : "compact"
       : "none";
-    applyLookupActionsStyle(actions);
-    actions.append(lookupTriggerSheen());
+    applyLookupActionsStyle(actions, glassTone, glassFilterId, glassWidth);
+    actions.append(lookupTriggerSheen(glassTone));
 
     const button = document.createElement("button");
     button.type = "button";
@@ -1254,7 +1257,7 @@
           closeLookupTrigger();
         }
       });
-      actions.append(markKnownButton);
+      actions.append(lookupActionDivider(glassTone), markKnownButton);
     }
 
     if (target.highlightTarget) {
@@ -1347,55 +1350,227 @@
     }, HIGHLIGHT_ACTIONS_CLOSE_DELAY_MS);
   }
 
-  function lookupTriggerSheen() {
+  function lookupTriggerSheen(tone) {
     const sheen = document.createElement("span");
     sheen.setAttribute("aria-hidden", "true");
-    applyLookupTriggerSheenStyle(sheen);
+    applyLookupTriggerSheenStyle(sheen, tone);
     return sheen;
   }
 
-  function ensureLiquidGlassFilter() {
-    if (document.getElementById(LIQUID_GLASS_SVG_ID)) {
-      return;
+  function lookupActionDivider(tone) {
+    const divider = document.createElement("span");
+    divider.setAttribute("aria-hidden", "true");
+    divider.setAttribute("data-owh-quick-action-divider", "");
+    applyLookupActionDividerStyle(divider, tone);
+    return divider;
+  }
+
+  function lookupSurfaceTone(target) {
+    const rect = target.rect ?? {};
+    const x = Math.max(
+      0,
+      Math.min(window.innerWidth - 1, Number(rect.left ?? 0) + Number(rect.width ?? 0) / 2)
+    );
+    const y = Math.max(
+      0,
+      Math.min(window.innerHeight - 1, Number(rect.top ?? 0) + Number(rect.height ?? 0) / 2)
+    );
+    const pointTarget = document.elementFromPoint(x, y);
+    let element = target.highlightTarget?.parentElement ?? (pointTarget instanceof Element ? pointTarget : null);
+    let red = 0;
+    let green = 0;
+    let blue = 0;
+    let opacity = 0;
+
+    while (element && opacity < 0.98) {
+      const color = parseCssRgb(getComputedStyle(element).backgroundColor);
+      if (color && color.alpha > 0) {
+        const contribution = color.alpha * (1 - opacity);
+        red += color.red * contribution;
+        green += color.green * contribution;
+        blue += color.blue * contribution;
+        opacity += contribution;
+      }
+      const root = element.getRootNode();
+      element = element.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
     }
 
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.id = LIQUID_GLASS_SVG_ID;
-    svg.setAttribute("width", "0");
-    svg.setAttribute("height", "0");
-    svg.setAttribute("aria-hidden", "true");
-    svg.style.setProperty("position", "fixed", "important");
-    svg.style.setProperty("width", "0", "important");
-    svg.style.setProperty("height", "0", "important");
-    svg.style.setProperty("overflow", "hidden", "important");
-    svg.style.setProperty("pointer-events", "none", "important");
+    const rootColorScheme = getComputedStyle(document.documentElement).colorScheme.toLowerCase();
+    const supportedSchemes = rootColorScheme.split(/\s+/);
+    const supportsDark = supportedSchemes.includes("dark");
+    const supportsLight = supportedSchemes.includes("light");
+    const darkFallback = supportsDark && (
+      !supportsLight || window.matchMedia("(prefers-color-scheme: dark)").matches
+    );
+    const fallback = darkFallback ? 18 : 255;
+    red += fallback * (1 - opacity);
+    green += fallback * (1 - opacity);
+    blue += fallback * (1 - opacity);
 
-    const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
-    const filter = document.createElementNS("http://www.w3.org/2000/svg", "filter");
-    filter.id = LIQUID_GLASS_FILTER_ID;
-    filter.setAttribute("x", "-20%");
-    filter.setAttribute("y", "-20%");
-    filter.setAttribute("width", "140%");
-    filter.setAttribute("height", "140%");
+    return relativeLuminance(red, green, blue) < 0.24 ? "dark" : "light";
+  }
 
-    const turbulence = document.createElementNS("http://www.w3.org/2000/svg", "feTurbulence");
-    turbulence.setAttribute("type", "fractalNoise");
-    turbulence.setAttribute("baseFrequency", "0.025");
-    turbulence.setAttribute("numOctaves", "2");
-    turbulence.setAttribute("seed", "7");
-    turbulence.setAttribute("result", "noise");
+  function parseCssRgb(value) {
+    const channels = value.match(/[\d.]+/g)?.map(Number) ?? [];
+    if (channels.length < 3 || channels.some((channel) => !Number.isFinite(channel))) {
+      return null;
+    }
+    return {
+      red: channels[0],
+      green: channels[1],
+      blue: channels[2],
+      alpha: Math.max(0, Math.min(1, channels[3] ?? 1))
+    };
+  }
 
-    const displacement = document.createElementNS("http://www.w3.org/2000/svg", "feDisplacementMap");
-    displacement.setAttribute("in", "SourceGraphic");
-    displacement.setAttribute("in2", "noise");
-    displacement.setAttribute("scale", "9");
-    displacement.setAttribute("xChannelSelector", "R");
-    displacement.setAttribute("yChannelSelector", "G");
+  function relativeLuminance(red, green, blue) {
+    const [r, g, b] = [red, green, blue].map((channel) => {
+      const value = Math.max(0, Math.min(255, channel)) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
 
-    filter.append(turbulence, displacement);
-    defs.append(filter);
-    svg.append(defs);
-    document.documentElement.append(svg);
+  function ensureLiquidGlassFilter(width) {
+    const height = 36;
+    const filterId = `${LIQUID_GLASS_FILTER_ID}_${width}`;
+    if (document.getElementById(filterId)) {
+      return filterId;
+    }
+
+    let svg = document.getElementById(LIQUID_GLASS_SVG_ID);
+    if (!svg) {
+      svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.id = LIQUID_GLASS_SVG_ID;
+      svg.setAttribute("width", "0");
+      svg.setAttribute("height", "0");
+      svg.setAttribute("aria-hidden", "true");
+      svg.style.setProperty("position", "fixed", "important");
+      svg.style.setProperty("width", "0", "important");
+      svg.style.setProperty("height", "0", "important");
+      svg.style.setProperty("overflow", "hidden", "important");
+      svg.style.setProperty("pointer-events", "none", "important");
+      svg.append(document.createElementNS("http://www.w3.org/2000/svg", "defs"));
+      document.documentElement.append(svg);
+    }
+
+    const mapUrl = liquidGlassDisplacementMap(width, height);
+    if (!mapUrl) {
+      return "";
+    }
+
+    const element = (name, attributes = {}) => {
+      const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+      for (const [key, value] of Object.entries(attributes)) {
+        node.setAttribute(key, String(value));
+      }
+      return node;
+    };
+    const filter = element("filter", {
+      id: filterId,
+      x: 0,
+      y: 0,
+      width,
+      height,
+      filterUnits: "userSpaceOnUse",
+      primitiveUnits: "userSpaceOnUse",
+      "color-interpolation-filters": "sRGB"
+    });
+    const map = element("feImage", {
+      href: mapUrl,
+      x: 0,
+      y: 0,
+      width,
+      height,
+      preserveAspectRatio: "none",
+      result: "owh-glass-map"
+    });
+    const channel = (name, scale, values) => {
+      const displaced = element("feDisplacementMap", {
+        in: "SourceGraphic",
+        in2: "owh-glass-map",
+        scale,
+        xChannelSelector: "R",
+        yChannelSelector: "G",
+        result: `owh-glass-${name}-source`
+      });
+      const matrix = element("feColorMatrix", {
+        in: `owh-glass-${name}-source`,
+        type: "matrix",
+        values,
+        result: `owh-glass-${name}`
+      });
+      return [displaced, matrix];
+    };
+    const red = channel("red", 9.2, "1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0");
+    const green = channel("green", 8.6, "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0");
+    const blue = channel("blue", 8, "0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0");
+    const redGreen = element("feBlend", {
+      in: "owh-glass-red",
+      in2: "owh-glass-green",
+      mode: "screen",
+      result: "owh-glass-red-green"
+    });
+    const output = element("feBlend", {
+      in: "owh-glass-red-green",
+      in2: "owh-glass-blue",
+      mode: "screen"
+    });
+
+    filter.append(map, ...red, ...green, ...blue, redGreen, output);
+    svg.querySelector("defs")?.append(filter);
+    return filterId;
+  }
+
+  function liquidGlassDisplacementMap(width, height) {
+    const resolution = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = width * resolution;
+    canvas.height = height * resolution;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      return "";
+    }
+
+    const pixels = context.createImageData(canvas.width, canvas.height);
+    const radius = height / 2;
+    const edgeDepth = 5;
+    for (let pixelY = 0; pixelY < canvas.height; pixelY += 1) {
+      const y = (pixelY + 0.5) / resolution;
+      for (let pixelX = 0; pixelX < canvas.width; pixelX += 1) {
+        const x = (pixelX + 0.5) / resolution;
+        let normalX = 0;
+        let normalY = y < radius ? -1 : 1;
+        let distanceFromEdge = Math.min(y, height - y);
+
+        if (x < radius || x > width - radius) {
+          const centerX = x < radius ? radius : width - radius;
+          const deltaX = x - centerX;
+          const deltaY = y - radius;
+          const distance = Math.hypot(deltaX, deltaY);
+          normalX = distance > 0 ? deltaX / distance : 0;
+          normalY = distance > 0 ? deltaY / distance : 0;
+          distanceFromEdge = radius - distance;
+        }
+
+        const offset = (pixelY * canvas.width + pixelX) * 4;
+        let red = 128;
+        let green = 128;
+        if (distanceFromEdge >= 0 && distanceFromEdge < edgeDepth) {
+          const edgeFade = Math.min(1, distanceFromEdge / 0.75);
+          const depthRatio = distanceFromEdge / edgeDepth;
+          const refraction = edgeFade * (1 - depthRatio) ** 0.7;
+          red += -normalX * refraction * 127;
+          green += -normalY * refraction * 127;
+        }
+        pixels.data[offset] = Math.max(0, Math.min(255, Math.round(red)));
+        pixels.data[offset + 1] = Math.max(0, Math.min(255, Math.round(green)));
+        pixels.data[offset + 2] = 128;
+        pixels.data[offset + 3] = 255;
+      }
+    }
+    context.putImageData(pixels, 0, 0);
+    return canvas.toDataURL("image/png");
   }
 
   async function showManualLookupPopup(target) {
@@ -2794,32 +2969,46 @@
     style.setProperty("padding", "0", "important");
   }
 
-  function applyLookupActionsStyle(actions) {
+  function applyLookupActionsStyle(actions, tone, filterId, width) {
     const style = actions.style;
+    const dark = tone === "dark";
     style.setProperty("display", "flex", "important");
     style.setProperty("align-items", "center", "important");
     style.setProperty("position", "fixed", "important");
     style.setProperty("z-index", "2147483647", "important");
     style.setProperty("overflow", "hidden", "important");
     style.setProperty("box-sizing", "border-box", "important");
-    style.setProperty("border", "1px solid rgba(255, 255, 255, 0.58)", "important");
+    style.setProperty("isolation", "isolate", "important");
+    style.setProperty(
+      "border",
+      dark ? "1px solid rgba(255, 255, 255, 0.28)" : "1px solid rgba(46, 69, 79, 0.16)",
+      "important"
+    );
     style.setProperty("border-radius", "999px", "important");
     style.setProperty(
       "background",
-      "rgba(255, 255, 255, 0.12)",
+      dark
+        ? "rgba(8, 14, 18, 0.46)"
+        : "rgba(242, 248, 250, 0.56)",
       "important"
     );
-    style.setProperty("backdrop-filter", `url(#${LIQUID_GLASS_FILTER_ID}) blur(14px) saturate(1.85) contrast(1.06)`, "important");
-    style.setProperty("-webkit-backdrop-filter", `url(#${LIQUID_GLASS_FILTER_ID}) blur(14px) saturate(1.85) contrast(1.06)`, "important");
-    style.setProperty("color", "rgba(8, 47, 73, 0.88)", "important");
+    style.setProperty("background-clip", "padding-box", "important");
+    const backdropFilter = filterId
+      ? `blur(0.5px) url(#${filterId}) blur(3.5px) saturate(1.12) brightness(1.02)`
+      : "blur(10px) saturate(1.18)";
+    style.setProperty("backdrop-filter", backdropFilter, "important");
+    style.setProperty("-webkit-backdrop-filter", backdropFilter, "important");
+    style.setProperty("color", dark ? "rgba(248, 252, 253, 0.94)" : "rgba(12, 24, 31, 0.88)", "important");
     style.setProperty(
       "box-shadow",
-      "0 8px 24px rgba(15, 23, 42, 0.20), inset 0 1px 1px rgba(255, 255, 255, 0.86), inset 0 -10px 16px rgba(255, 255, 255, 0.10), inset 0 0 0 1px rgba(255, 255, 255, 0.24)",
+      dark
+        ? "0 5px 16px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.18)"
+        : "0 5px 16px rgba(18, 37, 46, 0.14), 0 1px 2px rgba(18, 37, 46, 0.10)",
       "important"
     );
-    style.setProperty("width", "auto", "important");
-    style.setProperty("height", "34px", "important");
-    style.setProperty("padding", "0", "important");
+    style.setProperty("width", `${width}px`, "important");
+    style.setProperty("height", "36px", "important");
+    style.setProperty("padding", "1px", "important");
     style.setProperty("font", "600 12px/1 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
   }
 
@@ -2830,17 +3019,20 @@
     style.setProperty("align-items", "center", "important");
     style.setProperty("justify-content", "center", "important");
     style.setProperty("position", "relative", "important");
+    style.setProperty("inset", "auto", "important");
     style.setProperty("z-index", "1", "important");
     style.setProperty("box-sizing", "border-box", "important");
-    style.setProperty("flex", "0 0 34px", "important");
-    style.setProperty("width", "34px", "important");
+    style.setProperty("flex", "0 0 32px", "important");
+    style.setProperty("width", "32px", "important");
+    style.setProperty("min-width", "0", "important");
+    style.setProperty("max-width", "none", "important");
     style.setProperty("height", "100%", "important");
+    style.setProperty("min-height", "0", "important");
+    style.setProperty("max-height", "none", "important");
     style.setProperty("margin", "0", "important");
     style.setProperty("padding", "0", "important");
     style.setProperty("border", "0", "important");
-    style.setProperty("border-radius", "0", "important");
-    style.setProperty("background", "transparent", "important");
-    style.setProperty("box-shadow", "none", "important");
+    style.setProperty("border-radius", "999px", "important");
     style.setProperty("color", "inherit", "important");
     style.setProperty("cursor", "pointer", "important");
     style.setProperty("font", "inherit", "important");
@@ -2850,10 +3042,9 @@
     applyLookupTriggerStyle(button);
     const style = button.style;
     style.setProperty("gap", expanded ? "6px" : "0", "important");
-    style.setProperty("flex-basis", expanded ? "112px" : "34px", "important");
-    style.setProperty("width", expanded ? "112px" : "34px", "important");
-    style.setProperty("padding", expanded ? "0 10px 0 8px" : "0", "important");
-    style.setProperty("border-left", "1px solid rgba(8, 47, 73, 0.18)", "important");
+    style.setProperty("flex-basis", expanded ? "112px" : "32px", "important");
+    style.setProperty("width", expanded ? "112px" : "32px", "important");
+    style.setProperty("padding", expanded ? "0 10px 0 9px" : "0", "important");
   }
 
   function applyQuickActionLabelStyle(label, visible) {
@@ -2877,20 +3068,45 @@
     style.setProperty("height", "17px", "important");
     style.setProperty("fill", "none", "important");
     style.setProperty("stroke", "currentColor", "important");
-    style.setProperty("stroke-width", "2.4", "important");
+    style.setProperty("stroke-width", "2", "important");
     style.setProperty("stroke-linecap", "round", "important");
     style.setProperty("stroke-linejoin", "round", "important");
-    style.setProperty("filter", "drop-shadow(0 1px 0 rgba(255, 255, 255, 0.46))", "important");
+    style.setProperty("filter", "drop-shadow(0 1px 1px rgba(0, 0, 0, 0.18))", "important");
   }
 
-  function applyLookupTriggerSheenStyle(sheen) {
-    const style = sheen.style;
-    style.setProperty("position", "absolute", "important");
-    style.setProperty("inset", "1px", "important");
-    style.setProperty("border-radius", "999px", "important");
+  function applyLookupActionDividerStyle(divider, tone) {
+    const style = divider.style;
+    const dark = tone === "dark";
+    style.setProperty("display", "block", "important");
+    style.setProperty("position", "relative", "important");
+    style.setProperty("z-index", "2", "important");
+    style.setProperty("flex", "0 0 1px", "important");
+    style.setProperty("width", "1px", "important");
+    style.setProperty("height", "16px", "important");
+    style.setProperty("margin", "0", "important");
     style.setProperty(
       "background",
-      "radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.18) 34%, rgba(255, 255, 255, 0) 68%)",
+      dark
+        ? "rgba(255, 255, 255, 0.14)"
+        : "rgba(12, 24, 31, 0.12)",
+      "important"
+    );
+    style.setProperty("box-shadow", "none", "important");
+    style.setProperty("pointer-events", "none", "important");
+  }
+
+  function applyLookupTriggerSheenStyle(sheen, tone) {
+    const style = sheen.style;
+    const dark = tone === "dark";
+    style.setProperty("position", "absolute", "important");
+    style.setProperty("inset", "0", "important");
+    style.setProperty("border-radius", "999px", "important");
+    style.setProperty("background", "transparent", "important");
+    style.setProperty(
+      "box-shadow",
+      dark
+        ? "inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 -1px 0 rgba(0, 0, 0, 0.18)"
+        : "inset 0 1px 0 rgba(255, 255, 255, 0.78), inset 0 -1px 0 rgba(14, 35, 44, 0.10)",
       "important"
     );
     style.setProperty("pointer-events", "none", "important");

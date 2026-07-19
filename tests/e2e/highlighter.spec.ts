@@ -107,7 +107,19 @@ test("mock YouTube captions re-highlight after segment changes and close stale p
   const initialDiagnostics = await waitForCleanDiagnostics(page);
   expect(initialDiagnostics.correctness.actual).toBe(2);
 
-  await openHighlightLookup(page, page.locator("[data-owh-canonical='resilient']").first());
+  const initialHighlight = page.locator("[data-owh-canonical='resilient']").first();
+  await initialHighlight.hover();
+  const quickActions = page.locator("[data-owh-quick-actions]");
+  await expect(quickActions).toHaveAttribute("data-owh-glass-tone", "dark");
+  expect(await quickActions.evaluate((toolbar) => {
+    const bounds = toolbar.getBoundingClientRect();
+    return Array.from(toolbar.querySelectorAll("button")).every((button) => {
+      const buttonBounds = button.getBoundingClientRect();
+      return buttonBounds.top >= bounds.top && buttonBounds.bottom <= bounds.bottom;
+    });
+  })).toBe(true);
+
+  await openHighlightLookup(page, initialHighlight);
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toBeVisible();
   await expect(popup).toHaveAttribute("data-state", "success");
