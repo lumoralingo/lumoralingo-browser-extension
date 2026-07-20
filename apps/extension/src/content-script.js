@@ -2631,14 +2631,15 @@
 
   function setQuickMarkKnownButtonState(button, label, state) {
     const labelNode = button.querySelector("[data-owh-quick-action-label]");
+    const expanded = button.parentElement?.dataset.owhMarkKnownLabel === "expanded";
     if (labelNode) {
       labelNode.textContent = label;
-      applyQuickActionLabelStyle(labelNode, true);
+      applyQuickActionLabelStyle(labelNode, expanded);
     }
     button.dataset.owhState = state;
     button.setAttribute("aria-label", label);
     button.title = label;
-    applyQuickMarkKnownStyle(button, true);
+    applyQuickMarkKnownStyle(button, expanded);
   }
 
   function setLearningActionButton(button, action, label) {
@@ -3415,6 +3416,7 @@
   function applyQuickMarkKnownStyle(button, expanded) {
     applyLookupTriggerStyle(button);
     const style = button.style;
+    style.setProperty("justify-content", expanded ? "flex-start" : "center", "important");
     style.setProperty("gap", expanded ? "6px" : "0", "important");
     style.setProperty("flex-basis", expanded ? "112px" : "32px", "important");
     style.setProperty("width", expanded ? "112px" : "32px", "important");

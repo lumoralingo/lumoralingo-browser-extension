@@ -616,7 +616,9 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     const quickMarkKnown = quickActions.locator("[data-owh-mark-known-trigger]");
     await expect(quickMarkKnown.locator("[data-owh-quick-action-label]")).toBeVisible();
     await expect(quickMarkKnown.locator("[data-owh-quick-action-label]")).toHaveText("Mark Known");
-    await quickMarkKnown.click();
+    const expandedPendingLayout = await clickQuickMarkKnownAndReadPendingLayout(contentPage);
+    expect(expandedPendingLayout).toMatchObject({ state: "saving", labelDisplay: "block" });
+    expect(Math.abs(expandedPendingLayout.iconShift)).toBeLessThan(0.5);
     await expect(contentPage.locator("[data-owh-canonical='resilient']")).toHaveCount(0);
     await expect.poll(() => readStoredBoolean(optionsPage, QUICK_MARK_KNOWN_USED_KEY)).toBe(true);
     expect(mockBackend.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(0);
@@ -634,7 +636,15 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     await expect(
       quickActions.locator("[data-owh-mark-known-trigger] [data-owh-quick-action-label]")
     ).toBeHidden();
-    await contentPage.mouse.move(1, 1);
+    const compactPendingLayout = await clickQuickMarkKnownAndReadPendingLayout(contentPage);
+    expect(compactPendingLayout).toMatchObject({
+      state: "saving",
+      labelDisplay: "none",
+      buttonWidthBefore: 32,
+      buttonWidthAfter: 32
+    });
+    expect(Math.abs(compactPendingLayout.iconShift)).toBeLessThan(0.5);
+    await expect(contentPage.locator("[data-owh-canonical='study']")).toHaveCount(0);
     await expect(quickActions).toHaveCount(0);
 
     await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
@@ -1946,6 +1956,33 @@ async function revealHighlightLookupTrigger(page: Page, highlight: Locator): Pro
     return trigger.isVisible();
   }).toBe(true);
   return trigger;
+}
+
+async function clickQuickMarkKnownAndReadPendingLayout(page: Page): Promise<{
+  state: string | undefined;
+  labelDisplay: string;
+  buttonWidthBefore: number;
+  buttonWidthAfter: number;
+  iconShift: number;
+}> {
+  return page.evaluate(() => {
+    const button = document.querySelector<HTMLButtonElement>("[data-owh-mark-known-trigger]");
+    const icon = button?.querySelector<SVGElement>("svg");
+    const label = button?.querySelector<HTMLElement>("[data-owh-quick-action-label]");
+    if (!button || !icon || !label) {
+      throw new Error("Quick Mark Known controls were not found.");
+    }
+    const buttonWidthBefore = button.getBoundingClientRect().width;
+    const iconLeftBefore = icon.getBoundingClientRect().left;
+    button.click();
+    return {
+      state: button.dataset.owhState,
+      labelDisplay: getComputedStyle(label).display,
+      buttonWidthBefore,
+      buttonWidthAfter: button.getBoundingClientRect().width,
+      iconShift: icon.getBoundingClientRect().left - iconLeftBefore
+    };
+  });
 }
 
 async function resetLocalWordbook(): Promise<void> {
