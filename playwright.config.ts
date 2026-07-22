@@ -7,7 +7,6 @@ export default defineConfig({
   use: {
     channel: "chrome",
     headless: true,
-    trace: "retain-on-failure"
+    trace: "off"
   }
 });
-

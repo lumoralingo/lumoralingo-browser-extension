@@ -1,12 +1,33 @@
+import { access, readFile, readdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
-import { buildConfigForMode, readBuildMode } from "../../tools/build-extension.js";
+import {
+  buildConfigForMode,
+  buildExtension,
+  compileTimeDefinesForMode,
+  contentScriptFilesForMode,
+  createDistManifest,
+  readBuildMode,
+  shouldCopyStaticExtensionSource
+} from "../../tools/build-extension.js";
+import {
+  containsDedicatedToken,
+  findProductionTestResidue,
+  SYNTHETIC_ACTIVATION_MARKER,
+  TEST_BRIDGE_GLOBAL,
+  YOUTUBE_FIXTURE_MARKER
+} from "../../tools/package-extension.js";
+import { extensionDistDir, extensionSourceDir } from "../../packages/test-harness/src/paths.js";
+
+const sourceManifestPath = fileURLToPath(new URL("../../apps/extension/src/manifest.json", import.meta.url));
 
 describe("extension build modes", () => {
   test("test build defaults support automation", () => {
     expect(buildConfigForMode("test")).toEqual({
       mode: "test",
       diagnosticsEnabledDefault: true,
-      enableLocalhostByDefaultDefault: true,
+      enableLocalhostByDefaultDefault: false,
       authTokenDefault: "test-token",
       authRefreshTokenDefault: ""
     });
@@ -25,5 +46,109 @@ describe("extension build modes", () => {
   test("mode can be read from argv or environment", () => {
     expect(readBuildMode(["node", "build", "--mode=dev"], {})).toBe("dev");
     expect(readBuildMode(["node", "build"], { OWH_EXTENSION_BUILD_MODE: "prod" })).toBe("prod");
+    expect(() => readBuildMode(["node", "build", "--mode=preview"], {})).toThrow(
+      "Unsupported extension build mode: preview"
+    );
   });
+
+  test("compile-time test branches are enabled only for test builds", () => {
+    expect(compileTimeDefinesForMode("test")).toEqual({ __OWH_TEST_BUILD__: "true" });
+    expect(compileTimeDefinesForMode("dev")).toEqual({ __OWH_TEST_BUILD__: "false" });
+    expect(compileTimeDefinesForMode("prod")).toEqual({ __OWH_TEST_BUILD__: "false" });
+  });
+
+  test("does not copy the shared content script as a static file", () => {
+    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "content-script.js"))).toBe(false);
+    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "manifest.json"))).toBe(true);
+  });
+
+  test("content scripts load the runtime before the test bridge and legacy script", () => {
+    expect(contentScriptFilesForMode("test")).toEqual([
+      "build-config.js",
+      "core-highlighter.js",
+      "text-source-runtime.js",
+      "text-source-test-bridge.js",
+      "content-script.js"
+    ]);
+    expect(contentScriptFilesForMode("dev")).toEqual([
+      "build-config.js",
+      "core-highlighter.js",
+      "text-source-runtime.js",
+      "content-script.js"
+    ]);
+    expect(contentScriptFilesForMode("prod")).toEqual(contentScriptFilesForMode("dev"));
+  });
+
+  test("generates a mode-specific manifest without changing the source template", async () => {
+    const sourceText = await readFile(sourceManifestPath, "utf8");
+    const sourceManifest = JSON.parse(sourceText) as {
+      version: string;
+      content_scripts: Array<{ js: string[] }>;
+    };
+    const generated = createDistManifest(sourceManifest, "test") as {
+      version: string;
+      content_scripts: Array<{ js: string[] }>;
+    };
+
+    expect(sourceManifest.version).toBe("0.2.1");
+    expect(generated.version).toBe("0.2.1");
+    expect(generated.content_scripts[0]?.js).toEqual(contentScriptFilesForMode("test"));
+    expect(sourceManifest.content_scripts[0]?.js).toEqual([
+      "build-config.js",
+      "core-highlighter.js",
+      "content-script.js"
+    ]);
+    expect(await readFile(sourceManifestPath, "utf8")).toBe(sourceText);
+  });
+
+  test(
+    "bundles a classic content-script IIFE with test bridge code only in test mode",
+    async () => {
+      const sourceContentScript = await readFile(resolve(extensionSourceDir, "content-script.js"), "utf8");
+
+      await buildExtension("test");
+      const testContentScript = await readFile(resolve(extensionDistDir, "content-script.js"), "utf8");
+      const testBridgeScript = await readFile(
+        resolve(extensionDistDir, "text-source-test-bridge.js"),
+        "utf8"
+      );
+      const testManifest = JSON.parse(
+        await readFile(resolve(extensionDistDir, "manifest.json"), "utf8")
+      ) as { content_scripts: Array<{ js: string[] }> };
+      await expect(access(resolve(extensionDistDir, "text-source-test-bridge.js"))).resolves.toBeUndefined();
+      expect(testContentScript).not.toBe(sourceContentScript);
+      expect(testContentScript.trimStart()).toMatch(/^\(\(\) => \{/);
+      expect(containsDedicatedToken(testContentScript, TEST_BRIDGE_GLOBAL)).toBe(true);
+      expect(containsDedicatedToken(testBridgeScript, TEST_BRIDGE_GLOBAL)).toBe(true);
+      expect(containsDedicatedToken(testBridgeScript, YOUTUBE_FIXTURE_MARKER)).toBe(true);
+      expect(containsDedicatedToken(testBridgeScript, SYNTHETIC_ACTIVATION_MARKER)).toBe(true);
+      expect(testManifest.content_scripts[0]?.js).toEqual(contentScriptFilesForMode("test"));
+
+      await buildExtension("prod");
+      const prodContentScript = await readFile(resolve(extensionDistDir, "content-script.js"), "utf8");
+      const prodManifest = JSON.parse(
+        await readFile(resolve(extensionDistDir, "manifest.json"), "utf8")
+      ) as { content_scripts: Array<{ js: string[] }> };
+      const prodJavaScriptPaths = (await readdir(extensionDistDir, { recursive: true }))
+        .filter((entry) => entry.endsWith(".js"));
+      const prodJavaScriptFiles = await Promise.all(
+        prodJavaScriptPaths.map(async (path) => ({
+          path,
+          text: await readFile(resolve(extensionDistDir, path), "utf8")
+        }))
+      );
+      await expect(access(resolve(extensionDistDir, "text-source-test-bridge.js"))).rejects.toThrow();
+      expect(prodContentScript.trimStart()).toMatch(/^\(\(\) => \{/);
+      expect(containsDedicatedToken(prodContentScript, TEST_BRIDGE_GLOBAL)).toBe(false);
+      expect(containsDedicatedToken(prodContentScript, YOUTUBE_FIXTURE_MARKER)).toBe(false);
+      expect(containsDedicatedToken(prodContentScript, SYNTHETIC_ACTIVATION_MARKER)).toBe(false);
+      expect(findProductionTestResidue(prodJavaScriptFiles)).toEqual({
+        bridgeGlobalFiles: [],
+        fixtureMarkerFiles: [],
+        syntheticActivationFiles: []
+      });
+      expect(prodManifest.content_scripts[0]?.js).toEqual(contentScriptFilesForMode("prod"));
+    },
+    30_000
+  );
 });

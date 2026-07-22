@@ -1,5 +1,12 @@
 import "./build-config.js";
 import {
+  CONFIG_SCHEMA_VERSION,
+  EXTENSION_CONFIG_STORAGE_KEYS,
+  createConfigMigrationPlan,
+  extensionConfigDefaultsForMode,
+  normalizeExtensionConfig
+} from "./extension-config.js";
+import {
   addUnknownWordToList,
   createEmptyLookupCacheStore,
   createEmptyUnknownWordList,
@@ -48,6 +55,8 @@ import {
 } from "./lumoralingo-api.js";
 
 const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
+const CONFIG_MODE = ["test", "dev", "prod"].includes(BUILD_CONFIG.mode) ? BUILD_CONFIG.mode : "prod";
+const SHARED_CONFIG_DEFAULTS = extensionConfigDefaultsForMode(CONFIG_MODE);
 
 const DEFAULT_CONFIG = {
   backendBaseUrl: "http://127.0.0.1:5123/v1",
@@ -79,13 +88,13 @@ const DEFAULT_CONFIG = {
   llmProfiles: [],
   activeLlmProfileId: "",
   sendContext: true,
+  ...SHARED_CONFIG_DEFAULTS,
   diagnosticsEnabled: Boolean(BUILD_CONFIG.diagnosticsEnabledDefault),
-  enableLocalhostByDefault: Boolean(BUILD_CONFIG.enableLocalhostByDefaultDefault),
-  enableAllSites: true,
-  siteAllowlist: [],
-  siteBlocklist: [],
   lookupTimeoutMs: 5000
 };
+const CONFIG_STORAGE_KEYS = Array.from(
+  new Set([...Object.keys(DEFAULT_CONFIG), ...EXTENSION_CONFIG_STORAGE_KEYS])
+);
 
 const lookupCache = new Map();
 const LOCAL_WORDLIST_STORAGE_KEYS = ["importedWordList", "unknownWordList", "wordbookRevision"];
@@ -95,12 +104,39 @@ const LUMORA_SESSION_STORAGE_KEY = "lumoraSession";
 const LUMORA_ACCESS_TOKEN_SESSION_KEY = "lumoraAccessToken";
 const LUMORA_BACKEND_ORIGIN_KEY = "lumoraBackendOrigin";
 const LUMORA_HIGHLIGHT_CACHE_KEY = "lumoraHighlightCache";
+const LOCAL_OPAQUE_WORDBOOK_KEY = "local";
+const REJECTED_OPAQUE_WORDBOOK_KEY = "rejected";
+const ALLOWED_ADD_INTERACTION_ORIGINS = new Set([
+  "legacy-dom",
+  "manual-page",
+  "youtube-caption",
+  "reserved-player-selection"
+]);
+const OPTIONS_ONLY_MESSAGE_TYPES = new Set([
+  "OWH_ENSURE_CONFIG_READY",
+  "OWH_LIST_LUMORA_WORDBOOKS",
+  "OWH_IMPORT_LUMORA_WORDBOOK",
+  "OWH_SET_LUMORA_WORDBOOK_ACTIVE",
+  "OWH_DELETE_LUMORA_WORDBOOK",
+  "OWH_IMPORT_WORDLIST",
+  "OWH_GET_WORDLIST_STATUS",
+  "OWH_EXPORT_UNKNOWN_WORDS",
+  "OWH_CLEAR_LOOKUP_CACHE",
+  "OWH_CLEAR_UNKNOWN_WORDS",
+  "OWH_TEST_LLM_PROVIDER",
+  "OWH_GET_LUMORA_SESSION",
+  "OWH_LUMORA_LOGIN",
+  "OWH_LUMORA_LOGOUT",
+  "OWH_GET_LUMORA_HIGHLIGHT_STATE",
+  "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE"
+]);
 const lumoraRefreshPromises = new Map();
 const lumoraHighlightRefreshPromises = new Map();
 let lumoraSessionGeneration = 0;
 let lumoraLoginAttemptGeneration = 0;
 let lumoraSessionCommitQueue = Promise.resolve();
 let lumoraHighlightCacheCommitQueue = Promise.resolve();
+let configReadyPromise = null;
 
 function logLearningEvent(event, details = {}) {
   console.info(`[LumoraLingo][learning-worker] ${event}`, details);
@@ -151,22 +187,48 @@ const BUILTIN_TRANSLATION_PROVIDER_IDS = new Set([
 let lookupCacheStorageQueue = Promise.resolve();
 let lookupCacheGeneration = 0;
 
-chrome.runtime.onInstalled.addListener(async () => {
-  const existing = await chrome.storage.local.get(Object.keys(DEFAULT_CONFIG));
-  const nextConfig = {};
-  for (const [key, value] of Object.entries(DEFAULT_CONFIG)) {
-    if (existing[key] === undefined) {
-      nextConfig[key] = value;
+function ensureConfigReady() {
+  if (!configReadyPromise) {
+    configReadyPromise = migrateThenFillConfigDefaults();
+  }
+  return configReadyPromise;
+}
+
+async function migrateThenFillConfigDefaults() {
+  const rawStored = await chrome.storage.local.get(null);
+  const migrationPlan = createConfigMigrationPlan(rawStored, CONFIG_MODE);
+  const projected = { ...rawStored };
+
+  for (const phase of ["migration", "defaults"]) {
+    for (const step of migrationPlan.steps) {
+      if (step.phase !== phase || Object.keys(step.values).length === 0) {
+        continue;
+      }
+      await chrome.storage.local.set(step.values);
+      Object.assign(projected, step.values);
     }
   }
-  if (Object.keys(nextConfig).length > 0) {
-    await chrome.storage.local.set(nextConfig);
+
+  const missingDefaults = {};
+  for (const [key, value] of Object.entries(DEFAULT_CONFIG)) {
+    if (projected[key] === undefined) {
+      missingDefaults[key] = Array.isArray(value) ? [...value] : value;
+    }
   }
+  if (Object.keys(missingDefaults).length > 0) {
+    await chrome.storage.local.set(missingDefaults);
+  }
+}
+
+chrome.runtime.onInstalled.addListener(async () => {
+  await ensureConfigReady();
   registerContextMenus();
 });
 
 chrome.runtime.onStartup?.addListener(() => {
-  registerContextMenus();
+  void ensureConfigReady().then(registerContextMenus).catch(() => {
+    // A later config-backed operation will surface initialization failures.
+  });
 });
 
 chrome.contextMenus?.onClicked.addListener((info, tab) => {
@@ -186,14 +248,18 @@ chrome.storage.onChanged?.addListener((changes, areaName) => {
   if (areaName !== "local" || !Object.keys(changes).some((key) => LOOKUP_CACHE_INVALIDATION_KEYS.has(key))) {
     return;
   }
-  void clearLookupCache().catch(() => {
-    // A later lookup will retry cache maintenance if extension storage is temporarily unavailable.
-  });
+  void ensureConfigReady()
+    .then(clearLookupCache)
+    .catch(() => {
+      // A later lookup will retry cache maintenance if extension storage is temporarily unavailable.
+    });
 });
 
-void maintainStoredLookupCache().catch(() => {
-  // Lookup reads also perform migration and pruning, so startup maintenance is best-effort.
-});
+void ensureConfigReady()
+  .then(maintainStoredLookupCache)
+  .catch(() => {
+    // Lookup reads also perform migration and pruning, so startup maintenance is best-effort.
+  });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   handleMessage(message, sender)
@@ -218,45 +284,58 @@ function handleLookupStreamPort(port) {
   const requests = new Map();
 
   port.onMessage.addListener((message) => {
-    const requestId = String(message?.requestId ?? "");
-    if (!requestId) {
+    const envelope = readLookupEnvelope(message);
+    if (!envelope) {
       return;
     }
     if (message?.type === "OWH_LOOKUP_STREAM_CANCEL") {
-      requests.get(requestId)?.abort();
-      requests.delete(requestId);
+      const activeRequest = requests.get(envelope.transportRequestId);
+      if (activeRequest && lookupTokensEqual(activeRequest.envelope.lookupToken, envelope.lookupToken)) {
+        activeRequest.controller.abort();
+        requests.delete(envelope.transportRequestId);
+      }
       return;
     }
     if (message?.type !== "OWH_LOOKUP_STREAM") {
       return;
     }
 
-    requests.get(requestId)?.abort();
+    requests.get(envelope.transportRequestId)?.controller.abort();
     const controller = new AbortController();
-    const progressReporter = createPortProgressReporter(port, requestId, controller.signal);
-    requests.set(requestId, controller);
+    const requestState = { controller, envelope };
+    const progressReporter = createPortProgressReporter(port, envelope, controller.signal);
+    requests.set(envelope.transportRequestId, requestState);
     void lookupWord(message, {
       signal: controller.signal,
       onLookupStart(plan) {
+        if (controller.signal.aborted) {
+          return;
+        }
         safePostPortMessage(port, {
           type: "OWH_LOOKUP_STREAM_START",
-          requestId,
+          ...envelope,
           plan
         });
       },
       onProviderResult(providerResult) {
+        if (controller.signal.aborted) {
+          return;
+        }
         safePostPortMessage(port, {
           type: "OWH_LOOKUP_PROVIDER_RESULT",
-          requestId,
+          ...envelope,
           providerResult
         });
       },
       onContextProgress: progressReporter.push,
       onContextResult(response) {
+        if (controller.signal.aborted) {
+          return;
+        }
         progressReporter.flush();
         safePostPortMessage(port, {
           type: "OWH_LOOKUP_CONTEXT_RESULT",
-          requestId,
+          ...envelope,
           response
         });
       }
@@ -266,7 +345,7 @@ function handleLookupStreamPort(port) {
           progressReporter.flush();
           safePostPortMessage(port, {
             type: "OWH_LOOKUP_STREAM_COMPLETE",
-            requestId,
+            ...envelope,
             response
           });
         }
@@ -276,7 +355,7 @@ function handleLookupStreamPort(port) {
           progressReporter.cancel();
           safePostPortMessage(port, {
             type: "OWH_LOOKUP_STREAM_COMPLETE",
-            requestId,
+            ...envelope,
             response: {
               ok: false,
               status: error?.name === "AbortError" ? "timeout" : "runtime-error",
@@ -287,18 +366,111 @@ function handleLookupStreamPort(port) {
       })
       .finally(() => {
         progressReporter.cancel();
-        if (requests.get(requestId) === controller) {
-          requests.delete(requestId);
+        if (requests.get(envelope.transportRequestId) === requestState) {
+          requests.delete(envelope.transportRequestId);
         }
       });
   });
 
   port.onDisconnect.addListener(() => {
-    for (const controller of requests.values()) {
-      controller.abort();
+    for (const request of requests.values()) {
+      request.controller.abort();
     }
     requests.clear();
   });
+}
+
+function readLookupEnvelope(message) {
+  if (
+    typeof message?.transportRequestId !== "string" ||
+    message.transportRequestId.trim().length === 0 ||
+    !isValidLookupToken(message.lookupToken)
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    transportRequestId: message.transportRequestId,
+    lookupToken: deepFreeze(message.lookupToken)
+  });
+}
+
+function isValidLookupToken(value) {
+  if (!isPlainRecord(value) || !isNonNegativeSafeInteger(value.popupGeneration)) {
+    return false;
+  }
+  const target = value.target;
+  if (
+    !isPlainRecord(target) ||
+    !nonEmptyString(target.interactionId) ||
+    !nonEmptyString(target.matchId)
+  ) {
+    return false;
+  }
+  if (target.source === "legacy-dom" || target.source === "manual-page") {
+    return true;
+  }
+  if (target.source === "youtube-caption") {
+    return (
+      nonEmptyString(target.sourceSessionId) &&
+      isNonNegativeSafeInteger(target.sourceGeneration) &&
+      nonEmptyString(target.segmentId) &&
+      isNonNegativeSafeInteger(target.segmentRevision)
+    );
+  }
+  if (target.source === "reserved-player-selection") {
+    return (
+      isNonNegativeSafeInteger(target.playerGeneration) &&
+      isNonNegativeSafeInteger(target.selectionSurfaceEpoch)
+    );
+  }
+  return false;
+}
+
+function lookupTokensEqual(left, right) {
+  const leftTarget = left.target;
+  const rightTarget = right.target;
+  if (
+    left.popupGeneration !== right.popupGeneration ||
+    leftTarget.source !== rightTarget.source ||
+    leftTarget.interactionId !== rightTarget.interactionId ||
+    leftTarget.matchId !== rightTarget.matchId
+  ) {
+    return false;
+  }
+  if (leftTarget.source === "youtube-caption") {
+    return (
+      leftTarget.sourceSessionId === rightTarget.sourceSessionId &&
+      leftTarget.sourceGeneration === rightTarget.sourceGeneration &&
+      leftTarget.segmentId === rightTarget.segmentId &&
+      leftTarget.segmentRevision === rightTarget.segmentRevision
+    );
+  }
+  if (leftTarget.source === "reserved-player-selection") {
+    return (
+      leftTarget.playerGeneration === rightTarget.playerGeneration &&
+      leftTarget.selectionSurfaceEpoch === rightTarget.selectionSurfaceEpoch
+    );
+  }
+  return true;
+}
+
+function isNonNegativeSafeInteger(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function nonEmptyString(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function deepFreeze(value, seen = new WeakSet()) {
+  if (!value || typeof value !== "object" || seen.has(value)) {
+    return value;
+  }
+  seen.add(value);
+  for (const nested of Object.values(value)) {
+    deepFreeze(nested, seen);
+  }
+  return Object.freeze(value);
 }
 
 function safePostPortMessage(port, message) {
@@ -309,7 +481,7 @@ function safePostPortMessage(port, message) {
   }
 }
 
-function createPortProgressReporter(port, requestId, signal) {
+function createPortProgressReporter(port, envelope, signal) {
   const intervalMs = 32;
   let lastSentAt = 0;
   let pending = null;
@@ -322,7 +494,7 @@ function createPortProgressReporter(port, requestId, signal) {
     lastSentAt = performance.now();
     safePostPortMessage(port, {
       type: "OWH_LOOKUP_STREAM_PROGRESS",
-      requestId,
+      ...envelope,
       contextExplanation
     });
   };
@@ -370,21 +542,38 @@ function createPortProgressReporter(port, requestId, signal) {
 }
 
 async function handleMessage(message, sender) {
+  if (OPTIONS_ONLY_MESSAGE_TYPES.has(message?.type) && !isOptionsPageSender(sender)) {
+    return {
+      ok: false,
+      status: "sender-not-allowed",
+      error: `${message.type} is only accepted from an extension options context.`
+    };
+  }
+  if (message?.type === "OWH_ADD_UNKNOWN_WORD") {
+    const rejection = validateAddUnknownWordInteractionOrigin(message);
+    if (rejection) {
+      return rejection;
+    }
+  }
+  await ensureConfigReady();
+
   switch (message?.type) {
+    case "OWH_ENSURE_CONFIG_READY":
+      return { ok: true, configSchemaVersion: CONFIG_SCHEMA_VERSION };
     case "OWH_GET_CONFIG":
       return { ok: true, config: publicConfig(await getConfig()) };
     case "OWH_GET_WORDBOOK":
-      return getWordbook(message.site ?? sender.tab?.url ?? "");
+      return getWordbook(httpPageUrlForSender(sender));
     case "OWH_DISABLE_HIGHLIGHTING_FOR_SITE":
-      return disableHighlightingForSite(message.site ?? sender.tab?.url ?? "", sender.tab?.id);
+      return disableHighlightingForSite(httpPageUrlForSender(sender), sender?.tab?.id);
     case "OWH_ENABLE_HIGHLIGHTING_FOR_SITE":
-      return enableHighlightingForSite(message.site ?? sender.tab?.url ?? "", sender.tab?.id);
+      return enableHighlightingForSite(httpPageUrlForSender(sender), sender?.tab?.id);
     case "OWH_TOGGLE_HIGHLIGHTING_FOR_SITE":
-      return toggleHighlightingForSite(message.site ?? sender.tab?.url ?? "", sender.tab?.id);
+      return toggleHighlightingForSite(httpPageUrlForSender(sender), sender?.tab?.id);
     case "OWH_LOOKUP":
       return lookupWord(message);
     case "OWH_ADD_UNKNOWN_WORD":
-      return addUnknownWord(message);
+      return addUnknownWord(message, sender);
     case "OWH_MARK_KNOWN":
       return markLumoraProficiency(message, "mastered");
     case "OWH_MARK_LEARNING":
@@ -424,14 +613,47 @@ async function handleMessage(message, sender) {
   }
 }
 
+function isOptionsPageSender(sender) {
+  const optionsPageUrl = chrome.runtime.getURL("options.html");
+  return sender?.url === optionsPageUrl && (!sender.tab || sender.tab.url === optionsPageUrl);
+}
+
+function httpPageUrlForSender(sender) {
+  return validHttpPageUrl(sender?.url) || validHttpPageUrl(sender?.tab?.url);
+}
+
+function validHttpPageUrl(value) {
+  if (typeof value !== "string" || !value.trim()) {
+    return "";
+  }
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function tabTitleForSender(sender) {
+  return typeof sender?.tab?.title === "string" && sender.tab.title.trim()
+    ? sender.tab.title.trim()
+    : "";
+}
+
 async function getConfig() {
-  const stored = await chrome.storage.local.get(Object.keys(DEFAULT_CONFIG));
-  return { ...DEFAULT_CONFIG, ...stored };
+  await ensureConfigReady();
+  const stored = await chrome.storage.local.get(CONFIG_STORAGE_KEYS);
+  return {
+    ...DEFAULT_CONFIG,
+    ...stored,
+    ...normalizeExtensionConfig(stored, CONFIG_MODE)
+  };
 }
 
 function publicConfig(config) {
   const activeLlmProfile = resolveActiveLlmProfile(config);
   return {
+    configSchemaVersion: Number(config.configSchemaVersion),
     backendBaseUrl: config.backendBaseUrl,
     lumoraBackendOrigin: config.lumoraBackendOrigin ?? "",
     lumoraSignedIn: Boolean(config.lumoraSession?.userId),
@@ -448,6 +670,11 @@ function publicConfig(config) {
     lookupTimeoutMs: Number(config.lookupTimeoutMs),
     sendContext: Boolean(config.sendContext),
     diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
+    youtubeCaptionsEnabled: Boolean(config.youtubeCaptionsEnabled),
+    globalAccessNeedsReconfirmation: Boolean(config.globalAccessNeedsReconfirmation),
+    ...(Number.isSafeInteger(config.userConfirmedEnableAllSitesAt) && config.userConfirmedEnableAllSitesAt > 0
+      ? { userConfirmedEnableAllSitesAt: Number(config.userConfirmedEnableAllSitesAt) }
+      : {}),
     enableLocalhostByDefault: Boolean(config.enableLocalhostByDefault),
     enableAllSites: Boolean(config.enableAllSites),
     siteAllowlist: Array.isArray(config.siteAllowlist) ? config.siteAllowlist : [],
@@ -456,18 +683,32 @@ function publicConfig(config) {
 }
 
 async function getWordbook(site) {
+  await ensureConfigReady();
   const config = await getConfig();
+  const startedAt = performance.now();
+  const lumoraSession = await readLumoraSession();
+  let localWordbook = null;
+  let source = "lumoralingo";
+  let opaqueWordbookKey = lumoraSession
+    ? lumoraOpaqueWordbookKey(lumoraSession)
+    : LOCAL_OPAQUE_WORDBOOK_KEY;
+  if (!lumoraSession) {
+    localWordbook = buildLocalWordbook(await getLocalWordbookState());
+    const useLocal = localWordbookHasEntries(localWordbook) || shouldUseLocalWordbookOnly(config);
+    source = useLocal ? "local" : "mock-backend";
+    opaqueWordbookKey = useLocal ? LOCAL_OPAQUE_WORDBOOK_KEY : mockBackendOpaqueWordbookKey(config);
+  }
   if (!isSiteEnabled(site, config)) {
     return {
       ok: false,
       disabled: true,
+      source,
+      opaqueWordbookKey,
       diagnosticsEnabled: false,
       error: "Site is not enabled."
     };
   }
 
-  const startedAt = performance.now();
-  const lumoraSession = await readLumoraSession();
   if (lumoraSession) {
     const highlight = await getLumoraHighlightState();
     if (highlight.cache) {
@@ -476,6 +717,7 @@ async function getWordbook(site) {
         diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
         wordbookFetchMs: performance.now() - startedAt,
         source: "lumoralingo",
+        opaqueWordbookKey,
         stale: Boolean(highlight.stale),
         wordbook: buildWordbookFromHighlightSnapshot(highlight.cache)
       };
@@ -485,24 +727,19 @@ async function getWordbook(site) {
       diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
       wordbookFetchMs: performance.now() - startedAt,
       source: "lumoralingo",
+      opaqueWordbookKey,
       category: highlight.category ?? "network",
       error: highlight.error ?? "Highlight state is unavailable."
     };
   }
 
-  const localState = await getLocalWordbookState();
-  const localWordbook = mergeWordbooks({
-    importedWordList: localState.importedWordList,
-    unknownWordList: localState.unknownWordList,
-    revision: localState.wordbookRevision
-  });
-
-  if (localWordbook.words.length > 0 || shouldUseLocalWordbookOnly(config)) {
+  if (localWordbookHasEntries(localWordbook) || shouldUseLocalWordbookOnly(config)) {
     return {
       ok: true,
       diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
       wordbookFetchMs: performance.now() - startedAt,
       source: "local",
+      opaqueWordbookKey: LOCAL_OPAQUE_WORDBOOK_KEY,
       wordbook: localWordbook
     };
   }
@@ -511,34 +748,50 @@ async function getWordbook(site) {
 }
 
 async function getBackendWordbook(site, config, startedAt) {
-  const url = new URL(`${trimTrailingSlash(config.backendBaseUrl)}/wordbook`);
-  url.searchParams.set("lang", "en");
-  url.searchParams.set("site", site);
+  const opaqueWordbookKey = mockBackendOpaqueWordbookKey(config);
+  try {
+    const url = new URL(`${trimTrailingSlash(config.backendBaseUrl)}/wordbook`);
+    url.searchParams.set("lang", "en");
+    url.searchParams.set("site", site);
 
-  const response = await fetchWithAuthRetry(config, url, {
-    method: "GET",
-    headers: authHeaders(config)
-  });
-  const elapsedMs = performance.now() - startedAt;
-  const body = await safeJson(response);
+    const response = await fetchWithAuthRetry(config, url, {
+      method: "GET",
+      headers: authHeaders(config)
+    });
+    const elapsedMs = performance.now() - startedAt;
+    const body = await safeJson(response);
 
-  if (!response.ok) {
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
+        wordbookFetchMs: elapsedMs,
+        source: "mock-backend",
+        opaqueWordbookKey,
+        error: body?.message ?? body?.error ?? response.statusText
+      };
+    }
+
     return {
-      ok: false,
-      status: response.status,
+      ok: true,
       diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
       wordbookFetchMs: elapsedMs,
-      error: body?.message ?? body?.error ?? response.statusText
+      source: "mock-backend",
+      opaqueWordbookKey,
+      wordbook: body
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      status: "network-error",
+      diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
+      wordbookFetchMs: performance.now() - startedAt,
+      source: "mock-backend",
+      opaqueWordbookKey,
+      error: error instanceof Error ? error.message : String(error)
     };
   }
-
-  return {
-    ok: true,
-    diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
-    wordbookFetchMs: elapsedMs,
-    source: "mock-backend",
-    wordbook: body
-  };
 }
 
 async function lookupWord(message, options = {}) {
@@ -1081,6 +1334,19 @@ async function lookupFreeDictionaryProvider(config, input, signal) {
   }
 }
 
+function validateAddUnknownWordInteractionOrigin(message) {
+  const interactionOrigin = message?.interactionOrigin;
+  if (ALLOWED_ADD_INTERACTION_ORIGINS.has(interactionOrigin)) {
+    return null;
+  }
+  return {
+    ok: false,
+    status: "invalid-interaction-origin",
+    opaqueWordbookKey: REJECTED_OPAQUE_WORDBOOK_KEY,
+    error: "OWH_ADD_UNKNOWN_WORD requires a recognized page interaction origin."
+  };
+}
+
 async function importWordList(message) {
   const format = readWordListFormat(message);
   const parsed = parseWordListText({
@@ -1092,8 +1358,10 @@ async function importWordList(message) {
     importedWordList: parsed.list,
     wordbookRevision: parsed.list.revision
   });
+  const update = await broadcastEffectiveHighlightStateUpdate("local-import");
   return {
     ok: true,
+    opaqueWordbookKey: update.opaqueWordbookKey,
     importedCount: parsed.importedCount,
     ignoredCount: parsed.ignoredCount,
     duplicateCount: parsed.duplicateCount,
@@ -1101,12 +1369,20 @@ async function importWordList(message) {
   };
 }
 
-async function addUnknownWord(message) {
+async function addUnknownWord(message, sender) {
+  const rejection = validateAddUnknownWordInteractionOrigin(message);
+  if (rejection) {
+    return rejection;
+  }
+  await ensureConfigReady();
   const surface = String(message.surface ?? message.word ?? message.canonical ?? "").trim();
   const canonical = normalizeWord(String(message.canonical ?? surface));
   const operationId = String(message.operationId ?? "") || null;
   const definition = cachedLookupResult(message.definition ?? message.result, canonical);
   const session = await readLumoraSession();
+  const opaqueWordbookKey = session
+    ? lumoraOpaqueWordbookKey(session)
+    : LOCAL_OPAQUE_WORDBOOK_KEY;
   logLearningEvent("add:route", {
     operationId,
     mode: session ? "lumoralingo" : "local",
@@ -1118,10 +1394,11 @@ async function addUnknownWord(message) {
       surface: surface || canonical,
       canonical,
       definition,
-      sourceId: message.sourceId ?? message.pageUrl ?? null,
-      sourceTitle: message.sourceTitle ?? message.pageTitle ?? null,
+      sourceId: httpPageUrlForSender(sender) || message.sourceId || message.pageUrl || null,
+      sourceTitle: tabTitleForSender(sender) || message.sourceTitle || message.pageTitle || null,
       contextSentence: message.contextSentence ?? message.context ?? null,
-      operationId
+      operationId,
+      opaqueWordbookKey
     });
   }
 
@@ -1137,9 +1414,11 @@ async function addUnknownWord(message) {
     wordbookRevision: list.revision
   });
   await writeLookupCache(cacheKey, definition);
+  const update = await broadcastEffectiveHighlightStateUpdate("add-learning");
   return {
     ok: true,
     mode: "local",
+    opaqueWordbookKey: update.opaqueWordbookKey,
     added,
     entry,
     revision: list.revision
@@ -1156,6 +1435,7 @@ async function addLumoraLearningWord(input) {
   if (!validSession?.accessToken) {
     return {
       ok: false,
+      opaqueWordbookKey: input.opaqueWordbookKey,
       category: "signed_out",
       error: "Not signed in to LumoraLingo."
     };
@@ -1173,6 +1453,7 @@ async function addLumoraLearningWord(input) {
     );
     const logged = request.value;
     const canonical = logged.canonical || input.canonical;
+    const kind = canonical.includes(" ") ? "phrase" : "word";
     const sync = await afterWordbookMutation(request.session, {
       operationId: input.operationId,
       action: "add-learning",
@@ -1187,16 +1468,18 @@ async function addLumoraLearningWord(input) {
       ok: true,
       operationId: input.operationId ?? null,
       mode: "lumoralingo",
+      opaqueWordbookKey: input.opaqueWordbookKey,
       added: logged.status !== "duplicate_skipped",
       status: logged.status,
       entry: {
-        id: `unfamiliar:word:${canonical}`,
+        id: `unfamiliar:${kind}:${canonical}`,
         surface: input.surface || canonical,
         canonical,
         variants: [canonical],
         status: "learning",
         highlight: true,
-        source: "unfamiliar"
+        source: "unfamiliar",
+        kind
       },
       ...sync
     };
@@ -1218,6 +1501,7 @@ async function addLumoraLearningWord(input) {
     return {
       ok: false,
       operationId: input.operationId ?? null,
+      opaqueWordbookKey: input.opaqueWordbookKey,
       category: error instanceof LumoraApiError ? error.category : "network",
       error: error instanceof Error ? error.message : String(error)
     };
@@ -1225,10 +1509,15 @@ async function addLumoraLearningWord(input) {
 }
 
 async function withValidLumoraClient() {
-  const validSession = await ensureValidLumoraAccessToken(await readLumoraSession());
+  const storedSession = await readLumoraSession();
+  const opaqueWordbookKey = storedSession
+    ? lumoraOpaqueWordbookKey(storedSession)
+    : LOCAL_OPAQUE_WORDBOOK_KEY;
+  const validSession = await ensureValidLumoraAccessToken(storedSession);
   if (!validSession?.accessToken) {
     return {
       ok: false,
+      opaqueWordbookKey,
       category: "signed_out",
       error: "Not signed in to LumoraLingo.",
       session: null,
@@ -1237,6 +1526,7 @@ async function withValidLumoraClient() {
   }
   return {
     ok: true,
+    opaqueWordbookKey: lumoraOpaqueWordbookKey(validSession),
     session: validSession,
     client: new LumoraAuthClient({ backendOrigin: validSession.backendOrigin })
   };
@@ -1306,6 +1596,7 @@ async function afterWordbookMutation(session, options = {}) {
     session
   });
   const result = {
+    opaqueWordbookKey: lumoraOpaqueWordbookKey(session, highlight.cache?.identity),
     revision: highlight.cache?.revision ?? null,
     highlight: publicHighlightCache(highlight.cache),
     wordbook: highlight.cache ? buildWordbookFromHighlightSnapshot(highlight.cache) : null,
@@ -1405,10 +1696,11 @@ async function listLumoraWordbooks() {
     const { value: items } = await runLumoraAuthenticated(auth.session, (session) =>
       auth.client.listWordbooks(session.accessToken)
     );
-    return { ok: true, items };
+    return { ok: true, opaqueWordbookKey: auth.opaqueWordbookKey, items };
   } catch (error) {
     return {
       ok: false,
+      opaqueWordbookKey: auth.opaqueWordbookKey,
       category: error instanceof LumoraApiError ? error.category : "network",
       error: error instanceof Error ? error.message : String(error)
     };
@@ -1431,7 +1723,11 @@ async function importLumoraWordbook(message) {
           ? new TextEncoder().encode(message.text)
           : null;
     if (!content) {
-      return { ok: false, error: "Wordbook file content is required." };
+      return {
+        ok: false,
+        opaqueWordbookKey: auth.opaqueWordbookKey,
+        error: "Wordbook file content is required."
+      };
     }
     const request = await runLumoraAuthenticated(auth.session, (session) =>
       auth.client.importWordbook(session.accessToken, {
@@ -1449,6 +1745,7 @@ async function importLumoraWordbook(message) {
   } catch (error) {
     return {
       ok: false,
+      opaqueWordbookKey: auth.opaqueWordbookKey,
       category: error instanceof LumoraApiError ? error.category : "network",
       error: error instanceof Error ? error.message : String(error)
     };
@@ -1478,6 +1775,7 @@ async function setLumoraWordbookActive(message) {
   } catch (error) {
     return {
       ok: false,
+      opaqueWordbookKey: auth.opaqueWordbookKey,
       category: error instanceof LumoraApiError ? error.category : "network",
       error: error instanceof Error ? error.message : String(error)
     };
@@ -1502,6 +1800,7 @@ async function deleteLumoraWordbook(message) {
   } catch (error) {
     return {
       ok: false,
+      opaqueWordbookKey: auth.opaqueWordbookKey,
       category: error instanceof LumoraApiError ? error.category : "network",
       error: error instanceof Error ? error.message : String(error)
     };
@@ -1518,11 +1817,16 @@ async function markLumoraProficiency(message, status) {
     canonical,
     termLength: canonical.length
   });
-  const validSession = await ensureValidLumoraAccessToken(await readLumoraSession());
+  const storedSession = await readLumoraSession();
+  const opaqueWordbookKey = storedSession
+    ? lumoraOpaqueWordbookKey(storedSession)
+    : LOCAL_OPAQUE_WORDBOOK_KEY;
+  const validSession = await ensureValidLumoraAccessToken(storedSession);
   if (!validSession?.accessToken) {
     return {
       ok: false,
       operationId,
+      opaqueWordbookKey,
       category: "signed_out",
       error: "Not signed in to LumoraLingo."
     };
@@ -1546,6 +1850,7 @@ async function markLumoraProficiency(message, status) {
       ok: true,
       operationId,
       mode: "lumoralingo",
+      opaqueWordbookKey,
       word: result.word || canonical,
       newStatus: result.newStatus,
       entry: {
@@ -1577,6 +1882,7 @@ async function markLumoraProficiency(message, status) {
     return {
       ok: false,
       operationId,
+      opaqueWordbookKey,
       category: error instanceof LumoraApiError ? error.category : "network",
       error: error instanceof Error ? error.message : String(error)
     };
@@ -1589,6 +1895,7 @@ async function getWordListStatus() {
   const unknown = localState.unknownWordList ?? createEmptyUnknownWordList();
   return {
     ok: true,
+    opaqueWordbookKey: LOCAL_OPAQUE_WORDBOOK_KEY,
     imported: imported
       ? {
           name: imported.name,
@@ -1601,6 +1908,8 @@ async function getWordListStatus() {
       name: unknown.name,
       revision: unknown.revision,
       wordCount: unknown.words.length,
+      phraseCount: unknown.phrases?.length ?? 0,
+      entryCount: unknown.words.length + (unknown.phrases?.length ?? 0),
       updatedAt: latestWordAddedAt(unknown)
     },
     wordbookRevision: localState.wordbookRevision ?? unknown.revision ?? imported?.revision ?? null
@@ -1645,8 +1954,10 @@ async function clearUnknownWords() {
     unknownWordList: list,
     wordbookRevision: list.revision
   });
+  const update = await broadcastEffectiveHighlightStateUpdate("local-clear");
   return {
     ok: true,
+    opaqueWordbookKey: update.opaqueWordbookKey,
     revision: list.revision
   };
 }
@@ -1658,6 +1969,39 @@ async function getLocalWordbookState() {
     unknownWordList: isLocalWordList(stored.unknownWordList) ? stored.unknownWordList : null,
     wordbookRevision: typeof stored.wordbookRevision === "string" ? stored.wordbookRevision : undefined
   };
+}
+
+function buildLocalWordbook(localState) {
+  return mergeWordbooks({
+    importedWordList: localState.importedWordList,
+    unknownWordList: localState.unknownWordList,
+    revision: localState.wordbookRevision
+  });
+}
+
+function localWordbookHasEntries(wordbook) {
+  return (wordbook?.words?.length ?? 0) > 0 || (wordbook?.phrases?.length ?? 0) > 0;
+}
+
+function mockBackendOpaqueWordbookKey(config) {
+  return `mock-backend:${hashString(trimTrailingSlash(config.backendBaseUrl ?? ""))}`;
+}
+
+function lumoraOpaqueWordbookKey(session, fallbackIdentity = "") {
+  let identity = String(fallbackIdentity ?? "");
+  let sessionVersion = "";
+  if (session?.backendOrigin && session?.userId) {
+    try {
+      const currentIdentity = sessionIdentity(session.backendOrigin, session.userId);
+      if (!identity || identity === currentIdentity) {
+        identity = currentIdentity;
+        sessionVersion = String(session.sessionVersion ?? "");
+      }
+    } catch {
+      // The fallback still keeps malformed session data out of the public protocol.
+    }
+  }
+  return `lumoralingo:${hashString(`${identity}\u0000${sessionVersion}`)}`;
 }
 
 async function getStoredLookupCacheHit(canonical, cacheKey, options = {}) {
@@ -1883,7 +2227,7 @@ function readWordListFormat(message) {
 }
 
 function latestWordAddedAt(list) {
-  return (list.words ?? []).reduce((latest, word) => {
+  return [...(list.words ?? []), ...(list.phrases ?? [])].reduce((latest, word) => {
     if (!word.addedAt) {
       return latest;
     }
@@ -2241,6 +2585,7 @@ function registerContextMenus() {
 }
 
 async function updateContextMenuForSite(site) {
+  await ensureConfigReady();
   if (!chrome.contextMenus?.update) {
     return;
   }
@@ -2276,6 +2621,7 @@ async function updateContextMenuForSite(site) {
 }
 
 async function toggleHighlightingForSite(site, tabId) {
+  await ensureConfigReady();
   const hostname = hostnameForSite(site);
   if (!hostname) {
     return {
@@ -2290,6 +2636,7 @@ async function toggleHighlightingForSite(site, tabId) {
 }
 
 async function disableHighlightingForSite(site, tabId) {
+  await ensureConfigReady();
   const hostname = hostnameForSite(site);
   if (!hostname) {
     return {
@@ -2319,6 +2666,7 @@ async function disableHighlightingForSite(site, tabId) {
 }
 
 async function enableHighlightingForSite(site, tabId) {
+  await ensureConfigReady();
   const hostname = hostnameForSite(site);
   if (!hostname) {
     return {
@@ -2434,6 +2782,7 @@ async function getLumoraSessionPublic() {
   const session = await readLumoraSession();
   return {
     ok: true,
+    opaqueWordbookKey: session ? lumoraOpaqueWordbookKey(session) : LOCAL_OPAQUE_WORDBOOK_KEY,
     session: toPublicSession(session)
   };
 }
@@ -2528,6 +2877,7 @@ async function loginLumoraAccount(message) {
     }
     return {
       ok: true,
+      opaqueWordbookKey: lumoraOpaqueWordbookKey(session, highlight.cache?.identity),
       session: toPublicSession(session),
       highlight: publicHighlightCache(highlight.cache)
     };
@@ -2542,6 +2892,10 @@ async function loginLumoraAccount(message) {
 
 async function logoutLumoraAccount() {
   const logoutGeneration = ++lumoraSessionGeneration;
+  let effectiveUpdate = {
+    source: "local",
+    opaqueWordbookKey: LOCAL_OPAQUE_WORDBOOK_KEY
+  };
   const completed = await serializeLumoraSessionCommit(async () => {
     if (logoutGeneration !== lumoraSessionGeneration) {
       return false;
@@ -2550,7 +2904,7 @@ async function logoutLumoraAccount() {
     if (logoutGeneration !== lumoraSessionGeneration) {
       return false;
     }
-    await clearLumoraSessionStorage();
+    effectiveUpdate = await clearLumoraSessionStorage();
     if (session?.backendOrigin) {
       const client = new LumoraAuthClient({ backendOrigin: session.backendOrigin });
       await client.logout(session.accessToken);
@@ -2560,11 +2914,17 @@ async function logoutLumoraAccount() {
   if (!completed) {
     return {
       ok: false,
+      opaqueWordbookKey: effectiveUpdate.opaqueWordbookKey,
       category: "signed_out",
       error: "Sign-out attempt was superseded."
     };
   }
-  return { ok: true, session: null, highlight: publicHighlightCache(null) };
+  return {
+    ok: true,
+    opaqueWordbookKey: effectiveUpdate.opaqueWordbookKey,
+    session: null,
+    highlight: publicHighlightCache(null)
+  };
 }
 
 async function readLumoraSession() {
@@ -2655,9 +3015,9 @@ async function clearLumoraSessionStorage() {
   }
   lumoraRefreshPromises.clear();
   lumoraHighlightRefreshPromises.clear();
-  await serializeLumoraHighlightCacheCommit(async () => {
+  return serializeLumoraHighlightCacheCommit(async () => {
     await chrome.storage.local.remove(LUMORA_HIGHLIGHT_CACHE_KEY);
-    await broadcastHighlightStateUpdate(null);
+    return broadcastEffectiveHighlightStateUpdate("lumora-session-cleared", { forceReset: true });
   });
 }
 
@@ -2726,8 +3086,14 @@ async function getLumoraHighlightStatePublic(message = {}) {
   const result = force
     ? await refreshLumoraHighlightState({ force: true })
     : await getLumoraHighlightState();
+  const session = await readLumoraSession();
   return {
     ok: result.ok,
+    opaqueWordbookKey: result.cache?.identity
+      ? lumoraOpaqueWordbookKey(session, result.cache.identity)
+      : session
+        ? lumoraOpaqueWordbookKey(session)
+        : LOCAL_OPAQUE_WORDBOOK_KEY,
     stale: result.stale,
     category: result.category ?? null,
     error: result.error ?? null,
@@ -2995,7 +3361,15 @@ async function writeLumoraHighlightCache(cache, options = {}) {
       }
       return false;
     }
-    await broadcastHighlightStateUpdate(cache);
+    const session = await readLumoraSession();
+    await broadcastHighlightStateUpdate({
+      source: "lumoralingo",
+      opaqueWordbookKey: lumoraOpaqueWordbookKey(session, cache.identity),
+      revision: cache.revision,
+      stale: Boolean(cache.stale),
+      wordbook: buildWordbookFromHighlightSnapshot(cache),
+      reason: "remote-refresh"
+    });
     return true;
   });
 }
@@ -3016,22 +3390,71 @@ async function storedLumoraIdentityMatches(identity) {
   }
 }
 
-async function broadcastHighlightStateUpdate(cache) {
-  if (!chrome.tabs?.query) {
-    return;
+async function broadcastEffectiveHighlightStateUpdate(reason, options = {}) {
+  const config = await getConfig();
+  const session = await readLumoraSession();
+  if (session) {
+    let identity = "";
+    try {
+      identity = sessionIdentity(session.backendOrigin, session.userId);
+    } catch {
+      // A reset event is sufficient when a corrupt session cannot select a cache.
+    }
+    const cache = identity ? await readLumoraHighlightCache(identity) : null;
+    return broadcastHighlightStateUpdate({
+      source: "lumoralingo",
+      opaqueWordbookKey: lumoraOpaqueWordbookKey(session, cache?.identity),
+      revision: cache?.revision ?? null,
+      stale: Boolean(cache?.stale),
+      wordbook: !options.forceReset && cache ? buildWordbookFromHighlightSnapshot(cache) : null,
+      reset: Boolean(options.forceReset || !cache),
+      reason
+    });
   }
-  const message = cache?.revision
-    ? {
-        type: "OWH_HIGHLIGHT_STATE_UPDATED",
-        source: "lumoralingo",
-        revision: cache.revision,
-        stale: Boolean(cache.stale),
-        wordbook: buildWordbookFromHighlightSnapshot(cache)
-      }
-    : {
-        type: "OWH_HIGHLIGHT_STATE_UPDATED",
-        reset: true
-      };
+
+  const localWordbook = buildLocalWordbook(await getLocalWordbookState());
+  const useLocal = localWordbookHasEntries(localWordbook) || shouldUseLocalWordbookOnly(config);
+  return broadcastHighlightStateUpdate({
+    source: useLocal ? "local" : "mock-backend",
+    opaqueWordbookKey: useLocal
+      ? LOCAL_OPAQUE_WORDBOOK_KEY
+      : mockBackendOpaqueWordbookKey(config),
+    revision: useLocal ? localWordbook.revision ?? null : null,
+    stale: false,
+    wordbook: !options.forceReset && useLocal ? localWordbook : null,
+    reset: Boolean(options.forceReset || !useLocal),
+    reason
+  });
+}
+
+async function broadcastHighlightStateUpdate(update) {
+  const message = {
+    type: "OWH_HIGHLIGHT_STATE_UPDATED",
+    source: update.source,
+    opaqueWordbookKey: update.opaqueWordbookKey
+  };
+  if (update.reset) {
+    message.reset = true;
+  } else {
+    if (update.revision !== null && update.revision !== undefined) {
+      message.revision = update.revision;
+    }
+    message.stale = Boolean(update.stale);
+    if (update.wordbook) {
+      message.wordbook = update.wordbook;
+    }
+  }
+  if (update.reason) {
+    message.reason = update.reason;
+  }
+
+  const descriptor = {
+    source: update.source,
+    opaqueWordbookKey: update.opaqueWordbookKey
+  };
+  if (!chrome.tabs?.query) {
+    return descriptor;
+  }
   const tabs = await chrome.tabs.query({}).catch(() => []);
   await Promise.all(
     (tabs ?? []).map(
@@ -3048,6 +3471,7 @@ async function broadcastHighlightStateUpdate(cache) {
         })
     )
   );
+  return descriptor;
 }
 
 async function ensureValidLumoraAccessToken(session) {

@@ -4,16 +4,20 @@ This project is built around local, deterministic validation first.
 
 ## Defaults
 
-- Test builds enable diagnostics and localhost benchmark pages so automation can verify correctness.
+- Test builds enable diagnostics; automation explicitly enables deterministic localhost fixture sites and the YouTube fixture feature when a scenario needs them.
 - Production builds default diagnostics off and do not auto-enable localhost or arbitrary sites.
-- Site activation can be disabled, explicitly allowlisted, revoked, or blocklisted from the context menu. Site preferences are stored in `chrome.storage.local`.
+- The manifest statically injects a content script into every HTTP(S) page and frame: `content_scripts.matches` contains `http://*/*` and `https://*/*`, with `all_frames: true`. This is broad page access and is separate from provider `host_permissions`.
+- Site activation can be disabled, explicitly allowlisted, or blocklisted from the context menu. Site preferences are stored in `chrome.storage.local`. These behavior switches, `enableAllSites`, and the YouTube feature switch do not revoke or remove static manifest access; disabling them stops the feature but does not unload the content script or withdraw browser permission.
+- Production defaults `enableAllSites` and `youtubeCaptionsEnabled` off. Enabling YouTube captions is a product behavior choice, not a new permission grant, and disabling it is not a permission revocation.
 - Highlighting uses local word lists from `chrome.storage.local` or deterministic test fixtures. The extension does not upload full page text for highlighting.
 - Imported word lists, the global unknown-word list, and lookup cache are stored in `chrome.storage.local`, not `chrome.storage.sync`. Lookup cache entries expire after 24 hours, are capped at 500 entries, and are invalidated automatically when lookup-affecting provider configuration changes; imported and unknown word lists are not removed by that cache maintenance.
 - Free Dictionary API lookup sends only the canonical word in the request URL. Datamuse lookup also sends only the canonical word plus non-sensitive result-shaping parameters.
 - Translation providers send the canonical word, source language, and target language to the selected service. MyMemory can include the configured email. Google Cloud Translation, Microsoft Translator, DeepL, and DeepLX use user-supplied credentials when enabled.
 - Backend, custom HTTP provider, DeepL, and enabled LLM context lookup can send the surrounding sentence when `sendContext` is enabled. LLM context lookup asks for staged English, simplified English, and Chinese explanations. Free Dictionary API, Datamuse, MyMemory, Google Cloud Translation, Microsoft Translator, and DeepLX do not receive the sentence context from the built-in adapters.
-- When connected to a LumoraLingo account, Add to Learning sends the selected word, full page URL, page title, and surrounding sentence to that backend. Account highlight-state and Shared Wordbook data are cached in extension-local storage and scoped by backend origin and account ID.
+- Wordbook retrieval sends only the current page origin (scheme, host, and port) to the configured wordbook backend. It does not send the page path, query, fragment, title, or full URL for that request.
+- When connected to a LumoraLingo account, Add to Learning sends the selected word or phrase, full page URL, page title, and available surrounding context to that backend. For YouTube captions, context is limited to the current visible CaptionFrame and is included only when `sendContext` is enabled. Account highlight-state and Shared Wordbook data are cached in extension-local storage and scoped by backend origin and account ID.
 - LumoraLingo access tokens use `chrome.storage.session` when available; refresh tokens, other backend tokens, LLM provider profiles, and API keys use `chrome.storage.local`. These secrets are not written into diagnostics or benchmark reports. Extension storage is browser-local storage, not an encrypted password vault.
+- Playwright trace archives are not retained for benchmarks or E2E. Traces can capture request metadata and authorization headers that cannot be reliably redacted, so benchmark generation and Playwright configuration keep tracing off and audits reject historical `trace.zip` files.
 - Unknown-word TXT/JSON exports contain user word-list data and cached definitions. Users control when those files are created.
 
 ## Diagnostics
@@ -33,6 +37,16 @@ The manifest includes narrow required host access for built-in services and opti
 Custom provider support is declarative HTTP configuration. The extension and SDK do not execute remote JavaScript adapters.
 
 Custom provider secrets must stay in extension storage and are omitted from public config responses. Production package validation fails if known test tokens are included in the built extension.
+
+## YouTube Caption Beta
+
+Live caption support is limited to the top frame of an HTTPS `www.youtube.com/watch` route. It reads only the currently rendered English caption DOM and does not call YouTube timed-text endpoints or private player APIs. Native caption Text and Element nodes are not rewritten; highlights are separate overlay hitboxes.
+
+Hovering a highlighted or unhighlighted English caption word does not send a network request. A user-activated lookup sends the selected word to the configured providers. If `sendContext` is enabled, caption context is derived only from the current visible CaptionFrame, excludes controls, title, URL, channel, and caption history, and is capped at 280 Unicode code points. If `sendContext` is disabled, the service worker clears that context before provider requests.
+
+Caption-origin Add to Learning is available for looked-up words and multi-word phrases. It sends the trusted YouTube tab URL and title through the same existing fields used for ordinary pages. When `sendContext` is enabled, it also sends context from the current visible CaptionFrame, capped at 280 Unicode code points; when disabled, context is omitted. It does not add controls, channel metadata, caption history, or timed-text data.
+
+Live diagnostics may contain opaque source/session IDs, revision and epoch numbers, text length, match counts, state, timing, and resource counters. They do not contain full caption text, caption context, video URL, title, channel, or caption history. Only deterministic local fixtures may serialize matched synthetic text into test diagnostics and screenshots; trace capture remains disabled.
 
 ## Synthetic Benchmark Data
 

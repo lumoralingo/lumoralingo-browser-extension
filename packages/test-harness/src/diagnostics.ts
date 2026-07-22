@@ -1,5 +1,111 @@
 import type { Frame, Page } from "@playwright/test";
 
+export type CaptionSourceHealth =
+  | "idle"
+  | "discovering-player"
+  | "player-bound"
+  | "discovering-video"
+  | "active"
+  | "captions-hidden"
+  | "adapter-unhealthy"
+  | "player-boundary-unresolved"
+  | "legacy-wrap-awaiting-native-refresh"
+  | "suspended-ad"
+  | "suspended-pip"
+  | "suspended-hidden"
+  | "unsupported-transform"
+  | "unsupported-fullscreen-host"
+  | "disposed";
+
+export interface YouTubeCaptionDiagnostics {
+  activation: {
+    activationKind: "none" | "live" | "synthetic-test";
+    routeEligible: boolean;
+    syntheticBoundaryEligible: boolean;
+    siteEnabled: boolean;
+    featureEnabled: boolean;
+    effectiveSourceDesired: boolean;
+    reason: string;
+  };
+  source: {
+    adapterId: "youtube-captions" | null;
+    rendererId: "range-overlay" | null;
+    health: CaptionSourceHealth;
+    sourceSessionId: string | null;
+  };
+  sessions: {
+    pageGeneration: number;
+    videoGeneration: number;
+    mediaEpoch: number;
+    sourceGeneration: number;
+    lastAcceptedSequence: number;
+  };
+  guard: {
+    boundaryState: "not-applicable" | "pending" | "reserved";
+    playerReserved: boolean;
+    claimedRootCount: number;
+  };
+  frame: {
+    segmentId: string | null;
+    revision: number | null;
+    surfaceEpoch: number | null;
+    matchUnitCount: number;
+    textLength: number;
+  };
+  overlay: {
+    logicalHandleCount: number;
+    visualRectCount: number;
+    hitboxCount: number;
+  };
+  playback: {
+    leaseState: string;
+    owned: boolean;
+    holdReasons: string[];
+    overrideReason: string | null;
+  };
+  resources: {
+    sessionObservers: number;
+    sessionListeners: number;
+    pendingRaf: number;
+    geometryLoopActive: boolean;
+  };
+  counters: {
+    reconcileCount: number;
+    reservedPlayerPruneCount: number;
+    reservedPlayerLegacyTextNodesVisited: number;
+    reservedPlayerLegacyWrapCount: number;
+    staleLookupMessagesDropped: number;
+  };
+  metrics: {
+    reconcileSampleCount: number;
+    reconcileP50Ms: number;
+    reconcileP95Ms: number;
+    geometrySampleCount: number;
+    geometryMeasureP95Ms: number;
+    pauseIntentSampleCount: number;
+    pauseIntentP95Ms: number;
+    pauseEventSampleCount: number;
+    pauseEventLatencyP95Ms: number;
+    resumeSampleCount: number;
+    resumeLatencyP95Ms: number;
+    maxLogicalHandles: number;
+    maxHitboxes: number;
+    maxPendingRafPerScheduler: number;
+    nativeCaptionDomInvariantPassed: boolean;
+    disposedSessionCount: number;
+  };
+  teardown: {
+    lastDisposedSessionResidue: {
+      observers: number;
+      listeners: number;
+      timers: number;
+      raf: number;
+      overlayNodes: number;
+      activeLease: number;
+    };
+  };
+}
+
 export interface Diagnostics {
   revision: string | null;
   caseId: string | null;
@@ -30,6 +136,7 @@ export interface Diagnostics {
     domNodesInserted: number;
     mutationBatches: number;
   };
+  youtubeCaptions: YouTubeCaptionDiagnostics;
   errors: unknown[];
 }
 
@@ -79,6 +186,7 @@ export async function waitForCleanDiagnostics(page: Page | Frame, timeout = 5000
 }
 
 export async function waitForCleanDiagnosticsCount(page: Page | Frame, expectedCount: number, timeout = 5000): Promise<Diagnostics> {
+  await page.locator("#__owh_diagnostics__").waitFor({ state: "attached", timeout });
   await page.waitForFunction(
     (count) => {
       const node = document.getElementById("__owh_diagnostics__");
@@ -99,6 +207,66 @@ export async function waitForCleanDiagnosticsCount(page: Page | Frame, expectedC
       );
     },
     expectedCount,
+    { timeout }
+  );
+
+  return readDiagnostics(page);
+}
+
+export async function waitForYouTubeCaptionsActive(page: Page | Frame, timeout = 5000): Promise<Diagnostics> {
+  await page.waitForFunction(
+    () => {
+      const node = document.getElementById("__owh_diagnostics__");
+      if (!node?.textContent) {
+        return false;
+      }
+      try {
+        return JSON.parse(node.textContent).youtubeCaptions?.source?.health === "active";
+      } catch {
+        return false;
+      }
+    },
+    undefined,
+    { timeout }
+  );
+  return readDiagnostics(page);
+}
+
+export async function waitForYouTubeCaptionsDisposed(
+  page: Page | Frame,
+  timeout = 5000,
+  minimumDisposedSessionCount = 1
+): Promise<Diagnostics> {
+  await page.waitForFunction(
+    (minimumCount) => {
+      const node = document.getElementById("__owh_diagnostics__");
+      if (!node?.textContent) {
+        return false;
+      }
+      try {
+        const diagnostics = JSON.parse(node.textContent);
+        const youtube = diagnostics.youtubeCaptions;
+        const source = youtube?.source;
+        const overlay = youtube?.overlay;
+        const residue = youtube?.teardown?.lastDisposedSessionResidue;
+        return youtube?.metrics?.disposedSessionCount >= minimumCount &&
+          source?.adapterId === null &&
+          source?.rendererId === null &&
+          source?.sourceSessionId === null &&
+          overlay?.logicalHandleCount === 0 &&
+          overlay?.visualRectCount === 0 &&
+          overlay?.hitboxCount === 0 &&
+          residue?.observers === 0 &&
+          residue?.listeners === 0 &&
+          residue?.timers === 0 &&
+          residue?.raf === 0 &&
+          residue?.overlayNodes === 0 &&
+          residue?.activeLease === 0;
+      } catch {
+        return false;
+      }
+    },
+    minimumDisposedSessionCount,
     { timeout }
   );
 

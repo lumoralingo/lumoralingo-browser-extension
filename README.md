@@ -1,6 +1,6 @@
 # LumoraLingo Browser Word Highlighter
 
-V0.1 verified MVP loop for the browser word highlighter automation and benchmark system.
+V0.2.1 verified MVP loop for the browser word highlighter automation and benchmark system, including a default-off YouTube caption Live beta.
 
 The implementation plan is tracked in `browser_word_highlighter_agent_validation_plan_v0_1_updated.md`.
 
@@ -18,11 +18,12 @@ The implementation plan is tracked in `browser_word_highlighter_agent_validation
 - Provider SDK contract tests for declarative HTTP providers without remote JavaScript execution.
 - MV3 service worker support for multi-provider lookup aggregation, declarative custom HTTP provider lookup, optional translation providers, and optional staged LLM context explanations shown before dictionary results in the popup. Custom provider requests are covered by E2E with mock provider requests.
 - Text source adapter contract tests for mock YouTube captions.
+- A YouTube caption Live beta that reads the currently rendered English caption DOM, keeps native caption nodes unchanged, highlights wordbook matches, gives every English caption token a Range-based hover/lookup hitbox, and coordinates hover intent with safe pause/resume ownership. Live support is limited to the top frame of `https://www.youtube.com/watch`; deterministic local fake-live artifacts remain the release gate.
 - Access token refresh flow covered by mock backend and E2E.
-- Site activation coverage for disabled, allowlisted, revoked, and blocklisted states. The context menu can block highlighting on the current site while leaving double-click lookup available.
-- Security audit for remote-code-equivalent APIs, remote scripts, broad required host permissions, and packaged test secrets.
+- Site behavior coverage for disabled, allowlisted, deactivated, and blocklisted states. The context menu can block highlighting on the current site while leaving double-click lookup available; these states do not represent browser permission revocation.
+- Security audit for remote-code-equivalent APIs, remote scripts, production/runtime test tokens, report redaction, broad static content-script access, narrow required provider hosts, and packaged test-bridge exclusion.
 - Playwright E2E loading the real unpacked MV3 extension in bundled Chromium.
-- Benchmark command writing JSON, text, screenshot, Playwright trace, per-case diff, stability, backend request, CDP performance, and baseline artifacts under `reports/`.
+- Benchmark command writing JSON, text, screenshot, per-case diff, stability, backend request, CDP performance, and baseline artifacts under `reports/`.
 
 ## Tooling
 
@@ -67,11 +68,11 @@ Run `pnpm test:e2e` and `pnpm bench` sequentially. Both rebuild `apps/extension/
 pnpm run bench -- "--case=large-static-1m"
 ```
 
-`pnpm security:audit` builds a production extension and fails on remote-code-equivalent APIs, remote scripts, broad required host permissions, or packaged test secrets.
+`pnpm security:audit` builds a production extension, scans `apps/extension/runtime-src` TypeScript and every JavaScript file in production `apps/extension/dist`, and writes `reports/security-audit.json`. It fails on remote-code-equivalent APIs, remote scripts, known production test tokens, unredacted request artifacts, any retained `trace.zip`, broad required provider hosts, missing access disclosure, or packaged test activation code. Dedicated bridge globals, fixture markers, and synthetic activation markers are detected even when adjacent string literals are split. Its report lists static content-script matches separately from required provider host permissions.
 
-`pnpm completion:audit` writes `reports/completion-audit.json` and `reports/completion-audit.txt`, mapping the V0.1 plan requirements to current scripts, files, benchmark artifacts, package validation, and remaining owner decisions. Use `pnpm completion:audit:strict` before public release; it fails when owner decisions such as license selection are still pending.
+`pnpm completion:audit` writes `reports/completion-audit.json` and `reports/completion-audit.txt`, mapping the V0.2.1 requirements to repository files and the latest benchmark, package, and security evidence. It does not run or claim a fresh unit/E2E result. YouTube is reported as `status: pass` with `maturity: beta` only when its deterministic feature metrics and hard gates pass; a missing or older benchmark report fails that item rather than hard-coding success. Benchmark case `extensionVersion` values must match the `0.2.1` workspace, manifest, and runtime versions. Use `pnpm completion:audit:strict` before public release; it independently fails when owner decisions such as license selection are still pending.
 
-CI runs `pnpm release:check` and uploads `reports/`, `test-results/`, and `artifacts/` as workflow artifacts for failure triage and package inspection.
+CI runs `pnpm release:check` and uploads `reports/`, `test-results/`, and `artifacts/` as workflow artifacts for failure triage and package inspection. Playwright tracing is disabled, so those uploads must not contain trace archives or captured authorization headers.
 
 ## Manual Testing
 
@@ -99,6 +100,14 @@ The normal product path does not require the mock backend. Open the extension op
 
 For LLM profile setup, supported presets, custom gateway fields, host permissions, privacy notes, and legacy-setting migration, see [`docs/llm-provider-profiles.md`](docs/llm-provider-profiles.md).
 
+## Page Access Model
+
+The MV3 manifest uses static `content_scripts.matches` entries for `http://*/*` and `https://*/*`, with `all_frames: true`. The content script therefore has broad access to every HTTP(S) page and frame when the extension is installed. This is distinct from `host_permissions`, which contains narrow required origins used by built-in providers and deterministic local services, and `optional_host_permissions`, which supports user-configured provider origins.
+
+Site allowlist/blocklist controls, `enableAllSites`, and `youtubeCaptionsEnabled` are behavior switches after static injection. Turning them off stops or disposes the associated highlighting/caption behavior, but these switches do not revoke or remove the manifest's page access. A future truly optional-injection model would require a separate migration to optional origins plus `chrome.scripting`; this beta does not present the YouTube switch as a permission grant or revocation.
+
+Production defaults both `enableAllSites` and `youtubeCaptionsEnabled` to off. YouTube Live starts only when the current site is enabled, the YouTube feature is enabled, and the page is a top-frame HTTPS `www.youtube.com/watch` route. The beta reads visible caption DOM only; it does not call YouTube timed-text endpoints or private player APIs.
+
 ## Build Modes
 
 ```sh
@@ -106,7 +115,9 @@ pnpm build:extension
 pnpm build:extension -- --mode=prod
 ```
 
-The default `test` build enables diagnostics and localhost benchmark pages. The `prod` build defaults diagnostics off and does not auto-enable sites.
+The default `test` build enables diagnostics for explicitly configured fixtures. The `prod` build defaults diagnostics, all-sites behavior, localhost auto-enable, and YouTube captions off.
+
+`apps/extension/src/content-script.js` is not copied verbatim into `dist`. Every mode compiles it with esbuild as a classic IIFE. The compile-time `__OWH_TEST_BUILD__` value retains the test-bridge read in test mode and dead-code eliminates it in dev/prod mode; the manifest load order remains build config, core highlighter, text-source runtime, optional test bridge, then content script.
 
 ## Reports
 
@@ -120,14 +131,19 @@ The default `test` build enables diagnostics and localhost benchmark pages. The 
 - `reports/<case>/baselines.json`
 - `reports/<case>/backend-requests.json`
 - `reports/<case>/screenshot.png`
-- `reports/<case>/trace.zip`
+
+Before each case, benchmark removes that case's old report directory. It also removes historical `trace.zip` files under `reports/`. Benchmark and E2E Playwright tracing are disabled because a browser trace can retain request authorization headers that cannot be reliably redacted.
 
 `pnpm completion:audit` writes:
 
 - `reports/completion-audit.json`
 - `reports/completion-audit.txt`
 
-Backend request artifacts redact authorization and API-key headers.
+`pnpm security:audit` writes:
+
+- `reports/security-audit.json`
+
+Backend request JSON artifacts redact authorization and API-key headers. Completion and security audits reject any retained `reports/**/trace.zip` instead of attempting to decode it as text.
 
 Offline word lists and unknown-word exports are user data. TXT export contains one canonical word per line. JSON export includes canonical words, cached definitions, sources, added timestamps, and the wordbook revision.
 
@@ -135,14 +151,37 @@ Offline word lists and unknown-word exports are user data. TXT export contains o
 
 `pnpm package:extension` builds a production MV3 package under `artifacts/` and writes `artifacts/extension-package-manifest.json`.
 
+Before packaging, the command removes every older `lumoralingo-word-highlighter-*.zip` and the previous package manifest so CI cannot hand off a stale extension version.
+
 The package check asserts:
 
 - prod build mode is used
 - diagnostics default off
 - localhost auto-enable default off
+- `enableAllSites` default off
+- YouTube captions default off
 - no default access token is packaged
-- broad host permissions remain optional
+- `text-source-runtime.js` exists, publishes `globalThis.__OWH_TEXT_SOURCE_RUNTIME__`, and appears in the exact production manifest order
+- workspace, manifest, text-source runtime, and current benchmark case versions all equal `0.2.1`; stale benchmark evidence blocks packaging
+- broad static HTTP(S) content-script access is recorded as present and disclosed
+- broad required provider host permissions are absent
+- every production JavaScript file is scanned and no test bridge file, manifest entry, fixture source, fixture marker, bridge global, or executable synthetic activation branch is packaged
 - generated reports, test outputs, and dependencies are not included
+
+## YouTube Live Beta Manual Checklist
+
+Live YouTube is not exercised by CI and remains default off. Before a beta handoff, run this checklist in both current Chrome and Edge:
+
+- Confirm the feature activates only on a top-frame `https://www.youtube.com/watch` page after both the site and YouTube switches are enabled.
+- Confirm unsupported hosts, paths, HTTP pages, and frames do not start a caption source, while the primary player remains protected from legacy wrapping.
+- Exercise normal, theater, and fullscreen modes with manual English captions and stable visible frames from automatic English captions.
+- Toggle captions off/on, switch videos through SPA navigation, seek, cross ad boundaries, and allow autoplay/continuation to replace the media session.
+- Change caption font size/position, browser zoom, viewport size, and page scroll; overlay hitboxes must remain aligned or safely disappear.
+- Verify highlighted and unhighlighted English caption words both show the lookup trigger and pause after stable hover intent; quick pointer passes do not pause, an originally paused video never auto-plays, and user play/seek overrides are respected.
+- Verify Space, K, J, L, F, M, and arrow keys around caption targets do not create stuck holds or unexpected re-pauses.
+- Enter and leave Picture-in-Picture; caption interaction must suspend without controlling hidden or replacement media.
+- Confirm native caption Text/Element identity and child structure remain unchanged and no `.owh-highlight` span is inserted into the player.
+- Confirm hover alone sends no lookup request, context-enabled lookup is limited to the current visible caption frame, and caption Add to Learning sends the YouTube page URL, title, and current-frame context only when `sendContext` is enabled.
 
 ## Privacy And License
 

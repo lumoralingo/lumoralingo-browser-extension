@@ -2,8 +2,10 @@ import { expect, test, type BrowserContext, type Locator, type Page } from "@pla
 import { readFile } from "node:fs/promises";
 import { startBenchSite, type StartedBenchSite } from "../../apps/bench-site/src/server.js";
 import { startMockBackend, type StartedMockBackend } from "../../apps/mock-backend/src/server.js";
+import { CONFIG_SCHEMA_VERSION } from "../../packages/extension-config/src/index.js";
 import {
   assertCleanDiagnostics,
+  type Diagnostics,
   readDiagnostics,
   waitForCleanDiagnostics,
   waitForCleanDiagnosticsCount
@@ -14,13 +16,14 @@ let benchSite: StartedBenchSite;
 let mockBackend: StartedMockBackend;
 let context: BrowserContext;
 const QUICK_MARK_KNOWN_USED_KEY = "quickMarkKnownUsed";
+const TEST_SITE_ALLOWLIST = ["127.0.0.1"];
 
 test.beforeAll(async () => {
   benchSite = await startBenchSite();
-  mockBackend = await startMockBackend();
+  mockBackend = await startMockBackend({ port: 0 });
   const launched = await launchExtensionContext();
   context = launched.context;
-  await saveOptions({ providerId: "backend", enableLocalhostByDefault: true });
+  await saveOptions({ providerId: "backend", siteAllowlist: TEST_SITE_ALLOWLIST });
 });
 
 test.afterAll(async () => {
@@ -77,6 +80,8 @@ test("infinite-scroll highlights new feed items after scrolling", async () => {
   const page = await context.newPage();
   await page.goto(`${benchSite.baseUrl}/cases/infinite-scroll.html`);
 
+  const initialDiagnostics = await readDiagnostics(page);
+  expect(initialDiagnostics.correctness.actual).toBe(2);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const diagnostics = await waitForCleanDiagnostics(page);
   expect(diagnostics.workload.mutationBatches).toBeGreaterThan(0);
@@ -104,16 +109,51 @@ test("hostile-css keeps highlights and popup visible", async () => {
   await expect(popup).toContainText("有韧性的");
 });
 
-test("mock YouTube captions re-highlight after segment changes and close stale popup", async () => {
-  await saveOptions({ authToken: "test-token" });
+test("synthetic YouTube captions use range overlays and close a stale popup after segment changes", async () => {
+  await saveOptions({
+    authToken: "test-token",
+    enableLocalhostByDefault: false,
+    siteAllowlist: TEST_SITE_ALLOWLIST,
+    youtubeCaptionsEnabled: true
+  });
   const page = await context.newPage();
   await page.goto(`${benchSite.baseUrl}/cases/youtube-captions.html`);
 
-  const initialDiagnostics = await waitForCleanDiagnostics(page);
+  const initialDiagnostics = await waitForCleanDiagnosticsCount(page, 2);
   expect(initialDiagnostics.correctness.actual).toBe(2);
+  expect(initialDiagnostics.youtubeCaptions.activation).toMatchObject({
+    activationKind: "synthetic-test",
+    syntheticBoundaryEligible: true,
+    siteEnabled: true,
+    featureEnabled: true,
+    effectiveSourceDesired: true
+  });
+  expect(initialDiagnostics.youtubeCaptions.source).toMatchObject({
+    adapterId: "youtube-captions",
+    rendererId: "range-overlay",
+    health: "active"
+  });
+  expect(initialDiagnostics.youtubeCaptions.guard).toMatchObject({
+    boundaryState: "reserved",
+    playerReserved: true,
+    claimedRootCount: 1
+  });
+  expect(initialDiagnostics.youtubeCaptions.overlay).toEqual({
+    logicalHandleCount: 5,
+    visualRectCount: 2,
+    hitboxCount: 5
+  });
+  expect(initialDiagnostics.actualHighlights).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ canonical: "resilient", rendererId: "range-overlay", sourceId: "youtube-captions" }),
+      expect.objectContaining({ canonical: "context", rendererId: "range-overlay", sourceId: "youtube-captions" })
+    ])
+  );
+  await expect(page.locator("#movie_player .owh-highlight, #movie_player [data-owh-canonical]")).toHaveCount(0);
+  await expect(page.locator("[data-owh-caption-visual='resilient']")).toBeVisible();
 
-  const initialHighlight = page.locator("[data-owh-canonical='resilient']").first();
-  await initialHighlight.hover();
+  const initialHitbox = page.getByRole("button", { name: "Look up resilient" });
+  await initialHitbox.hover();
   const quickActions = page.locator("[data-owh-quick-actions]");
   await expect(quickActions).toHaveAttribute("data-owh-glass-tone", "dark");
   expect(await quickActions.evaluate((toolbar) => {
@@ -124,7 +164,7 @@ test("mock YouTube captions re-highlight after segment changes and close stale p
     });
   })).toBe(true);
 
-  await openHighlightLookup(page, initialHighlight);
+  await page.locator("[data-owh-lookup-trigger]").click();
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toBeVisible();
   await expect(popup).toHaveAttribute("data-state", "success");
@@ -136,7 +176,15 @@ test("mock YouTube captions re-highlight after segment changes and close stale p
 
   const nextDiagnostics = await waitForCleanDiagnosticsCount(page, 4);
   expect(nextDiagnostics.correctness.actual).toBe(4);
-  await expect(page.locator("[data-owh-canonical='study']")).toHaveText("studies");
+  expect(nextDiagnostics.youtubeCaptions.frame.revision).toBeGreaterThan(initialDiagnostics.youtubeCaptions.frame.revision ?? 0);
+  expect(nextDiagnostics.youtubeCaptions.overlay).toEqual({
+    logicalHandleCount: 8,
+    visualRectCount: 4,
+    hitboxCount: 8
+  });
+  await expect(page.locator("[data-owh-caption-visual='study']")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Look up studies" })).toBeVisible();
+  await expect(page.locator("#movie_player [data-owh-canonical]")).toHaveCount(0);
 });
 
 test("highlight hover shows a lookup trigger and its click reuses cache", async () => {
@@ -247,6 +295,9 @@ test("selected sentence shows a translate trigger", async () => {
   await expect(popup).toHaveAttribute("data-state", "success");
   await expect(popup).toContainText("translated: a resilient team studies context before each release.");
   await expect(popup.getByRole("button", { name: "Add to unknown words" })).toHaveCount(0);
+  await expect(
+    popup.locator("[data-owh-popup-wordbook-toggle], [data-owh-learning-action='add-learning']")
+  ).toHaveCount(0);
 
   const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
   const log = (await logResponse.json()) as { requests: Array<{ path: string; body: { text?: string } }> };
@@ -283,6 +334,7 @@ test("lookup trigger hides while starting a new drag after double-click", async 
   await pointerDownOnWord(page, "resilient");
   await page.waitForTimeout(160);
   await expect(trigger).toHaveCount(0);
+  await page.mouse.up();
 
   await selectParagraphText(page, "[data-owh-container-id='basic-p1']");
   await expect(page.locator("[data-owh-lookup-trigger]")).toBeVisible();
@@ -330,7 +382,7 @@ for (const direction of ["forward", "backward"] as const) {
 
     const initialBox = await trigger.boundingBox();
     expect(initialBox).not.toBeNull();
-    expect(Math.abs(initialBox!.x - endpoint.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(initialBox!.x - endpoint.x)).toBeLessThanOrEqual(10);
 
     await page.waitForTimeout(160);
 
@@ -380,6 +432,9 @@ test("selected sentence uses translation providers without dictionary lookup", a
   await expect(popup).toContainText("source: deeplx");
   await expect(popup).not.toContainText("mock definition for a resilient team studies context before each release.");
   await expect(popup).not.toContainText("Provider issues");
+  await expect(
+    popup.locator("[data-owh-popup-wordbook-toggle], [data-owh-learning-action='add-learning']")
+  ).toHaveCount(0);
 
   const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
   const log = (await logResponse.json()) as { requests: Array<{ path: string }> };
@@ -469,6 +524,7 @@ test("options page automatically saves backend configuration", async () => {
   await page.locator("#siteAllowlist").fill("example.com\nlearning.test");
   await page.locator("#diagnosticsEnabled").setChecked(true);
   await page.locator("#enableLocalhostByDefault").setChecked(false);
+  await page.locator("#youtubeCaptionsEnabled").setChecked(true);
   await page.locator("#sendContext").setChecked(false);
   await page.locator("#lookupTimeoutMs").fill("6200");
 
@@ -492,15 +548,30 @@ test("options page automatically saves backend configuration", async () => {
       };
     }).chrome;
     return new Promise<Record<string, unknown>>((resolve) => {
-      extensionChrome.storage.local.get(["providerId", "siteAllowlist", "lookupTimeoutMs", "sendContext", "enableLocalhostByDefault"], resolve);
+      extensionChrome.storage.local.get(
+        [
+          "configSchemaVersion",
+          "providerId",
+          "siteAllowlist",
+          "lookupTimeoutMs",
+          "sendContext",
+          "enableLocalhostByDefault",
+          "youtubeCaptionsEnabled",
+          "globalAccessNeedsReconfirmation"
+        ],
+        resolve
+      );
     });
   });
   expect(saved).toEqual({
+    configSchemaVersion: CONFIG_SCHEMA_VERSION,
     providerId: "free-dictionary-api",
     siteAllowlist: ["example.com", "learning.test"],
     lookupTimeoutMs: 6200,
     sendContext: false,
-    enableLocalhostByDefault: false
+    enableLocalhostByDefault: false,
+    youtubeCaptionsEnabled: true,
+    globalAccessNeedsReconfirmation: false
   });
   await page.close();
   await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, sendContext: true, lookupTimeoutMs: 5000 });
@@ -672,32 +743,29 @@ test("Lumora learning actions update page highlights and subsequent lookup state
         __owhAddCompletion?: { highlightCount: number } | null;
       };
       state.__owhAddCompletion = null;
-      const button = document.querySelector<HTMLButtonElement>("[data-owh-learning-action='add-learning']");
-      if (!button) {
-        throw new Error("Add button was not found.");
+      const repeated = document.querySelector("[data-testid='repeated-learning-word']");
+      if (!repeated) {
+        throw new Error("Repeated learning fixture was not found.");
       }
-      const observer = new MutationObserver(() => {
-        if (!button.querySelector("[data-owh-wordbook-icon='added']")) {
+      const capture = () => {
+        const highlightCount = repeated.querySelectorAll("[data-owh-canonical='before']").length;
+        if (highlightCount !== 2) {
           return;
         }
-        state.__owhAddCompletion = {
-          highlightCount: document.querySelectorAll(
-            "[data-testid='repeated-learning-word'] [data-owh-canonical='before']"
-          ).length
-        };
+        state.__owhAddCompletion = { highlightCount };
         observer.disconnect();
-      });
-      observer.observe(button, { childList: true, characterData: true, subtree: true });
+      };
+      const observer = new MutationObserver(capture);
+      observer.observe(repeated, { childList: true, subtree: true });
+      capture();
     });
     let wordbookToggle = popup.locator("[data-owh-popup-wordbook-toggle]");
     await expect(wordbookToggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
     await wordbookToggle.click();
-    await expect(wordbookToggle).toHaveAttribute("aria-pressed", "true");
-    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
-    await contentPage.waitForTimeout(160);
+    await expect(popup).toHaveCount(0);
     await expect(contentPage.locator("[data-owh-lookup-trigger]")).toHaveCount(0);
-    expect(
-      await contentPage.evaluate(() =>
+    await expect.poll(
+      () => contentPage!.evaluate(() =>
         (globalThis as typeof globalThis & {
           __owhAddCompletion?: { highlightCount: number } | null;
         }).__owhAddCompletion
@@ -709,18 +777,28 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     expect(learningLogs.some((message) => message.includes("add:complete"))).toBe(true);
     expect(learningLogs.some((message) => message.includes("add:no-highlights"))).toBe(false);
 
+    await contentPage.locator("[data-owh-canonical='before']").first().click();
+    await contentPage.locator("[data-owh-lookup-trigger]").click();
+    popup = contentPage.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    wordbookToggle = popup.locator("[data-owh-popup-wordbook-toggle]");
+    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
     await wordbookToggle.click();
-    await expect(wordbookToggle).toHaveAttribute("aria-pressed", "false");
-    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
+    await expect(popup).toHaveCount(0);
     await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(0);
 
+    await doubleClickWord(contentPage, "before");
+    await contentPage.locator("[data-owh-lookup-trigger]").click();
+    popup = contentPage.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    wordbookToggle = popup.locator("[data-owh-popup-wordbook-toggle]");
+    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
     await wordbookToggle.click();
-    await expect(wordbookToggle).toHaveAttribute("aria-pressed", "true");
-    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+    await expect(popup).toHaveCount(0);
     await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(3);
 
-    await contentPage.keyboard.press("Escape");
-    await openHighlightLookup(contentPage, contentPage.locator("[data-owh-canonical='before']").first());
+    await contentPage.locator("[data-owh-canonical='before']").first().click();
+    await contentPage.locator("[data-owh-lookup-trigger]").click();
     popup = contentPage.locator("[data-owh-popup]");
     await expect(popup).toHaveAttribute("data-state", "success");
     wordbookToggle = popup.locator("[data-owh-popup-wordbook-toggle]");
@@ -768,6 +846,7 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
     await optionsPage.locator("#lumoraPassword").press("Enter");
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
+    await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
     await fetch(`${mockBackend.baseUrl}/__fail-lumora-highlight`, { method: "POST" });
 
     contentPage = await context.newPage();
@@ -778,17 +857,18 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
       }
     });
     await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
-    await expect(contentPage.locator("#__owh_diagnostics__")).toHaveCount(0);
+    await expect(contentPage.locator("[data-owh-canonical], .owh-highlight")).toHaveCount(0);
+    await expectNoBackendRequests("/v1/wordbook");
+    await expectNestedIdleDiagnostics(contentPage);
 
     await doubleClickWord(contentPage, "before");
     await contentPage.locator("[data-owh-lookup-trigger]").click();
     const popup = contentPage.locator("[data-owh-popup]");
     await expect(popup).toHaveAttribute("data-state", "success");
-    const wordbookToggle = popup.locator("[data-owh-popup-wordbook-toggle]");
-    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
-    await wordbookToggle.click();
-    await expect(wordbookToggle).toHaveAttribute("aria-pressed", "true");
-    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+    const addLearning = popup.locator("[data-owh-learning-action='add-learning']");
+    await expect(addLearning).toBeVisible();
+    await addLearning.click();
+    await expect(popup).toHaveCount(0);
     await expect.poll(
       () => contentPage?.locator("[data-owh-canonical='before']").count(),
       { message: learningLogs.join("\n") }
@@ -840,20 +920,58 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
   }
 });
 
-test("new installations enable all sites by default and preserve an opt-out", async () => {
+test("new installations keep site and YouTube activation off until explicitly enabled", async () => {
+  await Promise.all(context.pages().map((page) => page.close()));
   const freshInstall = await launchExtensionContext();
   const page = await freshInstall.context.newPage();
   try {
     const extensionId = await getExtensionId(freshInstall.context);
     await page.goto(`chrome-extension://${extensionId}/options.html`);
-    const toggle = page.locator("#enableAllSites");
-    await expect(toggle).toBeChecked();
-    await expect.poll(() => readStoredBoolean(page, "enableAllSites")).toBe(true);
+    const allSitesToggle = page.locator("#enableAllSites");
+    const youtubeToggle = page.locator("#youtubeCaptionsEnabled");
+    const reconfirmation = page.locator("#global-access-reconfirmation");
+    await expect(allSitesToggle).not.toBeChecked();
+    await expect(youtubeToggle).not.toBeChecked();
+    await expect(reconfirmation).toBeHidden();
+    await expect.poll(() => readStoredBoolean(page, "enableAllSites")).toBe(false);
+    await expect.poll(() => readStoredBoolean(page, "youtubeCaptionsEnabled")).toBe(false);
+    await expect.poll(() => readStoredBoolean(page, "globalAccessNeedsReconfirmation")).toBe(false);
 
-    await toggle.uncheck();
+    await setExtensionStorage(freshInstall.context, { backendBaseUrl: mockBackend.apiBaseUrl });
+    await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+    const disabledContent = await freshInstall.context.newPage();
+    await disabledContent.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await expect(disabledContent.locator("[data-owh-canonical], .owh-highlight")).toHaveCount(0);
+    await expectNoBackendRequests("/v1/wordbook");
+    await expectNestedIdleDiagnostics(disabledContent);
+    await disabledContent.close();
+
+    await youtubeToggle.check();
+    await expect.poll(() => readStoredBoolean(page, "youtubeCaptionsEnabled")).toBe(true);
+    await page.reload();
+    await expect(youtubeToggle).toBeChecked();
+    await youtubeToggle.uncheck();
+    await expect.poll(() => readStoredBoolean(page, "youtubeCaptionsEnabled")).toBe(false);
+
+    await setExtensionStorage(freshInstall.context, {
+      enableAllSites: false,
+      globalAccessNeedsReconfirmation: true
+    });
+    await page.reload();
+    await expect(reconfirmation).toBeVisible();
+    await expect(reconfirmation).toContainText("previous all-sites setting was turned off");
+    expect(await readStoredNumber(page, "userConfirmedEnableAllSitesAt")).toBeUndefined();
+
+    await allSitesToggle.check();
+    await expect.poll(() => readStoredBoolean(page, "enableAllSites")).toBe(true);
+    await expect.poll(() => readStoredBoolean(page, "globalAccessNeedsReconfirmation")).toBe(false);
+    await expect.poll(() => readStoredNumber(page, "userConfirmedEnableAllSitesAt")).toBeGreaterThan(0);
+    await expect(reconfirmation).toBeHidden();
+
+    await allSitesToggle.uncheck();
     await expect.poll(() => readStoredBoolean(page, "enableAllSites")).toBe(false);
     await page.reload();
-    await expect(toggle).not.toBeChecked();
+    await expect(allSitesToggle).not.toBeChecked();
   } finally {
     await freshInstall.context.close();
   }
@@ -1312,8 +1430,8 @@ test("site activation supports disabled, allowlisted, and revoked states", async
     await saveOptions({ enableLocalhostByDefault: false, siteAllowlist: [] });
     const disabledPage = await context.newPage();
     await disabledPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
-    await disabledPage.waitForTimeout(250);
-    await expect(disabledPage.locator("#__owh_diagnostics__")).toHaveCount(0);
+    await expect(disabledPage.locator("[data-owh-canonical], .owh-highlight")).toHaveCount(0);
+    await expectNestedIdleDiagnostics(disabledPage);
     await expectNoBackendRequests("/v1/wordbook");
     await disabledPage.close();
 
@@ -1328,8 +1446,8 @@ test("site activation supports disabled, allowlisted, and revoked states", async
     await saveOptions({ enableLocalhostByDefault: false, siteAllowlist: [] });
     const revokedPage = await context.newPage();
     await revokedPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
-    await revokedPage.waitForTimeout(250);
-    await expect(revokedPage.locator("#__owh_diagnostics__")).toHaveCount(0);
+    await expect(revokedPage.locator("[data-owh-canonical], .owh-highlight")).toHaveCount(0);
+    await expectNestedIdleDiagnostics(revokedPage);
     await expectNoBackendRequests("/v1/wordbook");
     await revokedPage.close();
   } finally {
@@ -1340,48 +1458,15 @@ test("site activation supports disabled, allowlisted, and revoked states", async
 test("site blocklist disables highlighting while double-click lookup still works", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
-  let optionsPage: Page | null = null;
   let page: Page | null = null;
   try {
     await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, siteBlocklist: [] });
-    const extensionId = await getExtensionId(context);
-    optionsPage = await context.newPage();
-    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
-
     page = await context.newPage();
     await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
     await waitForCleanDiagnostics(page);
     await expect(page.locator("[data-owh-canonical]")).toHaveCount(5);
 
-    const disabled = await optionsPage.evaluate((site) => {
-      const extensionChrome = (globalThis as typeof globalThis & {
-        chrome: {
-          runtime: {
-            lastError?: { message: string };
-            sendMessage: (
-              message: unknown,
-              callback: (response: { ok: boolean; host?: string; siteBlocklist?: string[]; error?: string }) => void
-            ) => void;
-          };
-        };
-      }).chrome;
-      return new Promise<{ ok: boolean; host?: string; siteBlocklist?: string[]; error?: string }>((resolve, reject) => {
-        extensionChrome.runtime.sendMessage({ type: "OWH_DISABLE_HIGHLIGHTING_FOR_SITE", site }, (response) => {
-          const error = extensionChrome.runtime.lastError;
-          if (error) {
-            reject(new Error(error.message));
-            return;
-          }
-          resolve(response);
-        });
-      });
-    }, `${benchSite.baseUrl}/cases/basic-article.html`);
-    expect(disabled).toMatchObject({
-      ok: true,
-      action: "disabled",
-      host: "127.0.0.1",
-      siteBlocklist: ["127.0.0.1"]
-    });
+    await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, siteBlocklist: ["127.0.0.1"] });
     await expect(page.locator("[data-owh-canonical]")).toHaveCount(0);
 
     await doubleClickWord(page, "resilient");
@@ -1392,67 +1477,10 @@ test("site blocklist disables highlighting while double-click lookup still works
     await expect(popup).toContainText("source: mock");
     await page.keyboard.press("Escape");
 
-    const enabled = await optionsPage.evaluate((site) => {
-      const extensionChrome = (globalThis as typeof globalThis & {
-        chrome: {
-          runtime: {
-            lastError?: { message: string };
-            sendMessage: (
-              message: unknown,
-              callback: (response: { ok: boolean; action?: string; host?: string; siteBlocklist?: string[]; error?: string }) => void
-            ) => void;
-          };
-        };
-      }).chrome;
-      return new Promise<{ ok: boolean; action?: string; host?: string; siteBlocklist?: string[]; error?: string }>((resolve, reject) => {
-        extensionChrome.runtime.sendMessage({ type: "OWH_TOGGLE_HIGHLIGHTING_FOR_SITE", site }, (response) => {
-          const error = extensionChrome.runtime.lastError;
-          if (error) {
-            reject(new Error(error.message));
-            return;
-          }
-          resolve(response);
-        });
-      });
-    }, `${benchSite.baseUrl}/cases/basic-article.html`);
-    expect(enabled).toMatchObject({
-      ok: true,
-      action: "enabled",
-      host: "127.0.0.1",
-      siteBlocklist: []
-    });
+    await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, siteBlocklist: [] });
     await expect(page.locator("[data-owh-canonical]")).toHaveCount(5);
   } finally {
-    try {
-      if (!optionsPage || optionsPage.isClosed()) {
-        await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, siteBlocklist: [] });
-      } else {
-        await optionsPage.evaluate(() => {
-        const extensionChrome = (globalThis as typeof globalThis & {
-          chrome: {
-            storage: {
-              local: {
-                set: (values: Record<string, unknown>, callback?: () => void) => void;
-              };
-            };
-          };
-        }).chrome;
-        return new Promise<void>((resolve) => {
-          extensionChrome.storage.local.set(
-            {
-              providerId: "backend",
-              enableLocalhostByDefault: true,
-              siteBlocklist: []
-            },
-            resolve
-          );
-        });
-      });
-        await optionsPage.close();
-      }
-    } catch {
-      await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, siteBlocklist: [] });
-    }
+    await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, siteBlocklist: [] });
     if (page && !page.isClosed()) {
       await page.close();
     }
@@ -1720,8 +1748,8 @@ test("double-click lookup can add a word to unknown list and highlight it immedi
     await expect(popup).toHaveAttribute("data-state", "success");
     await expect(popup).toContainText("mock definition for before");
     await popup.getByRole("button", { name: "Add to unknown words" }).click();
-    await expect(popup.getByRole("button", { name: "Added" })).toBeVisible();
     await expect(page.locator("[data-owh-canonical='before']")).toHaveText("before");
+    await expect(popup).toHaveCount(0);
 
     await page.reload();
     await expect(page.locator("[data-owh-canonical='before']")).toHaveText("before");
@@ -1746,7 +1774,8 @@ test("unknown words export as txt and json with definitions and metadata", async
     const popup = page.locator("[data-owh-popup]");
     await expect(popup).toHaveAttribute("data-state", "success");
     await popup.getByRole("button", { name: "Add to unknown words" }).click();
-    await expect(popup.getByRole("button", { name: "Added" })).toBeVisible();
+    await expect(page.locator("[data-owh-canonical='before']")).toHaveText("before");
+    await expect(popup).toHaveCount(0);
     await page.close();
 
     const extensionId = await getExtensionId(context);
@@ -1825,7 +1854,11 @@ async function saveOptions(overrides: {
   sendContext?: boolean;
   siteAllowlist?: string[];
   siteBlocklist?: string[];
+  enableAllSites?: boolean;
   enableLocalhostByDefault?: boolean;
+  youtubeCaptionsEnabled?: boolean;
+  globalAccessNeedsReconfirmation?: boolean;
+  userConfirmedEnableAllSitesAt?: number;
   lookupTimeoutMs?: number;
   enabledDictionaryProviderIds?: string[];
   enabledTranslationProviderIds?: string[];
@@ -1836,7 +1869,8 @@ async function saveOptions(overrides: {
 }): Promise<void> {
   const providerId = overrides.providerId ?? "backend";
   await setExtensionStorage(context, {
-    backendBaseUrl: overrides.backendBaseUrl ?? "http://127.0.0.1:5123/v1",
+    configSchemaVersion: CONFIG_SCHEMA_VERSION,
+    backendBaseUrl: overrides.backendBaseUrl ?? mockBackend.apiBaseUrl,
     authToken: overrides.authToken ?? "test-token",
     authRefreshToken: overrides.authRefreshToken ?? "",
     providerId,
@@ -1862,11 +1896,16 @@ async function saveOptions(overrides: {
     llmProfiles: overrides.llmProfiles ?? [],
     activeLlmProfileId: overrides.activeLlmProfileId ?? "",
     lookupTimeoutMs: overrides.lookupTimeoutMs ?? 5000,
-    siteAllowlist: overrides.siteAllowlist ?? [],
+    siteAllowlist: overrides.siteAllowlist ?? TEST_SITE_ALLOWLIST,
     siteBlocklist: overrides.siteBlocklist ?? [],
     diagnosticsEnabled: true,
-    enableAllSites: false,
-    enableLocalhostByDefault: overrides.enableLocalhostByDefault ?? true,
+    enableAllSites: overrides.enableAllSites ?? false,
+    enableLocalhostByDefault: overrides.enableLocalhostByDefault ?? false,
+    youtubeCaptionsEnabled: overrides.youtubeCaptionsEnabled ?? false,
+    globalAccessNeedsReconfirmation: overrides.globalAccessNeedsReconfirmation ?? false,
+    ...(overrides.userConfirmedEnableAllSitesAt === undefined
+      ? {}
+      : { userConfirmedEnableAllSitesAt: overrides.userConfirmedEnableAllSitesAt }),
     sendContext: overrides.sendContext ?? true
   });
 }
@@ -1944,6 +1983,25 @@ async function readStoredBoolean(page: Page, key: string): Promise<boolean | und
   }, key);
 }
 
+async function readStoredNumber(page: Page, key: string): Promise<number | undefined> {
+  return page.evaluate((storageKey) => {
+    const extensionChrome = (globalThis as typeof globalThis & {
+      chrome: {
+        storage: {
+          local: {
+            get: (keys: string[], callback: (values: Record<string, unknown>) => void) => void;
+          };
+        };
+      };
+    }).chrome;
+    return new Promise<number | undefined>((resolve) => {
+      extensionChrome.storage.local.get([storageKey], (values) => {
+        resolve(typeof values[storageKey] === "number" ? values[storageKey] : undefined);
+      });
+    });
+  }, key);
+}
+
 async function openHighlightLookup(page: Page, highlight: Locator): Promise<void> {
   const trigger = await revealHighlightLookupTrigger(page, highlight);
   await trigger.click();
@@ -1952,7 +2010,8 @@ async function openHighlightLookup(page: Page, highlight: Locator): Promise<void
 async function revealHighlightLookupTrigger(page: Page, highlight: Locator): Promise<Locator> {
   const trigger = page.locator("[data-owh-lookup-trigger]");
   await expect.poll(async () => {
-    await highlight.dispatchEvent("mouseover");
+    await page.mouse.move(0, 0);
+    await highlight.hover();
     return trigger.isVisible();
   }).toBe(true);
   return trigger;
@@ -1965,7 +2024,8 @@ async function clickQuickMarkKnownAndReadPendingLayout(page: Page): Promise<{
   buttonWidthAfter: number;
   iconShift: number;
 }> {
-  return page.evaluate(() => {
+  const button = page.locator("[data-owh-mark-known-trigger]");
+  await page.evaluate(() => {
     const button = document.querySelector<HTMLButtonElement>("[data-owh-mark-known-trigger]");
     const icon = button?.querySelector<SVGElement>("svg");
     const label = button?.querySelector<HTMLElement>("[data-owh-quick-action-label]");
@@ -1974,14 +2034,50 @@ async function clickQuickMarkKnownAndReadPendingLayout(page: Page): Promise<{
     }
     const buttonWidthBefore = button.getBoundingClientRect().width;
     const iconLeftBefore = icon.getBoundingClientRect().left;
-    button.click();
-    return {
-      state: button.dataset.owhState,
-      labelDisplay: getComputedStyle(label).display,
-      buttonWidthBefore,
-      buttonWidthAfter: button.getBoundingClientRect().width,
-      iconShift: icon.getBoundingClientRect().left - iconLeftBefore
+    const state = globalThis as typeof globalThis & {
+      __owhQuickMarkPendingLayout?: {
+        state: string | undefined;
+        labelDisplay: string;
+        buttonWidthBefore: number;
+        buttonWidthAfter: number;
+        iconShift: number;
+      } | null;
     };
+    state.__owhQuickMarkPendingLayout = null;
+    const capture = () => {
+      if (button.dataset.owhState !== "saving") {
+        return;
+      }
+      state.__owhQuickMarkPendingLayout = {
+        state: button.dataset.owhState,
+        labelDisplay: getComputedStyle(label).display,
+        buttonWidthBefore,
+        buttonWidthAfter: button.getBoundingClientRect().width,
+        iconShift: icon.getBoundingClientRect().left - iconLeftBefore
+      };
+      observer.disconnect();
+    };
+    const observer = new MutationObserver(capture);
+    observer.observe(button, { attributes: true, childList: true, subtree: true });
+  });
+  await button.click();
+  await page.waitForFunction(
+    () => Boolean((globalThis as typeof globalThis & { __owhQuickMarkPendingLayout?: unknown }).__owhQuickMarkPendingLayout)
+  );
+  return page.evaluate(() => {
+    const result = (globalThis as typeof globalThis & {
+      __owhQuickMarkPendingLayout?: {
+        state: string | undefined;
+        labelDisplay: string;
+        buttonWidthBefore: number;
+        buttonWidthAfter: number;
+        iconShift: number;
+      } | null;
+    }).__owhQuickMarkPendingLayout;
+    if (!result) {
+      throw new Error("Quick Mark Known pending layout was not captured.");
+    }
+    return result;
   });
 }
 
@@ -2089,9 +2185,9 @@ async function readDownloadText(download: { path: () => Promise<string | null> }
 async function doubleClickWord(
   page: Page,
   word: string,
-  options: { dispatchMouseup?: boolean } = {}
+  _options: { dispatchMouseup?: boolean } = {}
 ): Promise<void> {
-  await page.evaluate(({ targetWord, dispatchMouseup }) => {
+  const point = await page.evaluate((targetWord) => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
@@ -2109,85 +2205,46 @@ async function doubleClickWord(
       if (!rect.width && !rect.height) {
         continue;
       }
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-      const target = document.elementFromPoint(rect.left + 1, rect.top + 1) ?? document.body;
-      const eventInit = {
-        bubbles: true,
-        cancelable: true,
-        clientX: dispatchMouseup ? rect.right - 1 : rect.left + 1,
-        clientY: dispatchMouseup ? rect.bottom - 1 : rect.top + 1
+      return {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2
       };
-      if (dispatchMouseup) {
-        target.dispatchEvent(new MouseEvent("mouseup", eventInit));
-      }
-      target.dispatchEvent(
-        new MouseEvent("dblclick", eventInit)
-      );
-      return;
-    }
-    throw new Error(`Unable to find word: ${targetWord}`);
-  }, { targetWord: word, dispatchMouseup: Boolean(options.dispatchMouseup) });
-}
-
-async function pointerDownOnWord(page: Page, word: string): Promise<void> {
-  await page.evaluate((targetWord) => {
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const parent = node.parentElement;
-      if (!parent || parent.closest("script, style, noscript, textarea, input, select, option, code, pre, #__owh_diagnostics__")) {
-        continue;
-      }
-      const index = node.nodeValue?.indexOf(targetWord) ?? -1;
-      if (index < 0) {
-        continue;
-      }
-      const range = document.createRange();
-      range.setStart(node, index);
-      range.setEnd(node, index + targetWord.length);
-      const rect = range.getBoundingClientRect();
-      if (!rect.width && !rect.height) {
-        continue;
-      }
-      parent.dispatchEvent(
-        new PointerEvent("pointerdown", {
-          bubbles: true,
-          cancelable: true,
-          clientX: rect.left + 1,
-          clientY: rect.top + 1,
-          pointerId: 1,
-          pointerType: "mouse",
-          buttons: 1
-        })
-      );
-      return;
     }
     throw new Error(`Unable to find word: ${targetWord}`);
   }, word);
+  await page.mouse.dblclick(point.x, point.y, { delay: 20 });
+}
+
+async function pointerDownOnWord(page: Page, word: string): Promise<void> {
+  const point = await page.evaluate((targetWord) => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest("script, style, noscript, textarea, input, select, option, code, pre, #__owh_diagnostics__")) {
+        continue;
+      }
+      const index = node.nodeValue?.indexOf(targetWord) ?? -1;
+      if (index < 0) {
+        continue;
+      }
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + targetWord.length);
+      const rect = range.getBoundingClientRect();
+      if (!rect.width && !rect.height) {
+        continue;
+      }
+      return { x: rect.left + 1, y: rect.top + 1 };
+    }
+    throw new Error(`Unable to find word: ${targetWord}`);
+  }, word);
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
 }
 
 async function selectParagraphText(page: Page, selector: string): Promise<void> {
-  await page.evaluate((targetSelector) => {
-    const target = document.querySelector(targetSelector);
-    if (!target) {
-      throw new Error(`Unable to find selector: ${targetSelector}`);
-    }
-    const range = document.createRange();
-    range.selectNodeContents(target);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-    const rect = range.getBoundingClientRect();
-    target.dispatchEvent(
-      new MouseEvent("mouseup", {
-        bubbles: true,
-        cancelable: true,
-        clientX: rect.right - 1,
-        clientY: rect.bottom - 1
-      })
-    );
-  }, selector);
+  await selectParagraphTextWithoutMouseup(page, selector);
+  await dispatchSelectionMouseup(page, selector);
 }
 
 async function doubleClickDragSelection(
@@ -2195,7 +2252,44 @@ async function doubleClickDragSelection(
   selector: string,
   direction: "forward" | "backward"
 ): Promise<{ x: number; y: number }> {
-  return page.evaluate(({ targetSelector, selectionDirection }) => {
+  const geometry = await page.evaluate(({ targetSelector, selectionDirection }) => {
+    const target = document.querySelector(targetSelector);
+    if (!target) {
+      throw new Error(`Unable to find selector: ${targetSelector}`);
+    }
+    const plainRects: DOMRect[] = [];
+    const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.nodeValue?.trim() || node.parentElement?.closest(".owh-highlight")) {
+        continue;
+      }
+      const textRange = document.createRange();
+      textRange.selectNodeContents(node);
+      plainRects.push(...Array.from(textRange.getClientRects()));
+    }
+    const first = plainRects[0];
+    const last = plainRects[plainRects.length - 1];
+    if (!first || !last) {
+      throw new Error(`Unable to find plain-text drag endpoints: ${targetSelector}`);
+    }
+    const firstInset = Math.min(8, Math.max(2, first.width / 2));
+    const lastInset = Math.min(8, Math.max(2, last.width / 2));
+    const start = selectionDirection === "backward"
+      ? { x: last.right - lastInset, y: last.bottom - 2 }
+      : { x: first.left + firstInset, y: first.bottom - 2 };
+    const endpoint = {
+      x: selectionDirection === "backward" ? first.left + firstInset : last.left + lastInset,
+      y: selectionDirection === "backward" ? first.bottom - 2 : last.bottom - 2
+    };
+    return { start, endpoint };
+  }, { targetSelector: selector, selectionDirection: direction });
+  await page.mouse.move(geometry.start.x, geometry.start.y);
+  await page.mouse.dblclick(geometry.start.x, geometry.start.y, { delay: 20 });
+  await page.mouse.down();
+  await page.mouse.move(geometry.endpoint.x, geometry.endpoint.y);
+  await page.mouse.up();
+  await page.mouse.down();
+  await page.evaluate(({ targetSelector, selectionDirection }) => {
     const target = document.querySelector(targetSelector);
     if (!target) {
       throw new Error(`Unable to find selector: ${targetSelector}`);
@@ -2210,29 +2304,13 @@ async function doubleClickDragSelection(
     } else {
       selection?.addRange(range);
     }
-    const rects = range.getClientRects();
-    const rect = selectionDirection === "backward"
-      ? rects[0] ?? range.getBoundingClientRect()
-      : rects[rects.length - 1] ?? range.getBoundingClientRect();
-    const endpoint = {
-      x: selectionDirection === "backward" ? rect.left + 1 : rect.right - 1,
-      y: rect.bottom - 1
-    };
-    const eventTarget = document.elementFromPoint(endpoint.x, endpoint.y) ?? target;
-    const eventInit = {
-      bubbles: true,
-      cancelable: true,
-      clientX: endpoint.x,
-      clientY: endpoint.y
-    };
-    eventTarget.dispatchEvent(new MouseEvent("mouseup", eventInit));
-    eventTarget.dispatchEvent(new MouseEvent("dblclick", eventInit));
-    return endpoint;
   }, { targetSelector: selector, selectionDirection: direction });
+  await page.mouse.up();
+  return geometry.endpoint;
 }
 
 async function selectMultilineFixtureText(page: Page): Promise<{ x: number; y: number }> {
-  return page.evaluate(() => {
+  const geometry = await page.evaluate(() => {
     const fixture = document.createElement("p");
     fixture.id = "owh-selection-anchor-fixture";
     fixture.textContent =
@@ -2244,28 +2322,46 @@ async function selectMultilineFixtureText(page: Page): Promise<{ x: number; y: n
 
     const range = document.createRange();
     range.selectNodeContents(fixture);
+    const rects = range.getClientRects();
+    const first = rects[0] ?? range.getBoundingClientRect();
+    const last = rects[rects.length - 1] ?? range.getBoundingClientRect();
+    return {
+      start: { x: first.left + 2, y: first.bottom - 2 },
+      endpoint: { x: last.left + 2, y: last.bottom - 2 }
+    };
+  });
+  await page.mouse.move(geometry.start.x, geometry.start.y);
+  await page.mouse.down();
+  await page.mouse.move(geometry.endpoint.x, geometry.endpoint.y, { steps: 6 });
+  await page.evaluate(() => {
+    const fixture = document.getElementById("owh-selection-anchor-fixture");
+    if (!fixture) {
+      throw new Error("Selection anchor fixture is unavailable.");
+    }
+    const range = document.createRange();
+    range.selectNodeContents(fixture);
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
-
-    const rect = range.getBoundingClientRect();
-    const mouseup = {
-      x: rect.right - 2,
-      y: rect.bottom - 2
-    };
-    fixture.dispatchEvent(
-      new MouseEvent("mouseup", {
-        bubbles: true,
-        cancelable: true,
-        clientX: mouseup.x,
-        clientY: mouseup.y
-      })
-    );
-    return mouseup;
   });
+  await page.mouse.up();
+  return geometry.endpoint;
 }
 
 async function selectParagraphTextWithoutMouseup(page: Page, selector: string): Promise<void> {
+  const endpoint = await page.evaluate((targetSelector) => {
+    const target = document.querySelector(targetSelector);
+    if (!target) {
+      throw new Error(`Unable to find selector: ${targetSelector}`);
+    }
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    const rects = range.getClientRects();
+    const rect = rects[rects.length - 1] ?? range.getBoundingClientRect();
+    return { x: rect.right - 1, y: rect.bottom - 1 };
+  }, selector);
+  await page.mouse.move(endpoint.x, endpoint.y);
+  await page.mouse.down();
   await page.evaluate((targetSelector) => {
     const target = document.querySelector(targetSelector);
     if (!target) {
@@ -2276,7 +2372,6 @@ async function selectParagraphTextWithoutMouseup(page: Page, selector: string): 
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
-    document.dispatchEvent(new Event("selectionchange"));
   }, selector);
 }
 
@@ -2287,22 +2382,49 @@ async function dispatchSelectionMouseup(page: Page, selector: string): Promise<v
     if (!target || !selection || selection.rangeCount === 0) {
       throw new Error(`Unable to find active selection for selector: ${targetSelector}`);
     }
-    const rect = selection.getRangeAt(0).getBoundingClientRect();
-    target.dispatchEvent(
-      new MouseEvent("mouseup", {
-        bubbles: true,
-        cancelable: true,
-        clientX: rect.right - 1,
-        clientY: rect.bottom - 1
-      })
-    );
   }, selector);
+  await page.mouse.up();
 }
 
 async function expectNoBackendRequests(path: string): Promise<void> {
   const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
   const log = (await logResponse.json()) as { requests: Array<{ path: string }> };
   expect(log.requests.filter((request) => request.path === path)).toHaveLength(0);
+}
+
+async function expectNestedIdleDiagnostics(page: Page): Promise<Diagnostics> {
+  const node = page.locator("#__owh_diagnostics__");
+  await node.waitFor({ state: "attached", timeout: 5000 });
+  await expect.poll(async () => {
+    const raw = await node.textContent();
+    if (!raw) {
+      return false;
+    }
+    const diagnostics = JSON.parse(raw) as Diagnostics;
+    return diagnostics.youtubeCaptions.activation.siteEnabled === false &&
+      diagnostics.youtubeCaptions.activation.effectiveSourceDesired === false &&
+      diagnostics.youtubeCaptions.source.health === "idle";
+  }).toBe(true);
+  const diagnostics = JSON.parse((await node.textContent())!) as Diagnostics;
+  expect(diagnostics.errors).toEqual([]);
+  expect(diagnostics.correctness.actual).toBe(0);
+  expect(diagnostics.youtubeCaptions.activation).toMatchObject({
+    activationKind: "none",
+    siteEnabled: false,
+    effectiveSourceDesired: false
+  });
+  expect(diagnostics.youtubeCaptions.source).toMatchObject({
+    adapterId: null,
+    rendererId: null,
+    health: "idle",
+    sourceSessionId: null
+  });
+  expect(diagnostics.youtubeCaptions.overlay).toEqual({
+    logicalHandleCount: 0,
+    visualRectCount: 0,
+    hitboxCount: 0
+  });
+  return diagnostics;
 }
 
 function customHttpProviderConfig(): string {

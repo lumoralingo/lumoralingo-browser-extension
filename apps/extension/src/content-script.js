@@ -1,4 +1,54 @@
 (() => {
+  const CORE = globalThis.__OWH_CORE_HIGHLIGHTER__ ?? null;
+  const BUILD_MODE = ["prod", "dev", "test"].includes(globalThis.__OWH_BUILD_CONFIG__?.mode)
+    ? globalThis.__OWH_BUILD_CONFIG__.mode
+    : "prod";
+  const pendingRuntimeUiEvents = [];
+  let runtimeUiReady = false;
+  const textSourceTestBridge =
+    typeof __OWH_TEST_BUILD__ !== "undefined" && __OWH_TEST_BUILD__
+      ? globalThis.__OWH_TEXT_SOURCE_TEST_BRIDGE__
+      : undefined;
+  const textSourceRuntimeShouldStart = location.hostname === "www.youtube.com" ||
+    isExactTextSourceTestFixture(textSourceTestBridge);
+  const textSourceRuntimeApi = globalThis.__OWH_TEXT_SOURCE_RUNTIME__;
+  const textSourceRuntime = textSourceRuntimeApi?.createTextSourceRuntime?.({
+    document,
+    window,
+    config: {
+      siteEnabled: false,
+      youtubeCaptionsEnabled: false,
+      buildMode: BUILD_MODE
+    },
+    core: CORE ?? { findTextMatches: fallbackFindTextMatches },
+    isTopFrame: isTopFrame(),
+    testBridge: textSourceTestBridge,
+    ui: {
+      onPortalChange: (portal) => enqueueRuntimeUiEvent("portal", portal),
+      onFrame: (frame, result) => enqueueRuntimeUiEvent("frame", frame, result),
+      onGeometry: (sample, detail) => enqueueRuntimeUiEvent("geometry", sample, detail),
+      onBoundaryChange: (previousState, currentState) =>
+        enqueueRuntimeUiEvent("boundary", previousState, currentState),
+      onInvalidate: (reason) => enqueueRuntimeUiEvent("invalidate", reason),
+      onHealth: (health) => enqueueRuntimeUiEvent("health", health),
+      onPlaybackChange: (snapshot) => enqueueRuntimeUiEvent("playback", snapshot),
+      onSessionStateChange: (state) => enqueueRuntimeUiEvent("session", state),
+      onError: (error) => enqueueRuntimeUiEvent("error", error)
+    }
+  }) ?? null;
+  const scanGuard = textSourceRuntime?.scanGuard ?? {
+    shouldSkip: () => ({ skip: false }),
+    recordReservedPlayerPrune: () => false,
+    boundaryState: "not-applicable",
+    player: null,
+    playerGeneration: 0,
+    selectionSurfaceEpoch: 0,
+    reservedPlayerPruneCount: 0
+  };
+  if (textSourceRuntimeShouldStart) {
+    textSourceRuntime?.start();
+  }
+
   const HIGHLIGHT_CLASS = "owh-highlight";
   const DIAGNOSTICS_ID = "__owh_diagnostics__";
   const EXPECTED_ID = "owh-expected";
@@ -7,7 +57,6 @@
   const LIQUID_GLASS_POPUP_FILTER_ID = "__owh_liquid_glass_popup_filter__";
   const LIQUID_GLASS_SVG_ID = "__owh_liquid_glass_svg__";
   const QUICK_MARK_KNOWN_USED_KEY = "quickMarkKnownUsed";
-  const CORE = globalThis.__OWH_CORE_HIGHLIGHTER__ ?? null;
   const TOKEN_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
   const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION", "CODE", "PRE"]);
   const MUTATION_DEBOUNCE_MS = 40;
@@ -15,24 +64,79 @@
   const HIGHLIGHT_ACTIONS_CLOSE_DELAY_MS = 140;
   const MAX_SELECTION_LOOKUP_CHARS = 500;
   const WRAP_CHUNK_TEXT_NODE_COUNT = 100;
+  const TRUSTED_OPERATION_MAX_AGE_MS = 1000;
+  const DISPOSE_DIAGNOSTICS_POLL_MS = 50;
+  const DISPOSE_DIAGNOSTICS_SETTLE_TIMEOUT_MS = 1500;
+  const RUNTIME_METRIC_SAMPLE_LIMIT = 512;
+  const GEOMETRY_DIAGNOSTICS_INTERVAL_MS = 250;
+  const CAPTION_HOVER_HIGHLIGHT_NAME = "owh-caption-hover";
+  const CAPTION_SELECTION_HIGHLIGHT_NAME = "owh-caption-selection";
+  const POPUP_CAPTION_HOLD_REASONS = ["popup-open", "popup-pointer", "popup-focus"];
+  const ALL_CAPTION_HOLD_REASONS = [
+    "highlight-pointer",
+    "highlight-focus",
+    "toolbar-pointer",
+    "toolbar-focus",
+    ...POPUP_CAPTION_HOLD_REASONS
+  ];
+
+  const CONFIG_STORAGE_KEYS = new Set([
+    "enableAllSites",
+    "enableLocalhostByDefault",
+    "siteAllowlist",
+    "siteBlocklist",
+    "youtubeCaptionsEnabled",
+    "sendContext",
+    "diagnosticsEnabled",
+    "lumoraSession",
+    "importedWordList",
+    "unknownWordList",
+    "wordbookRevision"
+  ]);
+  const WORDBOOK_STORAGE_KEYS = new Set([
+    "lumoraSession",
+    "importedWordList",
+    "unknownWordList",
+    "wordbookRevision"
+  ]);
 
   let diagnosticsEnabled = false;
   let vocabulary = new Map();
   let highlightMatcher = { words: vocabulary, phrases: new Map() };
   let entrySourceByCanonical = new Map();
   let masteredEntries = new Set();
+  let selectedWordbook = { words: [], phrases: [], mastered: { words: [], phrases: [] }, revision: null };
   let wordbookSource = "local";
+  let opaqueWordbookKey = "bootstrap";
+  let publishedMatcherIdentity = "";
+  let matcherGeneration = 0;
+  let matcherRequestEpoch = 0;
+  let activeMatcherRequest = null;
+  let configGeneration = 0;
+  let configReconcileScheduled = false;
+  let configReconcileRunning = false;
+  let configReconcilePending = false;
+  let configReloadWordbookPending = false;
+  const configReconcileReasons = new Set();
+  const runtimeConfigState = {
+    initialized: false,
+    siteEnabled: false,
+    youtubeCaptionsEnabled: false,
+    sendContext: true,
+    diagnosticsEnabled: false,
+    opaqueWordbookKey: ""
+  };
   let occurrenceIndex = 0;
   let mutationTimer = 0;
   let scanInProgress = false;
   let latestPopupRequestId = 0;
-  let activePopupTarget = null;
+  let activePopupHandle = null;
   let activeLookupTrigger = null;
   let activeLookupTriggerSignature = "";
-  let activeLookupHighlightTarget = null;
+  let activeLookupHandle = null;
   let lookupTriggerCloseTimer = 0;
   let quickMarkKnownUsed = false;
-  let highlightingDisabled = false;
+  let highlightingDisabled = true;
   let highlightLookupHandlersInstalled = false;
   let doubleClickLookupInstalled = false;
   let popupDismissHandlersInstalled = false;
@@ -42,7 +146,38 @@
   let pendingContextProgress = null;
   let contextExplanationInstance = 0;
   let suppressHoverLookupUntil = 0;
+  let suppressPlayerToggleUntil = 0;
   let learningOperationIndex = 0;
+  let interactionIndex = 0;
+  let transportRequestIndex = 0;
+  let activeLookupIdentity = null;
+  let activeToolbarUnmount = null;
+  let activePopupUnmount = null;
+  let activePopupElement = null;
+  let nativeCaptionHoverHandle = null;
+  let pointerCaptionHandle = null;
+  let stationaryCaptionExit = null;
+  let lastPointerMotionAt = 0;
+  let captionClickSelectionHandle = null;
+  let selectedCaptionHandles = [];
+  let currentCaptionPortal = null;
+  let currentCaptionFrame = null;
+  let currentCaptionHandles = [];
+  let captionActualHighlights = [];
+  let lastInputModality = "pointer";
+  let lastTrustedPointer = null;
+  let captionPauseIntentStartedAt = 0;
+  let captionResumeStartedAt = 0;
+  let lastPlaybackState = "IDLE";
+  let lastPlaybackOwned = false;
+  let lastCaptionSessionState = "ELIGIBLE_DISABLED";
+  let disposeDiagnosticsTimer = 0;
+  let disposeDiagnosticsDeadline = 0;
+  let runtimeDiagnosticsSourceGeneration = -1;
+  let runtimeDiagnosticsSourceReady = false;
+  let forceDocumentRescanPending = false;
+  let lastRuntimeBoundaryState = scanGuard.boundaryState ?? "not-applicable";
+  let lastGeometryDiagnosticsSyncAt = 0;
 
   const pendingMutationRoots = new Set();
   const pendingLearningMutations = new Map();
@@ -52,6 +187,17 @@
   const popupRenderDurations = [];
   const observedMutationRoots = new WeakSet();
   const popupAnchorRects = new WeakMap();
+  const legacyHandleUnregister = new WeakMap();
+  const legacyHandleByElement = new WeakMap();
+  const popupInteractionHoldRoots = new WeakSet();
+  const popupLearningContexts = new WeakMap();
+  const captionReconcileDurations = [];
+  const captionGeometryDurations = [];
+  const captionPauseIntentDurations = [];
+  const captionPauseEventDurations = [];
+  const captionResumeDurations = [];
+  const trustedOperationCapabilities = new WeakSet();
+  const consumedTrustedOperationCapabilities = new WeakSet();
 
   const diagnostics = {
     revision: null,
@@ -83,17 +229,23 @@
       domNodesInserted: 0,
       mutationBatches: 0
     },
+    youtubeCaptions: createEmptyYouTubeCaptionDiagnostics(),
     errors: []
   };
 
+  runtimeUiReady = true;
+  for (const event of pendingRuntimeUiEvents.splice(0)) {
+    handleRuntimeUiEvent(event.type, ...event.args);
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === "OWH_SITE_HIGHLIGHTING_DISABLED") {
-      disableHighlightingForCurrentPage();
+      scheduleConfigReconcile("tab-site-disabled", { reloadWordbook: false });
       sendResponse({ ok: true });
       return false;
     }
     if (message?.type === "OWH_SITE_HIGHLIGHTING_ENABLED") {
-      void enableHighlightingForCurrentPage();
+      scheduleConfigReconcile("tab-site-enabled", { reloadWordbook: true });
       sendResponse({ ok: true });
       return false;
     }
@@ -112,16 +264,22 @@
     if (changes[QUICK_MARK_KNOWN_USED_KEY]) {
       quickMarkKnownUsed = changes[QUICK_MARK_KNOWN_USED_KEY].newValue === true;
     }
-    if (!changes.siteBlocklist) {
-      return;
-    }
-    const blocklist = arrayOfStrings(changes.siteBlocklist.newValue);
-    if (blocklist.includes(location.hostname)) {
-      disableHighlightingForCurrentPage();
-    } else if (highlightingDisabled) {
-      void enableHighlightingForCurrentPage();
+    const changedConfigKeys = Object.keys(changes).filter((key) => CONFIG_STORAGE_KEYS.has(key));
+    if (changedConfigKeys.length > 0) {
+      scheduleConfigReconcile("storage", {
+        reloadWordbook: changedConfigKeys.some((key) => WORDBOOK_STORAGE_KEYS.has(key))
+      });
     }
   });
+
+  for (const eventName of ["yt-navigate-start", "yt-navigate-finish", "popstate", "pagehide"]) {
+    window.addEventListener(eventName, () => invalidateCaptionInteractions(eventName), true);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      invalidateCaptionInteractions("document-hidden");
+    }
+  }, true);
 
   void initialize();
 
@@ -134,8 +292,7 @@
       installHighlightLookupHandlers();
       installDoubleClickLookup();
       installPopupDismissHandlers();
-
-      await loadAndApplyWordbook(totalStartedAt);
+      await reconcileConfig("initialize", { reloadWordbook: true, totalStartedAt });
     } catch (error) {
       diagnostics.errors.push({
         phase: "initialize",
@@ -168,18 +325,235 @@
     });
   }
 
-  async function loadAndApplyWordbook(totalStartedAt = performance.now(), options = {}) {
-    const wordbookResponse = await sendMessage({
-      type: "OWH_GET_WORDBOOK",
+  function scheduleConfigReconcile(reason, options = {}) {
+    configReconcilePending = true;
+    configReloadWordbookPending ||= Boolean(options.reloadWordbook);
+    configReconcileReasons.add(reason);
+    invalidateMatcherRequests();
+    if (configReconcileScheduled || configReconcileRunning) {
+      return;
+    }
+    configReconcileScheduled = true;
+    queueMicrotask(() => {
+      configReconcileScheduled = false;
+      void drainConfigReconciles();
+    });
+  }
+
+  async function drainConfigReconciles() {
+    if (configReconcileRunning) {
+      return;
+    }
+    configReconcileRunning = true;
+    try {
+      while (configReconcilePending) {
+        configReconcilePending = false;
+        const reloadWordbook = configReloadWordbookPending;
+        configReloadWordbookPending = false;
+        const reason = Array.from(configReconcileReasons).sort().join("+") || "config-change";
+        configReconcileReasons.clear();
+        try {
+          await reconcileConfig(reason, { reloadWordbook });
+        } catch (error) {
+          diagnostics.errors.push({
+            phase: "config",
+            message: error instanceof Error ? error.message : String(error)
+          });
+          syncYouTubeRuntimeDiagnostics("config-error");
+          writeDiagnostics();
+        }
+      }
+    } finally {
+      configReconcileRunning = false;
+      if (configReconcilePending) {
+        scheduleConfigReconcile("coalesced-follow-up", {
+          reloadWordbook: configReloadWordbookPending
+        });
+      }
+    }
+  }
+
+  async function reconcileConfig(reason, options = {}) {
+    const response = await sendMessage({
+      type: "OWH_GET_CONFIG",
       site: location.href
     });
+    if (!response?.ok) {
+      throw new Error(response?.error ?? "Unable to load extension configuration.");
+    }
+    const transition = applyRuntimeConfiguration(configFromPayload(response), reason);
+    const wordbookSignal = Boolean(options.reloadWordbook) && (
+      reason === "initialize" ||
+      reason.includes("storage") ||
+      transition.siteChanged ||
+      transition.scopeChanged
+    );
+    if (wordbookSignal && !transition.changed) {
+      configGeneration += 1;
+      invalidateMatcherRequests();
+    }
 
-    diagnosticsEnabled = Boolean(wordbookResponse.diagnosticsEnabled);
+    if (!runtimeConfigState.siteEnabled) {
+      disableHighlightingForCurrentPage({ preserveRuntimeConfig: true });
+      diagnostics.timing.totalMs = performance.now() - (options.totalStartedAt ?? performance.now());
+      syncYouTubeRuntimeDiagnostics(reason);
+      writeDiagnostics();
+      return transition;
+    }
+
+    highlightingDisabled = false;
+    pendingMutationRoots.clear();
+    forceDocumentRescanPending = false;
+    if (wordbookSignal || transition.siteChanged || !diagnostics.revision) {
+      await loadAndApplyWordbook(options.totalStartedAt ?? performance.now(), {
+        reconcile: runtimeConfigState.initialized && diagnostics.revision !== null
+      });
+    }
+    return transition;
+  }
+
+  function configFromPayload(payload, options = {}) {
+    const config = payload?.config && typeof payload.config === "object" ? payload.config : payload ?? {};
+    const explicitSiteEnabled = firstBoolean(
+      payload?.siteEnabled,
+      config.siteEnabled,
+      payload?.highlightingEnabled,
+      config.highlightingEnabled
+    );
+    const siteEnabled = explicitSiteEnabled ?? (
+      options.inferSiteFromWordbook
+        ? payload?.disabled === true
+          ? false
+          : payload?.ok === true
+            ? true
+            : runtimeConfigState.siteEnabled
+        : computeSiteEnabled(config)
+    );
+    return {
+      siteEnabled,
+      youtubeCaptionsEnabled: firstBoolean(
+        payload?.youtubeCaptionsEnabled,
+        config.youtubeCaptionsEnabled,
+        runtimeConfigState.youtubeCaptionsEnabled
+      ) ?? false,
+      sendContext: firstBoolean(payload?.sendContext, config.sendContext, runtimeConfigState.sendContext) ?? true,
+      diagnosticsEnabled: firstBoolean(
+        payload?.diagnosticsEnabled,
+        config.diagnosticsEnabled,
+        runtimeConfigState.diagnosticsEnabled
+      ) ?? false,
+      opaqueWordbookKey: options.ignoreWordbookScope
+        ? runtimeConfigState.opaqueWordbookKey
+        : String(
+            payload?.opaqueWordbookKey ??
+            config.opaqueWordbookKey ??
+            runtimeConfigState.opaqueWordbookKey ??
+            ""
+          )
+    };
+  }
+
+  function computeSiteEnabled(config) {
+    if (!config || typeof config !== "object") {
+      return runtimeConfigState.siteEnabled;
+    }
+    const hostname = location.hostname;
+    if (arrayOfStrings(config.siteBlocklist).includes(hostname)) {
+      return false;
+    }
+    if (config.enableAllSites === true) {
+      return true;
+    }
+    if (
+      config.enableLocalhostByDefault === true &&
+      (hostname === "127.0.0.1" || hostname === "localhost")
+    ) {
+      return true;
+    }
+    return arrayOfStrings(config.siteAllowlist).includes(hostname);
+  }
+
+  function applyRuntimeConfiguration(next, reason) {
+    const previous = { ...runtimeConfigState };
+    const changed =
+      !runtimeConfigState.initialized ||
+      next.siteEnabled !== previous.siteEnabled ||
+      next.youtubeCaptionsEnabled !== previous.youtubeCaptionsEnabled ||
+      next.sendContext !== previous.sendContext ||
+      next.diagnosticsEnabled !== previous.diagnosticsEnabled ||
+      next.opaqueWordbookKey !== previous.opaqueWordbookKey;
+    const siteChanged = next.siteEnabled !== previous.siteEnabled;
+    const featureChanged = next.youtubeCaptionsEnabled !== previous.youtubeCaptionsEnabled;
+    const scopeChanged = Boolean(
+      next.opaqueWordbookKey &&
+      previous.opaqueWordbookKey &&
+      next.opaqueWordbookKey !== previous.opaqueWordbookKey
+    );
+    Object.assign(runtimeConfigState, next, { initialized: true });
+    diagnosticsEnabled = next.diagnosticsEnabled;
+
+    if (changed) {
+      configGeneration += 1;
+      invalidateMatcherRequests();
+      if (scopeChanged) {
+        pendingLearningMutations.clear();
+      }
+    }
+    if (!previous.initialized || siteChanged || featureChanged) {
+      textSourceRuntime?.updateConfig({
+        siteEnabled: next.siteEnabled,
+        youtubeCaptionsEnabled: next.youtubeCaptionsEnabled,
+        buildMode: BUILD_MODE
+      });
+    }
+    if ((!next.siteEnabled || !next.youtubeCaptionsEnabled) && (siteChanged || featureChanged)) {
+      invalidateCaptionInteractions(reason);
+    }
+    syncYouTubeRuntimeDiagnostics(reason);
+    return { changed, siteChanged, featureChanged, scopeChanged };
+  }
+
+  function firstBoolean(...values) {
+    return values.find((value) => typeof value === "boolean");
+  }
+
+  async function loadAndApplyWordbook(totalStartedAt = performance.now(), options = {}) {
+    if (!runtimeConfigState.siteEnabled) {
+      return;
+    }
+    const request = beginMatcherRequest();
+    const wordbookResponse = await sendMessage({
+      type: "OWH_GET_WORDBOOK",
+      site: location.origin
+    });
+    const responseOpaqueKey = opaqueKeyFromPayload(
+      wordbookResponse,
+      wordbookResponse?.source ?? wordbookResponse?.wordbook?.source ?? wordbookSource
+    );
+
+    const responseConfig = configFromPayload(wordbookResponse, {
+      inferSiteFromWordbook: true,
+      ignoreWordbookScope: true
+    });
+    const configTransition = applyRuntimeConfiguration(responseConfig, "wordbook-response");
+    if (!runtimeConfigState.siteEnabled) {
+      activeMatcherRequest = null;
+      disableHighlightingForCurrentPage({ preserveRuntimeConfig: true });
+      return;
+    }
+    if (!isMatcherRequestCurrent(request, responseOpaqueKey)) {
+      if (configTransition.changed && runtimeConfigState.siteEnabled) {
+        scheduleConfigReconcile("wordbook-config-race", { reloadWordbook: true });
+      }
+      return;
+    }
+    activeMatcherRequest = null;
     diagnostics.timing.wordbookFetchMs = Number(wordbookResponse.wordbookFetchMs ?? 0);
 
     if (!wordbookResponse.ok) {
       if (wordbookResponse.disabled) {
-        highlightingDisabled = true;
+        applyRuntimeConfiguration({ ...responseConfig, siteEnabled: false }, "wordbook-site-disabled");
+        disableHighlightingForCurrentPage({ preserveRuntimeConfig: true });
         return;
       }
       diagnostics.errors.push({
@@ -193,10 +567,14 @@
     }
 
     highlightingDisabled = false;
+    pendingMutationRoots.clear();
+    forceDocumentRescanPending = false;
     wordbookSource = String(wordbookResponse.source ?? wordbookResponse.wordbook?.source ?? "local");
-    diagnostics.revision = wordbookResponse.wordbook.revision;
     const vocabStartedAt = performance.now();
-    applyWordbookEntries(wordbookResponse.wordbook);
+    applyWordbookEntries(wordbookResponse.wordbook, {
+      opaqueWordbookKey: responseOpaqueKey,
+      reason: options.reconcile ? "remote-refresh" : "initial"
+    });
     diagnostics.timing.vocabBuildMs = performance.now() - vocabStartedAt;
 
     if (options.reconcile) {
@@ -220,10 +598,15 @@
       hasInlineWordbook: Boolean(message?.wordbook)
     });
     if (message?.reset) {
+      invalidateMatcherRequests();
       pendingLearningMutations.clear();
       diagnostics.revision = null;
       wordbookSource = "local";
-      applyWordbookEntries({ words: [], phrases: [] });
+      applyWordbookEntries({ words: [], phrases: [], revision: null }, {
+        opaqueWordbookKey: opaqueKeyFromPayload(message, "local"),
+        reason: "remote-refresh",
+        force: true
+      });
       unwrapHighlights();
       await loadAndApplyWordbook(performance.now());
       return;
@@ -232,7 +615,10 @@
       return;
     }
     const nextRevision = message?.revision ?? message?.wordbook?.revision ?? null;
-    if (nextRevision && nextRevision === diagnostics.revision) {
+    const nextSource = String(message.source ?? message.wordbook?.source ?? wordbookSource);
+    const nextOpaqueKey = opaqueKeyFromPayload(message, nextSource);
+    if (nextRevision !== null && nextRevision !== undefined &&
+        nextRevision === diagnostics.revision && nextOpaqueKey === opaqueWordbookKey) {
       logLearningEvent("state-update:skipped", {
         operationId: message?.operationId ?? null,
         revision: nextRevision,
@@ -241,9 +627,12 @@
       return;
     }
     if (message?.wordbook) {
-      wordbookSource = String(message.source ?? message.wordbook.source ?? wordbookSource);
-      diagnostics.revision = message.wordbook.revision ?? nextRevision;
-      applyWordbookEntries(message.wordbook);
+      invalidateMatcherRequests();
+      wordbookSource = nextSource;
+      applyWordbookEntries({ ...message.wordbook, revision: message.wordbook.revision ?? nextRevision }, {
+        opaqueWordbookKey: nextOpaqueKey,
+        reason: "remote-refresh"
+      });
       unwrapHighlights();
       await scanRoot(document.body, "revision", { force: true });
       refreshDiagnostics();
@@ -258,55 +647,178 @@
     await loadAndApplyWordbook(performance.now(), { reconcile: true });
   }
 
-  function applyWordbookEntries(wordbook) {
-    const words = Array.isArray(wordbook?.words) ? wordbook.words : [];
-    const phrases = Array.isArray(wordbook?.phrases) ? wordbook.phrases : [];
-    if (CORE?.buildHighlightMatcher) {
-      highlightMatcher = CORE.buildHighlightMatcher({ words, phrases });
-      vocabulary = highlightMatcher.words;
-    } else {
-      vocabulary = buildVocabulary([...words, ...phrases]);
-      highlightMatcher = { words: vocabulary, phrases: new Map() };
+  function applyWordbookEntries(wordbook, options = {}) {
+    const nextOpaqueKey = String(options.opaqueWordbookKey || opaqueWordbookKey || "local:default");
+    if (opaqueWordbookKey !== "bootstrap" && nextOpaqueKey !== opaqueWordbookKey) {
+      pendingLearningMutations.clear();
     }
-    entrySourceByCanonical = buildEntrySources([...words, ...phrases]);
-    masteredEntries = new Set([
-      ...(Array.isArray(wordbook?.mastered?.words) ? wordbook.mastered.words : []),
-      ...(Array.isArray(wordbook?.mastered?.phrases) ? wordbook.mastered.phrases : [])
-    ].map(normalize).filter(Boolean));
-    applyPendingLearningMutations(wordbook?.revision ?? null);
+    opaqueWordbookKey = nextOpaqueKey;
+    selectedWordbook = {
+      words: cloneWordbookEntries(wordbook?.words),
+      phrases: cloneWordbookEntries(wordbook?.phrases),
+      mastered: {
+        words: arrayOfStrings(wordbook?.mastered?.words),
+        phrases: arrayOfStrings(wordbook?.mastered?.phrases)
+      },
+      revision: wordbook?.revision ?? null
+    };
+    diagnostics.revision = selectedWordbook.revision;
+    return publishSelectedWordbook(options.reason ?? "remote-refresh", {
+      force: Boolean(options.force)
+    });
   }
 
-  function applyPendingLearningMutations(revision) {
+  function publishSelectedWordbook(reason, options = {}) {
+    const effective = effectiveWordbookWithPending(selectedWordbook, opaqueWordbookKey);
+    const nextMatcher = CORE?.buildHighlightMatcher
+      ? CORE.buildHighlightMatcher({ words: effective.words, phrases: effective.phrases })
+      : fallbackBuildHighlightMatcher({ words: effective.words, phrases: effective.phrases });
+    const identity = matcherContentIdentity(effective, wordbookSource, opaqueWordbookKey);
+    if (!options.force && identity === publishedMatcherIdentity) {
+      return false;
+    }
+
+    const nextGeneration = matcherGeneration + 1;
+    const activeCanonicals = new Set([
+      ...Array.from(nextMatcher.words.values(), (match) => normalize(match.canonical)),
+      ...Array.from(nextMatcher.phrases.values(), (match) => normalize(match.canonical))
+    ].filter(Boolean));
+    const masteredSnapshot = new Set(effective.mastered);
+    const sourceSnapshot = normalizedWordbookSource(wordbookSource);
+    const snapshot = {
+      matcherGeneration: nextGeneration,
+      wordbookRevision: selectedWordbook.revision,
+      opaqueWordbookKey,
+      matcher: nextMatcher,
+      learningState: {
+        wordbookSource: sourceSnapshot,
+        masteredCanonicals: masteredSnapshot,
+        policyFor: (canonical, origin) => actionPolicyForState(
+          normalize(canonical),
+          origin,
+          activeCanonicals,
+          masteredSnapshot,
+          sourceSnapshot
+        )
+      }
+    };
+    const previousLocalMatcher = {
+      highlightMatcher,
+      vocabulary,
+      masteredEntries,
+      entrySourceByCanonical
+    };
+    // Runtime publication synchronously re-renders active captions; expose the matching
+    // local snapshot first so diagnostics serialize that same generation.
+    highlightMatcher = nextMatcher;
+    vocabulary = nextMatcher.words;
+    masteredEntries = masteredSnapshot;
+    entrySourceByCanonical = buildEntrySources([...effective.words, ...effective.phrases]);
+    try {
+      if (textSourceRuntime && !textSourceRuntime.setMatcher(snapshot)) {
+        highlightMatcher = previousLocalMatcher.highlightMatcher;
+        vocabulary = previousLocalMatcher.vocabulary;
+        masteredEntries = previousLocalMatcher.masteredEntries;
+        entrySourceByCanonical = previousLocalMatcher.entrySourceByCanonical;
+        return false;
+      }
+    } catch (error) {
+      highlightMatcher = previousLocalMatcher.highlightMatcher;
+      vocabulary = previousLocalMatcher.vocabulary;
+      masteredEntries = previousLocalMatcher.masteredEntries;
+      entrySourceByCanonical = previousLocalMatcher.entrySourceByCanonical;
+      throw error;
+    }
+
+    matcherGeneration = nextGeneration;
+    publishedMatcherIdentity = identity;
+    reconcileActiveInteractionPolicies(reason);
+    syncYouTubeRuntimeDiagnostics(`matcher-${reason}`);
+    return true;
+  }
+
+  function effectiveWordbookWithPending(wordbook, key) {
+    let words = cloneWordbookEntries(wordbook.words);
+    let phrases = cloneWordbookEntries(wordbook.phrases);
+    const mastered = new Set([
+      ...arrayOfStrings(wordbook.mastered?.words),
+      ...arrayOfStrings(wordbook.mastered?.phrases)
+    ].map(normalize).filter(Boolean));
+    const activeCanonicals = () => new Set([...words, ...phrases]
+      .filter((entry) => entryIsHighlightable(entry))
+      .map(entryCanonical)
+      .filter(Boolean));
+
     for (const [canonical, pending] of pendingLearningMutations) {
-      const inVocabulary = vocabulary.has(canonical) || highlightMatcher.phrases.has(canonical);
-      const isMastered = masteredEntries.has(canonical);
+      if (pending.opaqueWordbookKey !== key) {
+        continue;
+      }
+      const active = activeCanonicals();
       const confirmed = pending.state === "learning"
-        ? inVocabulary && !isMastered
-        : !inVocabulary && isMastered;
+        ? active.has(canonical) && !mastered.has(canonical)
+        : !active.has(canonical) && mastered.has(canonical);
       if (confirmed) {
         pendingLearningMutations.delete(canonical);
         logLearningEvent("pending-state:confirmed", {
           operationId: pending.operationId,
           action: pending.state,
           canonical,
-          revision
+          revision: wordbook.revision
         });
         continue;
       }
-      if (pending.state === "learning") {
-        masteredEntries.delete(canonical);
-        addVocabularyEntry(pending.entry);
+
+      words = words.filter((entry) => entryCanonical(entry) !== canonical);
+      phrases = phrases.filter((entry) => entryCanonical(entry) !== canonical);
+      if (pending.state === "learning" && pending.entry) {
+        const entry = cloneWordbookEntry(pending.entry);
+        if (canonical.includes(" ") || entry?.kind === "phrase") {
+          phrases.push(entry);
+        } else {
+          words.push(entry);
+        }
+        mastered.delete(canonical);
       } else {
-        removeVocabularyEntry(canonical);
-        masteredEntries.add(canonical);
+        mastered.add(canonical);
       }
       logLearningEvent("pending-state:overlaid", {
         operationId: pending.operationId,
         action: pending.state,
         canonical,
-        revision
+        revision: wordbook.revision
       });
     }
+    return { words, phrases, mastered };
+  }
+
+  function beginMatcherRequest() {
+    const token = {
+      requestEpoch: ++matcherRequestEpoch,
+      configGeneration,
+      opaqueWordbookKey: runtimeConfigState.opaqueWordbookKey || null
+    };
+    activeMatcherRequest = token;
+    return token;
+  }
+
+  function invalidateMatcherRequests() {
+    matcherRequestEpoch += 1;
+    activeMatcherRequest = null;
+    textSourceRuntime?.matcher?.invalidateRequests?.();
+  }
+
+  function isMatcherRequestCurrent(token, responseOpaqueKey) {
+    if (!token.opaqueWordbookKey) {
+      token.opaqueWordbookKey = responseOpaqueKey;
+    }
+    return Boolean(
+      activeMatcherRequest === token &&
+      token.requestEpoch === matcherRequestEpoch &&
+      token.configGeneration === configGeneration &&
+      token.opaqueWordbookKey === responseOpaqueKey &&
+      (!runtimeConfigState.opaqueWordbookKey ||
+        token.opaqueWordbookKey === runtimeConfigState.opaqueWordbookKey)
+    );
   }
 
   function sendMessage(message) {
@@ -322,10 +834,10 @@
     });
   }
 
-  function lookupMessage(message, onProgress) {
+  function lookupMessage(message, identity, handle, onProgress) {
     cancelActiveLookup();
+    activeLookupIdentity = identity;
     return new Promise((resolve) => {
-      const requestId = `${Date.now()}-${latestPopupRequestId}`;
       let port;
       let settled = false;
 
@@ -352,7 +864,8 @@
         try {
           port?.postMessage({
             type: "OWH_LOOKUP_STREAM_CANCEL",
-            requestId
+            transportRequestId: identity.transportRequestId,
+            lookupToken: identity.lookupToken
           });
         } catch {
           // The page or extension context already closed the port.
@@ -368,23 +881,25 @@
         port = chrome.runtime.connect({ name: "owh-lookup-stream" });
         activeLookupCancel = cancel;
         port.onMessage.addListener((streamMessage) => {
-          if (String(streamMessage?.requestId ?? "") !== requestId) {
+          const envelope = lookupEnvelopeFromMessage(streamMessage);
+          if (!lookupEnvelopeIsCurrent(envelope, identity, handle)) {
+            dropStaleLookupMessage();
             return;
           }
           if (streamMessage.type === "OWH_LOOKUP_STREAM_START" && streamMessage.plan) {
-            onProgress?.({ kind: "start", plan: streamMessage.plan });
+            onProgress?.({ kind: "start", plan: streamMessage.plan, envelope });
             return;
           }
           if (streamMessage.type === "OWH_LOOKUP_PROVIDER_RESULT" && streamMessage.providerResult) {
-            onProgress?.({ kind: "provider", providerResult: streamMessage.providerResult });
+            onProgress?.({ kind: "provider", providerResult: streamMessage.providerResult, envelope });
             return;
           }
           if (streamMessage.type === "OWH_LOOKUP_STREAM_PROGRESS" && streamMessage.contextExplanation) {
-            onProgress?.({ kind: "context-progress", contextExplanation: streamMessage.contextExplanation });
+            onProgress?.({ kind: "context-progress", contextExplanation: streamMessage.contextExplanation, envelope });
             return;
           }
           if (streamMessage.type === "OWH_LOOKUP_CONTEXT_RESULT" && streamMessage.response) {
-            onProgress?.({ kind: "context-result", response: streamMessage.response });
+            onProgress?.({ kind: "context-result", response: streamMessage.response, envelope });
             return;
           }
           if (streamMessage.type === "OWH_LOOKUP_STREAM_COMPLETE") {
@@ -409,7 +924,8 @@
         port.postMessage({
           ...message,
           type: "OWH_LOOKUP_STREAM",
-          requestId
+          transportRequestId: identity.transportRequestId,
+          lookupToken: identity.lookupToken
         });
       } catch (error) {
         const messageText = error instanceof Error ? error.message : String(error);
@@ -425,8 +941,62 @@
   function cancelActiveLookup() {
     const cancel = activeLookupCancel;
     activeLookupCancel = null;
+    activeLookupIdentity = null;
     cancel?.();
     cancelScheduledContextProgress();
+  }
+
+  function lookupEnvelopeFromMessage(message) {
+    return {
+      transportRequestId: String(message?.transportRequestId ?? ""),
+      lookupToken: message?.lookupToken ?? null
+    };
+  }
+
+  function lookupEnvelopeIsCurrent(envelope, expected, handle) {
+    return Boolean(
+      envelope?.transportRequestId &&
+      envelope.transportRequestId === expected.transportRequestId &&
+      lookupTokensEqual(envelope.lookupToken, expected.lookupToken) &&
+      activeLookupIdentity?.transportRequestId === expected.transportRequestId &&
+      lookupTokensEqual(activeLookupIdentity.lookupToken, expected.lookupToken) &&
+      expected.lookupToken.popupGeneration === latestPopupRequestId &&
+      interactionHandleIsCurrent(handle, expected.lookupToken.target)
+    );
+  }
+
+  function lookupTokensEqual(left, right) {
+    return Boolean(
+      left &&
+      right &&
+      left.popupGeneration === right.popupGeneration &&
+      targetTokensEqual(left.target, right.target)
+    );
+  }
+
+  function targetTokensEqual(left, right) {
+    if (!left || !right ||
+        left.source !== right.source ||
+        left.interactionId !== right.interactionId ||
+        left.matchId !== right.matchId) {
+      return false;
+    }
+    if (left.source === "youtube-caption") {
+      return left.sourceSessionId === right.sourceSessionId &&
+        left.sourceGeneration === right.sourceGeneration &&
+        left.segmentId === right.segmentId &&
+        left.segmentRevision === right.segmentRevision;
+    }
+    if (left.source === "reserved-player-selection") {
+      return left.playerGeneration === right.playerGeneration &&
+        left.selectionSurfaceEpoch === right.selectionSurfaceEpoch;
+    }
+    return true;
+  }
+
+  function dropStaleLookupMessage() {
+    diagnostics.youtubeCaptions.counters.staleLookupMessagesDropped += 1;
+    writeDiagnostics();
   }
 
   function buildVocabulary(words) {
@@ -455,11 +1025,14 @@
   function buildEntrySources(words) {
     const sources = new Map();
     for (const word of words) {
-      const canonical = normalize(word.surface ?? word.canonical);
+      const canonical = entryCanonical(word);
       if (!canonical) {
         continue;
       }
-      sources.set(canonical, word.source === "unfamiliar" ? "unfamiliar" : word.source === "wordbook" ? "wordbook" : "local");
+      sources.set(
+        canonical,
+        word?.source === "unfamiliar" ? "unfamiliar" : word?.source === "wordbook" ? "wordbook" : "local"
+      );
     }
     return sources;
   }
@@ -474,6 +1047,23 @@
     }
 
     const observer = new MutationObserver((mutations) => {
+      const popup = activePopupElement;
+      if (
+        popup &&
+        !popup.isConnected &&
+        mutations.some((mutation) => Array.from(mutation.removedNodes).some(
+          (node) => node === popup || node.contains?.(popup)
+        ))
+      ) {
+        closePopup({ restorePointerHold: false });
+      }
+      if (highlightingDisabled) {
+        if (mutations.some((mutation) => !shouldIgnoreMutation(mutation))) {
+          pendingMutationRoots.clear();
+          pendingMutationRoots.add(document.body ?? document.documentElement);
+        }
+        return;
+      }
       for (const mutation of mutations) {
         if (shouldIgnoreMutation(mutation)) {
           continue;
@@ -486,25 +1076,24 @@
         }
 
         for (const node of mutation.removedNodes) {
-          if (activePopupTarget && (node === activePopupTarget || node.contains?.(activePopupTarget))) {
-            closePopup();
-          }
+          unregisterLegacyTargetsInSubtree(node);
           if (
-            activeLookupHighlightTarget &&
-            (node === activeLookupHighlightTarget || node.contains?.(activeLookupHighlightTarget))
+            activeLookupTrigger &&
+            !activeLookupTrigger.isConnected &&
+            (node === activeLookupTrigger || node.contains?.(activeLookupTrigger))
           ) {
-            closeLookupTrigger();
-          }
-          if (activeLookupTrigger && (node === activeLookupTrigger || node.contains?.(activeLookupTrigger))) {
             closeLookupTrigger();
           }
         }
 
         for (const node of mutation.addedNodes) {
           if (node.nodeType === Node.TEXT_NODE) {
+            if (legacyScanDecision(node).skip) {
+              continue;
+            }
             scannedTextNodes.delete(node);
             pendingMutationRoots.add(node);
-          } else if (node.nodeType === Node.ELEMENT_NODE && !shouldSkipElement(node)) {
+          } else if (node.nodeType === Node.ELEMENT_NODE && !shouldPruneLegacyElement(node, true)) {
             if (node.shadowRoot) {
               ensureShadowStyle(node.shadowRoot);
               installMutationObserver(node.shadowRoot);
@@ -513,6 +1102,8 @@
           }
         }
       }
+
+      closeInvalidInteractionTargets("dom-mutation");
 
       if (pendingMutationRoots.size > 0) {
         scheduleMutationScan();
@@ -528,19 +1119,33 @@
   }
 
   function installOpenShadowRootObservers(root) {
-    for (const shadowRoot of collectOpenShadowRoots(root)) {
+    for (const shadowRoot of collectOpenShadowRoots(root, { recordPrune: true })) {
       ensureShadowStyle(shadowRoot);
       installMutationObserver(shadowRoot);
-      installOpenShadowRootObservers(shadowRoot);
+    }
+  }
+
+  function unregisterLegacyTargetsInSubtree(root) {
+    const highlights = [];
+    if (root instanceof Element && root.classList.contains(HIGHLIGHT_CLASS)) {
+      highlights.push(root);
+    }
+    if (typeof root?.querySelectorAll === "function") {
+      highlights.push(...root.querySelectorAll(`.${HIGHLIGHT_CLASS}`));
+    }
+    for (const highlight of highlights) {
+      legacyHandleUnregister.get(highlight)?.();
+      legacyHandleUnregister.delete(highlight);
+      legacyHandleByElement.delete(highlight);
     }
   }
 
   function shouldIgnoreMutation(mutation) {
     const target = mutation.target;
-    if (target.nodeType === Node.ELEMENT_NODE && shouldSkipElement(target)) {
+    if (target.nodeType === Node.ELEMENT_NODE && shouldPruneLegacyElement(target, false)) {
       return true;
     }
-    if (target.nodeType === Node.TEXT_NODE && shouldSkipNode(target)) {
+    if (target.nodeType === Node.TEXT_NODE && shouldSkipLegacyScanNode(target)) {
       return true;
     }
     return false;
@@ -561,11 +1166,13 @@
       }
       const roots = Array.from(pendingMutationRoots);
       pendingMutationRoots.clear();
+      const force = forceDocumentRescanPending;
+      forceDocumentRescanPending = false;
       const startedAt = performance.now();
       scanInProgress = true;
       try {
         for (const root of roots) {
-          await scanRoot(root, "mutation");
+          await scanRoot(root, force ? "boundary-reserved" : "mutation", { force });
         }
       } catch (error) {
         diagnostics.errors.push({
@@ -586,7 +1193,7 @@
   }
 
   async function scanRoot(root, phase, options = {}) {
-    if (highlightingDisabled) {
+    if (highlightingDisabled || !root || shouldSkipLegacyScanNode(root, { recordPrune: true })) {
       return;
     }
     const scanStartedAt = performance.now();
@@ -600,57 +1207,79 @@
   }
 
   function collectTextNodes(root, options = {}) {
-    if (!root || shouldSkipNode(root)) {
+    if (!root || shouldSkipLegacyScanNode(root, { recordPrune: true })) {
       return [];
     }
-
-    if (root.nodeType === Node.TEXT_NODE) {
-      if (acceptTextNode(root, options)) {
-        return [root];
-      }
-      return [];
-    }
-
     const textNodes = [];
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-      acceptNode(node) {
-        return acceptTextNode(node, options) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    const stack = [root];
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (!node) {
+        continue;
       }
-    });
-
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      textNodes.push(node);
-    }
-
-    for (const shadowRoot of collectOpenShadowRoots(root)) {
-      ensureShadowStyle(shadowRoot);
-      if (options.observeShadowRoots !== false) {
-        installMutationObserver(shadowRoot);
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (acceptTextNode(node, options)) {
+          textNodes.push(node);
+        }
+        continue;
       }
-      textNodes.push(...collectTextNodes(shadowRoot, options));
+      if (node.nodeType === Node.ELEMENT_NODE && shouldPruneLegacyElement(node, true)) {
+        continue;
+      }
+      if (node instanceof ShadowRoot && shouldSkipLegacyScanNode(node.host, { recordPrune: true })) {
+        continue;
+      }
+      if (node.nodeType === Node.ELEMENT_NODE && node.shadowRoot) {
+        ensureShadowStyle(node.shadowRoot);
+        if (options.observeShadowRoots !== false) {
+          installMutationObserver(node.shadowRoot);
+        }
+        stack.push(node.shadowRoot);
+      }
+      for (let child = node.lastChild; child; child = child.previousSibling) {
+        stack.push(child);
+      }
     }
-
     return textNodes;
   }
 
-  function collectOpenShadowRoots(root) {
+  function collectOpenShadowRoots(root, options = {}) {
     const roots = [];
-    if (root.nodeType === Node.ELEMENT_NODE && root.shadowRoot) {
-      roots.push(root.shadowRoot);
-    }
-    if (typeof root.querySelectorAll !== "function") {
-      return roots;
-    }
-    for (const element of root.querySelectorAll("*")) {
-      if (element.shadowRoot) {
-        roots.push(element.shadowRoot);
+    const stack = root ? [root] : [];
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (!node) {
+        continue;
+      }
+      if (node.nodeType === Node.ELEMENT_NODE && shouldPruneLegacyElement(node, Boolean(options.recordPrune))) {
+        continue;
+      }
+      if (node instanceof ShadowRoot && shouldSkipLegacyScanNode(node.host, {
+        recordPrune: Boolean(options.recordPrune)
+      })) {
+        continue;
+      }
+      if (node.nodeType === Node.ELEMENT_NODE && node.shadowRoot) {
+        roots.push(node.shadowRoot);
+        stack.push(node.shadowRoot);
+      }
+      for (let child = node.lastElementChild; child; child = child.previousElementSibling) {
+        stack.push(child);
       }
     }
     return roots;
   }
 
   function acceptTextNode(node, options = {}) {
-    if ((!options.force && scannedTextNodes.has(node)) || !node.nodeValue?.trim() || shouldSkipNode(node)) {
+    if (nodeInsideReservedPlayer(node)) {
+      diagnostics.youtubeCaptions.counters.reservedPlayerLegacyTextNodesVisited += 1;
+      return false;
+    }
+    if (
+      (!options.force && scannedTextNodes.has(node)) ||
+      !node.nodeValue?.trim() ||
+      shouldSkipLegacyScanNode(node)
+    ) {
       return false;
     }
 
@@ -675,6 +1304,50 @@
     return false;
   }
 
+  function shouldSkipLegacyScanNode(node, options = {}) {
+    if (!node || shouldSkipNode(node)) {
+      return true;
+    }
+    const guardedNode = node instanceof ShadowRoot ? node.host : node;
+    const decision = legacyScanDecision(guardedNode);
+    if (decision.skip && options.recordPrune && guardedNode.nodeType === Node.ELEMENT_NODE) {
+      recordReservedPlayerPrune(guardedNode, decision);
+    }
+    return decision.skip;
+  }
+
+  function shouldPruneLegacyElement(element, recordPrune) {
+    if (shouldSkipElement(element)) {
+      return true;
+    }
+    const decision = legacyScanDecision(element);
+    if (decision.skip && recordPrune) {
+      recordReservedPlayerPrune(element, decision);
+    }
+    return decision.skip;
+  }
+
+  function legacyScanDecision(node) {
+    try {
+      return scanGuard.shouldSkip(node) ?? { skip: false };
+    } catch (error) {
+      diagnostics.errors.push({
+        phase: "scan-guard",
+        message: error instanceof Error ? error.message : String(error)
+      });
+      return { skip: true, reason: "guard-error" };
+    }
+  }
+
+  function recordReservedPlayerPrune(node, decision) {
+    if (decision.reason !== "reserved-player") {
+      return;
+    }
+    scanGuard.recordReservedPlayerPrune?.(node);
+    diagnostics.youtubeCaptions.counters.reservedPlayerPruneCount =
+      Number(scanGuard.reservedPlayerPruneCount ?? diagnostics.youtubeCaptions.counters.reservedPlayerPruneCount);
+  }
+
   function shouldSkipElement(element) {
     return Boolean(
       SKIP_TAGS.has(element.tagName) ||
@@ -684,7 +1357,11 @@
         element.classList?.contains(HIGHLIGHT_CLASS) ||
         element.hasAttribute("data-owh-popup") ||
         element.hasAttribute("data-owh-quick-actions") ||
-        element.hasAttribute("data-owh-lookup-trigger")
+        element.hasAttribute("data-owh-lookup-trigger") ||
+        element.hasAttribute("data-owh-caption-portal") ||
+        element.hasAttribute("data-owh-caption-overlay") ||
+        element.hasAttribute("data-owh-caption-visual") ||
+        element.hasAttribute("data-owh-interaction-target")
     );
   }
 
@@ -697,11 +1374,23 @@
 
     for (let index = 0; index < textNodes.length; index += 1) {
       const textNode = textNodes[index];
+      if (!textNode.isConnected || shouldSkipLegacyScanNode(textNode)) {
+        continue;
+      }
       const text = textNode.nodeValue ?? "";
       const matches = findMatches(text, onlyCanonical);
       if (matches.length > 0) {
+        const wrapDecision = legacyScanDecision(textNode);
+        if (wrapDecision.skip) {
+          if (wrapDecision.reason === "reserved-player" || nodeInsideReservedPlayer(textNode)) {
+            diagnostics.youtubeCaptions.counters.reservedPlayerLegacyWrapCount += 1;
+          }
+          scannedTextNodes.delete(textNode);
+          continue;
+        }
         diagnostics.workload.matches += matches.length;
         const fragment = document.createDocumentFragment();
+        const insertedHighlights = [];
         let cursor = 0;
         const parent = textNode.parentElement;
         const containerTestId = parent?.closest("[data-owh-container-id]")?.getAttribute("data-owh-container-id") ?? "body";
@@ -720,11 +1409,13 @@
           highlight.dataset.owhCanonical = match.canonical;
           highlight.dataset.owhOccurrence = occurrenceId;
           highlight.dataset.owhContainer = containerTestId;
+          highlight.dataset.owhMatchKind = match.kind ?? "word";
           highlight.tabIndex = 0;
           highlight.setAttribute("role", "button");
           highlight.setAttribute("aria-label", `Look up ${match.text}`);
           applyHighlightStyle(highlight);
           fragment.append(highlight);
+          insertedHighlights.push(highlight);
 
           diagnostics.workload.domNodesInserted += 1;
           occurrenceIndex += 1;
@@ -736,6 +1427,9 @@
         }
 
         textNode.replaceWith(fragment);
+        for (const highlight of insertedHighlights) {
+          registerLegacyHighlightTarget(highlight);
+        }
       }
 
       if ((index + 1) % WRAP_CHUNK_TEXT_NODE_COUNT === 0 && index < textNodes.length - 1) {
@@ -762,7 +1456,8 @@
         end: match.end,
         text: match.text,
         wordId: match.wordId,
-        canonical: match.canonical
+        canonical: match.canonical,
+        kind: match.kind
       }));
     }
     const matches = [];
@@ -783,7 +1478,8 @@
         end: match.index + token.length,
         text: token,
         wordId: vocabularyMatch.wordId,
-        canonical: vocabularyMatch.canonical
+        canonical: vocabularyMatch.canonical,
+        kind: vocabularyMatch.kind ?? "word"
       });
     }
     return matches;
@@ -797,13 +1493,20 @@
   }
 
   function collectActualHighlights() {
-    return collectMatchingElements(`.${HIGHLIGHT_CLASS}`).map((node) => ({
+    const legacyHighlights = collectMatchingElements(`.${HIGHLIGHT_CLASS}`).map((node) => ({
+      sourceId: "legacy-dom",
+      rendererId: "dom-span",
       canonical: node.getAttribute("data-owh-canonical") ?? "",
       text: node.textContent ?? "",
+      matchedText: node.textContent ?? "",
+      matchKind: node.getAttribute("data-owh-match-kind") ?? "word",
       containerTestId: node.getAttribute("data-owh-container") ?? "body",
       occurrenceId: node.getAttribute("data-owh-occurrence") ?? "",
-      wordId: node.getAttribute("data-owh-word-id") ?? ""
+      wordId: node.getAttribute("data-owh-word-id") ?? "",
+      start: 0,
+      end: (node.textContent ?? "").length
     }));
+    return [...legacyHighlights, ...captionActualHighlights];
   }
 
   function readExpected() {
@@ -889,7 +1592,7 @@
       nodes.push(...root.querySelectorAll(selector));
     }
     for (const shadowRoot of collectOpenShadowRoots(root)) {
-      nodes.push(...collectMatchingElements(selector, shadowRoot));
+      nodes.push(...shadowRoot.querySelectorAll(selector));
     }
     return nodes;
   }
@@ -911,6 +1614,10 @@
     if (!diagnosticsEnabled) {
       return;
     }
+    const runtimeSnapshot = syncRuntimeDiagnosticsPublicationGeneration();
+    if (runtimeSnapshot?.effectiveSourceDesired && !runtimeDiagnosticsSourceReady) {
+      return;
+    }
 
     let node = document.getElementById(DIAGNOSTICS_ID);
     if (!node) {
@@ -922,124 +1629,1117 @@
     node.textContent = JSON.stringify(diagnostics);
   }
 
+  function syncRuntimeDiagnosticsPublicationGeneration() {
+    const snapshot = textSourceRuntime?.snapshot ?? null;
+    const sourceGeneration = Number(snapshot?.sourceGeneration ?? 0);
+    if (sourceGeneration !== runtimeDiagnosticsSourceGeneration) {
+      runtimeDiagnosticsSourceGeneration = sourceGeneration;
+      runtimeDiagnosticsSourceReady = !snapshot?.effectiveSourceDesired;
+    }
+    return snapshot;
+  }
+
+  function createEmptyYouTubeCaptionDiagnostics() {
+    return {
+      activation: {
+        activationKind: "none",
+        routeEligible: false,
+        syntheticBoundaryEligible: false,
+        siteEnabled: false,
+        featureEnabled: false,
+        effectiveSourceDesired: false,
+        reason: "bootstrap"
+      },
+      source: {
+        adapterId: null,
+        rendererId: null,
+        health: "idle",
+        sourceSessionId: null
+      },
+      sessions: {
+        pageGeneration: 1,
+        videoGeneration: 0,
+        mediaEpoch: 0,
+        sourceGeneration: 0,
+        lastAcceptedSequence: 0
+      },
+      guard: {
+        boundaryState: "not-applicable",
+        playerReserved: false,
+        claimedRootCount: 0
+      },
+      frame: {
+        segmentId: null,
+        revision: null,
+        surfaceEpoch: null,
+        matchUnitCount: 0,
+        textLength: 0
+      },
+      overlay: {
+        logicalHandleCount: 0,
+        visualRectCount: 0,
+        hitboxCount: 0
+      },
+      playback: {
+        leaseState: "IDLE",
+        owned: false,
+        holdReasons: [],
+        overrideReason: null
+      },
+      resources: {
+        sessionObservers: 0,
+        sessionListeners: 0,
+        pendingRaf: 0,
+        geometryLoopActive: false
+      },
+      counters: {
+        reconcileCount: 0,
+        reservedPlayerPruneCount: 0,
+        reservedPlayerLegacyTextNodesVisited: 0,
+        reservedPlayerLegacyWrapCount: 0,
+        staleLookupMessagesDropped: 0
+      },
+      metrics: {
+        reconcileSampleCount: 0,
+        reconcileP50Ms: 0,
+        reconcileP95Ms: 0,
+        geometrySampleCount: 0,
+        geometryMeasureP95Ms: 0,
+        pauseIntentSampleCount: 0,
+        pauseIntentP95Ms: 0,
+        pauseEventSampleCount: 0,
+        pauseEventLatencyP95Ms: 0,
+        resumeSampleCount: 0,
+        resumeLatencyP95Ms: 0,
+        maxLogicalHandles: 0,
+        maxHitboxes: 0,
+        maxPendingRafPerScheduler: 0,
+        nativeCaptionDomInvariantPassed: true,
+        disposedSessionCount: 0
+      },
+      teardown: {
+        lastDisposedSessionResidue: {
+          observers: 0,
+          listeners: 0,
+          timers: 0,
+          raf: 0,
+          overlayNodes: 0,
+          activeLease: 0
+        }
+      }
+    };
+  }
+
+  function enqueueRuntimeUiEvent(type, ...args) {
+    if (!runtimeUiReady) {
+      pendingRuntimeUiEvents.push({ type, args });
+      return;
+    }
+    handleRuntimeUiEvent(type, ...args);
+  }
+
+  function handleRuntimeUiEvent(type, value, detail) {
+    const startedAt = performance.now();
+    syncRuntimeDiagnosticsPublicationGeneration();
+    if (type === "frame" || type === "health") {
+      runtimeDiagnosticsSourceReady = true;
+    }
+    if (type === "portal") {
+      currentCaptionPortal = value ?? null;
+      document.documentElement.toggleAttribute("data-owh-caption-active", Boolean(currentCaptionPortal));
+      repositionActiveInteractionUi();
+    } else if (type === "frame") {
+      currentCaptionFrame = value ?? null;
+      if (detail?.handles) {
+        currentCaptionHandles = Array.from(detail.handles);
+      } else if (!value) {
+        currentCaptionHandles = [];
+      }
+      captionActualHighlights = value
+        ? serializeCaptionActualHighlights(value, currentCaptionHandles)
+        : [];
+      const youtube = diagnostics.youtubeCaptions;
+      if (detail) {
+        youtube.overlay.logicalHandleCount = detail.handles?.length ?? 0;
+        youtube.overlay.visualRectCount = Number(detail.visualRectCount ?? 0);
+        youtube.overlay.hitboxCount = Number(detail.hitboxCount ?? 0);
+        youtube.metrics.maxLogicalHandles = Math.max(
+          youtube.metrics.maxLogicalHandles,
+          youtube.overlay.logicalHandleCount
+        );
+        youtube.metrics.maxHitboxes = Math.max(youtube.metrics.maxHitboxes, youtube.overlay.hitboxCount);
+      } else if (!value) {
+        youtube.overlay.logicalHandleCount = 0;
+        youtube.overlay.visualRectCount = 0;
+        youtube.overlay.hitboxCount = 0;
+      }
+      if (value) {
+        youtube.source.health = "active";
+        youtube.source.adapterId = "youtube-captions";
+        youtube.source.rendererId = "range-overlay";
+      } else {
+        invalidateCaptionInteractions("caption-frame-cleared");
+      }
+      recordRuntimeMetric(captionReconcileDurations, performance.now() - startedAt);
+      refreshDiagnostics();
+    } else if (type === "geometry") {
+      recordRuntimeGeometrySample(value, detail);
+      repositionActiveInteractionUi();
+      const now = performance.now();
+      if (
+        !diagnosticsEnabled ||
+        now - lastGeometryDiagnosticsSyncAt < GEOMETRY_DIAGNOSTICS_INTERVAL_MS
+      ) {
+        return;
+      }
+      lastGeometryDiagnosticsSyncAt = now;
+    } else if (type === "boundary") {
+      handleRuntimeBoundaryChange(value, detail);
+    } else if (type === "invalidate") {
+      invalidateCaptionInteractions(String(value ?? "runtime-invalidated"));
+    } else if (type === "health") {
+      diagnostics.youtubeCaptions.source.health = value ?? "idle";
+    } else if (type === "playback") {
+      updatePlaybackDiagnostics(value);
+    } else if (type === "session") {
+      updateSessionDiagnostics(String(value ?? "ELIGIBLE_DISABLED"));
+    } else if (type === "error") {
+      diagnostics.errors.push({
+        phase: "youtube-runtime",
+        message: value instanceof Error ? value.message : String(value)
+      });
+    }
+    syncYouTubeRuntimeDiagnostics(type);
+    writeDiagnostics();
+  }
+
+  function recordRuntimeGeometrySample(sample, detail) {
+    const durationMs = Number(
+      sample?.durationMs ??
+      sample?.measureDurationMs ??
+      (typeof detail === "number" ? detail : detail?.durationMs) ??
+      sample
+    );
+    if (Number.isFinite(durationMs) && durationMs >= 0) {
+      recordRuntimeMetric(captionGeometryDurations, durationMs);
+    }
+  }
+
+  function handleRuntimeBoundaryChange(value, detail) {
+    const previousState = typeof value === "object" && value
+      ? value.previousState ?? value.previous ?? lastRuntimeBoundaryState
+      : typeof detail === "string"
+        ? value
+        : lastRuntimeBoundaryState;
+    const currentState = typeof value === "object" && value
+      ? value.currentState ?? value.current ?? value.state
+      : typeof detail === "string"
+        ? detail
+        : value;
+    if (typeof currentState !== "string") {
+      return;
+    }
+    lastRuntimeBoundaryState = currentState;
+    if (previousState !== "pending" || currentState !== "reserved" || !document.body) {
+      return;
+    }
+    forceDocumentRescanPending = true;
+    pendingMutationRoots.clear();
+    pendingMutationRoots.add(document.body);
+    scheduleMutationScan();
+  }
+
+  function syncYouTubeRuntimeDiagnostics(reason = "reconcile", options = {}) {
+    const youtube = diagnostics.youtubeCaptions;
+    const snapshot = textSourceRuntime?.snapshot ?? null;
+    const synthetic = isSyntheticCaptionFixture();
+    const routeEligible = Boolean(snapshot?.routeEligible);
+    youtube.activation.activationKind = routeEligible ? "live" : "none";
+    if (typeof __OWH_TEST_BUILD__ !== "undefined" && __OWH_TEST_BUILD__ && synthetic) {
+      youtube.activation.activationKind = "synthetic-test";
+    }
+    youtube.activation.routeEligible = routeEligible;
+    youtube.activation.syntheticBoundaryEligible = synthetic;
+    youtube.activation.siteEnabled = runtimeConfigState.siteEnabled;
+    youtube.activation.featureEnabled = runtimeConfigState.youtubeCaptionsEnabled;
+    youtube.activation.effectiveSourceDesired = Boolean(snapshot?.effectiveSourceDesired);
+    youtube.activation.reason = String(reason);
+    youtube.sessions.pageGeneration = Number(snapshot?.pageGeneration ?? youtube.sessions.pageGeneration);
+    youtube.sessions.videoGeneration = Number(snapshot?.videoGeneration ?? 0);
+    youtube.sessions.mediaEpoch = Number(snapshot?.mediaEpoch ?? 0);
+    youtube.sessions.sourceGeneration = Number(snapshot?.sourceGeneration ?? 0);
+    youtube.sessions.lastAcceptedSequence = Number(snapshot?.lastAcceptedSequence ?? 0);
+    const boundaryState = scanGuard.boundaryState ?? "not-applicable";
+    if (boundaryState !== lastRuntimeBoundaryState) {
+      handleRuntimeBoundaryChange(lastRuntimeBoundaryState, boundaryState);
+    }
+    youtube.guard.boundaryState = boundaryState;
+    youtube.guard.playerReserved = Boolean(snapshot?.playerReserved ?? scanGuard.player);
+    youtube.guard.claimedRootCount = Number(snapshot?.claimedRootCount ?? 0);
+    youtube.counters.reconcileCount = Number(snapshot?.counters?.reconcileCount ?? 0);
+    youtube.counters.reservedPlayerPruneCount = Number(
+      snapshot?.counters?.reservedPlayerPruneCount ?? scanGuard.reservedPlayerPruneCount ?? 0
+    );
+    const frame = currentCaptionFrame;
+    youtube.frame.segmentId = frame?.segmentId ?? null;
+    youtube.frame.revision = frame?.revision ?? null;
+    youtube.frame.surfaceEpoch = frame?.surfaceEpoch ?? null;
+    youtube.frame.matchUnitCount = frame?.matchUnits?.length ?? 0;
+    youtube.frame.textLength = frame?.matchUnits?.reduce((sum, unit) => sum + unit.rawText.length, 0) ?? 0;
+    youtube.source.sourceSessionId = lastCaptionSessionState === "DISPOSED"
+      ? null
+      : (snapshot?.sourceSessionId ?? currentCaptionHandles.find(
+          (handle) => handle?.token?.source === "youtube-caption"
+        )?.token?.sourceSessionId ?? (
+          snapshot?.sourceGeneration > 0
+            ? `youtube:${snapshot.pageGeneration}:${snapshot.videoGeneration}:${snapshot.mediaEpoch}:${snapshot.sourceGeneration}`
+            : null
+        ));
+    if (snapshot?.effectiveSourceDesired && !currentCaptionFrame) {
+      const healthByState = {
+        DISCOVERING_PLAYER: "discovering-player",
+        PLAYER_BOUND: "player-bound",
+        DISCOVERING_VIDEO: "discovering-video",
+        SUSPENDED_AD: "suspended-ad",
+        SUSPENDED_PIP: "suspended-pip",
+        SUSPENDED_HIDDEN: "suspended-hidden"
+      };
+      youtube.source.health = healthByState[snapshot.state] ?? youtube.source.health;
+    }
+    if (snapshot?.sourceGeneration > 0 && lastCaptionSessionState !== "DISPOSED") {
+      youtube.source.adapterId = "youtube-captions";
+      youtube.source.rendererId = "range-overlay";
+    }
+    if (!snapshot?.effectiveSourceDesired) {
+      youtube.source.adapterId = null;
+      youtube.source.rendererId = null;
+      youtube.source.sourceSessionId = null;
+      if (youtube.source.health !== "disposed") {
+        youtube.source.health = "idle";
+      }
+    }
+    if (lastCaptionSessionState === "DISPOSED") {
+      youtube.source.adapterId = null;
+      youtube.source.rendererId = null;
+      youtube.source.sourceSessionId = null;
+    }
+    const runtimeResources = snapshot?.resources;
+    youtube.resources.sessionObservers = Number(runtimeResources?.sessionObservers ?? 0);
+    youtube.resources.sessionListeners = Number(runtimeResources?.sessionListeners ?? 0);
+    youtube.resources.pendingRaf = Number(runtimeResources?.pendingRaf ?? 0);
+    youtube.resources.geometryLoopActive = Boolean(runtimeResources?.geometryLoopActive);
+    youtube.metrics.maxPendingRafPerScheduler = Math.max(
+      youtube.metrics.maxPendingRafPerScheduler,
+      Number(snapshot?.counters?.maxPendingRafPerScheduler ?? 0)
+    );
+    const runtimeDisposedSessionCount = Number(snapshot?.counters?.disposedSessionCount ?? 0);
+    const runtimeTeardown = snapshot?.teardown;
+    const runtimeResidue = runtimeTeardown?.lastDisposedSessionResidue;
+    const teardownIsSettling = Boolean(
+      runtimeResidue &&
+      runtimeDisposedSessionCount > youtube.metrics.disposedSessionCount &&
+      (
+        Number(runtimeResidue.activeLease ?? 0) > 0 ||
+        Number(runtimeResidue.timers ?? 0) > 0
+      ) &&
+      !options.forceTeardownPublication
+    );
+    if (teardownIsSettling) {
+      scheduleDisposedDiagnosticsSettlement();
+    } else if (runtimeResidue) {
+      youtube.metrics.disposedSessionCount = runtimeDisposedSessionCount;
+      youtube.teardown = {
+        ...runtimeTeardown,
+        lastDisposedSessionResidue: {
+          observers: Number(runtimeResidue.observers ?? 0),
+          listeners: Number(runtimeResidue.listeners ?? 0),
+          timers: Number(runtimeResidue.timers ?? 0),
+          raf: Number(runtimeResidue.raf ?? 0),
+          overlayNodes: Number(runtimeResidue.overlayNodes ?? 0),
+          activeLease: Number(runtimeResidue.activeLease ?? 0)
+        }
+      };
+      window.clearTimeout(disposeDiagnosticsTimer);
+      disposeDiagnosticsTimer = 0;
+      disposeDiagnosticsDeadline = 0;
+    }
+    youtube.metrics.reconcileSampleCount = captionReconcileDurations.length;
+    youtube.metrics.reconcileP50Ms = percentile(captionReconcileDurations, 50);
+    youtube.metrics.reconcileP95Ms = percentile(captionReconcileDurations, 95);
+    youtube.metrics.geometrySampleCount = captionGeometryDurations.length;
+    youtube.metrics.geometryMeasureP95Ms = percentile(captionGeometryDurations, 95);
+    youtube.metrics.pauseIntentSampleCount = captionPauseIntentDurations.length;
+    youtube.metrics.pauseIntentP95Ms = percentile(captionPauseIntentDurations, 95);
+    youtube.metrics.pauseEventSampleCount = captionPauseEventDurations.length;
+    youtube.metrics.pauseEventLatencyP95Ms = percentile(captionPauseEventDurations, 95);
+    youtube.metrics.resumeSampleCount = captionResumeDurations.length;
+    youtube.metrics.resumeLatencyP95Ms = percentile(captionResumeDurations, 95);
+    const playerHasLegacyWrap = Boolean(scanGuard.player?.querySelector?.(`.${HIGHLIGHT_CLASS}`));
+    const sourceHasLegacyWrap = Boolean(frame?.surface?.captionRoots?.some((root) =>
+      root.matches?.(`.${HIGHLIGHT_CLASS}`) || root.querySelector?.(`.${HIGHLIGHT_CLASS}`)
+    ));
+    youtube.metrics.nativeCaptionDomInvariantPassed =
+      !playerHasLegacyWrap &&
+      !sourceHasLegacyWrap &&
+      youtube.counters.reservedPlayerLegacyTextNodesVisited === 0 &&
+      youtube.counters.reservedPlayerLegacyWrapCount === 0;
+  }
+
+  function scheduleDisposedDiagnosticsSettlement() {
+    if (!disposeDiagnosticsDeadline) {
+      disposeDiagnosticsDeadline = performance.now() + DISPOSE_DIAGNOSTICS_SETTLE_TIMEOUT_MS;
+    }
+    if (disposeDiagnosticsTimer) {
+      return;
+    }
+    disposeDiagnosticsTimer = window.setTimeout(() => {
+      disposeDiagnosticsTimer = 0;
+      const residue = textSourceRuntime?.snapshot?.teardown?.lastDisposedSessionResidue;
+      const settled = Number(residue?.activeLease ?? 0) === 0 && Number(residue?.timers ?? 0) === 0;
+      const timedOut = performance.now() >= disposeDiagnosticsDeadline;
+      if (!settled && !timedOut) {
+        scheduleDisposedDiagnosticsSettlement();
+        return;
+      }
+      syncYouTubeRuntimeDiagnostics("dispose-settled", {
+        forceTeardownPublication: timedOut
+      });
+      writeDiagnostics();
+    }, DISPOSE_DIAGNOSTICS_POLL_MS);
+  }
+
+  function serializeCaptionActualHighlights(frame, handles) {
+    const handleCounts = new Map();
+    for (const handle of handles) {
+      const key = [handle.wordId ?? "", normalize(handle.canonical), handle.matchedText ?? ""].join("|");
+      handleCounts.set(key, (handleCounts.get(key) ?? 0) + 1);
+    }
+    const records = [];
+    for (const unit of frame.matchUnits ?? []) {
+      const matches = CORE?.findTextMatches
+        ? CORE.findTextMatches(unit.rawText, highlightMatcher)
+        : fallbackFindTextMatches(unit.rawText, highlightMatcher);
+      for (const match of matches) {
+        const key = [match.wordId ?? "", normalize(match.canonical), match.text ?? ""].join("|");
+        const remaining = handleCounts.get(key) ?? 0;
+        if (remaining <= 0) {
+          continue;
+        }
+        handleCounts.set(key, remaining - 1);
+        const captionRoot = frame.surface?.captionRoots?.[unit.windowOrdinal];
+        const containerTestId = captionRoot?.closest?.("[data-owh-container-id]")
+          ?.getAttribute("data-owh-container-id") ?? "body";
+        records.push({
+          sourceId: "youtube-captions",
+          rendererId: "range-overlay",
+          wordId: match.wordId,
+          canonical: match.canonical,
+          matchKind: match.kind ?? "word",
+          containerTestId,
+          text: isSyntheticCaptionFixture() ? match.text : "",
+          ...(isSyntheticCaptionFixture() ? { matchedText: match.text } : {}),
+          segmentId: frame.segmentId,
+          revision: frame.revision,
+          unitId: unit.snapshotUnitId,
+          start: match.start,
+          end: match.end,
+          occurrenceId: `${frame.segmentId}:${frame.revision}:${unit.snapshotUnitId}:${match.start}`
+        });
+      }
+    }
+    return records;
+  }
+
+  function updatePlaybackDiagnostics(snapshot) {
+    if (!snapshot) {
+      return;
+    }
+    const now = performance.now();
+    const youtube = diagnostics.youtubeCaptions;
+    youtube.playback.leaseState = snapshot.state;
+    youtube.playback.owned = Boolean(snapshot.owned);
+    youtube.playback.holdReasons = Array.from(snapshot.holdReasons ?? []);
+    youtube.playback.overrideReason = snapshot.overrideReason ?? null;
+    if ((snapshot.state === "HELD_OWNED" || snapshot.state === "HELD_PASSIVE") && captionPauseIntentStartedAt) {
+      recordRuntimeMetric(captionPauseIntentDurations, now - captionPauseIntentStartedAt);
+      if (snapshot.owned) {
+        recordRuntimeMetric(captionPauseEventDurations, now - captionPauseIntentStartedAt);
+      }
+      captionPauseIntentStartedAt = 0;
+    }
+    const previousWasHeld = lastPlaybackState === "HELD_OWNED" || lastPlaybackState === "HELD_PASSIVE";
+    if (
+      snapshot.state === "RELEASE_PENDING" &&
+      previousWasHeld &&
+      lastPlaybackOwned &&
+      (snapshot.holdReasons?.length ?? 0) === 0
+    ) {
+      captionResumeStartedAt = now;
+    } else if (
+      (snapshot.state === "HELD_OWNED" || snapshot.state === "HELD_PASSIVE") &&
+      captionResumeStartedAt
+    ) {
+      captionResumeStartedAt = 0;
+    } else if (snapshot.state === "IDLE" && captionResumeStartedAt) {
+      if (snapshot.lastReleaseOutcome === "resumed") {
+        recordRuntimeMetric(captionResumeDurations, now - captionResumeStartedAt);
+      }
+      captionResumeStartedAt = 0;
+    } else if (
+      captionResumeStartedAt &&
+      ["RELEASED_PAUSED", "OVERRIDDEN", "DISPOSED"].includes(snapshot.state)
+    ) {
+      captionResumeStartedAt = 0;
+    }
+    lastPlaybackState = snapshot.state;
+    lastPlaybackOwned = Boolean(snapshot.owned);
+  }
+
+  function updateSessionDiagnostics(state) {
+    const youtube = diagnostics.youtubeCaptions;
+    const healthByState = {
+      DISCOVERING_PLAYER: "discovering-player",
+      PLAYER_BOUND: "player-bound",
+      DISCOVERING_VIDEO: "discovering-video",
+      VIDEO_ACTIVE: currentCaptionFrame ? "active" : "captions-hidden",
+      SUSPENDED_AD: "suspended-ad",
+      SUSPENDED_PIP: "suspended-pip",
+      SUSPENDED_HIDDEN: "suspended-hidden",
+      ELIGIBLE_DISABLED: "idle",
+      DISPOSED: "disposed"
+    };
+    youtube.source.health = healthByState[state] ?? youtube.source.health;
+    lastCaptionSessionState = state;
+  }
+
+  function isExactTextSourceTestFixture(bridge) {
+    if (typeof __OWH_TEST_BUILD__ !== "undefined" && __OWH_TEST_BUILD__) {
+      try {
+        return Boolean(bridge?.activation === "synthetic-test" && bridge.isFixture(document));
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  function isSyntheticCaptionFixture() {
+    return isExactTextSourceTestFixture(textSourceTestBridge);
+  }
+
+  function issueTrustedOperationCapability(event, operation) {
+    if (event?.isTrusted !== true) {
+      return null;
+    }
+    const capability = Object.freeze({
+      operation,
+      expiresAt: performance.now() + TRUSTED_OPERATION_MAX_AGE_MS
+    });
+    trustedOperationCapabilities.add(capability);
+    return capability;
+  }
+
+  function isTrustedOperationCapability(capability, operation) {
+    return Boolean(
+      capability &&
+      trustedOperationCapabilities.has(capability) &&
+      !consumedTrustedOperationCapabilities.has(capability) &&
+      capability.operation === operation &&
+      performance.now() <= capability.expiresAt
+    );
+  }
+
+  function consumeTrustedOperationCapability(capability, operation) {
+    if (!isTrustedOperationCapability(capability, operation)) {
+      return false;
+    }
+    consumedTrustedOperationCapabilities.add(capability);
+    return true;
+  }
+
+  function registerLegacyHighlightTarget(element) {
+    if (!(element instanceof HTMLElement) || legacyHandleByElement.has(element)) {
+      return legacyHandleByElement.get(element) ?? null;
+    }
+    const occurrenceId = element.dataset.owhOccurrence || `legacy-${++interactionIndex}`;
+    let disposed = false;
+    const handle = {
+      targetKind: "element",
+      token: Object.freeze({
+        source: "legacy-dom",
+        interactionId: `legacy:${occurrenceId}`,
+        matchId: occurrenceId
+      }),
+      wordId: element.dataset.owhWordId ?? "",
+      canonical: element.dataset.owhCanonical ?? normalize(element.textContent ?? ""),
+      matchedText: element.dataset.owhWord ?? element.textContent ?? "",
+      matchKind: element.dataset.owhMatchKind === "phrase" ? "phrase" : "word",
+      get contextText() {
+        return nearestSentence(element);
+      },
+      anchor: elementAnchor(element),
+      primaryElement: element,
+      hitboxElements: [element],
+      getActionPolicy() {
+        return currentActionPolicy(handle);
+      },
+      isValid() {
+        return !disposed &&
+          element.isConnected &&
+          element.classList.contains(HIGHLIGHT_CLASS) &&
+          normalize(element.dataset.owhCanonical) === normalize(handle.canonical);
+      },
+      dispose() {
+        disposed = true;
+      }
+    };
+    legacyHandleByElement.set(element, handle);
+    if (textSourceRuntime?.targets) {
+      const unregister = textSourceRuntime.targets.register(handle);
+      legacyHandleUnregister.set(element, unregister);
+    }
+    return handle;
+  }
+
+  function elementAnchor(element) {
+    return {
+      getClientRects: () => Array.from(element.getClientRects()),
+      getPreferredRect(pointer) {
+        const rects = Array.from(element.getClientRects());
+        if (pointer) {
+          const pointed = rects.find((rect) => pointInsideRect(pointer, rect));
+          if (pointed) {
+            return pointed;
+          }
+        }
+        return rects[0] ?? (element.isConnected ? element.getBoundingClientRect() : null);
+      },
+      isValid: () => element.isConnected && element.getClientRects().length > 0
+    };
+  }
+
   function installHighlightLookupHandlers() {
     if (highlightLookupHandlersInstalled) {
       return;
     }
     highlightLookupHandlersInstalled = true;
-    document.addEventListener(
-      "mouseover",
-      (event) => {
-        if (performance.now() < suppressHoverLookupUntil) {
+    document.addEventListener("pointerdown", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      lastInputModality = "pointer";
+      lastTrustedPointer = { x: event.clientX, y: event.clientY };
+      prepareNativeCaptionSelection(event);
+      if (isCaptionScopedHandle(highlightTargetFromEvent(event))) {
+        event.stopImmediatePropagation();
+      }
+    }, true);
+    for (const eventName of ["mousedown", "dragstart", "touchstart"]) {
+      document.addEventListener(eventName, (event) => {
+        if (!event.isTrusted || !eventTargetsNativeCaption(event)) {
           return;
         }
-        const target = highlightTargetFromEvent(event);
-        if (target) {
-          cancelHighlightActionsClose();
-          showHighlightLookupTrigger(target);
+        prepareNativeCaptionSelection(event);
+        if (eventName === "dragstart") {
+          event.preventDefault();
         }
-      },
-      true
-    );
-
-    document.addEventListener(
-      "mouseout",
-      (event) => {
-        const target = highlightTargetFromEvent(event);
-        if (!target || target !== activeLookupHighlightTarget) {
+        event.stopImmediatePropagation();
+      }, { capture: true, passive: false });
+    }
+    document.addEventListener("pointerover", (event) => {
+      if (!event.isTrusted || performance.now() < suppressHoverLookupUntil) {
+        return;
+      }
+      if (lastTrustedPointer && pointerPositionChanged(lastTrustedPointer, event)) {
+        lastPointerMotionAt = performance.now();
+      }
+      if (stationaryCaptionExit && !pointerMovedFromStationaryExit(event)) {
+        return;
+      }
+      lastTrustedPointer = { x: event.clientX, y: event.clientY };
+      const handle = highlightTargetFromEvent(event);
+      if (!handle || sameInteractionHandle(handle, resolveRelatedInteractionTarget(event.relatedTarget))) {
+        return;
+      }
+      cancelHighlightActionsClose();
+      if (isCaptionHandle(handle)) {
+        if (captionClickSelectionHandle?.isValid?.()) {
+          pointerCaptionHandle = handle;
+          syncCaptionTargetVisual();
+          showHighlightLookupTrigger(handle, { x: event.clientX, y: event.clientY });
           return;
         }
-        const relatedTarget = event.relatedTarget;
-        if (
-          relatedTarget instanceof Node &&
-          (target.contains(relatedTarget) || activeLookupTrigger?.contains(relatedTarget))
-        ) {
+        if (activePopupHandle && !sameInteractionHandle(activePopupHandle, handle)) {
+          closePopup({ restorePointerHold: false });
+        }
+        captionPauseIntentStartedAt = performance.now();
+        textSourceRuntime?.pointerEnterInteraction(
+          handle.token.interactionId,
+          { x: event.clientX, y: event.clientY }
+        );
+        pointerCaptionHandle = handle;
+        syncCaptionTargetVisual();
+      }
+      showHighlightLookupTrigger(handle, { x: event.clientX, y: event.clientY });
+    }, true);
+    document.addEventListener("pointermove", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      if (lastTrustedPointer && pointerPositionChanged(lastTrustedPointer, event, 0)) {
+        lastPointerMotionAt = performance.now();
+      }
+      lastTrustedPointer = { x: event.clientX, y: event.clientY };
+      if (event.buttons & 1) {
+        return;
+      }
+      const handle = highlightTargetFromEvent(event);
+      if (stationaryCaptionExit && pointerMovedFromStationaryExit(event)) {
+        const retainedHandle = stationaryCaptionExit.handle;
+        stationaryCaptionExit = null;
+        if (!sameInteractionHandle(retainedHandle, handle)) {
+          textSourceRuntime?.pointerLeaveInteraction(retainedHandle.token.interactionId);
+          if (sameInteractionHandle(pointerCaptionHandle, retainedHandle)) {
+            pointerCaptionHandle = null;
+          }
+          if (!isCaptionHandle(handle)) {
+            scheduleHighlightActionsClose();
+          }
+        }
+      }
+      if (stationaryCaptionExit) {
+        return;
+      }
+      if (captionClickSelectionHandle?.isValid?.()) {
+        pointerCaptionHandle = isCaptionHandle(handle) ? handle : null;
+        syncCaptionTargetVisual();
+        if (isCaptionHandle(handle)) {
+          showHighlightLookupTrigger(handle, { x: event.clientX, y: event.clientY });
+        }
+        return;
+      }
+      if (isCaptionHandle(handle)) {
+        if (!sameInteractionHandle(handle, pointerCaptionHandle)) {
+          if (isCaptionHandle(pointerCaptionHandle)) {
+            textSourceRuntime?.pointerLeaveInteraction(pointerCaptionHandle.token.interactionId);
+          }
+          captionPauseIntentStartedAt = performance.now();
+          textSourceRuntime?.pointerEnterInteraction(
+            handle.token.interactionId,
+            { x: event.clientX, y: event.clientY }
+          );
+          pointerCaptionHandle = handle;
+          syncCaptionTargetVisual();
+          showHighlightLookupTrigger(handle, { x: event.clientX, y: event.clientY });
           return;
         }
+        textSourceRuntime?.pointerMoveInteraction({ x: event.clientX, y: event.clientY });
+        return;
+      }
+      if (isCaptionHandle(pointerCaptionHandle)) {
+        textSourceRuntime?.pointerLeaveInteraction(pointerCaptionHandle.token.interactionId);
+        pointerCaptionHandle = null;
+        syncCaptionTargetVisual();
         scheduleHighlightActionsClose();
-      },
-      true
-    );
-
-    document.addEventListener(
-      "focusin",
-      (event) => {
-        const target = highlightTargetFromEvent(event);
-        if (target) {
-          cancelHighlightActionsClose();
-          showHighlightLookupTrigger(target);
-        }
-      },
-      true
-    );
-
-    document.addEventListener(
-      "click",
-      (event) => {
-        const target = highlightTargetFromEvent(event);
+      }
+    }, true);
+    document.addEventListener("pointerout", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      const previousPointer = lastTrustedPointer;
+      lastTrustedPointer = { x: event.clientX, y: event.clientY };
+      const handle = highlightTargetFromEvent(event);
+      if (!handle) {
+        return;
+      }
+      const isActiveUiHandle = sameInteractionHandle(handle, activeLookupHandle) ||
+        sameInteractionHandle(handle, activePopupHandle);
+      if (!isCaptionHandle(handle) && !isActiveUiHandle) {
+        return;
+      }
+      const related = resolveRelatedInteractionTarget(event.relatedTarget);
+      if (sameInteractionHandle(handle, related)) {
+        return;
+      }
+      if (captionClickSelectionHandle?.isValid?.()) {
+        pointerCaptionHandle = null;
+        stationaryCaptionExit = null;
+        syncCaptionTargetVisual();
+        return;
+      }
+      if (isCaptionHandle(handle)) {
         if (
-          !target ||
-          event.button !== 0 ||
-          event.altKey ||
-          event.ctrlKey ||
-          event.metaKey ||
-          event.shiftKey
+          related !== "ui" &&
+          previousPointer &&
+          !pointerPositionChanged(previousPointer, event) &&
+          performance.now() - lastPointerMotionAt > 64
         ) {
+          stationaryCaptionExit = {
+            handle,
+            point: { x: event.clientX, y: event.clientY }
+          };
           return;
         }
+        stationaryCaptionExit = null;
+        if (sameInteractionHandle(pointerCaptionHandle, handle)) {
+          pointerCaptionHandle = null;
+        }
+        transferCaptionHoldToUi(handle, event.relatedTarget);
+        textSourceRuntime?.pointerLeaveInteraction(handle.token.interactionId);
+        syncCaptionTargetVisual();
+      }
+      if (isActiveUiHandle && related !== "ui") {
+        scheduleHighlightActionsClose();
+      }
+    }, true);
+    document.addEventListener("focusin", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      const handle = highlightTargetFromEvent(event);
+      if (!handle) {
+        return;
+      }
+      cancelHighlightActionsClose();
+      if (isCaptionHandle(handle) && lastInputModality === "keyboard") {
+        if (activePopupHandle && !sameInteractionHandle(activePopupHandle, handle)) {
+          closePopup({ restorePointerHold: false });
+        }
+        holdCaptionInteraction(handle, "highlight-focus", true);
+      }
+      showHighlightLookupTrigger(handle);
+    }, true);
+    document.addEventListener("focusout", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      const handle = highlightTargetFromEvent(event);
+      if (!handle) {
+        return;
+      }
+      const related = resolveRelatedInteractionTarget(event.relatedTarget);
+      if (sameInteractionHandle(handle, related)) {
+        return;
+      }
+      if (!isCaptionHandle(handle)) {
+        if (sameInteractionHandle(handle, activeLookupHandle) && related !== "ui") {
+          scheduleHighlightActionsClose();
+        }
+        return;
+      }
+      transferCaptionHoldToUi(handle, event.relatedTarget, true);
+      releaseCaptionInteraction(handle, "highlight-focus");
+    }, true);
+    document.addEventListener("click", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      if (
+        performance.now() < suppressPlayerToggleUntil &&
+        event.target instanceof Node &&
+        scanGuard.player?.contains?.(event.target)
+      ) {
+        suppressPlayerToggleUntil = 0;
         event.preventDefault();
-        event.stopPropagation();
-        showHighlightLookupTrigger(target);
-      },
-      true
-    );
-
-    document.addEventListener(
-      "keydown",
-      (event) => {
-        if (event.key !== "Enter" && event.key !== " ") {
-          return;
-        }
-        const target = highlightTargetFromEvent(event);
-        if (!target) {
-          return;
-        }
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (
+        event.button !== 0 ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+      const selectionHandle = multiwordCaptionSelectionTarget({ x: event.clientX, y: event.clientY });
+      if (selectionHandle) {
         event.preventDefault();
-        event.stopPropagation();
-        openHighlightPopup(target);
-      },
-      true
-    );
+        event.stopImmediatePropagation();
+        window.clearTimeout(selectionLookupTimer);
+        clearCaptionClickSelection("native-selection");
+        showLookupTrigger(selectionHandle, { x: event.clientX, y: event.clientY });
+        return;
+      }
+      const handle = highlightTargetFromEvent(event);
+      if (!handle) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (isCaptionHandle(handle)) {
+        event.stopImmediatePropagation();
+        toggleCaptionClickSelection(handle, { x: event.clientX, y: event.clientY });
+      } else {
+        showHighlightLookupTrigger(handle, { x: event.clientX, y: event.clientY });
+      }
+    }, true);
+    document.addEventListener("keydown", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      lastInputModality = "keyboard";
+      if (event.key !== "Enter" && event.key !== " ") {
+        return;
+      }
+      const handle = highlightTargetFromEvent(event);
+      if (!handle) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (isCaptionHandle(handle)) {
+        event.stopImmediatePropagation();
+      }
+      openHighlightPopup(
+        handle,
+        isCaptionHandle(handle),
+        issueTrustedOperationCapability(event, "lookup")
+      );
+    }, true);
+    document.addEventListener("keyup", (event) => {
+      if (!event.isTrusted || (event.key !== "Enter" && event.key !== " ")) {
+        return;
+      }
+      const handle = highlightTargetFromEvent(event);
+      if (!isCaptionHandle(handle)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
   }
 
   function highlightTargetFromEvent(event) {
-    for (const node of event.composedPath?.() ?? []) {
-      if (node instanceof Element && node.classList.contains(HIGHLIGHT_CLASS)) {
-        return node;
+    const path = event.composedPath?.() ?? [event.target].filter(Boolean);
+    if (
+      textSourceRuntime?.targets?.isUiPath?.(path) ||
+      path.some((node) => node instanceof Element && (
+        node.hasAttribute("data-owh-popup") || node.hasAttribute("data-owh-quick-actions")
+      ))
+    ) {
+      return null;
+    }
+    const registered = textSourceRuntime?.targets?.resolvePath?.(path);
+    if (registered) {
+      return registered;
+    }
+    if (
+      event.type === "pointerout" &&
+      path.some((node) => node instanceof Element && node.closest?.(".caption-window"))
+    ) {
+      const activeCaptionHandle = [activeLookupHandle, activePopupHandle].find(isCaptionHandle);
+      if (activeCaptionHandle?.isValid?.()) {
+        return activeCaptionHandle;
       }
     }
-    return event.target instanceof Element ? event.target.closest(`.${HIGHLIGHT_CLASS}`) : null;
+    for (const node of path) {
+      if (node instanceof HTMLElement && node.classList.contains(HIGHLIGHT_CLASS)) {
+        if (node.closest(".caption-window") && scanGuard.player?.contains?.(node)) {
+          continue;
+        }
+        return registerLegacyHighlightTarget(node);
+      }
+    }
+    const element = event.target instanceof Element ? event.target.closest(`.${HIGHLIGHT_CLASS}`) : null;
+    if (
+      element instanceof HTMLElement &&
+      !(element.closest(".caption-window") && scanGuard.player?.contains?.(element))
+    ) {
+      return registerLegacyHighlightTarget(element);
+    }
+    const captionTarget = captionHandleAtPoint({ x: event.clientX, y: event.clientY });
+    if (captionTarget) {
+      return captionTarget;
+    }
+    return nativeCaptionTargetFromEvent(event, path);
   }
 
-  function openHighlightPopup(target) {
-    const popup = document.querySelector("[data-owh-popup]");
-    if (activePopupTarget === target && popup) {
-      positionPopup(popup, target.getBoundingClientRect());
+  function captionHandleAtPoint(point) {
+    if (!isFinitePoint(point) || !textSourceRuntime?.snapshot?.effectiveSourceDesired) {
+      return null;
+    }
+    let best = null;
+    for (const handle of currentCaptionHandles) {
+      if (!isCaptionHandle(handle) || !handle.isValid?.()) {
+        continue;
+      }
+      let rects;
+      try {
+        rects = Array.from(handle.hitboxElements ?? [], (element) => element.getBoundingClientRect());
+      } catch {
+        continue;
+      }
+      for (const rect of rects) {
+        if (!pointInsideRect(point, rect)) {
+          continue;
+        }
+        const distance = Math.hypot(
+          point.x - (rect.left + rect.right) / 2,
+          point.y - (rect.top + rect.bottom) / 2
+        );
+        if (!best || distance < best.distance) {
+          best = { handle, distance };
+        }
+      }
+    }
+    return best?.handle ?? null;
+  }
+
+  function nativeCaptionTargetFromEvent(event, path) {
+    if (!textSourceRuntime?.snapshot?.effectiveSourceDesired || !currentCaptionFrame) {
+      return null;
+    }
+    const point = { x: event.clientX, y: event.clientY };
+    const captionWindow = path.reduce((found, node) => {
+      if (found || !(node instanceof Element)) {
+        return found;
+      }
+      return node.matches(".caption-window") ? node : node.closest(".caption-window");
+    }, null) ?? Array.from(currentCaptionFrame.surface?.captionRoots ?? []).find((root) => {
+      try {
+        return pointInsideExpandedRect(point, root.getBoundingClientRect(), 8, 5);
+      } catch {
+        return false;
+      }
+    });
+    if (
+      !(captionWindow instanceof HTMLElement) ||
+      !scanGuard.player?.contains?.(captionWindow)
+    ) {
+      return null;
+    }
+    if (
+      event.type === "pointerout" &&
+      nativeCaptionHoverHandle?.isValid?.()
+    ) {
+      return nativeCaptionHoverHandle;
+    }
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+      return null;
+    }
+    if (
+      nativeCaptionHoverHandle?.isValid?.() &&
+      Array.from(nativeCaptionHoverHandle.anchor?.getClientRects?.() ?? []).some((rect) =>
+        pointInsideExpandedRect(point, rect, 8, 5)
+      )
+    ) {
+      return nativeCaptionHoverHandle;
+    }
+
+    const range = rangeFromPoint(point.x, point.y);
+    if (
+      !range ||
+      range.startContainer.nodeType !== Node.TEXT_NODE ||
+      !captionWindow.contains(range.startContainer.parentElement)
+    ) {
+      return null;
+    }
+    const token = tokenAtOffset(range.startContainer.nodeValue ?? "", range.startOffset);
+    if (!token) {
+      return null;
+    }
+    try {
+      range.setStart(range.startContainer, token.start);
+      range.setEnd(range.startContainer, token.end);
+    } catch {
+      return null;
+    }
+    const previous = nativeCaptionHoverHandle;
+    const handle = createRangeLookupTarget(range, token.text, "word", {
+      anchorPoint: point,
+      contextText: currentCaptionFrame?.contextText ?? captionWindow.textContent ?? token.text
+    });
+    if (!handle) {
+      return null;
+    }
+    nativeCaptionHoverHandle = handle;
+    disposeEphemeralHandle(previous, "native-caption-target-changed", handle);
+    return handle;
+  }
+
+  function eventTargetsNativeCaption(event) {
+    if (!textSourceRuntime?.snapshot?.effectiveSourceDesired) {
+      return false;
+    }
+    const path = event.composedPath?.() ?? [event.target].filter(Boolean);
+    return path.some((node) => {
+      if (!(node instanceof Element)) {
+        return false;
+      }
+      const captionWindow = node.matches(".caption-window") ? node : node.closest(".caption-window");
+      return Boolean(captionWindow && scanGuard.player?.contains?.(captionWindow));
+    });
+  }
+
+  function prepareNativeCaptionSelection(event) {
+    const path = event.composedPath?.() ?? [event.target].filter(Boolean);
+    for (const node of path) {
+      if (!(node instanceof Element)) {
+        continue;
+      }
+      const captionWindow = node.matches(".caption-window") ? node : node.closest(".caption-window");
+      if (captionWindow && scanGuard.player?.contains?.(captionWindow)) {
+        captionWindow.draggable = false;
+        return;
+      }
+    }
+  }
+
+  function pointerPositionChanged(point, event, tolerance = 1) {
+    return Math.hypot(event.clientX - point.x, event.clientY - point.y) > tolerance;
+  }
+
+  function pointerMovedFromStationaryExit(event) {
+    return Boolean(stationaryCaptionExit && pointerPositionChanged(stationaryCaptionExit.point, event));
+  }
+
+  function resolveRelatedInteractionTarget(target) {
+    const registered = textSourceRuntime?.targets?.resolveRelatedTarget?.(target) ?? null;
+    if (registered) {
+      return registered;
+    }
+    const element = target instanceof Element ? target : target?.parentElement;
+    return nativeCaptionHoverHandle?.isValid?.() &&
+      element?.closest?.(".caption-window") &&
+      scanGuard.player?.contains?.(element)
+      ? nativeCaptionHoverHandle
+      : null;
+  }
+
+  function openHighlightPopup(handle, immediateCaptionHold = false, capability) {
+    if (
+      !isTrustedOperationCapability(capability, "lookup") ||
+      !validateTargetAction(handle, "lookup")
+    ) {
       return;
     }
-    void showPopup(target);
+    if (isCaptionHandle(handle) && immediateCaptionHold) {
+      holdCaptionInteraction(handle, "popup-open", true);
+    }
+    const popup = document.querySelector("[data-owh-popup]");
+    if (sameInteractionHandle(activePopupHandle, handle) && popup) {
+      const rect = preferredTargetRect(handle);
+      if (rect) {
+        positionPopup(popup, rect);
+      }
+      return;
+    }
+    void showPopup(handle, capability);
   }
 
-  function showHighlightLookupTrigger(target) {
-    showLookupTrigger({
-      word: target.dataset.owhWord ?? target.textContent ?? "",
-      canonical: target.dataset.owhCanonical ?? "",
-      kind: "word",
-      rect: target.getBoundingClientRect(),
-      context: nearestSentence(target),
-      allowAdd: false,
-      highlightTarget: target
-    });
+  function showHighlightLookupTrigger(handle, pointer) {
+    if (
+      isCaptionHandle(handle) &&
+      captionClickSelectionHandle?.isValid?.() &&
+      handle !== captionClickSelectionHandle
+    ) {
+      syncCaptionTargetVisual();
+      return;
+    }
+    showLookupTrigger(handle, pointer);
   }
 
   function installDoubleClickLookup() {
@@ -1050,8 +2750,11 @@
     document.addEventListener(
       "dblclick",
       (event) => {
+        if (!event.isTrusted) {
+          return;
+        }
         window.clearTimeout(selectionLookupTimer);
-        if (isLookupUiEvent(event)) {
+        if (isLookupUiEvent(event) || highlightTargetFromEvent(event)) {
           return;
         }
         const target = readLookupTarget(event);
@@ -1066,7 +2769,18 @@
     document.addEventListener(
       "mouseup",
       (event) => {
+        if (!event.isTrusted) {
+          return;
+        }
         if (isLookupUiEvent(event)) {
+          window.clearTimeout(selectionLookupTimer);
+          return;
+        }
+        if (hasEligibleLookupSelection()) {
+          scheduleSelectionLookupTrigger({ x: event.clientX, y: event.clientY });
+          return;
+        }
+        if (highlightTargetFromEvent(event)) {
           window.clearTimeout(selectionLookupTimer);
           return;
         }
@@ -1078,6 +2792,9 @@
     document.addEventListener(
       "keydown",
       (event) => {
+        if (!event.isTrusted) {
+          return;
+        }
         if (event.key === "Escape") {
           window.clearTimeout(selectionLookupTimer);
           closeLookupTrigger();
@@ -1090,6 +2807,9 @@
     document.addEventListener(
       "keyup",
       (event) => {
+        if (!event.isTrusted) {
+          return;
+        }
         if (event.key === "Escape") {
           return;
         }
@@ -1104,7 +2824,8 @@
   }
 
   function isLookupUiEvent(event) {
-    return (event.composedPath?.() ?? []).some(
+    const path = event.composedPath?.() ?? [];
+    return Boolean(textSourceRuntime?.targets?.isUiPath?.(path)) || path.some(
       (node) =>
         node instanceof Element &&
         (node.hasAttribute("data-owh-popup") || node.hasAttribute("data-owh-quick-actions"))
@@ -1119,6 +2840,9 @@
     document.addEventListener(
       "pointerdown",
       (event) => {
+        if (!event.isTrusted) {
+          return;
+        }
         const target = event.target;
         const popup = document.querySelector("[data-owh-popup]");
         if (!(target instanceof Element)) {
@@ -1134,14 +2858,51 @@
         }
         if (
           popup.contains(target) ||
-          target.closest?.(`.${HIGHLIGHT_CLASS}`) ||
+          highlightTargetFromEvent(event) ||
           lookupActionsTarget
         ) {
           return;
         }
-        closePopup();
+        const extensionOwnsPause = Boolean(
+          isCaptionHandle(activePopupHandle) &&
+          textSourceRuntime?.snapshot?.playback?.owned
+        );
+        const consumePlayerToggle = extensionOwnsPause && isPlayerPlaybackToggleSurface(target);
+        const resumeImmediately = extensionOwnsPause && (
+          consumePlayerToggle || !scanGuard.player?.contains?.(target)
+        );
+        if (consumePlayerToggle) {
+          suppressPlayerToggleUntil = performance.now() + 750;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+        closePopup({ resumePlaybackImmediately: resumeImmediately });
       },
       true
+    );
+    for (const eventName of ["mousedown", "pointerup", "mouseup"]) {
+      document.addEventListener(eventName, (event) => {
+        if (
+          !event.isTrusted ||
+          performance.now() >= suppressPlayerToggleUntil ||
+          !(event.target instanceof Node) ||
+          !scanGuard.player?.contains?.(event.target)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, true);
+    }
+  }
+
+  function isPlayerPlaybackToggleSurface(target) {
+    if (!(target instanceof Element) || !scanGuard.player?.contains?.(target)) {
+      return false;
+    }
+    return !target.closest(
+      "a, button, input, select, textarea, [role='button'], [role='slider'], " +
+      ".ytp-chrome-controls, .ytp-popup, .ytp-menuitem"
     );
   }
 
@@ -1161,11 +2922,15 @@
       return null;
     }
 
-    return {
-      word: token.text,
-      rect: rectForRange(range, event.clientX, event.clientY),
-      context: textContextForNode(range.startContainer)
-    };
+    try {
+      range.setStart(range.startContainer, token.start);
+      range.setEnd(range.startContainer, token.end);
+    } catch {
+      return null;
+    }
+    return createRangeLookupTarget(range, token.text, "word", {
+      contextText: textContextForNode(range.startContainer)
+    });
   }
 
   function lookupTargetFromSelection(anchorPoint) {
@@ -1184,42 +2949,738 @@
       return null;
     }
 
-    const rect = rectForSelectionRange(range, anchorPoint);
-    if (!rect) {
+    if (!rectForSelectionRange(range, anchorPoint)) {
       return null;
     }
     const isWord = isSingleToken(text);
+    return createRangeLookupTarget(range, text, isWord ? "word" : "selection", {
+      anchorPoint,
+      contextText: isWord ? textContextForNode(range.commonAncestorContainer) : text
+    });
+  }
+
+  function hasEligibleLookupSelection() {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.getRangeAt(0).collapsed) {
+      return false;
+    }
+    return isLookupSelectionText(normalizeSelectedText(selection.toString()));
+  }
+
+  function multiwordCaptionSelectionTarget(anchorPoint) {
+    const selection = window.getSelection();
+    const text = normalizeSelectedText(selection?.toString());
+    if (!selection || selection.rangeCount === 0 || !isLookupSelectionText(text) || isSingleToken(text)) {
+      return null;
+    }
+    const target = lookupTargetFromSelection(anchorPoint);
+    if (target && isCaptionScopedHandle(target)) {
+      return target;
+    }
+    disposeEphemeralHandle(target, "non-caption-selection");
+    return null;
+  }
+
+  function createRangeLookupTarget(range, text, matchKind, options = {}) {
+    let ownedRange;
+    try {
+      ownedRange = range.cloneRange();
+    } catch {
+      return null;
+    }
+    const boundaryNode = ownedRange.commonAncestorContainer;
+    const captionSession = activeCaptionSessionForRange(ownedRange);
+    const decision = legacyScanDecision(boundaryNode);
+    const reserved = !captionSession && (
+      decision.reason === "reserved-player" || decision.reason === "claimed-caption"
+    );
+    const ordinal = ++interactionIndex;
+    const token = captionSession
+      ? Object.freeze({
+          source: "youtube-caption",
+          interactionId: `${captionSession.sourceSessionId}:${captionSession.segmentId}:${captionSession.segmentRevision}:caption-selection:${ordinal}`,
+          matchId: `caption-selection:${ordinal}`,
+          sourceSessionId: captionSession.sourceSessionId,
+          sourceGeneration: captionSession.sourceGeneration,
+          segmentId: captionSession.segmentId,
+          segmentRevision: captionSession.segmentRevision
+        })
+      : reserved
+      ? Object.freeze({
+          source: "reserved-player-selection",
+          interactionId: `reserved-selection:${ordinal}`,
+          matchId: `selection:${ordinal}`,
+          playerGeneration: Number(scanGuard.playerGeneration ?? 0),
+          selectionSurfaceEpoch: Number(scanGuard.selectionSurfaceEpoch ?? 0)
+        })
+      : Object.freeze({
+          source: "manual-page",
+          interactionId: `manual:${ordinal}`,
+          matchId: `selection:${ordinal}`
+        });
+    const normalizedText = normalizeSelectedText(text);
+    let disposed = false;
+    const anchor = {
+      getClientRects() {
+        if (disposed) {
+          return [];
+        }
+        try {
+          return Array.from(ownedRange.getClientRects()).filter((rect) => rect.width > 0 || rect.height > 0);
+        } catch {
+          return [];
+        }
+      },
+      getPreferredRect(pointer = options.anchorPoint) {
+        const rects = this.getClientRects();
+        if (pointer) {
+          const pointed = rects.find((rect) => pointInsideRect(pointer, rect));
+          if (pointed) {
+            return pointed;
+          }
+        }
+        return rects[rects.length - 1] ?? null;
+      },
+      isValid() {
+        return !disposed && this.getClientRects().length > 0;
+      }
+    };
+    const handle = {
+      targetKind: "range",
+      token,
+      canonical: normalize(normalizedText),
+      matchedText: normalizedText,
+      matchKind,
+      contextText: captionSession
+        ? String(currentCaptionFrame?.contextText ?? normalizedText).slice(0, 280)
+        : reserved
+          ? normalizedText
+          : String(options.contextText ?? "").slice(0, 280),
+      anchor,
+      highlightRanges: Object.freeze([ownedRange]),
+      primaryElement: null,
+      hitboxElements: [],
+      getActionPolicy() {
+        return currentActionPolicy(handle);
+      },
+      isValid() {
+        if (disposed || !rangeBoundaryIsConnected(ownedRange) || !anchor.isValid()) {
+          return false;
+        }
+        if (normalizeSelectedText(ownedRange.toString()) !== normalizedText) {
+          return false;
+        }
+        if (token.source === "reserved-player-selection") {
+          return token.playerGeneration === Number(scanGuard.playerGeneration ?? 0) &&
+            token.selectionSurfaceEpoch === Number(scanGuard.selectionSurfaceEpoch ?? 0) &&
+            [ownedRange.startContainer, ownedRange.endContainer].every((node) =>
+              scanGuard.player?.contains?.(node) || node === scanGuard.player
+            );
+        }
+        if (token.source === "youtube-caption") {
+          const currentSession = activeCaptionSessionForRange(ownedRange);
+          return Boolean(
+            currentSession &&
+            currentSession.sourceSessionId === token.sourceSessionId &&
+            currentSession.sourceGeneration === token.sourceGeneration &&
+            currentSession.segmentId === token.segmentId &&
+            currentSession.segmentRevision === token.segmentRevision
+          );
+        }
+        return true;
+      },
+      dispose() {
+        if (disposed) {
+          return;
+        }
+        disposed = true;
+        try {
+          ownedRange.detach();
+        } catch {
+          // Range.detach is optional.
+        }
+      }
+    };
+    textSourceRuntime?.targets?.register?.(handle);
+    return handle;
+  }
+
+  function activeCaptionSessionForRange(range) {
+    const frame = currentCaptionFrame;
+    if (!frame || !rangeBoundaryBelongsToCaptionFrame(range, frame)) {
+      return null;
+    }
+    const snapshot = textSourceRuntime?.snapshot;
+    if (
+      !snapshot?.effectiveSourceDesired ||
+      Number(snapshot.sourceGeneration ?? 0) <= 0 ||
+      snapshot.activeFrame?.segmentId !== frame.segmentId ||
+      Number(snapshot.activeFrame?.revision ?? -1) !== Number(frame.revision)
+    ) {
+      return null;
+    }
+    const activeHandle = currentCaptionHandles.find(
+      (handle) => handle?.token?.source === "youtube-caption" && handle.isValid?.()
+    );
+    const sourceSessionId = snapshot.sourceSessionId ?? activeHandle?.token?.sourceSessionId ??
+      `youtube:${snapshot.pageGeneration}:${snapshot.videoGeneration}:${snapshot.mediaEpoch}:${snapshot.sourceGeneration}`;
     return {
-      word: text,
-      kind: isWord ? "word" : "selection",
-      rect,
-      context: isWord ? textContextForNode(range.commonAncestorContainer) : text,
-      allowAdd: isWord
+      sourceSessionId,
+      sourceGeneration: Number(snapshot.sourceGeneration),
+      segmentId: frame.segmentId,
+      segmentRevision: frame.revision
     };
   }
 
-  function showLookupTrigger(target) {
-    cancelHighlightActionsClose();
-    const showMarkKnown = Boolean(
-      target.highlightTarget &&
-      learningActionsFor(target.canonical).some((action) => action.action === "mark-known")
+  function rangeBoundaryBelongsToCaptionFrame(range, frame) {
+    const roots = Array.from(frame?.surface?.captionRoots ?? []);
+    return roots.length > 0 && [range.startContainer, range.endContainer].every((node) =>
+      roots.some((root) => root === node || root.contains?.(node.nodeType === Node.TEXT_NODE ? node.parentElement : node))
     );
+  }
+
+  function rangeBoundaryIsConnected(range) {
+    return Boolean(range.startContainer?.isConnected && range.endContainer?.isConnected);
+  }
+
+  function pointInsideRect(point, rect) {
+    return Boolean(
+      point && rect &&
+      point.x >= rect.left && point.x <= rect.right &&
+      point.y >= rect.top && point.y <= rect.bottom
+    );
+  }
+
+  function pointInsideExpandedRect(point, rect, horizontalPadding, verticalPadding) {
+    return Boolean(
+      point && rect &&
+      point.x >= rect.left - horizontalPadding &&
+      point.x <= rect.right + horizontalPadding &&
+      point.y >= rect.top - verticalPadding &&
+      point.y <= rect.bottom + verticalPadding
+    );
+  }
+
+  function preferredTargetRect(handle, pointer) {
+    if (!handle?.isValid?.()) {
+      return null;
+    }
+    try {
+      return handle.anchor?.getPreferredRect?.(pointer) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  function interactionHandleIsCurrent(handle, expectedToken = handle?.token) {
+    if (!handle || !expectedToken || !targetTokensEqual(handle.token, expectedToken) || !handle.isValid?.()) {
+      return false;
+    }
+    const registered = textSourceRuntime?.targets?.get?.(expectedToken.interactionId);
+    return registered ? registered === handle && targetTokensEqual(registered.token, expectedToken) : !textSourceRuntime;
+  }
+
+  function validateTargetAction(handle, action, expectedToken = handle?.token) {
+    if (!interactionHandleIsCurrent(handle, expectedToken)) {
+      return false;
+    }
+    const policy = handle.getActionPolicy?.() ?? {};
+    if (action === "lookup") {
+      return policy.allowLookup !== false;
+    }
+    if (action === "mark-known") {
+      return policy.allowMarkKnown === true;
+    }
+    if (action === "mark-learning") {
+      return policy.allowMarkLearning === true;
+    }
+    if (action === "add-learning") {
+      return policy.allowAddLearning === true;
+    }
+    return false;
+  }
+
+  function currentActionPolicy(handle) {
+    const origin = interactionOriginForHandle(handle);
+    const runtimePolicy = textSourceRuntime?.matcher?.current?.learningState?.policyFor?.(
+      handle?.canonical ?? "",
+      origin
+    );
+    const policy = runtimePolicy ?? actionPolicyForState(
+      normalize(handle?.canonical),
+      origin,
+      new Set([
+        ...Array.from(highlightMatcher.words.values(), (match) => normalize(match.canonical)),
+        ...Array.from(highlightMatcher.phrases.values(), (match) => normalize(match.canonical))
+      ]),
+      masteredEntries,
+      normalizedWordbookSource(wordbookSource)
+    );
+    return handle?.matchKind === "selection" && !isCaptionScopedHandle(handle)
+      ? Object.freeze({ ...policy, allowAddLearning: false })
+      : policy;
+  }
+
+  function actionPolicyForState(canonical, origin, activeCanonicals, mastered, source) {
+    const active = Boolean(canonical && activeCanonicals.has(canonical));
+    const known = Boolean(canonical && mastered.has(canonical));
+    const lumora = source === "lumoralingo";
+    return Object.freeze({
+      allowLookup: true,
+      allowMarkKnown: lumora && active && !known,
+      allowMarkLearning: lumora && known,
+      allowAddLearning:
+        ["manual-page", "youtube-caption", "reserved-player-selection"].includes(origin) &&
+        !active &&
+        !known,
+      allowCaptionContextForLearning: true
+    });
+  }
+
+  function interactionOriginForHandle(handle) {
+    return handle?.token?.source ?? "manual-page";
+  }
+
+  function sameInteractionHandle(left, right) {
+    return Boolean(
+      left &&
+      right &&
+      left !== "ui" &&
+      right !== "ui" &&
+      targetTokensEqual(left.token, right.token)
+    );
+  }
+
+  function isCaptionHandle(handle) {
+    return handle?.token?.source === "youtube-caption";
+  }
+
+  function isCaptionScopedHandle(handle) {
+    return isCaptionHandle(handle) || handle?.token?.source === "reserved-player-selection";
+  }
+
+  function toggleCaptionClickSelection(handle, pointer) {
+    if (!isCaptionHandle(handle) || !interactionHandleIsCurrent(handle)) {
+      return;
+    }
+    if (activePopupHandle) {
+      closePopup({ restorePointerHold: false });
+    }
+    const previousSelection = captionClickSelectionHandle;
+    if (previousSelection && sameInteractionHandle(activeLookupHandle, previousSelection)) {
+      closeLookupTrigger({ preserveCaptionSelection: true });
+    } else if (previousSelection) {
+      textSourceRuntime?.targets?.invalidate?.(
+        previousSelection.token.interactionId,
+        "caption-click-selection-rebuilt"
+      );
+    }
+    captionClickSelectionHandle = null;
+    selectedCaptionHandles = selectedCaptionHandles.filter(
+      (candidate) => isCaptionHandle(candidate) && candidate.isValid?.()
+    );
+    const selectedIndex = selectedCaptionHandles.findIndex((candidate) =>
+      sameInteractionHandle(candidate, handle)
+    );
+    if (selectedIndex >= 0) {
+      selectedCaptionHandles.splice(selectedIndex, 1);
+    } else {
+      selectedCaptionHandles.push(handle);
+    }
+    if (selectedCaptionHandles.length === 0) {
+      pointerCaptionHandle = handle;
+      captionPauseIntentStartedAt = performance.now();
+      textSourceRuntime?.pointerEnterInteraction(handle.token.interactionId, pointer);
+      showHighlightLookupTrigger(handle, pointer);
+      syncCaptionTargetVisual();
+      return;
+    }
+    const selectionHandle = createCaptionClickSelectionHandle(selectedCaptionHandles, pointer);
+    if (!selectionHandle) {
+      selectedCaptionHandles = [];
+      syncCaptionTargetVisual();
+      return;
+    }
+    captionClickSelectionHandle = selectionHandle;
+    showLookupTrigger(selectionHandle, pointer);
+  }
+
+  function createCaptionClickSelectionHandle(handles, pointer) {
+    const orderedHandles = handles
+      .map((handle) => ({ handle, rect: preferredTargetRect(handle, pointer) }))
+      .filter((item) => item.rect)
+      .sort((left, right) =>
+        Math.abs(left.rect.top - right.rect.top) > 4
+          ? left.rect.top - right.rect.top
+          : left.rect.left - right.rect.left
+      )
+      .map((item) => item.handle);
+    const reference = orderedHandles[0];
+    if (
+      !reference ||
+      orderedHandles.some((handle) =>
+        handle.token.sourceSessionId !== reference.token.sourceSessionId ||
+        handle.token.segmentId !== reference.token.segmentId ||
+        handle.token.segmentRevision !== reference.token.segmentRevision
+      )
+    ) {
+      return null;
+    }
+    selectedCaptionHandles = orderedHandles;
+    const text = normalizeSelectedText(orderedHandles.map((handle) => handle.matchedText).join(" "));
+    const ordinal = ++interactionIndex;
+    const matchKind = orderedHandles.length === 1 ? reference.matchKind : "selection";
+    let disposed = false;
+    const anchor = {
+      getClientRects() {
+        if (disposed) {
+          return [];
+        }
+        return orderedHandles.flatMap((handle) => {
+          try {
+            return Array.from(handle.anchor?.getClientRects?.() ?? []);
+          } catch {
+            return [];
+          }
+        });
+      },
+      getPreferredRect(anchorPoint = pointer) {
+        const rects = this.getClientRects();
+        if (isFinitePoint(anchorPoint)) {
+          const pointed = rects.find((rect) => pointInsideRect(anchorPoint, rect));
+          if (pointed) {
+            return pointed;
+          }
+        }
+        return rects[rects.length - 1] ?? null;
+      },
+      isValid() {
+        return !disposed && this.getClientRects().length > 0;
+      }
+    };
+    const token = Object.freeze({
+      source: "youtube-caption",
+      interactionId: `${reference.token.sourceSessionId}:${reference.token.segmentId}:${reference.token.segmentRevision}:caption-click-selection:${ordinal}`,
+      matchId: `caption-click-selection:${ordinal}`,
+      sourceSessionId: reference.token.sourceSessionId,
+      sourceGeneration: reference.token.sourceGeneration,
+      segmentId: reference.token.segmentId,
+      segmentRevision: reference.token.segmentRevision
+    });
+    const selectionHandle = {
+      targetKind: "range",
+      token,
+      wordId: orderedHandles.length === 1 ? reference.wordId : undefined,
+      canonical: normalize(text),
+      matchedText: text,
+      matchKind,
+      contextText: String(currentCaptionFrame?.contextText ?? text).slice(0, 280),
+      anchor,
+      primaryElement: null,
+      hitboxElements: [],
+      selectedHandles: Object.freeze(orderedHandles),
+      captionClickSelection: true,
+      getActionPolicy() {
+        return currentActionPolicy(selectionHandle);
+      },
+      isValid() {
+        return !disposed &&
+          anchor.isValid() &&
+          orderedHandles.every((handle) => interactionHandleIsCurrent(handle));
+      },
+      dispose() {
+        disposed = true;
+      }
+    };
+    textSourceRuntime?.targets?.register?.(selectionHandle);
+    return selectionHandle;
+  }
+
+  function clearCaptionClickSelection(reason) {
+    const handle = captionClickSelectionHandle;
+    captionClickSelectionHandle = null;
+    selectedCaptionHandles = [];
+    if (!handle) {
+      syncCaptionTargetVisual();
+      return;
+    }
+    if (sameInteractionHandle(activeLookupHandle, handle)) {
+      closeLookupTrigger({ preserveCaptionSelection: true });
+    }
+    if (sameInteractionHandle(activePopupHandle, handle)) {
+      closePopup({ restorePointerHold: false, preserveCaptionSelection: true });
+    }
+    textSourceRuntime?.targets?.invalidate?.(handle.token.interactionId, reason);
+    syncCaptionTargetVisual();
+  }
+
+  function holdCaptionInteraction(handle, reason, immediate = reason !== "highlight-pointer") {
+    if (!isCaptionHandle(handle) || !interactionHandleIsCurrent(handle)) {
+      return false;
+    }
+    if (immediate && !captionPauseIntentStartedAt) {
+      captionPauseIntentStartedAt = performance.now();
+    }
+    return Boolean(textSourceRuntime?.holdInteraction(handle.token.interactionId, reason, immediate));
+  }
+
+  function releaseCaptionInteraction(handle, reason) {
+    if (!isCaptionHandle(handle)) {
+      return;
+    }
+    textSourceRuntime?.releaseInteraction(handle.token.interactionId, reason);
+  }
+
+  function releaseCaptionInteractionReasons(handleOrInteractionId, reasons, cancelPointer = false) {
+    const interactionId = typeof handleOrInteractionId === "string"
+      ? handleOrInteractionId
+      : isCaptionHandle(handleOrInteractionId)
+        ? handleOrInteractionId.token.interactionId
+        : "";
+    if (!interactionId) {
+      return;
+    }
+    if (cancelPointer) {
+      textSourceRuntime?.pointerLeaveInteraction(interactionId);
+    }
+    for (const reason of reasons) {
+      textSourceRuntime?.releaseInteraction(interactionId, reason);
+    }
+  }
+
+  function transferCaptionHoldToUi(handle, target, focus = false) {
+    if (!isCaptionHandle(handle)) {
+      return;
+    }
+    const element = target instanceof Element ? target : target?.parentElement;
+    if (element?.closest?.("[data-owh-popup]")) {
+      holdCaptionInteraction(handle, focus ? "popup-focus" : "popup-pointer", true);
+    } else if (element?.closest?.("[data-owh-quick-actions]")) {
+      holdCaptionInteraction(handle, focus ? "toolbar-focus" : "toolbar-pointer", true);
+    }
+  }
+
+  function installInteractionUiHolds(element, handle, kind) {
+    const pointerReason = kind === "popup" ? "popup-pointer" : "toolbar-pointer";
+    const focusReason = kind === "popup" ? "popup-focus" : "toolbar-focus";
+    element.addEventListener("pointerenter", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      cancelHighlightActionsClose();
+      holdCaptionInteraction(handle, pointerReason, true);
+      releaseCaptionInteraction(handle, "highlight-pointer");
+    });
+    element.addEventListener("pointerleave", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      transferCaptionHoldToUi(handle, event.relatedTarget);
+      releaseCaptionInteraction(handle, pointerReason);
+      const related = resolveRelatedInteractionTarget(event.relatedTarget);
+      if (kind === "toolbar" && !sameInteractionHandle(handle, related) && related !== "ui") {
+        scheduleHighlightActionsClose();
+      }
+    });
+    element.addEventListener("focusin", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      if (lastInputModality === "keyboard") {
+        holdCaptionInteraction(handle, focusReason, true);
+      }
+    });
+    element.addEventListener("focusout", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      transferCaptionHoldToUi(handle, event.relatedTarget, true);
+      releaseCaptionInteraction(handle, focusReason);
+      const related = resolveRelatedInteractionTarget(event.relatedTarget);
+      if (kind === "toolbar" && !sameInteractionHandle(handle, related) && related !== "ui") {
+        scheduleHighlightActionsClose();
+      }
+    });
+  }
+
+  function releaseAllCaptionInteractionHolds(handleOrInteractionId) {
+    releaseCaptionInteractionReasons(handleOrInteractionId, ALL_CAPTION_HOLD_REASONS, true);
+  }
+
+  function releasePopupCaptionInteractionHolds(handle) {
+    releaseCaptionInteractionReasons(handle, POPUP_CAPTION_HOLD_REASONS);
+  }
+
+  function cancelCaptionInteractionState(handles = []) {
+    pointerCaptionHandle = null;
+    stationaryCaptionExit = null;
+    const interactionIds = new Set();
+    for (const handle of handles) {
+      if (isCaptionHandle(handle)) {
+        interactionIds.add(handle.token.interactionId);
+      }
+    }
+    const activeInteractionId = textSourceRuntime?.snapshot?.playback?.activeInteractionId;
+    if (activeInteractionId) {
+      interactionIds.add(activeInteractionId);
+    }
+    for (const interactionId of interactionIds) {
+      releaseAllCaptionInteractionHolds(interactionId);
+    }
+    captionClickSelectionHandle = null;
+    selectedCaptionHandles = [];
+    syncCaptionTargetVisual();
+    captionPauseIntentStartedAt = 0;
+    captionResumeStartedAt = 0;
+  }
+
+  function disposeEphemeralHandle(handle, reason, preserveHandle = null) {
+    const ephemeral = ["manual-page", "reserved-player-selection"].includes(handle?.token?.source) ||
+      (handle?.targetKind === "range" && handle?.token?.source === "youtube-caption");
+    if (!handle || handle === preserveHandle || !ephemeral) {
+      return;
+    }
+    if (sameInteractionHandle(handle, activePopupHandle) || sameInteractionHandle(handle, activeLookupHandle)) {
+      return;
+    }
+    textSourceRuntime?.targets?.invalidate?.(handle.token.interactionId, reason);
+    if (!textSourceRuntime) {
+      handle.dispose?.(reason);
+    }
+  }
+
+  function closeInvalidInteractionTargets(reason) {
+    const invalidLookupHandle = activeLookupHandle && !interactionHandleIsCurrent(activeLookupHandle)
+      ? activeLookupHandle
+      : null;
+    const invalidPopupHandle = activePopupHandle && !interactionHandleIsCurrent(activePopupHandle)
+      ? activePopupHandle
+      : null;
+    if (isCaptionHandle(invalidLookupHandle) || isCaptionHandle(invalidPopupHandle)) {
+      cancelCaptionInteractionState([invalidLookupHandle, invalidPopupHandle]);
+    }
+    if (invalidLookupHandle) {
+      closeLookupTrigger();
+    }
+    if (invalidPopupHandle) {
+      closePopup({ restorePointerHold: false });
+    }
+  }
+
+  function invalidateCaptionInteractions(reason) {
+    cancelCaptionInteractionState([
+      activeLookupHandle,
+      activePopupHandle,
+      ...currentCaptionHandles
+    ]);
+    if (isCaptionScopedHandle(activeLookupHandle)) {
+      closeLookupTrigger();
+    }
+    if (isCaptionScopedHandle(activePopupHandle)) {
+      closePopup({ restorePointerHold: false });
+    }
+    currentCaptionHandles = currentCaptionHandles.filter((handle) => handle?.isValid?.());
+    if (!currentCaptionFrame) {
+      captionActualHighlights = [];
+    }
+    syncYouTubeRuntimeDiagnostics(reason);
+  }
+
+  function repositionActiveInteractionUi() {
+    if (!activeLookupTrigger && !activePopupElement) {
+      return;
+    }
+    const toolbarRect = preferredTargetRect(activeLookupHandle);
+    if (activeLookupTrigger && toolbarRect) {
+      positionLookupTrigger(activeLookupTrigger, toolbarRect);
+    }
+    const popup = document.querySelector("[data-owh-popup]");
+    const popupRect = preferredTargetRect(activePopupHandle);
+    if (popup && popupRect) {
+      positionPopup(popup, popupRect);
+    }
+  }
+
+  function reconcileActiveInteractionPolicies(_reason) {
+    if (activeLookupHandle && !validateTargetAction(activeLookupHandle, "lookup")) {
+      closeLookupTrigger();
+    }
+    if (activePopupHandle && !validateTargetAction(activePopupHandle, "lookup")) {
+      closePopup();
+      return;
+    }
+    const quickMarkButton = activeLookupTrigger?.querySelector("[data-owh-mark-known-trigger]");
+    if (quickMarkButton && !validateTargetAction(activeLookupHandle, "mark-known")) {
+      quickMarkButton.previousElementSibling?.matches?.("[data-owh-quick-action-divider]") &&
+        quickMarkButton.previousElementSibling.remove();
+      quickMarkButton.remove();
+    }
+    const popup = document.querySelector("[data-owh-popup]");
+    if (!popup || !activePopupHandle) {
+      return;
+    }
+    const context = popupLearningContexts.get(popup);
+    if (!context) {
+      return;
+    }
+    popup.querySelector("[data-owh-popup-wordbook-toggle]")?.remove();
+    popup.querySelector("[data-owh-final-actions]")?.remove();
+    const root = popup.querySelector("[data-owh-progressive-result]") ??
+      popup.querySelector("[data-owh-popup-content]") ?? popup;
+    appendLearningActionButtons(root, {
+      popup,
+      learningActions: learningActionsFor(context.handle),
+      onLearningAction: async (action, button, capability) => runLearningAction(action, {
+        surface: context.surface,
+        canonical: context.canonical,
+        result: context.result,
+        context: learningContextForHandle(context.handle),
+        button,
+        handle: context.handle,
+        interactionOrigin: interactionOriginForHandle(context.handle),
+        capability
+      })
+    });
+  }
+
+  function showLookupTrigger(handle, pointer) {
+    if (!validateTargetAction(handle, "lookup")) {
+      disposeEphemeralHandle(handle, "invalid-toolbar-target");
+      return;
+    }
+    cancelHighlightActionsClose();
+    const rect = preferredTargetRect(handle, pointer);
+    if (!rect) {
+      disposeEphemeralHandle(handle, "missing-toolbar-anchor");
+      return;
+    }
+    const showMarkKnown = handle.targetKind === "element" &&
+      learningActionsFor(handle).some((action) => action.action === "mark-known");
     const showMarkKnownLabel = showMarkKnown && !quickMarkKnownUsed;
-    const signature = lookupTriggerSignature(target, { showMarkKnown, showMarkKnownLabel });
-    if (activeLookupTrigger?.isConnected && activeLookupTriggerSignature === signature) {
-      activeLookupHighlightTarget = target.highlightTarget ?? null;
-      positionLookupTrigger(activeLookupTrigger, target.rect);
+    const signature = lookupTriggerSignature(handle, rect, { showMarkKnown, showMarkKnownLabel });
+    if (
+      activeLookupTrigger?.isConnected &&
+      activeLookupTriggerSignature === signature &&
+      sameInteractionHandle(activeLookupHandle, handle)
+    ) {
+      positionLookupTrigger(activeLookupTrigger, rect);
       return;
     }
 
     closeLookupTrigger();
+    if (
+      isCaptionHandle(handle) &&
+      (handle.matchKind === "selection" || handle.captionClickSelection)
+    ) {
+      holdCaptionInteraction(handle, "toolbar-focus", true);
+    }
     const glassWidth = showMarkKnown ? showMarkKnownLabel ? 149 : 69 : 36;
     const glassFilterId = ensureLiquidGlassFilter(glassWidth);
     const actions = document.createElement("div");
     actions.setAttribute("data-owh-quick-actions", "");
     actions.setAttribute("role", "toolbar");
     actions.setAttribute("aria-label", "Word actions");
-    const glassTone = lookupSurfaceTone(target);
+    const glassTone = lookupSurfaceTone(handle, rect);
     actions.dataset.owhGlassTone = glassTone;
     actions.dataset.owhMarkKnownLabel = showMarkKnown
       ? showMarkKnownLabel ? "expanded" : "compact"
@@ -1231,22 +3692,32 @@
     button.type = "button";
     button.replaceChildren(lookupTriggerIcon());
     button.setAttribute("data-owh-lookup-trigger", "");
-    button.dataset.owhLookupKind = target.kind ?? "word";
-    const label = target.kind === "selection" ? "Translate selection" : `Look up ${target.word}`;
+    button.dataset.owhLookupKind = handle.matchKind ?? "word";
+    const label = handle.matchKind === "selection" ? "Translate selection" : `Look up ${handle.matchedText}`;
     button.setAttribute("aria-label", label);
     button.title = label;
     applyLookupTriggerStyle(button);
     button.addEventListener("click", (event) => {
+      if (event.detail > 1) {
+        return;
+      }
+      const capability = issueTrustedOperationCapability(event, "lookup");
+      if (!capability) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       window.clearTimeout(selectionLookupTimer);
       suppressHoverLookupUntil = performance.now() + 400;
-      closeLookupTrigger();
-      if (target.highlightTarget?.isConnected) {
-        void showPopup(target.highlightTarget);
-      } else {
-        void showManualLookupPopup(target);
+      if (!validateTargetAction(handle, "lookup")) {
+        closeLookupTrigger();
+        return;
       }
+      if (isCaptionHandle(handle)) {
+        holdCaptionInteraction(handle, "popup-open", true);
+      }
+      void showPopup(handle, capability);
+      closeLookupTrigger({ preserveHandle: handle });
     });
     actions.append(button);
 
@@ -1260,18 +3731,25 @@
       markKnownLabel.textContent = "Mark Known";
       applyQuickActionLabelStyle(markKnownLabel, showMarkKnownLabel);
       markKnownButton.replaceChildren(markKnownTriggerIcon(), markKnownLabel);
-      markKnownButton.setAttribute("aria-label", `Mark ${target.word} as known`);
-      markKnownButton.title = `Mark ${target.word} as known`;
+      markKnownButton.setAttribute("aria-label", `Mark ${handle.matchedText} as known`);
+      markKnownButton.title = `Mark ${handle.matchedText} as known`;
       applyQuickMarkKnownStyle(markKnownButton, showMarkKnownLabel);
       markKnownButton.addEventListener("click", async (event) => {
+        const capability = issueTrustedOperationCapability(event, "learning");
+        if (!capability) {
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         rememberQuickMarkKnownUse();
         const succeeded = await runLearningAction("mark-known", {
-          surface: target.word,
-          canonical: target.canonical,
+          surface: handle.matchedText,
+          canonical: handle.canonical,
           button: markKnownButton,
-          quickAction: true
+          quickAction: true,
+          handle,
+          interactionOrigin: interactionOriginForHandle(handle),
+          capability
         });
         if (succeeded && activeLookupTrigger === actions) {
           closeLookupTrigger();
@@ -1280,31 +3758,79 @@
       actions.append(lookupActionDivider(glassTone), markKnownButton);
     }
 
-    if (target.highlightTarget) {
-      actions.addEventListener("pointerenter", cancelHighlightActionsClose);
-      actions.addEventListener("pointerleave", (event) => {
-        if (
-          event.relatedTarget instanceof Node &&
-          target.highlightTarget?.contains(event.relatedTarget)
-        ) {
-          return;
-        }
-        scheduleHighlightActionsClose();
-      });
-    }
-
+    installInteractionUiHolds(actions, handle, "toolbar");
     document.documentElement.append(actions);
+    if (isCaptionScopedHandle(handle)) {
+      activeToolbarUnmount = textSourceRuntime?.mountToolbar(actions) ?? null;
+    }
     activeLookupTrigger = actions;
     activeLookupTriggerSignature = signature;
-    activeLookupHighlightTarget = target.highlightTarget ?? null;
-    positionLookupTrigger(actions, target.rect);
+    activeLookupHandle = handle;
+    syncCaptionTargetVisual();
+    positionLookupTrigger(actions, rect);
   }
 
-  function lookupTriggerSignature(target, options = {}) {
-    const rect = target.rect ?? {};
+  function syncCaptionTargetVisual() {
+    const registry = captionHighlightRegistry();
+    registry?.delete?.(CAPTION_HOVER_HIGHLIGHT_NAME);
+    registry?.delete?.(CAPTION_SELECTION_HIGHLIGHT_NAME);
+
+    const handle = [activePopupHandle, activeLookupHandle, captionClickSelectionHandle]
+      .find(isCaptionScopedHandle) ?? null;
+    if (!handle) {
+      return;
+    }
+    const selectedHandles = Array.from(handle.selectedHandles ?? []);
+    if (selectedHandles.length > 0) {
+      setCaptionTextHighlight(registry, CAPTION_SELECTION_HIGHLIGHT_NAME, selectedHandles);
+      if (
+        isCaptionHandle(pointerCaptionHandle) &&
+        !selectedHandles.some((selectedHandle) => sameInteractionHandle(selectedHandle, pointerCaptionHandle))
+      ) {
+        setCaptionTextHighlight(registry, CAPTION_HOVER_HIGHLIGHT_NAME, [pointerCaptionHandle]);
+      }
+      return;
+    }
+    setCaptionTextHighlight(
+      registry,
+      handle.matchKind === "selection" ? CAPTION_SELECTION_HIGHLIGHT_NAME : CAPTION_HOVER_HIGHLIGHT_NAME,
+      [handle]
+    );
+  }
+
+  function setCaptionTextHighlight(registry, name, handles) {
+    const HighlightConstructor = globalThis.Highlight;
+    if (!registry || typeof HighlightConstructor !== "function") {
+      return;
+    }
+    const ranges = handles.flatMap((handle) =>
+      Array.from(handle?.highlightRanges ?? []).filter(
+        (range) => range instanceof Range && !range.collapsed
+      )
+    );
+    if (ranges.length === 0) {
+      return;
+    }
+    try {
+      registry.set(name, new HighlightConstructor(...ranges));
+    } catch {
+      // Native selection remains available when the Custom Highlight API is unavailable.
+    }
+  }
+
+  function captionHighlightRegistry() {
+    try {
+      return globalThis.CSS?.highlights ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  function lookupTriggerSignature(handle, rect, options = {}) {
     return [
-      target.kind ?? "word",
-      target.word,
+      handle.token.interactionId,
+      handle.matchKind ?? "word",
+      handle.matchedText,
       options.showMarkKnown ? "mark-known" : "lookup-only",
       options.showMarkKnownLabel ? "expanded" : "compact",
       Math.round(rect.left ?? 0),
@@ -1355,13 +3881,16 @@
   }
 
   function scheduleHighlightActionsClose() {
-    if (!activeLookupHighlightTarget) {
+    if (
+      !activeLookupHandle ||
+      (captionClickSelectionHandle && sameInteractionHandle(activeLookupHandle, captionClickSelectionHandle))
+    ) {
       return;
     }
     cancelHighlightActionsClose();
     lookupTriggerCloseTimer = window.setTimeout(() => {
       if (
-        activeLookupHighlightTarget?.matches(":hover") ||
+        activeLookupHandle?.hitboxElements?.some?.((element) => element.matches?.(":hover")) ||
         activeLookupTrigger?.matches(":hover")
       ) {
         return;
@@ -1385,8 +3914,8 @@
     return divider;
   }
 
-  function lookupSurfaceTone(target) {
-    const rect = target.rect ?? {};
+  function lookupSurfaceTone(handle, inputRect) {
+    const rect = inputRect ?? preferredTargetRect(handle) ?? {};
     const x = Math.max(
       0,
       Math.min(window.innerWidth - 1, Number(rect.left ?? 0) + Number(rect.width ?? 0) / 2)
@@ -1396,7 +3925,7 @@
       Math.min(window.innerHeight - 1, Number(rect.top ?? 0) + Number(rect.height ?? 0) / 2)
     );
     const pointTarget = document.elementFromPoint(x, y);
-    let element = target.highlightTarget?.parentElement ?? (pointTarget instanceof Element ? pointTarget : null);
+    let element = handle?.primaryElement?.parentElement ?? (pointTarget instanceof Element ? pointTarget : null);
     let red = 0;
     let green = 0;
     let blue = 0;
@@ -1641,130 +4170,90 @@
     return canvas.toDataURL("image/png");
   }
 
-  async function showManualLookupPopup(target) {
-    const requestId = latestPopupRequestId + 1;
-    latestPopupRequestId = requestId;
-    activePopupTarget = null;
-    const popup = getPopup(target);
-    popup.dataset.state = "loading";
-    popup.dataset.providerState = "loading";
-    popup.dataset.contextState = "loading";
-    popup.dataset.streamUpdates = "0";
-    popup.replaceChildren(lookupProgressNode());
-    positionPopup(popup, target.rect);
-
-    const lookupStartedAt = performance.now();
-    const canonical = normalize(target.canonical ?? target.word);
-    const response = await lookupMessage({
-      type: "OWH_LOOKUP",
-      word: target.word,
-      canonical,
-      context: target.context,
-      lookupKind: target.kind ?? "word"
-    }, (update) => {
-      handleLookupProgress({
-        requestId,
-        popup,
-        update,
-        rect: () => target.rect
-      });
-    });
-    cancelScheduledContextProgress(requestId);
-    hoverLookupDurations.push(performance.now() - lookupStartedAt);
-    diagnostics.timing.hoverLookupP95Ms = percentile(hoverLookupDurations, 95);
-
-    if (requestId !== latestPopupRequestId) {
-      return;
-    }
-
-    const renderStartedAt = performance.now();
-    popup.dataset.cacheHit = String(Boolean(response.cacheHit));
-    if (!response.ok) {
-      popup.dataset.state = String(response.status ?? "error");
-      popup.replaceChildren(errorNode(response, () => {
-        void showManualLookupPopup(target);
-      }));
-      positionPopup(popup, target.rect);
-      popupRenderDurations.push(performance.now() - renderStartedAt);
-      diagnostics.timing.popupRenderP95Ms = percentile(popupRenderDurations, 95);
-      refreshDiagnostics();
-      writeDiagnostics();
-      return;
-    }
-
-    popup.dataset.state = "success";
-    const surface = target.word;
-    completeLookupPopup(popup, response.result, {
-      learningActions: learningActionsFor(canonical, {
-        allowAdd: Boolean(target.allowAdd ?? isSingleToken(target.word))
-      }),
-      onLearningAction: async (action, button) => {
-        await runLearningAction(action, {
-          surface,
-          canonical,
-          result: response.result,
-          context: target.context,
-          button
-        });
-      }
-    });
-    positionPopup(popup, target.rect);
-    popupRenderDurations.push(performance.now() - renderStartedAt);
-    diagnostics.timing.popupRenderP95Ms = percentile(popupRenderDurations, 95);
-    refreshDiagnostics();
-    writeDiagnostics();
+  async function showManualLookupPopup(handle, capability) {
+    return showPopup(handle, capability);
   }
 
-  async function showPopup(target) {
-    const requestId = latestPopupRequestId + 1;
-    latestPopupRequestId = requestId;
-    activePopupTarget = target;
-    const popup = getPopup({
-      rect: target.getBoundingClientRect(),
-      highlightTarget: target
-    });
-    popup.dataset.state = "loading";
-    popup.dataset.providerState = "loading";
-    popup.dataset.contextState = "loading";
-    popup.dataset.streamUpdates = "0";
-    popup.replaceChildren(lookupProgressNode());
-    positionPopup(popup, target.getBoundingClientRect());
-
-    const lookupStartedAt = performance.now();
-    const canonical = target.dataset.owhCanonical;
-    const response = await lookupMessage({
-      type: "OWH_LOOKUP",
-      word: target.dataset.owhWord,
-      canonical,
-      context: nearestSentence(target)
-    }, (update) => {
-      handleLookupProgress({
-        requestId,
-        popup,
-        update,
-        rect: () => target.getBoundingClientRect()
-      });
-    });
-    cancelScheduledContextProgress(requestId);
-    hoverLookupDurations.push(performance.now() - lookupStartedAt);
-    diagnostics.timing.hoverLookupP95Ms = percentile(hoverLookupDurations, 95);
-
-    if (requestId !== latestPopupRequestId) {
+  async function showPopup(handle, capability) {
+    if (!consumeTrustedOperationCapability(capability, "lookup")) {
       return;
     }
-    if (!target.isConnected) {
+    if (!validateTargetAction(handle, "lookup")) {
+      disposeEphemeralHandle(handle, "invalid-popup-target");
+      return;
+    }
+    if (activePopupHandle && !sameInteractionHandle(activePopupHandle, handle)) {
+      closePopup({ restorePointerHold: false });
+    }
+    const requestId = latestPopupRequestId + 1;
+    latestPopupRequestId = requestId;
+    activePopupHandle = handle;
+    syncCaptionTargetVisual();
+    if (isCaptionHandle(handle)) {
+      holdCaptionInteraction(handle, "popup-open", true);
+    }
+    const initialRect = preferredTargetRect(handle);
+    if (!initialRect) {
       closePopup();
       return;
     }
+    const popup = getPopup(handle, initialRect);
+    mountPopupForHandle(popup, handle);
+    popup.dataset.owhPlacement = isCaptionScopedHandle(handle) ? "above" : "auto";
+    popupLearningContexts.delete(popup);
+    popup.dataset.state = "loading";
+    popup.dataset.providerState = "loading";
+    popup.dataset.contextState = "loading";
+    popup.dataset.streamUpdates = "0";
+    popup.replaceChildren(lookupProgressNode());
+    positionPopup(popup, initialRect);
+
+    const lookupStartedAt = performance.now();
+    const canonical = normalize(handle.canonical ?? handle.matchedText);
+    const identity = Object.freeze({
+      transportRequestId: `lookup-${Date.now().toString(36)}-${(++transportRequestIndex).toString(36)}`,
+      lookupToken: Object.freeze({
+        popupGeneration: requestId,
+        target: handle.token
+      })
+    });
+    const response = await lookupMessage({
+      word: handle.matchedText,
+      canonical,
+      context: lookupContextForHandle(handle),
+      lookupKind: handle.matchKind ?? "word"
+    }, identity, handle, (update) => {
+      handleLookupProgress({
+        requestId,
+        identity,
+        handle,
+        popup,
+        update,
+        rect: () => preferredTargetRect(handle)
+      });
+    });
+    cancelScheduledContextProgress(requestId);
+    hoverLookupDurations.push(performance.now() - lookupStartedAt);
+    diagnostics.timing.hoverLookupP95Ms = percentile(hoverLookupDurations, 95);
+
+    if (!lookupWriteIsCurrent(identity, handle, popup)) {
+      dropStaleLookupMessage();
+      return;
+    }
 
     const renderStartedAt = performance.now();
     popup.dataset.cacheHit = String(Boolean(response.cacheHit));
     if (!response.ok) {
       popup.dataset.state = String(response.status ?? "error");
-      popup.replaceChildren(errorNode(response, () => {
-        void showPopup(target);
+      popup.replaceChildren(errorNode(response, (retryCapability) => {
+        if (validateTargetAction(handle, "lookup", identity.lookupToken.target)) {
+          void showPopup(handle, retryCapability);
+        }
       }));
-      positionPopup(popup, target.getBoundingClientRect());
+      const rect = preferredTargetRect(handle);
+      if (rect) {
+        positionPopup(popup, rect);
+      }
       popupRenderDurations.push(performance.now() - renderStartedAt);
       diagnostics.timing.popupRenderP95Ms = percentile(popupRenderDurations, 95);
       refreshDiagnostics();
@@ -1773,47 +4262,66 @@
     }
 
     popup.dataset.state = "success";
-    const surface = target.dataset.owhWord;
+    const surface = handle.matchedText;
+    popupLearningContexts.set(popup, {
+      handle,
+      surface,
+      canonical,
+      result: response.result
+    });
     completeLookupPopup(popup, response.result, {
-      learningActions: learningActionsFor(canonical, { allowAdd: false }),
-      onLearningAction: async (action, button) => {
+      learningActions: learningActionsFor(handle),
+      onLearningAction: async (action, button, learningCapability) => {
         await runLearningAction(action, {
           surface,
           canonical,
           result: response.result,
-          context: nearestSentence(target),
-          button
+          context: learningContextForHandle(handle),
+          button,
+          handle,
+          interactionOrigin: interactionOriginForHandle(handle),
+          capability: learningCapability
         });
       }
     });
-    positionPopup(popup, target.getBoundingClientRect());
+    const rect = preferredTargetRect(handle);
+    if (rect) {
+      positionPopup(popup, rect);
+    }
     popupRenderDurations.push(performance.now() - renderStartedAt);
     diagnostics.timing.popupRenderP95Ms = percentile(popupRenderDurations, 95);
     refreshDiagnostics();
     writeDiagnostics();
   }
 
-  function learningActionsFor(canonical, options = {}) {
-    const normalized = normalize(canonical);
-    const inVocabulary = Boolean(
-      normalized && (vocabulary.has(normalized) || highlightMatcher.phrases.has(normalized))
-    );
-    if (isLumoraWordbook()) {
-      if (masteredEntries.has(normalized)) {
-        return [{ action: "mark-learning", label: "Mark Learning" }];
-      }
-      if (inVocabulary) {
-        return [{ action: "mark-known", label: "Mark Known" }];
-      }
-      if (options.allowAdd) {
-        return [{ action: "add-learning", label: "Add to Learning" }];
-      }
-      return [];
+  function learningActionsFor(handle) {
+    const policy = handle?.getActionPolicy?.() ?? {};
+    if (policy.allowMarkLearning) {
+      return [{ action: "mark-learning", label: "Mark Learning" }];
     }
-    if (options.allowAdd && !inVocabulary) {
-      return [{ action: "add-learning", label: "Add to unknown words" }];
+    if (policy.allowMarkKnown) {
+      return [{ action: "mark-known", label: "Mark Known" }];
+    }
+    if (policy.allowAddLearning) {
+      return [{
+        action: "add-learning",
+        label: isLumoraWordbook() ? "Add to Learning" : "Add to unknown words"
+      }];
     }
     return [];
+  }
+
+  function lookupContextForHandle(handle) {
+    if (!runtimeConfigState.sendContext) {
+      return "";
+    }
+    return String(handle?.contextText ?? "").slice(0, 280);
+  }
+
+  function learningContextForHandle(handle) {
+    return handle?.getActionPolicy?.().allowCaptionContextForLearning
+      ? lookupContextForHandle(handle)
+      : "";
   }
 
   function lookupProgressNode() {
@@ -1859,27 +4367,38 @@
   }
 
   function handleLookupProgress(progress) {
-    if (progress.requestId !== latestPopupRequestId || !progress.popup.isConnected) {
+    if (
+      !lookupWriteIsCurrent(progress.identity, progress.handle, progress.popup) ||
+      !lookupEnvelopeIsCurrent(progress.update.envelope, progress.identity, progress.handle)
+    ) {
+      dropStaleLookupMessage();
+      return;
+    }
+    const rect = progress.rect();
+    if (!rect) {
+      closePopup();
       return;
     }
     if (progress.update.kind === "start") {
       applyLookupPlan(progress.popup, progress.update.plan);
-      positionPopup(progress.popup, progress.rect());
+      positionPopup(progress.popup, rect);
       return;
     }
     if (progress.update.kind === "provider") {
       renderProviderLookupResult(progress.popup, progress.update.providerResult);
-      positionPopup(progress.popup, progress.rect());
+      positionPopup(progress.popup, rect);
       return;
     }
     if (progress.update.kind === "context-result") {
       renderContextLookupResult(progress.requestId, progress.popup, progress.update.response);
-      positionPopup(progress.popup, progress.rect());
+      positionPopup(progress.popup, rect);
       return;
     }
     if (progress.update.kind === "context-progress") {
       queueContextExplanationProgress({
         requestId: progress.requestId,
+        identity: progress.identity,
+        handle: progress.handle,
         popup: progress.popup,
         contextExplanation: progress.update.contextExplanation,
         rect: progress.rect
@@ -2057,10 +4576,14 @@
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.owhLearningAction = action.action;
-      button.addEventListener("click", () => {
+      button.addEventListener("click", (event) => {
+        const capability = issueTrustedOperationCapability(event, "learning");
+        if (!capability) {
+          return;
+        }
         const currentAction = button.dataset.owhLearningAction;
         if (currentAction) {
-          void options.onLearningAction?.(currentAction, button);
+          void options.onLearningAction?.(currentAction, button, capability);
         }
       });
       if (popup && isPopupWordbookAction(action.action)) {
@@ -2088,6 +4611,18 @@
     if (row && !row.isConnected) {
       root.append(row);
     }
+  }
+
+  function lookupWriteIsCurrent(identity, handle, popup) {
+    return Boolean(
+      popup?.isConnected &&
+      popup === document.querySelector("[data-owh-popup]") &&
+      sameInteractionHandle(activePopupHandle, handle) &&
+      activeLookupIdentity?.transportRequestId === identity?.transportRequestId &&
+      lookupTokensEqual(activeLookupIdentity?.lookupToken, identity?.lookupToken) &&
+      identity?.lookupToken?.popupGeneration === latestPopupRequestId &&
+      interactionHandleIsCurrent(handle, identity?.lookupToken?.target)
+    );
   }
 
   function isPopupWordbookAction(action) {
@@ -2130,6 +4665,18 @@
       row.remove();
     }
     return true;
+  }
+
+  function nodeInsideReservedPlayer(node) {
+    const player = scanGuard.player;
+    if (!player || !node) {
+      return false;
+    }
+    try {
+      return node === player || player.contains(node);
+    } catch {
+      return false;
+    }
   }
 
   function placePopupWordbookToggle(root, popup, button) {
@@ -2253,7 +4800,8 @@
   }
 
   function queueContextExplanationProgress(update) {
-    if (update.requestId !== latestPopupRequestId || !update.popup.isConnected) {
+    if (!lookupWriteIsCurrent(update.identity, update.handle, update.popup)) {
+      dropStaleLookupMessage();
       return;
     }
     pendingContextProgress = update;
@@ -2266,9 +4814,11 @@
       pendingContextProgress = null;
       if (
         !nextUpdate ||
-        nextUpdate.requestId !== latestPopupRequestId ||
-        !nextUpdate.popup.isConnected
+        !lookupWriteIsCurrent(nextUpdate.identity, nextUpdate.handle, nextUpdate.popup)
       ) {
+        if (nextUpdate) {
+          dropStaleLookupMessage();
+        }
         return;
       }
       renderContextExplanationProgress(nextUpdate);
@@ -2287,6 +4837,10 @@
   }
 
   function renderContextExplanationProgress(update) {
+    if (!lookupWriteIsCurrent(update.identity, update.handle, update.popup)) {
+      dropStaleLookupMessage();
+      return;
+    }
     const slot = update.popup.querySelector("[data-owh-lookup-slot='context']");
     const body = slot?.querySelector("[data-owh-slot-body]");
     if (!slot || !body) {
@@ -2303,10 +4857,13 @@
     update.popup.dataset.contextState = "streaming";
     update.popup.dataset.streamUpdates = String(Number(update.popup.dataset.streamUpdates ?? 0) + 1);
     updatePopupProgressState(update.popup);
-    positionPopup(update.popup, update.rect());
+    const rect = update.rect();
+    if (rect) {
+      positionPopup(update.popup, rect);
+    }
   }
 
-  function getPopup(target) {
+  function getPopup(handle, rect) {
     let popup = document.querySelector("[data-owh-popup]");
     if (!popup) {
       popup = document.createElement("div");
@@ -2314,60 +4871,181 @@
       popup.className = "owh-popup";
       document.documentElement.append(popup);
     }
-    const tone = target ? lookupSurfaceTone(target) : "light";
+    installPopupInteractionHolds(popup);
+    const tone = handle ? lookupSurfaceTone(handle, rect) : "light";
     popup.dataset.owhGlassTone = tone;
     applyPopupStyle(popup, tone);
     return popup;
   }
 
-  function closePopupIfTargetDetached() {
-    if (activePopupTarget && !activePopupTarget.isConnected) {
-      closePopup();
+  function installPopupInteractionHolds(popup) {
+    if (popupInteractionHoldRoots.has(popup)) {
+      return;
+    }
+    popupInteractionHoldRoots.add(popup);
+    popup.addEventListener("pointerenter", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      holdCaptionInteraction(activePopupHandle, "popup-pointer", true);
+    });
+    popup.addEventListener("pointerleave", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      transferCaptionHoldToUi(activePopupHandle, event.relatedTarget);
+      releaseCaptionInteraction(activePopupHandle, "popup-pointer");
+    });
+    popup.addEventListener("focusin", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      if (lastInputModality === "keyboard") {
+        holdCaptionInteraction(activePopupHandle, "popup-focus", true);
+      }
+    });
+    popup.addEventListener("focusout", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      transferCaptionHoldToUi(activePopupHandle, event.relatedTarget, true);
+      releaseCaptionInteraction(activePopupHandle, "popup-focus");
+    });
+  }
+
+  function mountPopupForHandle(popup, handle) {
+    activePopupUnmount?.();
+    activePopupUnmount = null;
+    activePopupElement = popup;
+    if (isCaptionScopedHandle(handle)) {
+      activePopupUnmount = textSourceRuntime?.mountPopup(popup) ?? null;
+      return;
+    }
+    popup.removeAttribute("data-owh-caption-portal-child");
+    if (popup.parentNode !== document.documentElement) {
+      document.documentElement.append(popup);
     }
   }
 
-  function closePopup() {
-    latestPopupRequestId += 1;
-    cancelActiveLookup();
-    activePopupTarget = null;
-    document.querySelector("[data-owh-popup]")?.remove();
+  function closePopupIfTargetDetached() {
+    if (activePopupHandle && !interactionHandleIsCurrent(activePopupHandle)) {
+      if (isCaptionHandle(activePopupHandle)) {
+        cancelCaptionInteractionState([activePopupHandle]);
+      }
+      closePopup({ restorePointerHold: false });
+    }
   }
 
-  function closeLookupTrigger() {
+  function closePopup(options = {}) {
+    const handle = activePopupHandle;
+    const popup = activePopupElement ?? document.querySelector("[data-owh-popup]");
+    latestPopupRequestId += 1;
+    cancelActiveLookup();
+    if (options.resumePlaybackImmediately === true && isCaptionHandle(handle)) {
+      textSourceRuntime?.releasePlaybackInteractionImmediately?.(
+        handle.token.interactionId,
+        "popup-outside-dismiss"
+      );
+    }
+    if (options.restorePointerHold !== false && pointerIsInsideCaptionHandle(handle)) {
+      holdCaptionInteraction(handle, "highlight-pointer", false);
+    }
+    releasePopupCaptionInteractionHolds(handle);
+    activePopupHandle = null;
+    activePopupElement = null;
+    if (
+      handle === captionClickSelectionHandle &&
+      options.preserveCaptionSelection !== true
+    ) {
+      captionClickSelectionHandle = null;
+      selectedCaptionHandles = [];
+    }
+    syncCaptionTargetVisual();
+    activePopupUnmount?.();
+    activePopupUnmount = null;
+    if (popup) {
+      suppressHoverLookupUntil = Math.max(
+        suppressHoverLookupUntil,
+        performance.now() + SELECTION_LOOKUP_DEBOUNCE_MS
+      );
+      popupLearningContexts.delete(popup);
+      popup.remove();
+    }
+    disposeEphemeralHandle(handle, "popup-closed");
+  }
+
+  function pointerIsInsideCaptionHandle(handle) {
+    if (!isCaptionHandle(handle) || !lastTrustedPointer || !interactionHandleIsCurrent(handle)) {
+      return false;
+    }
+    try {
+      return Array.from(handle.anchor?.getClientRects?.() ?? []).some((rect) =>
+        pointInsideRect(lastTrustedPointer, rect)
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function closeLookupTrigger(options = {}) {
+    const handle = activeLookupHandle;
+    const preserveCaptionSelection = options.preserveCaptionSelection === true ||
+      options.preserveHandle === handle ||
+      sameInteractionHandle(activePopupHandle, handle);
     cancelHighlightActionsClose();
+    releaseCaptionInteraction(handle, "toolbar-pointer");
+    releaseCaptionInteraction(handle, "toolbar-focus");
+    activeToolbarUnmount?.();
+    activeToolbarUnmount = null;
     activeLookupTrigger?.remove();
     activeLookupTrigger = null;
     activeLookupTriggerSignature = "";
-    activeLookupHighlightTarget = null;
+    activeLookupHandle = null;
+    if (handle === captionClickSelectionHandle && !preserveCaptionSelection) {
+      captionClickSelectionHandle = null;
+      selectedCaptionHandles = [];
+    }
+    syncCaptionTargetVisual();
+    disposeEphemeralHandle(handle, "toolbar-closed", options.preserveHandle ?? null);
   }
 
-  function disableHighlightingForCurrentPage() {
+  function disableHighlightingForCurrentPage(options = {}) {
     highlightingDisabled = true;
-    vocabulary = new Map();
-    highlightMatcher = { words: vocabulary, phrases: new Map() };
-    entrySourceByCanonical = new Map();
-    masteredEntries = new Set();
+    if (!options.preserveRuntimeConfig) {
+      applyRuntimeConfiguration({
+        ...runtimeConfigState,
+        initialized: true,
+        siteEnabled: false
+      }, "site-disabled");
+    }
     pendingLearningMutations.clear();
+    applyWordbookEntries({ words: [], phrases: [], revision: null }, {
+      opaqueWordbookKey,
+      reason: "remote-refresh",
+      force: true
+    });
     pendingMutationRoots.clear();
+    forceDocumentRescanPending = false;
     window.clearTimeout(mutationTimer);
     closeLookupTrigger();
     closePopup();
     unwrapHighlights();
-    document.getElementById(DIAGNOSTICS_ID)?.remove();
+    if (!diagnosticsEnabled) {
+      document.getElementById(DIAGNOSTICS_ID)?.remove();
+    }
   }
 
   async function enableHighlightingForCurrentPage() {
-    if (!highlightingDisabled) {
-      return;
-    }
-    highlightingDisabled = false;
-    await loadAndApplyWordbook(performance.now());
+    await reconcileConfig("legacy-site-enable", { reloadWordbook: true });
   }
 
   function unwrapHighlights() {
     const highlights = collectMatchingElements(`.${HIGHLIGHT_CLASS}`);
     const affectedParents = new Set();
     for (const highlight of highlights) {
+      legacyHandleUnregister.get(highlight)?.();
+      legacyHandleUnregister.delete(highlight);
+      legacyHandleByElement.delete(highlight);
       if (highlight.parentNode) {
         affectedParents.add(highlight.parentNode);
       }
@@ -2379,22 +5057,53 @@
   }
 
   async function runLearningAction(action, input) {
+    if (!consumeTrustedOperationCapability(input.capability, "learning")) {
+      return false;
+    }
+    const handle = input.handle;
+    const expectedToken = handle?.token;
+    if (!validateTargetAction(handle, action, expectedToken)) {
+      return false;
+    }
+    const interactionOrigin = input.interactionOrigin ?? interactionOriginForHandle(handle);
     if (action === "add-learning") {
-      return addLookupResultToUnknown(input.surface, input.result, input.button, input.context);
+      return addLookupResultToUnknown(
+        input.surface,
+        input.result,
+        input.button,
+        input.context,
+        interactionOrigin,
+        handle
+      );
     }
     if (action === "mark-known") {
       return markWordKnown(input.surface, input.canonical, input.button, {
-        quickAction: Boolean(input.quickAction)
+        quickAction: Boolean(input.quickAction),
+        interactionOrigin,
+        handle
       });
     }
     if (action === "mark-learning") {
-      return markWordLearning(input.surface, input.canonical, input.button);
+      return markWordLearning(input.surface, input.canonical, input.button, {
+        interactionOrigin,
+        handle
+      });
     }
   }
 
-  async function addLookupResultToUnknown(surface, result, button, context = "") {
+  async function addLookupResultToUnknown(
+    surface,
+    result,
+    button,
+    context = "",
+    interactionOrigin = "manual-page",
+    handle = null
+  ) {
     const operationId = nextLearningOperationId();
-    const requestedCanonical = normalize(result.word ?? surface);
+    const requestedCanonical = normalize(
+      handle?.matchKind === "selection" ? surface : result.word ?? surface
+    );
+    const requestedKind = requestedCanonical.includes(" ") ? "phrase" : "word";
     logLearningEvent("add:start", {
       operationId,
       canonical: requestedCanonical,
@@ -2414,7 +5123,7 @@
     const response = await sendMessage({
       type: "OWH_ADD_UNKNOWN_WORD",
       word: surface,
-      canonical: normalize(result.word ?? surface),
+      canonical: requestedCanonical,
       definition: result,
       context,
       contextSentence: context,
@@ -2422,7 +5131,8 @@
       pageTitle: document.title,
       sourceId: location.href,
       sourceTitle: document.title,
-      operationId
+      operationId,
+      interactionOrigin
     });
 
     logLearningEvent("add:response", {
@@ -2437,6 +5147,9 @@
     });
 
     if (!response.ok) {
+      if (!canUpdateLearningUi(handle, button)) {
+        return false;
+      }
       if (popupToggle) {
         setPopupWordbookToggleState(button, previousAction);
       } else {
@@ -2451,30 +5164,34 @@
       wordbookSource = "lumoralingo";
       const siteHighlightingEnabled = await enableSiteHighlightingForLearning(operationId);
       const entry = response.entry ?? {
-        id: `unfamiliar:word:${requestedCanonical}`,
+        id: `unfamiliar:${requestedKind}:${requestedCanonical}`,
         surface: surface || requestedCanonical,
         canonical: requestedCanonical,
         variants: [surface, requestedCanonical].filter(Boolean),
-        source: "unfamiliar"
+        source: "unfamiliar",
+        kind: requestedKind
       };
       const canonical = normalize(entry.canonical ?? result.word ?? surface);
       pendingLearningMutations.set(canonical, {
         state: "learning",
         entry,
-        operationId
+        operationId,
+        opaqueWordbookKey
       });
       if (response.wordbook && !response.stale && !response.refreshError) {
         await applyHighlightStateUpdate({
           source: "lumoralingo",
           wordbook: response.wordbook,
-          operationId
+          operationId,
+          opaqueWordbookKey: response.opaqueWordbookKey
         });
       }
-      masteredEntries.delete(canonical);
-      addVocabularyEntry(entry);
+      addVocabularyEntry(entry, operationId);
       await rescanForCanonical(canonical);
-      setLearningActionButton(button, "mark-known", "Mark Known");
-      if (response.refreshError) {
+      if (canUpdateLearningUi(handle, button)) {
+        setLearningActionButton(button, "mark-known", "Mark Known");
+      }
+      if (response.refreshError && button.isConnected) {
         button.title = response.refreshError;
       }
       const finalHighlightCount = highlightCountForCanonical(canonical);
@@ -2494,11 +5211,21 @@
       }
       return;
     }
-    addVocabularyEntry(response.entry);
-    await rescanForCanonical(response.entry.canonical);
-    button.textContent = response.added ? "Added" : "Already added";
-    button.removeAttribute("title");
-    if (response.refreshError) {
+    const localEntry = response.entry ?? {
+      id: `local:${requestedKind}:${requestedCanonical}`,
+      surface: surface || requestedCanonical,
+      canonical: requestedCanonical,
+      variants: [surface, requestedCanonical].filter(Boolean),
+      source: "local",
+      kind: requestedKind
+    };
+    addVocabularyEntry(localEntry, operationId);
+    await rescanForCanonical(localEntry.canonical ?? requestedCanonical);
+    if (canUpdateLearningUi(handle, button)) {
+      button.textContent = response.added ? "Added" : "Already added";
+      button.removeAttribute("title");
+    }
+    if (response.refreshError && button.isConnected) {
       button.title = response.refreshError;
     }
     return true;
@@ -2513,7 +5240,6 @@
       button.disabled = true;
       setQuickMarkKnownButtonState(button, "Saving...", "saving");
     } else if (popupToggle) {
-      activePopupTarget = null;
       setPopupWordbookTogglePending(button);
     } else {
       button.disabled = true;
@@ -2523,9 +5249,13 @@
       type: "OWH_MARK_KNOWN",
       word: surface,
       canonical: normalize(canonical ?? surface),
-      operationId
+      operationId,
+      interactionOrigin: options.interactionOrigin ?? "legacy-dom"
     });
     if (!response.ok) {
+      if (!canUpdateLearningUi(options.handle, button)) {
+        return false;
+      }
       button.disabled = false;
       const retryLabel = previousLabel ? `Retry ${previousLabel}` : "Retry Mark Known";
       if (options.quickAction) {
@@ -2542,38 +5272,39 @@
       const normalized = normalize(response.word || canonical || surface);
       pendingLearningMutations.set(normalized, {
         state: "mastered",
-        operationId
+        operationId,
+        opaqueWordbookKey
       });
       if (response.wordbook && !response.stale && !response.refreshError) {
         await applyHighlightStateUpdate({
           source: "lumoralingo",
           wordbook: response.wordbook,
-          operationId
+          operationId,
+          opaqueWordbookKey: response.opaqueWordbookKey
         });
       }
-      removeVocabularyEntry(normalized);
-      masteredEntries.add(normalized);
+      removeVocabularyEntry(normalized, operationId);
       unwrapHighlightsForCanonical(normalized);
-      if (!options.quickAction) {
+      if (!options.quickAction && canUpdateLearningUi(options.handle, button)) {
         setLearningActionButton(button, "mark-learning", "Mark Learning");
       }
-      if (response.refreshError) {
+      if (response.refreshError && button.isConnected) {
         button.title = response.refreshError;
       }
       return true;
     }
-    removeVocabularyEntry(response.word || canonical || surface);
+    removeVocabularyEntry(response.word || canonical || surface, operationId);
     unwrapHighlightsForCanonical(response.word || canonical || surface);
-    if (!options.quickAction) {
+    if (!options.quickAction && canUpdateLearningUi(options.handle, button)) {
       button.textContent = "Marked Known";
     }
-    if (response.refreshError) {
+    if (response.refreshError && button.isConnected) {
       button.title = response.refreshError;
     }
     return true;
   }
 
-  async function markWordLearning(surface, canonical, button) {
+  async function markWordLearning(surface, canonical, button, options = {}) {
     const operationId = nextLearningOperationId();
     const popupToggle = button.hasAttribute("data-owh-popup-wordbook-toggle");
     const previousAction = button.dataset.owhLearningAction ?? "mark-learning";
@@ -2588,9 +5319,13 @@
       type: "OWH_MARK_LEARNING",
       word: surface,
       canonical: normalize(canonical ?? surface),
-      operationId
+      operationId,
+      interactionOrigin: options.interactionOrigin ?? "legacy-dom"
     });
     if (!response.ok) {
+      if (!canUpdateLearningUi(options.handle, button)) {
+        return false;
+      }
       if (popupToggle) {
         setPopupWordbookToggleState(button, previousAction);
       } else {
@@ -2611,22 +5346,26 @@
     pendingLearningMutations.set(normalized, {
       state: "learning",
       entry,
-      operationId
+      operationId,
+      opaqueWordbookKey
     });
     if (response.wordbook && !response.stale && !response.refreshError) {
       await applyHighlightStateUpdate({
         source: "lumoralingo",
         wordbook: response.wordbook,
-        operationId
+        operationId,
+        opaqueWordbookKey: response.opaqueWordbookKey
       });
     }
-    masteredEntries.delete(normalized);
-    addVocabularyEntry(entry);
+    addVocabularyEntry(entry, operationId);
     await rescanForCanonical(normalized);
-    setLearningActionButton(button, "mark-known", "Mark Known");
-    if (response.refreshError) {
+    if (canUpdateLearningUi(options.handle, button)) {
+      setLearningActionButton(button, "mark-known", "Mark Known");
+    }
+    if (response.refreshError && button.isConnected) {
       button.title = response.refreshError;
     }
+    return true;
   }
 
   function setQuickMarkKnownButtonState(button, label, state) {
@@ -2656,45 +5395,52 @@
     button.removeAttribute("title");
   }
 
-  function addVocabularyEntry(entry) {
+  function addVocabularyEntry(entry, operationId = nextLearningOperationId()) {
     if (!entry) {
-      return;
+      return false;
     }
     const canonical = normalize(entry.canonical ?? entry.surface);
-    const surfaces = new Set([entry.surface, entry.canonical, ...(entry.variants ?? [])]);
-    for (const surface of surfaces) {
-      const normalized = normalize(surface);
-      if (!normalized) {
-        continue;
-      }
-      vocabulary.set(normalized, {
-        wordId: entry.id,
-        canonical
-      });
-      if (highlightMatcher.words !== vocabulary) {
-        highlightMatcher.words.set(normalized, {
-          wordId: entry.id,
-          canonical
-        });
-      }
+    if (!canonical) {
+      return false;
     }
-    if (canonical) {
-      entrySourceByCanonical.set(canonical, entry.source === "unfamiliar" ? "unfamiliar" : entry.source === "wordbook" ? "wordbook" : "local");
+    const alreadyActive = Array.from(highlightMatcher.words.values()).some(
+      (match) => normalize(match.canonical) === canonical
+    ) || highlightMatcher.phrases.has(canonical);
+    if (alreadyActive && !masteredEntries.has(canonical)) {
+      return false;
     }
+    pendingLearningMutations.set(canonical, {
+      state: "learning",
+      entry: cloneWordbookEntry(entry),
+      operationId,
+      opaqueWordbookKey
+    });
+    invalidateMatcherRequests();
+    return publishSelectedWordbook("add-learning", { force: true });
   }
 
-  function removeVocabularyEntry(value) {
+  function removeVocabularyEntry(value, operationId = nextLearningOperationId()) {
     const canonical = normalize(value);
     if (!canonical) {
-      return;
+      return false;
     }
-    for (const [key, match] of [...vocabulary.entries()]) {
-      if (key === canonical || match.canonical === canonical) {
-        vocabulary.delete(key);
-      }
+    const alreadyRemoved = !Array.from(highlightMatcher.words.values()).some(
+      (match) => normalize(match.canonical) === canonical
+    ) && !highlightMatcher.phrases.has(canonical);
+    if (alreadyRemoved && masteredEntries.has(canonical)) {
+      return false;
     }
-    highlightMatcher.phrases.delete(canonical);
-    entrySourceByCanonical.delete(canonical);
+    pendingLearningMutations.set(canonical, {
+      state: "mastered",
+      operationId,
+      opaqueWordbookKey
+    });
+    invalidateMatcherRequests();
+    return publishSelectedWordbook("mark-known", { force: true });
+  }
+
+  function canUpdateLearningUi(handle, button) {
+    return Boolean(button?.isConnected && interactionHandleIsCurrent(handle));
   }
 
   function unwrapHighlightsForCanonical(value) {
@@ -2706,9 +5452,15 @@
     for (const highlight of highlights) {
       const nodeCanonical = normalize(highlight.getAttribute("data-owh-canonical") ?? "");
       if (nodeCanonical === canonical) {
+        legacyHandleUnregister.get(highlight)?.();
+        legacyHandleUnregister.delete(highlight);
+        legacyHandleByElement.delete(highlight);
+        const parent = highlight.parentNode;
         highlight.replaceWith(document.createTextNode(highlight.textContent ?? ""));
+        parent?.normalize?.();
       }
     }
+    closeInvalidInteractionTargets("canonical-unwrapped");
   }
 
   async function rescanForCanonical(canonical) {
@@ -2962,7 +5714,10 @@
     button.append(kind === "chinese" ? contextChineseToggleIcon() : contextSimpleEnglishToggleIcon(), label);
     applyContextStageToggleStyle(button);
     updateState(expanded);
-    button.addEventListener("click", () => {
+    button.addEventListener("click", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
       updateState(button.getAttribute("aria-expanded") !== "true");
       const popup = button.closest("[data-owh-popup]");
       const anchorRect = popup ? popupAnchorRects.get(popup) : null;
@@ -3092,7 +5847,12 @@
     retry.type = "button";
     retry.textContent = "Retry";
     applyButtonStyle(retry);
-    retry.addEventListener("click", onRetry);
+    retry.addEventListener("click", (event) => {
+      const capability = issueTrustedOperationCapability(event, "lookup");
+      if (capability) {
+        onRetry(capability);
+      }
+    });
 
     const actions = document.createElement("div");
     actions.style.setProperty("display", "flex", "important");
@@ -3514,35 +6274,77 @@
   function positionPopup(popup, rect) {
     popupAnchorRects.set(popup, rect);
     refreshPopupLiquidGlassFilter(popup);
+    const space = interactionPositioningSpace(popup, rect);
+    rect = space.rect;
     const margin = 8;
-    const popupHeight = popup.getBoundingClientRect().height;
-    const spaceBelow = window.innerHeight - rect.bottom - margin;
+    const popupHeight = popup.offsetHeight || popup.getBoundingClientRect().height;
+    const spaceBelow = space.height - rect.bottom - margin;
     const spaceAbove = rect.top - margin;
-    const preferredTop = popupHeight <= spaceBelow || spaceBelow >= spaceAbove
-      ? rect.bottom + margin
-      : rect.top - popupHeight - margin;
-    const top = Math.max(margin, Math.min(window.innerHeight - popupHeight - margin, preferredTop));
-    const left = Math.max(margin, Math.min(window.innerWidth - popup.offsetWidth - margin, rect.left));
+    const preferredTop = popup.dataset.owhPlacement === "above"
+      ? rect.top - popupHeight - margin
+      : popupHeight <= spaceBelow || spaceBelow >= spaceAbove
+        ? rect.bottom + margin
+        : rect.top - popupHeight - margin;
+    const top = Math.max(margin, Math.min(space.height - popupHeight - margin, preferredTop));
+    const left = Math.max(margin, Math.min(space.width - popup.offsetWidth - margin, rect.left));
+    popup.style.setProperty("position", space.position, "important");
     popup.style.setProperty("top", `${top}px`, "important");
     popup.style.setProperty("left", `${left}px`, "important");
   }
 
   function positionLookupTrigger(button, rect) {
+    const space = interactionPositioningSpace(button, rect);
+    rect = space.rect;
     const margin = 8;
     const gap = 4;
     const spaceAbove = rect.top - margin;
-    const spaceBelow = window.innerHeight - rect.bottom - margin;
+    const spaceBelow = space.height - rect.bottom - margin;
     const preferredTop =
       spaceAbove >= button.offsetHeight + gap || spaceAbove >= spaceBelow
         ? rect.top - button.offsetHeight - gap
         : rect.bottom + gap;
     const top = Math.max(
       margin,
-      Math.min(window.innerHeight - button.offsetHeight - margin, preferredTop)
+      Math.min(space.height - button.offsetHeight - margin, preferredTop)
     );
-    const left = Math.max(margin, Math.min(window.innerWidth - button.offsetWidth - margin, rect.left));
-    button.style.top = `${top}px`;
-    button.style.left = `${left}px`;
+    const left = Math.max(margin, Math.min(space.width - button.offsetWidth - margin, rect.left));
+    button.style.setProperty("position", space.position, "important");
+    button.style.setProperty("top", `${top}px`, "important");
+    button.style.setProperty("left", `${left}px`, "important");
+  }
+
+  function interactionPositioningSpace(node, viewportRect) {
+    const captionPortalChild = node.hasAttribute("data-owh-caption-portal-child");
+    const portal = captionPortalChild ? currentCaptionPortal : null;
+    if (!portal || portal.mode === "document") {
+      return {
+        rect: viewportRect,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        position: "fixed"
+      };
+    }
+    try {
+      const quad = portal.viewportToLocal(viewportRect);
+      const left = Math.min(quad.p1.x, quad.p2.x, quad.p3.x, quad.p4.x);
+      const top = Math.min(quad.p1.y, quad.p2.y, quad.p3.y, quad.p4.y);
+      const right = Math.max(quad.p1.x, quad.p2.x, quad.p3.x, quad.p4.x);
+      const bottom = Math.max(quad.p1.y, quad.p2.y, quad.p3.y, quad.p4.y);
+      return {
+        rect: { left, top, right, bottom, width: right - left, height: bottom - top },
+        width: portal.root.clientWidth || portal.host.clientWidth || window.innerWidth,
+        height: portal.root.clientHeight || portal.host.clientHeight || window.innerHeight,
+        position: "absolute"
+      };
+    } catch {
+      textSourceRuntime?.invalidateGeometry("ui-coordinate-conversion-failed");
+      return {
+        rect: viewportRect,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        position: "fixed"
+      };
+    }
   }
 
   function rangeFromPoint(x, y) {
@@ -3658,6 +6460,118 @@
     return text.replace(/\s+/g, " ").trim().slice(0, 280);
   }
 
+  function opaqueKeyFromPayload(payload, source) {
+    return String(
+      payload?.opaqueWordbookKey ??
+      payload?.wordbook?.opaqueWordbookKey ??
+      `${normalizedWordbookSource(source)}:default`
+    );
+  }
+
+  function normalizedWordbookSource(source) {
+    if (source === "lumoralingo" || source === "mock-backend") {
+      return source;
+    }
+    return "local";
+  }
+
+  function cloneWordbookEntries(value) {
+    return Array.isArray(value) ? value.map(cloneWordbookEntry).filter((entry) => entry !== null) : [];
+  }
+
+  function cloneWordbookEntry(entry) {
+    if (typeof entry === "string") {
+      return entry;
+    }
+    if (!entry || typeof entry !== "object") {
+      return null;
+    }
+    return {
+      ...entry,
+      ...(Array.isArray(entry.variants) ? { variants: [...entry.variants] } : {})
+    };
+  }
+
+  function entryCanonical(entry) {
+    return normalize(typeof entry === "string" ? entry : entry?.canonical ?? entry?.surface ?? "");
+  }
+
+  function entryIsHighlightable(entry) {
+    return typeof entry === "string" || Boolean(
+      entry && entry.highlight !== false && entry.status !== "mastered" && entry.status !== "ignored"
+    );
+  }
+
+  function matcherContentIdentity(effective, source, key) {
+    const serializeEntry = (entry) => typeof entry === "string"
+      ? [normalize(entry), "", "", true, []]
+      : [
+          entryCanonical(entry),
+          String(entry?.id ?? ""),
+          String(entry?.status ?? ""),
+          entry?.highlight !== false,
+          arrayOfStrings(entry?.variants).map(normalize).sort()
+        ];
+    return JSON.stringify({
+      source: normalizedWordbookSource(source),
+      key,
+      revision: selectedWordbook.revision,
+      words: effective.words.map(serializeEntry),
+      phrases: effective.phrases.map(serializeEntry),
+      mastered: Array.from(effective.mastered).sort()
+    });
+  }
+
+  function fallbackBuildHighlightMatcher(input) {
+    const words = buildVocabulary((input.words ?? []).filter((entry) => typeof entry !== "string"));
+    const phrases = new Map();
+    for (const entry of input.phrases ?? []) {
+      const canonical = entryCanonical(entry);
+      if (!canonical || !canonical.includes(" ") || !entryIsHighlightable(entry)) {
+        continue;
+      }
+      phrases.set(canonical, {
+        wordId: typeof entry === "string" ? `phrase:${canonical}` : entry.id,
+        canonical,
+        surface: canonical,
+        kind: "phrase"
+      });
+    }
+    return { words, phrases };
+  }
+
+  function fallbackFindTextMatches(text, matcher, options = {}) {
+    const matches = [];
+    const canonicalFilter = options.onlyCanonical ? normalize(options.onlyCanonical) : null;
+    TOKEN_RE.lastIndex = 0;
+    for (let match = TOKEN_RE.exec(text); match; match = TOKEN_RE.exec(text)) {
+      const token = match[0];
+      const vocabularyMatch = matcher?.words?.get(normalize(token));
+      if (!vocabularyMatch || (canonicalFilter && normalize(vocabularyMatch.canonical) !== canonicalFilter)) {
+        continue;
+      }
+      matches.push({
+        start: match.index,
+        end: match.index + token.length,
+        text: token,
+        lowerText: normalize(token),
+        wordId: vocabularyMatch.wordId,
+        canonical: vocabularyMatch.canonical,
+        kind: vocabularyMatch.kind ?? "word"
+      });
+    }
+    TOKEN_RE.lastIndex = 0;
+    return matches;
+  }
+
+  function isTopFrame() {
+    try {
+      return window.top === window;
+    } catch {
+      return false;
+    }
+  }
+
   function percentile(values, p) {
     if (values.length === 0) {
       return 0;
@@ -3665,6 +6579,13 @@
     const sorted = [...values].sort((a, b) => a - b);
     const index = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
     return sorted[index];
+  }
+
+  function recordRuntimeMetric(samples, value) {
+    samples.push(value);
+    if (samples.length > RUNTIME_METRIC_SAMPLE_LIMIT) {
+      samples.splice(0, samples.length - RUNTIME_METRIC_SAMPLE_LIMIT);
+    }
   }
 
   function normalize(value) {

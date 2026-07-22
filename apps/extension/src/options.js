@@ -8,9 +8,15 @@ import {
   normalizeLlmProfiles,
   validateLlmProfile
 } from "./llm-provider-config.js";
+import {
+  EXTENSION_CONFIG_STORAGE_KEYS,
+  extensionConfigDefaultsForMode
+} from "./extension-config.js";
 import { normalizeBackendOrigin } from "./lumoralingo-api.js";
 
 const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
+const BUILD_MODE = ["test", "dev", "prod"].includes(BUILD_CONFIG.mode) ? BUILD_CONFIG.mode : "prod";
+const EXTENSION_CONFIG_DEFAULTS = extensionConfigDefaultsForMode(BUILD_MODE);
 
 const DEFAULTS = {
   backendBaseUrl: "http://127.0.0.1:5123/v1",
@@ -42,10 +48,8 @@ const DEFAULTS = {
   lookupTimeoutMs: 5000,
   sendContext: true,
   diagnosticsEnabled: true,
-  enableAllSites: true,
-  enableLocalhostByDefault: Boolean(BUILD_CONFIG.enableLocalhostByDefaultDefault),
-  siteAllowlist: [],
-  siteBlocklist: []
+  ...EXTENSION_CONFIG_DEFAULTS,
+  userConfirmedEnableAllSitesAt: undefined
 };
 
 const SECTION_STATE_KEY = "owh-options-collapsed-sections";
@@ -90,6 +94,9 @@ let autoSaveTimer = null;
 let statusDismissTimer = null;
 let formRevision = 0;
 let latestSaveRequestId = 0;
+let configSchemaVersion = EXTENSION_CONFIG_DEFAULTS.configSchemaVersion;
+let globalAccessNeedsReconfirmation = EXTENSION_CONFIG_DEFAULTS.globalAccessNeedsReconfirmation;
+let userConfirmedEnableAllSitesAt;
 
 populateLlmPresetSelect();
 initializeSectionToggles();
@@ -108,6 +115,11 @@ function registerEventHandlers() {
   form.addEventListener("change", async (event) => {
     if (!optionsReady || event.target === wordListFileInput || event.target?.matches?.("[data-no-autosave]")) {
       return;
+    }
+    if (event.target?.id === "enableAllSites" && event.target.checked) {
+      userConfirmedEnableAllSitesAt = Date.now();
+      globalAccessNeedsReconfirmation = false;
+      renderGlobalAccessReconfirmation();
     }
     if (isLlmEditorField(event.target)) {
       captureActiveLlmProfile();
@@ -250,10 +262,22 @@ function registerEventHandlers() {
 }
 
 async function loadOptions() {
+  await ensureConfigReady();
+  const storageKeys = Array.from(new Set([...Object.keys(DEFAULTS), ...EXTENSION_CONFIG_STORAGE_KEYS]));
   const values = {
     ...DEFAULTS,
-    ...(await chrome.storage.local.get(Object.keys(DEFAULTS)))
+    ...(await chrome.storage.local.get(storageKeys))
   };
+
+  configSchemaVersion =
+    Number.isSafeInteger(values.configSchemaVersion) && values.configSchemaVersion >= EXTENSION_CONFIG_DEFAULTS.configSchemaVersion
+      ? values.configSchemaVersion
+      : EXTENSION_CONFIG_DEFAULTS.configSchemaVersion;
+  globalAccessNeedsReconfirmation = values.globalAccessNeedsReconfirmation === true;
+  userConfirmedEnableAllSitesAt =
+    Number.isSafeInteger(values.userConfirmedEnableAllSitesAt) && values.userConfirmedEnableAllSitesAt > 0
+      ? values.userConfirmedEnableAllSitesAt
+      : undefined;
 
   setValue("backendBaseUrl", values.backendBaseUrl);
   setValue("lumoraBackendOrigin", values.lumoraBackendOrigin);
@@ -278,8 +302,10 @@ async function loadOptions() {
   setChecked("diagnosticsEnabled", values.diagnosticsEnabled);
   setChecked("enableAllSites", values.enableAllSites);
   setChecked("enableLocalhostByDefault", values.enableLocalhostByDefault);
+  setChecked("youtubeCaptionsEnabled", values.youtubeCaptionsEnabled);
   setChecked("sendContext", values.sendContext);
   setChecked("llmEnabled", values.llmEnabled);
+  renderGlobalAccessReconfirmation();
 
   const migration = migrateLlmStorage(values);
   llmProfiles = migration.profiles;
@@ -297,6 +323,13 @@ async function loadOptions() {
   }
   await refreshWordListStatus();
   await refreshLumoraSessionStatus();
+}
+
+async function ensureConfigReady() {
+  const response = await chrome.runtime.sendMessage({ type: "OWH_ENSURE_CONFIG_READY" });
+  if (!response?.ok) {
+    throw new Error(response?.error ?? "Extension configuration initialization failed.");
+  }
 }
 
 function readForm() {
@@ -320,6 +353,7 @@ function readForm() {
         llmTimeoutMs: 15_000
       };
   return {
+    configSchemaVersion,
     backendBaseUrl: byId("backendBaseUrl").value.trim(),
     lumoraBackendOrigin: byId("lumoraBackendOrigin").value.trim(),
     authToken: byId("authToken").value,
@@ -348,6 +382,9 @@ function readForm() {
     diagnosticsEnabled: byId("diagnosticsEnabled").checked,
     enableAllSites: byId("enableAllSites").checked,
     enableLocalhostByDefault: byId("enableLocalhostByDefault").checked,
+    youtubeCaptionsEnabled: byId("youtubeCaptionsEnabled").checked,
+    globalAccessNeedsReconfirmation,
+    ...(userConfirmedEnableAllSitesAt === undefined ? {} : { userConfirmedEnableAllSitesAt }),
     sendContext: byId("sendContext").checked
   };
 }
@@ -918,6 +955,8 @@ async function refreshWordListStatus() {
     ? `${response.imported.name} (${response.imported.wordCount} words, ${formatDate(response.imported.importedAt)})`
     : "None";
   byId("unknown-status").textContent = `${response.unknown.wordCount} words${
+    response.unknown.phraseCount ? `, ${response.unknown.phraseCount} phrases` : ""
+  }${
     response.unknown.updatedAt ? `, updated ${formatDate(response.unknown.updatedAt)}` : ""
   }`;
   byId("revision-status").textContent = response.wordbookRevision ?? "None";
@@ -1319,6 +1358,10 @@ function setValue(id, value) {
 
 function setChecked(id, value) {
   byId(id).checked = Boolean(value);
+}
+
+function renderGlobalAccessReconfirmation() {
+  byId("global-access-reconfirmation").hidden = !globalAccessNeedsReconfirmation;
 }
 
 function setStatus(message, options = {}) {

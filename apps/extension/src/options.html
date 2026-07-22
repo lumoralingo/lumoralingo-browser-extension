@@ -20,7 +20,7 @@
             <p class="page-subtitle">Manage highlighting, lookup, and AI providers. Your configuration stays in extension storage.</p>
           </div>
         </div>
-        <span class="header-badge">Local only</span>
+        <span class="header-badge">Settings stored locally</span>
       </header>
 
       <main class="settings-layout" id="settings">
@@ -157,12 +157,17 @@
                 </label>
               </div>
               <label class="inline-check">
-                <input id="enableAllSites" name="enableAllSites" type="checkbox">
+                <input id="enableAllSites" name="enableAllSites" type="checkbox" aria-describedby="global-access-reconfirmation">
                 <span>Enable highlighting on all sites</span>
               </label>
+              <p class="field-hint" id="global-access-reconfirmation" role="status" hidden>Site access settings were upgraded, so the previous all-sites setting was turned off. Choose allowed hosts or actively enable all-sites access again.</p>
               <label class="inline-check">
                 <input id="enableLocalhostByDefault" name="enableLocalhostByDefault" type="checkbox">
                 <span>Enable localhost automatically</span>
+              </label>
+              <label class="inline-check">
+                <input id="youtubeCaptionsEnabled" name="youtubeCaptionsEnabled" type="checkbox">
+                <span>Enable highlighting in YouTube captions</span>
               </label>
             </div>
           </section>

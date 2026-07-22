@@ -1,0 +1,448 @@
+import {
+  ProductionYouTubeLocator,
+  classifyYouTubeRoute,
+  parseCaptionFrame,
+  type ClaimOwner,
+  type ClaimResult,
+  type LegacyScanDecision,
+  type LegacyScanGuard,
+  type SourceClaimRegistry,
+  type YouTubeLocator,
+  type YouTubeRouteClassification
+} from "../../../packages/text-source-adapters/src/index.js";
+
+interface ClaimRecord {
+  readonly owner: ClaimOwner;
+  count: number;
+}
+
+function sameOwner(a: ClaimOwner, b: ClaimOwner): boolean {
+  return a.sourceId === b.sourceId && a.sourceSessionId === b.sourceSessionId;
+}
+
+function contains(container: Node, node: Node): boolean {
+  try {
+    return container === node || container.contains(node);
+  } catch {
+    return false;
+  }
+}
+
+export class SourceClaimRegistryImpl implements SourceClaimRegistry {
+  private readonly claims = new Map<Element, ClaimRecord>();
+
+  get claimedRootCount(): number {
+    return this.claims.size;
+  }
+
+  claim(root: Element, owner: ClaimOwner): ClaimResult {
+    const exact = this.claims.get(root);
+    if (exact) {
+      if (!sameOwner(exact.owner, owner)) {
+        return { acquired: false, owner: exact.owner };
+      }
+      exact.count += 1;
+      return this.releaseHandle(root, exact);
+    }
+
+    for (const [claimedRoot, record] of this.claims) {
+      if (!sameOwner(record.owner, owner) && (contains(claimedRoot, root) || contains(root, claimedRoot))) {
+        return { acquired: false, owner: record.owner };
+      }
+    }
+
+    const record: ClaimRecord = { owner: Object.freeze({ ...owner }), count: 1 };
+    this.claims.set(root, record);
+    return this.releaseHandle(root, record);
+  }
+
+  getOwner(node: Node): ClaimOwner | null {
+    for (const [root, record] of this.claims) {
+      if (contains(root, node)) {
+        return record.owner;
+      }
+    }
+    return null;
+  }
+
+  clear(): void {
+    this.claims.clear();
+  }
+
+  private releaseHandle(root: Element, record: ClaimRecord): ClaimResult & { acquired: true } {
+    let released = false;
+    return {
+      acquired: true,
+      release: () => {
+        if (released) {
+          return;
+        }
+        released = true;
+        const current = this.claims.get(root);
+        if (current !== record) {
+          return;
+        }
+        current.count -= 1;
+        if (current.count === 0) {
+          this.claims.delete(root);
+        }
+      }
+    };
+  }
+}
+
+export type BoundaryState = "not-applicable" | "pending" | "reserved";
+
+export interface YouTubeRouteBoundaryControllerOptions {
+  readonly document: Document;
+  readonly window?: Window;
+  readonly locator?: YouTubeLocator;
+  readonly claims?: SourceClaimRegistryImpl;
+  readonly isTopFrame?: boolean;
+  readonly getLocation?: () => {
+    readonly protocol: string;
+    readonly hostname: string;
+    readonly pathname: string;
+    readonly search: string;
+  };
+  readonly onChange?: (route: YouTubeRouteClassification) => void;
+  readonly onBoundaryChange?: (previousState: BoundaryState, currentState: BoundaryState) => void;
+  readonly syntheticBoundaryEligible?: boolean;
+}
+
+export class YouTubeRouteBoundaryController implements LegacyScanGuard {
+  readonly claims: SourceClaimRegistryImpl;
+  private readonly document: Document;
+  private readonly window: Window;
+  private readonly locator: YouTubeLocator;
+  private readonly isTopFrame: boolean;
+  private readonly getLocation: () => {
+    readonly protocol: string;
+    readonly hostname: string;
+    readonly pathname: string;
+    readonly search: string;
+  };
+  private readonly onChange?: YouTubeRouteBoundaryControllerOptions["onChange"];
+  private readonly onBoundaryChange?: YouTubeRouteBoundaryControllerOptions["onBoundaryChange"];
+  private readonly syntheticBoundaryEligible: boolean;
+  private readonly reservedPlayers = new Set<HTMLElement>();
+  private currentPlayer: HTMLElement | null = null;
+  private observer: MutationObserver | null = null;
+  private routeTimer: number | null = null;
+  private started = false;
+  private disposed = false;
+  private lastRouteKey = "";
+  private _playerGeneration = 0;
+  private _selectionSurfaceEpoch = 0;
+  private _reservedPlayerPruneCount = 0;
+  private listenerCountValue = 0;
+  private lastBoundaryState: BoundaryState | null = null;
+
+  constructor(options: YouTubeRouteBoundaryControllerOptions) {
+    this.document = options.document;
+    const view = options.window ?? options.document.defaultView;
+    if (!view) {
+      throw new Error("YouTubeRouteBoundaryController requires a Window");
+    }
+    this.window = view;
+    this.locator = options.locator ?? new ProductionYouTubeLocator();
+    this.claims = options.claims ?? new SourceClaimRegistryImpl();
+    this.isTopFrame = options.isTopFrame ?? safeIsTopFrame(view);
+    this.getLocation = options.getLocation ?? (() => this.document.location);
+    this.onChange = options.onChange;
+    this.onBoundaryChange = options.onBoundaryChange;
+    this.syntheticBoundaryEligible = options.syntheticBoundaryEligible === true;
+    this.refreshSynchronously();
+  }
+
+  get route(): YouTubeRouteClassification {
+    return classifyYouTubeRoute({ location: this.getLocation(), isTopFrame: this.isTopFrame });
+  }
+
+  get player(): HTMLElement | null {
+    return this.currentPlayer;
+  }
+
+  get playerGeneration(): number {
+    return this._playerGeneration;
+  }
+
+  get selectionSurfaceEpoch(): number {
+    return this._selectionSurfaceEpoch;
+  }
+
+  get reservedPlayerPruneCount(): number {
+    return this._reservedPlayerPruneCount;
+  }
+
+  get observerCount(): number {
+    return this.observer ? 1 : 0;
+  }
+
+  get listenerCount(): number {
+    return this.listenerCountValue;
+  }
+
+  get timerCount(): number {
+    return this.routeTimer === null ? 0 : 1;
+  }
+
+  get boundaryState(): BoundaryState {
+    const route = this.route;
+    if (!route.isWwwYouTube && !this.syntheticBoundaryEligible) {
+      return "not-applicable";
+    }
+    if (this.currentPlayer || this.reservedPlayers.size > 0) {
+      return "reserved";
+    }
+    return (route.isTopFrame && route.isExactWatchRoute) || this.syntheticBoundaryEligible
+      ? "pending"
+      : "not-applicable";
+  }
+
+  start(): void {
+    if (this.started || this.disposed) {
+      return;
+    }
+    this.started = true;
+    for (const eventName of ["yt-navigate-start", "yt-navigate-finish", "popstate", "pageshow"]) {
+      this.window.addEventListener(eventName, this.handleRouteSignal, true);
+      this.listenerCountValue += 1;
+    }
+    const Observer = (this.window as Window & { MutationObserver?: typeof MutationObserver }).MutationObserver;
+    if (typeof Observer === "function" && this.document.documentElement) {
+      const observer = new Observer((records: MutationRecord[]) => {
+        if (records.some((record) => this.mutationTouchesReservedPlayer(record))) {
+          this._selectionSurfaceEpoch += 1;
+        }
+        const route = this.route;
+        if (!this.currentPlayer || this.currentPlayer.isConnected === false || route.routeKey !== this.lastRouteKey) {
+          this.refreshSynchronously();
+        }
+      });
+      observer.observe(this.document.documentElement, {
+        childList: true,
+        characterData: true,
+        subtree: true
+      });
+      this.observer = observer;
+    }
+    this.routeTimer = this.window.setInterval(() => this.refreshSynchronously(), 1000);
+  }
+
+  shouldSkip(node: Node): LegacyScanDecision {
+    const owner = this.claims.getOwner(node);
+    if (owner) {
+      return { skip: true, reason: "claimed-caption" };
+    }
+
+    const route = this.route;
+    if (!route.isWwwYouTube && !this.syntheticBoundaryEligible) {
+      return { skip: false };
+    }
+    this.refreshPlayer(route, false);
+    for (const player of this.reservedPlayers) {
+      if (contains(player, node)) {
+        return { skip: true, reason: "reserved-player" };
+      }
+    }
+    if ((route.isTopFrame && route.isExactWatchRoute && !this.currentPlayer) || (this.syntheticBoundaryEligible && !this.currentPlayer)) {
+      return { skip: true, reason: "watch-boundary-pending" };
+    }
+    return { skip: false };
+  }
+
+  recordReservedPlayerPrune(node: Node): boolean {
+    const decision = this.shouldSkip(node);
+    if (decision.reason !== "reserved-player") {
+      return false;
+    }
+    this._reservedPlayerPruneCount += 1;
+    return true;
+  }
+
+  reservePlayer(player: HTMLElement): void {
+    if (this.disposed) {
+      return;
+    }
+    if (this.currentPlayer !== player) {
+      this.currentPlayer = player;
+      this._playerGeneration += 1;
+    }
+    this.reservedPlayers.add(player);
+    this.publishBoundaryState();
+  }
+
+  refreshSynchronously(): YouTubeRouteClassification {
+    const route = this.route;
+    this.refreshPlayer(route);
+    if (route.routeKey !== this.lastRouteKey) {
+      this.lastRouteKey = route.routeKey;
+      this.onChange?.(route);
+    }
+    this.publishBoundaryState();
+    return route;
+  }
+
+  dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    this.observer?.disconnect();
+    this.observer = null;
+    if (this.routeTimer !== null) {
+      this.window.clearInterval(this.routeTimer);
+      this.routeTimer = null;
+    }
+    for (const eventName of ["yt-navigate-start", "yt-navigate-finish", "popstate", "pageshow"]) {
+      this.window.removeEventListener(eventName, this.handleRouteSignal, true);
+    }
+    this.listenerCountValue = 0;
+    this.claims.clear();
+    this.currentPlayer = null;
+    this.reservedPlayers.clear();
+  }
+
+  private readonly handleRouteSignal = (): void => {
+    this.refreshSynchronously();
+  };
+
+  private refreshPlayer(route: YouTubeRouteClassification, forceDiscovery = true): void {
+    for (const reserved of this.reservedPlayers) {
+      if (reserved.isConnected === false) {
+        this.reservedPlayers.delete(reserved);
+      }
+    }
+    if (this.disposed || (!route.isWwwYouTube && !this.syntheticBoundaryEligible)) {
+      this.currentPlayer = null;
+      this.publishBoundaryState();
+      return;
+    }
+    if (!forceDiscovery && this.currentPlayer && this.currentPlayer.isConnected !== false) {
+      return;
+    }
+    const player = this.locator.findPrimaryPlayer(this.document);
+    if (player) {
+      this.reservePlayer(player);
+      return;
+    }
+    if (this.currentPlayer && !this.currentPlayer.isConnected) {
+      this.currentPlayer = null;
+    }
+    this.publishBoundaryState();
+  }
+
+  private publishBoundaryState(): void {
+    const currentState = this.boundaryState;
+    const previousState = this.lastBoundaryState;
+    this.lastBoundaryState = currentState;
+    if (previousState !== null && previousState !== currentState) {
+      this.onBoundaryChange?.(previousState, currentState);
+    }
+  }
+
+  private mutationTouchesReservedPlayer(record: MutationRecord): boolean {
+    const players = Array.from(this.reservedPlayers);
+    if (
+      touchesCaptionSelectionSurface(record.target) &&
+      players.some((player) => contains(player, record.target))
+    ) {
+      return true;
+    }
+    return [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)].some(
+      (node) =>
+        touchesCaptionSelectionSurface(node, true) &&
+        players.some(
+          (player) =>
+            contains(player, node) ||
+            contains(node, player) ||
+            contains(player, record.target)
+        )
+    );
+  }
+}
+
+const CAPTION_SELECTION_SURFACE_SELECTOR =
+  ".caption-window, .caption-visual-line, .ytp-caption-segment";
+
+function touchesCaptionSelectionSurface(node: Node, includeDescendants = false): boolean {
+  const element = node.nodeType === 1 ? node as Element : node.parentElement;
+  return Boolean(
+    element?.matches?.(CAPTION_SELECTION_SURFACE_SELECTOR) ||
+    element?.closest?.(CAPTION_SELECTION_SURFACE_SELECTOR) ||
+    (includeDescendants && element?.querySelector?.(CAPTION_SELECTION_SURFACE_SELECTOR))
+  );
+}
+
+function safeIsTopFrame(window: Window): boolean {
+  try {
+    return window.top === window;
+  } catch {
+    return false;
+  }
+}
+
+interface LegacySurfaceIdentity {
+  readonly roots: readonly HTMLElement[];
+  readonly textNodes: readonly Text[];
+  readonly nodeData: readonly string[];
+}
+
+export class LegacyCaptionTakeoverController {
+  private awaiting: LegacySurfaceIdentity | null = null;
+  private preparedPlayers = new WeakSet<HTMLElement>();
+
+  prepare(player: HTMLElement, locator: YouTubeLocator): boolean {
+    if (this.preparedPlayers.has(player)) {
+      return true;
+    }
+    const wrapped = Array.from(
+      player.querySelectorAll<HTMLElement>(
+        ".owh-highlight[data-owh-word-id], .owh-highlight[data-owh-canonical]"
+      )
+    );
+    if (wrapped.length > 0) {
+      for (const highlight of wrapped) {
+        highlight.replaceWith(...Array.from(highlight.childNodes));
+      }
+      const parsed = parseCaptionFrame(player, locator);
+      this.awaiting = parsed
+        ? {
+            roots: parsed.surface.captionRoots,
+            textNodes: parsed.surface.textNodesInOrder,
+            nodeData: parsed.surface.textNodesInOrder.map((node) => node.data)
+          }
+        : { roots: [], textNodes: [], nodeData: [] };
+      return false;
+    }
+    if (!this.awaiting) {
+      this.preparedPlayers.add(player);
+      return true;
+    }
+    const parsed = parseCaptionFrame(player, locator);
+    if (!parsed) {
+      return false;
+    }
+    const current = parsed.surface;
+    const changed =
+      !sameNodeList(this.awaiting.roots, current.captionRoots) ||
+      !sameNodeList(this.awaiting.textNodes, current.textNodesInOrder) ||
+      this.awaiting.nodeData.some((data, index) => current.textNodesInOrder[index]?.data !== data);
+    if (changed) {
+      this.awaiting = null;
+      this.preparedPlayers.add(player);
+      return true;
+    }
+    return false;
+  }
+
+  reset(): void {
+    this.awaiting = null;
+    this.preparedPlayers = new WeakSet<HTMLElement>();
+  }
+}
+
+function sameNodeList(a: readonly Node[], b: readonly Node[]): boolean {
+  return a.length === b.length && a.every((node, index) => node === b[index]);
+}

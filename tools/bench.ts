@@ -1,16 +1,22 @@
 import { chromium, type BrowserContext, type Page } from "@playwright/test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import { join } from "node:path";
 import { startBenchSite } from "../apps/bench-site/src/server.js";
 import { startMockBackend } from "../apps/mock-backend/src/server.js";
 import {
+  benchmarkCorrectnessFromDiagnostics,
+  benchmarkCorrectnessIsClean,
+  captionTeardownResidueIsClean,
   type BenchmarkBaselines,
   type BenchmarkCaseReport,
+  type BenchmarkFeatureMetrics,
   type BenchmarkFailure,
   type BenchmarkReport,
   type BenchmarkScenarioPerformance,
   type BenchmarkStability,
+  type CaptionBenchmarkMetrics,
+  type CaptionNativeDomInvariantEvidence,
   summarizeBenchmarkReport
 } from "../packages/benchmark-schema/src/index.js";
 import { createEmptyLookupCacheStore } from "../packages/local-wordbook/src/index.js";
@@ -18,10 +24,11 @@ import {
   type Diagnostics,
   readDiagnostics,
   waitForCleanDiagnostics,
-  waitForCleanDiagnosticsCount
+  waitForCleanDiagnosticsCount,
+  waitForYouTubeCaptionsDisposed
 } from "../packages/test-harness/src/diagnostics.js";
 import { getExtensionId, launchExtensionContext, setExtensionStorage } from "../packages/test-harness/src/extension.js";
-import { reportsDir } from "../packages/test-harness/src/paths.js";
+import { extensionDistDir, reportsDir } from "../packages/test-harness/src/paths.js";
 
 const defaultCases = [
   "basic-article",
@@ -43,8 +50,10 @@ const defaultCases = [
 const stressCases = ["large-static-1m"];
 const allCases = [...defaultCases, ...stressCases];
 const selectedCases = readSelectedCases();
+const extensionVersion = await readBuiltExtensionVersion();
 
 await mkdir(reportsDir, { recursive: true });
+await removeLegacyTraceArtifacts(reportsDir);
 const benchSite = await startBenchSite();
 const mockBackend = await startMockBackend();
 const noExtensionBrowser = await chromium.launch({ channel: "chromium", headless: true });
@@ -58,9 +67,9 @@ try {
   for (const caseId of selectedCases) {
     const caseConfig = benchmarkCaseFor(caseId, mockBackend.apiBaseUrl);
     const caseReportDir = join(reportsDir, caseId);
+    await rm(caseReportDir, { recursive: true, force: true });
     await mkdir(caseReportDir, { recursive: true });
     const screenshotPath = join(caseReportDir, "screenshot.png");
-    const tracePath = join(caseReportDir, "trace.zip");
     await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
     await setExtensionStorage(disabledExtension.context, disabledStorageFor(caseConfig));
     await setExtensionStorage(enabledExtension.context, enabledStorageFor(caseConfig));
@@ -69,7 +78,7 @@ try {
     const noExtension = await measureScenario(noExtensionContext, url, {
       expectDiagnostics: false,
       settleMs: settleMsFor(caseId),
-      scenarioAction: "none",
+      scenarioAction: baselineScenarioActionFor(caseConfig.scenarioAction),
       expectedHighlightsAfterAction: expectedHighlightsAfterActionFor(caseId)
     });
     const extensionLoadedDisabled = await measureScenario(
@@ -78,7 +87,7 @@ try {
       {
         expectDiagnostics: false,
         settleMs: settleMsFor(caseId),
-        scenarioAction: "none",
+        scenarioAction: baselineScenarioActionFor(caseConfig.scenarioAction),
         expectedHighlightsAfterAction: expectedHighlightsAfterActionFor(caseId)
       }
     );
@@ -87,8 +96,7 @@ try {
       settleMs: settleMsFor(caseId),
       scenarioAction: caseConfig.scenarioAction,
       expectedHighlightsAfterAction: expectedHighlightsAfterActionFor(caseId),
-      screenshotPath,
-      tracePath
+      screenshotPath
     });
 
     const diagnostics = highlightEnabled.diagnostics;
@@ -96,26 +104,33 @@ try {
       throw new Error(`Missing diagnostics for ${caseId}.`);
     }
 
-    const correctness = diagnostics.correctness;
+    const correctnessDiagnostics = caseId === "youtube-captions"
+      ? highlightEnabled.correctnessDiagnostics
+      : diagnostics;
+    if (!correctnessDiagnostics) {
+      throw new Error(`Missing correctness diagnostics for ${caseId}.`);
+    }
+    const correctness = benchmarkCorrectnessFromDiagnostics(correctnessDiagnostics);
     const stability = stabilityFor(highlightEnabled);
     const baselines = baselinesFor(noExtension, extensionLoadedDisabled, highlightEnabled);
-    const failures = failuresFor(diagnostics, stability, baselines);
+    const featureMetrics = featureMetricsFor(caseId, diagnostics, highlightEnabled.youtubeCaptionEvidence);
+    const failures = failuresFor(caseId, correctnessDiagnostics, stability, baselines, featureMetrics);
 
-    await writeCaseArtifacts(caseId, diagnostics, stability, baselines, mockBackend.baseUrl);
+    await writeCaseArtifacts(
+      caseId,
+      diagnostics,
+      correctnessDiagnostics,
+      stability,
+      baselines,
+      mockBackend.baseUrl
+    );
 
     reports.push({
       status: failures.length > 0 ? "fail" : "pass",
       caseId,
       browser: "chromium",
-      extensionVersion: "0.1.0",
-      correctness: {
-        expected: correctness.expected,
-        actual: correctness.actual,
-        missing: correctness.missing.length,
-        falsePositive: correctness.falsePositive.length,
-        wrongContainer: correctness.wrongContainer.length,
-        duplicateWrap: correctness.duplicateWrap.length
-      },
+      extensionVersion,
+      correctness,
       performance: {
         wordbookFetchMs: diagnostics.timing.wordbookFetchMs,
         vocabBuildMs: diagnostics.timing.vocabBuildMs,
@@ -132,6 +147,7 @@ try {
         recalcStyleCountDelta: highlightEnabled.recalcStyleCountDelta,
         scriptDurationDeltaMs: highlightEnabled.scriptDurationDeltaMs
       },
+      ...(featureMetrics ? { featureMetrics } : {}),
       baselines,
       stability,
       artifacts: artifactsFor(caseId),
@@ -164,6 +180,19 @@ interface ScenarioMeasurement extends BenchmarkScenarioPerformance {
   pageErrors: string[];
   pageStillResponsive: boolean;
   diagnostics?: Diagnostics;
+  correctnessDiagnostics?: Diagnostics;
+  youtubeCaptionEvidence?: YouTubeCaptionScenarioEvidence;
+}
+
+interface YouTubeCaptionScenarioEvidence {
+  nativeCaptionDomInvariantPassed: boolean;
+  nativeCaptionDomEvidence: CaptionNativeDomInvariantEvidence;
+}
+
+interface YouTubeCaptionLifecycleResult {
+  evidence: YouTubeCaptionScenarioEvidence;
+  correctnessDiagnostics?: Diagnostics;
+  teardownDiagnostics?: Diagnostics;
 }
 
 interface BenchmarkCaseConfig {
@@ -201,10 +230,10 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
       storage: {
         ...baseStorage,
         providerId: "backend",
-        importedWordList: null,
+        importedWordList: importedWordListFixture(["resilient"]),
         unknownWordList: null,
         lookupCacheByWord: createEmptyLookupCacheStore(),
-        wordbookRevision: null
+        wordbookRevision: "imported-benchmark"
       }
     };
   }
@@ -222,6 +251,23 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
         unknownWordList,
         lookupCacheByWord: createEmptyLookupCacheStore(),
         wordbookRevision: unknownWordList.revision
+      }
+    };
+  }
+
+  if (caseId === "youtube-captions") {
+    return {
+      caseId,
+      urlCaseId: caseId,
+      scenarioAction: "youtube-caption-lifecycle",
+      storage: {
+        ...baseStorage,
+        providerId: "backend",
+        importedWordList: null,
+        unknownWordList: null,
+        lookupCacheByWord: createEmptyLookupCacheStore(),
+        wordbookRevision: null,
+        youtubeCaptionsEnabled: true
       }
     };
   }
@@ -256,14 +302,18 @@ function baseExtensionStorage(backendBaseUrl: string): Record<string, unknown> {
 function disabledStorageFor(config: BenchmarkCaseConfig): Record<string, unknown> {
   return {
     ...config.storage,
-    enableLocalhostByDefault: false
+    enableLocalhostByDefault: false,
+    ...(config.caseId === "youtube-captions" ? { siteAllowlist: [] } : {})
   };
 }
 
 function enabledStorageFor(config: BenchmarkCaseConfig): Record<string, unknown> {
   return {
     ...config.storage,
-    enableLocalhostByDefault: true
+    enableLocalhostByDefault: config.caseId === "youtube-captions" ? false : true,
+    ...(config.caseId === "youtube-captions"
+      ? { siteAllowlist: ["127.0.0.1"], youtubeCaptionsEnabled: true }
+      : {})
   };
 }
 
@@ -326,17 +376,8 @@ async function measureScenario(
     scenarioAction: ScenarioAction;
     expectedHighlightsAfterAction?: number;
     screenshotPath?: string;
-    tracePath?: string;
   }
 ): Promise<ScenarioMeasurement> {
-  if (options.tracePath) {
-    await context.tracing.start({
-      screenshots: true,
-      snapshots: true,
-      sources: false
-    });
-  }
-
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   const consoleErrors: string[] = [];
@@ -362,25 +403,33 @@ async function measureScenario(
       throw new Error(`Unable to load ${url}: ${response?.status()}`);
     }
 
+    let youtubeCaptionEvidence: YouTubeCaptionScenarioEvidence | undefined;
+    let correctnessDiagnostics: Diagnostics | undefined;
+    let lifecycleDiagnostics: Diagnostics | undefined;
     if (options.scenarioAction === "scroll") {
       await runScrollSmoke(page);
-    } else if (options.scenarioAction === "next-caption") {
-      await page.locator("#next-caption").click();
+    } else if (options.scenarioAction === "youtube-caption-lifecycle") {
+      const lifecycle = await runYouTubeCaptionLifecycle(page, options.expectDiagnostics);
+      youtubeCaptionEvidence = lifecycle.evidence;
+      correctnessDiagnostics = lifecycle.correctnessDiagnostics;
+      lifecycleDiagnostics = lifecycle.teardownDiagnostics;
     } else if (options.scenarioAction === "double-click-lookup-add") {
       await runDoubleClickLookupAdd(page);
     } else if (options.scenarioAction === "export-unknown") {
       await assertUnknownExport(context);
     }
 
-    let diagnostics: Diagnostics | undefined;
+    let diagnostics = lifecycleDiagnostics;
     if (options.expectDiagnostics) {
-      try {
-        diagnostics =
-          options.expectedHighlightsAfterAction === undefined
-            ? await waitForCleanDiagnostics(page, Math.max(5000, options.settleMs + 2500))
-            : await waitForCleanDiagnosticsCount(page, options.expectedHighlightsAfterAction, Math.max(5000, options.settleMs + 2500));
-      } catch {
-        diagnostics = await readDiagnostics(page);
+      if (!diagnostics) {
+        try {
+          diagnostics =
+            options.expectedHighlightsAfterAction === undefined
+              ? await waitForCleanDiagnostics(page, Math.max(5000, options.settleMs + 2500))
+              : await waitForCleanDiagnosticsCount(page, options.expectedHighlightsAfterAction, Math.max(5000, options.settleMs + 2500));
+        } catch {
+          diagnostics = await readDiagnostics(page);
+        }
       }
     } else {
       await page.waitForTimeout(options.settleMs);
@@ -405,14 +454,13 @@ async function measureScenario(
       consoleErrors,
       pageErrors,
       pageStillResponsive,
-      diagnostics
+      diagnostics,
+      correctnessDiagnostics,
+      youtubeCaptionEvidence
     };
   } finally {
     await cdp.detach().catch(() => undefined);
     await page.close().catch(() => undefined);
-    if (options.tracePath) {
-      await context.tracing.stop({ path: options.tracePath }).catch(() => undefined);
-    }
   }
 }
 
@@ -465,12 +513,268 @@ async function runScrollSmoke(page: Page): Promise<void> {
   });
 }
 
+async function runYouTubeCaptionLifecycle(
+  page: Page,
+  expectDiagnostics: boolean
+): Promise<YouTubeCaptionLifecycleResult> {
+  const video = page.locator("#fixture-video");
+  await video.waitFor({ state: "attached", timeout: 5000 });
+
+  if (expectDiagnostics) {
+    await waitForCleanDiagnosticsCount(page, 2, 10_000);
+    await page.locator("[data-owh-caption-overlay='range-overlay']").waitFor({ state: "attached", timeout: 5000 });
+    await page.getByRole("button", { name: "Look up resilient" }).waitFor({ state: "visible", timeout: 5000 });
+  } else {
+    await page.locator("#caption-layer > .caption-window").waitFor({ state: "visible", timeout: 5000 });
+  }
+  await captureNativeCaptionDomIdentity(page);
+
+  await video.evaluate(async (element) => {
+    const media = element as HTMLVideoElement;
+    if (media.paused) {
+      await media.play();
+    }
+  });
+
+  const hoverTarget = expectDiagnostics
+    ? page.getByRole("button", { name: "Look up The" })
+    : page.locator("#fixture-playback-target");
+  await hoverTarget.hover();
+  if (expectDiagnostics) {
+    await page.waitForFunction(() => {
+      const videoElement = document.getElementById("fixture-video") as HTMLVideoElement | null;
+      const node = document.getElementById("__owh_diagnostics__");
+      if (!videoElement?.paused || !node?.textContent) {
+        return false;
+      }
+      const diagnostics = JSON.parse(node.textContent);
+      return diagnostics.youtubeCaptions?.playback?.owned === true &&
+        diagnostics.youtubeCaptions?.metrics?.pauseIntentSampleCount >= 1 &&
+        diagnostics.youtubeCaptions?.metrics?.pauseEventSampleCount >= 1;
+    });
+  } else {
+    await page.waitForTimeout(180);
+  }
+
+  await page.mouse.move(1, 1);
+  if (expectDiagnostics) {
+    await page.waitForFunction(() => {
+      const videoElement = document.getElementById("fixture-video") as HTMLVideoElement | null;
+      return videoElement?.paused === false;
+    });
+  } else {
+    await page.waitForTimeout(260);
+  }
+
+  const originalNativeEvidence = await readOriginalNativeCaptionDomEvidence(page);
+
+  await page.locator("#next-caption").click();
+  let correctnessDiagnostics: Diagnostics | undefined;
+  if (expectDiagnostics) {
+    correctnessDiagnostics = await waitForCleanDiagnosticsCount(page, 4, 10_000);
+  } else {
+    await page.waitForFunction(() => document.body.dataset.owhYoutubeFixtureState === "updated");
+  }
+  const updatedNativeEvidence = await readUpdatedNativeCaptionDomEvidence(page);
+  const nativeCaptionDomEvidence: CaptionNativeDomInvariantEvidence = {
+    ...originalNativeEvidence,
+    ...updatedNativeEvidence
+  };
+
+  await page.locator("#dispose-caption").click();
+  let teardownDiagnostics: Diagnostics | undefined;
+  if (expectDiagnostics) {
+    teardownDiagnostics = await waitForYouTubeCaptionsDisposed(page, 10_000);
+  } else {
+    await page.waitForFunction(() => document.body.dataset.owhYoutubeFixtureState === "disposed");
+  }
+
+  return {
+    evidence: {
+      nativeCaptionDomInvariantPassed: nativeCaptionDomEvidencePassed(nativeCaptionDomEvidence),
+      nativeCaptionDomEvidence
+    },
+    correctnessDiagnostics,
+    teardownDiagnostics
+  };
+}
+
+async function captureNativeCaptionDomIdentity(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#caption-layer > .caption-window");
+    if (!root) {
+      throw new Error("The native caption root is unavailable.");
+    }
+    type ProbeRecord = {
+      node: Node;
+      children: Node[];
+      textData: string | null;
+      attributes: Array<[string, string]>;
+    };
+    const records: ProbeRecord[] = [];
+    const pending: Node[] = [root];
+    while (pending.length > 0) {
+      const node = pending.pop() as Node;
+      const children = Array.from(node.childNodes);
+      records.push({
+        node,
+        children,
+        textData: node.nodeType === Node.TEXT_NODE ? node.nodeValue : null,
+        attributes: node instanceof Element
+          ? Array.from(node.attributes, (attribute) => [attribute.name, attribute.value] as [string, string])
+            .sort(([left], [right]) => left.localeCompare(right))
+          : []
+      });
+      for (let index = children.length - 1; index >= 0; index -= 1) {
+        pending.push(children[index]);
+      }
+    }
+    const probe = {
+      root,
+      records,
+      mutationCount: 0,
+      observer: null as MutationObserver | null
+    };
+    probe.observer = new MutationObserver((mutations) => {
+      probe.mutationCount += mutations.length;
+    });
+    probe.observer.observe(root, { attributes: true, characterData: true, childList: true, subtree: true });
+    (window as Window & { __owhBenchmarkNativeCaptionProbe?: typeof probe }).__owhBenchmarkNativeCaptionProbe = probe;
+  });
+}
+
+async function readOriginalNativeCaptionDomEvidence(
+  page: Page
+): Promise<Pick<CaptionNativeDomInvariantEvidence,
+  | "originalElementCount"
+  | "originalTextCount"
+  | "originalRootIdentityPreserved"
+  | "originalElementIdentityPreserved"
+  | "originalTextIdentityPreserved"
+  | "originalChildStructurePreserved"
+  | "originalTextDataPreserved"
+  | "originalAttributeDataPreserved"
+  | "originalMutationCount"
+>> {
+  return page.evaluate(() => {
+    type ProbeRecord = {
+      node: Node;
+      children: Node[];
+      textData: string | null;
+      attributes: Array<[string, string]>;
+    };
+    const probe = (window as Window & {
+      __owhBenchmarkNativeCaptionProbe?: {
+        root: HTMLElement;
+        records: ProbeRecord[];
+        mutationCount: number;
+      };
+    }).__owhBenchmarkNativeCaptionProbe;
+    const currentRoot = document.querySelector<HTMLElement>("#caption-layer > .caption-window");
+    if (!probe || !currentRoot) {
+      return {
+        originalElementCount: 0,
+        originalTextCount: 0,
+        originalRootIdentityPreserved: false,
+        originalElementIdentityPreserved: false,
+        originalTextIdentityPreserved: false,
+        originalChildStructurePreserved: false,
+        originalTextDataPreserved: false,
+        originalAttributeDataPreserved: false,
+        originalMutationCount: -1
+      };
+    }
+    const currentNodes: Node[] = [];
+    const pending: Node[] = [currentRoot];
+    while (pending.length > 0) {
+      const node = pending.pop() as Node;
+      currentNodes.push(node);
+      const children = Array.from(node.childNodes);
+      for (let index = children.length - 1; index >= 0; index -= 1) {
+        pending.push(children[index]);
+      }
+    }
+    const elementIndexes = probe.records.flatMap((record, index) =>
+      record.node.nodeType === Node.ELEMENT_NODE ? [index] : []
+    );
+    const textIndexes = probe.records.flatMap((record, index) =>
+      record.node.nodeType === Node.TEXT_NODE ? [index] : []
+    );
+    return {
+      originalElementCount: elementIndexes.length,
+      originalTextCount: textIndexes.length,
+      originalRootIdentityPreserved: currentRoot.isSameNode(probe.root),
+      originalElementIdentityPreserved: elementIndexes.length > 0 && elementIndexes.every((index) => Boolean(
+        currentNodes[index]?.isSameNode(probe.records[index].node) && probe.records[index].node.isConnected
+      )),
+      originalTextIdentityPreserved: textIndexes.length > 0 && textIndexes.every((index) => Boolean(
+        currentNodes[index]?.isSameNode(probe.records[index].node) && probe.records[index].node.isConnected
+      )),
+      originalChildStructurePreserved: probe.records.every((record) => {
+        const children = Array.from(record.node.childNodes);
+        return children.length === record.children.length &&
+          children.every((child, index) => child.isSameNode(record.children[index]));
+      }),
+      originalTextDataPreserved: textIndexes.every(
+        (index) => probe.records[index].node.nodeValue === probe.records[index].textData
+      ),
+      originalAttributeDataPreserved: elementIndexes.every((index) => {
+        const node = probe.records[index].node;
+        const attributes: Array<[string, string]> = node instanceof Element
+          ? Array.from(node.attributes, (attribute) => [attribute.name, attribute.value] as [string, string])
+            .sort(([left], [right]) => left.localeCompare(right))
+          : [];
+        return JSON.stringify(attributes) === JSON.stringify(probe.records[index].attributes);
+      }),
+      originalMutationCount: probe.mutationCount
+    };
+  });
+}
+
+async function readUpdatedNativeCaptionDomEvidence(
+  page: Page
+): Promise<Pick<CaptionNativeDomInvariantEvidence, "updatedRootReplaced" | "updatedRootHasNoExtensionWrap">> {
+  return page.evaluate(() => {
+    const probe = (window as Window & {
+      __owhBenchmarkNativeCaptionProbe?: { root: HTMLElement };
+    }).__owhBenchmarkNativeCaptionProbe;
+    const root = document.querySelector<HTMLElement>("#caption-layer > .caption-window");
+    const elements = root ? [root, ...Array.from(root.querySelectorAll<HTMLElement>("*"))] : [];
+    const textWalker = root ? document.createTreeWalker(root, NodeFilter.SHOW_TEXT) : null;
+    const hasText = Boolean(textWalker?.nextNode());
+    const hasExtensionWrap = elements.some((element) =>
+      element.classList.contains("owh-highlight") ||
+      element.hasAttribute("data-owh-canonical") ||
+      element.hasAttribute("data-owh-word-id") ||
+      element.hasAttribute("data-owh-occurrence")
+    );
+    return {
+      updatedRootReplaced: Boolean(probe && root && !root.isSameNode(probe.root) && !probe.root.isConnected),
+      updatedRootHasNoExtensionWrap: Boolean(root && elements.length > 0 && hasText && !hasExtensionWrap)
+    };
+  });
+}
+
+function nativeCaptionDomEvidencePassed(evidence: CaptionNativeDomInvariantEvidence): boolean {
+  return evidence.originalElementCount > 0 &&
+    evidence.originalTextCount > 0 &&
+    evidence.originalRootIdentityPreserved &&
+    evidence.originalElementIdentityPreserved &&
+    evidence.originalTextIdentityPreserved &&
+    evidence.originalChildStructurePreserved &&
+    evidence.originalTextDataPreserved &&
+    evidence.originalAttributeDataPreserved &&
+    evidence.originalMutationCount === 0 &&
+    evidence.updatedRootReplaced &&
+    evidence.updatedRootHasNoExtensionWrap;
+}
+
 async function runDoubleClickLookupAdd(page: Page): Promise<void> {
   await page.locator("[data-owh-canonical='resilient']").waitFor({ state: "visible", timeout: 5000 });
   await doubleClickWord(page, "before");
   const trigger = page.locator("[data-owh-lookup-trigger]");
   await trigger.waitFor({ state: "visible", timeout: 5000 });
-  await trigger.evaluate((button) => (button as HTMLButtonElement).click());
+  await trigger.click();
   const popup = page.locator("[data-owh-popup]");
   await popup.waitFor({ state: "visible", timeout: 5000 });
   await page.locator("[data-owh-popup][data-state='success']").waitFor({ state: "visible", timeout: 5000 });
@@ -491,7 +795,7 @@ async function runDoubleClickLookupAdd(page: Page): Promise<void> {
 }
 
 async function doubleClickWord(page: Page, word: string): Promise<void> {
-  await page.evaluate((targetWord) => {
+  const point = await page.evaluate((targetWord) => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
@@ -509,19 +813,21 @@ async function doubleClickWord(page: Page, word: string): Promise<void> {
       selection?.removeAllRanges();
       selection?.addRange(range);
       const rect = range.getBoundingClientRect();
-      const target = document.elementFromPoint(rect.left + 1, rect.top + 1) ?? document.body;
-      target.dispatchEvent(
-        new MouseEvent("dblclick", {
-          bubbles: true,
-          cancelable: true,
-          clientX: rect.left + 1,
-          clientY: rect.top + 1
-        })
-      );
-      return;
+      return { x: rect.left + 1, y: rect.top + 1 };
     }
     throw new Error(`Unable to find word: ${targetWord}`);
   }, word);
+  await page.mouse.dblclick(point.x, point.y);
+}
+
+async function readBuiltExtensionVersion(): Promise<string> {
+  const manifest = JSON.parse(
+    await readFile(join(extensionDistDir, "manifest.json"), "utf8")
+  ) as { version?: unknown };
+  if (typeof manifest.version !== "string" || !manifest.version.trim()) {
+    throw new Error("Built extension manifest is missing a valid version.");
+  }
+  return manifest.version;
 }
 
 async function assertUnknownExport(context: BrowserContext): Promise<void> {
@@ -619,16 +925,118 @@ function scenarioPerformance(measurement: ScenarioMeasurement): BenchmarkScenari
   };
 }
 
+function featureMetricsFor(
+  caseId: string,
+  diagnostics: Diagnostics,
+  evidence?: YouTubeCaptionScenarioEvidence
+): BenchmarkFeatureMetrics | undefined {
+  if (caseId !== "youtube-captions") {
+    return undefined;
+  }
+  const youtubeCaptions = captionBenchmarkMetricsFor(diagnostics, evidence);
+  return youtubeCaptions ? { youtubeCaptions } : undefined;
+}
+
+function captionBenchmarkMetricsFor(
+  diagnostics: Diagnostics,
+  evidence?: YouTubeCaptionScenarioEvidence
+): CaptionBenchmarkMetrics | null {
+  const youtube = (diagnostics as unknown as {
+    youtubeCaptions?: {
+      counters?: Record<string, unknown>;
+      metrics?: Record<string, unknown>;
+      teardown?: { lastDisposedSessionResidue?: Record<string, unknown> };
+    };
+  }).youtubeCaptions;
+  const counters = youtube?.counters;
+  const metrics = youtube?.metrics;
+  const residue = youtube?.teardown?.lastDisposedSessionResidue;
+  const numericValues = [
+    metrics?.reconcileSampleCount,
+    counters?.reconcileCount,
+    metrics?.reconcileP50Ms,
+    metrics?.reconcileP95Ms,
+    metrics?.geometrySampleCount,
+    metrics?.geometryMeasureP95Ms,
+    metrics?.pauseIntentP95Ms,
+    metrics?.pauseIntentSampleCount,
+    metrics?.pauseEventLatencyP95Ms,
+    metrics?.pauseEventSampleCount,
+    metrics?.resumeLatencyP95Ms,
+    metrics?.resumeSampleCount,
+    metrics?.maxLogicalHandles,
+    metrics?.maxHitboxes,
+    metrics?.maxPendingRafPerScheduler,
+    counters?.reservedPlayerPruneCount,
+    counters?.reservedPlayerLegacyTextNodesVisited,
+    counters?.reservedPlayerLegacyWrapCount,
+    counters?.staleLookupMessagesDropped,
+    metrics?.disposedSessionCount,
+    residue?.observers,
+    residue?.listeners,
+    residue?.timers,
+    residue?.raf,
+    residue?.overlayNodes,
+    residue?.activeLease
+  ];
+  if (
+    numericValues.some((value) => typeof value !== "number" || !Number.isFinite(value)) ||
+    typeof metrics?.nativeCaptionDomInvariantPassed !== "boolean" ||
+    !evidence?.nativeCaptionDomEvidence
+  ) {
+    return null;
+  }
+
+  return {
+    reconcileSampleCount: Number(metrics.reconcileSampleCount),
+    reconcileCount: Number(counters!.reconcileCount),
+    reconcileP50Ms: Number(metrics.reconcileP50Ms),
+    reconcileP95Ms: Number(metrics.reconcileP95Ms),
+    geometrySampleCount: Number(metrics.geometrySampleCount),
+    geometryMeasureP95Ms: Number(metrics.geometryMeasureP95Ms),
+    pauseIntentP95Ms: Number(metrics.pauseIntentP95Ms),
+    pauseIntentSampleCount: Number(metrics.pauseIntentSampleCount),
+    pauseEventLatencyP95Ms: Number(metrics.pauseEventLatencyP95Ms),
+    pauseEventSampleCount: Number(metrics.pauseEventSampleCount),
+    resumeLatencyP95Ms: Number(metrics.resumeLatencyP95Ms),
+    resumeSampleCount: Number(metrics.resumeSampleCount),
+    maxLogicalHandles: Number(metrics.maxLogicalHandles),
+    maxHitboxes: Number(metrics.maxHitboxes),
+    maxPendingRafPerScheduler: Number(metrics.maxPendingRafPerScheduler),
+    reservedPlayerPruneCount: Number(counters!.reservedPlayerPruneCount),
+    reservedPlayerLegacyTextNodesVisited: Number(counters!.reservedPlayerLegacyTextNodesVisited),
+    reservedPlayerLegacyWrapCount: Number(counters!.reservedPlayerLegacyWrapCount),
+    staleLookupMessagesDropped: Number(counters!.staleLookupMessagesDropped),
+    nativeCaptionDomInvariantPassed:
+      metrics.nativeCaptionDomInvariantPassed === true &&
+      evidence.nativeCaptionDomInvariantPassed === true &&
+      nativeCaptionDomEvidencePassed(evidence.nativeCaptionDomEvidence),
+    nativeCaptionDomEvidence: evidence.nativeCaptionDomEvidence,
+    disposedSessionCount: Number(metrics.disposedSessionCount),
+    teardownResidue: {
+      observers: Number(residue!.observers),
+      listeners: Number(residue!.listeners),
+      timers: Number(residue!.timers),
+      raf: Number(residue!.raf),
+      overlayNodes: Number(residue!.overlayNodes),
+      activeLease: Number(residue!.activeLease)
+    }
+  };
+}
+
 function failuresFor(
+  caseId: string,
   diagnostics: Diagnostics,
   stability: BenchmarkStability,
-  baselines: BenchmarkBaselines
+  baselines: BenchmarkBaselines,
+  featureMetrics?: BenchmarkFeatureMetrics
 ): BenchmarkFailure[] {
   const correctness = diagnostics.correctness;
   const failures: BenchmarkFailure[] = [];
 
   if (
     diagnostics.errors.length > 0 ||
+    correctness.expected !== correctness.actual ||
     correctness.missing.length > 0 ||
     correctness.falsePositive.length > 0 ||
     correctness.wrongContainer.length > 0 ||
@@ -639,6 +1047,8 @@ function failuresFor(
       metric: "highlight-diff",
       actual: JSON.stringify({
         errors: diagnostics.errors.length,
+        expected: correctness.expected,
+        actual: correctness.actual,
         missing: correctness.missing.length,
         falsePositive: correctness.falsePositive.length,
         wrongContainer: correctness.wrongContainer.length,
@@ -655,7 +1065,7 @@ function failuresFor(
       metric: "page-errors",
       actual: JSON.stringify(stability),
       phase: "runtime",
-      hint: "Open the case page with Playwright trace or inspect console/pageerror output before changing budgets."
+      hint: "Inspect console/pageerror output, the case screenshot, and deterministic JSON artifacts before changing budgets."
     });
   }
 
@@ -681,12 +1091,107 @@ function failuresFor(
     });
   }
 
+  if (caseId === "youtube-captions") {
+    if (!benchmarkCorrectnessIsClean(diagnostics, { requireNonzero: true })) {
+      failures.push({
+        type: "correctness",
+        metric: "youtube-caption-correctness-snapshot",
+        actual: JSON.stringify(benchmarkCorrectnessFromDiagnostics(diagnostics)),
+        phase: "scenario",
+        hint: "Capture the clean nonzero diagnostics snapshot after the updated caption reaches four highlights, before disposal."
+      });
+    }
+    const caption = featureMetrics?.youtubeCaptions;
+    if (!caption) {
+      failures.push({
+        type: "correctness",
+        metric: "youtube-caption-diagnostics-schema",
+        actual: "missing-or-invalid",
+        phase: "diagnostics",
+        hint: "Inspect diagnostics.youtubeCaptions and preserve every CaptionBenchmarkMetrics field."
+      });
+      return failures;
+    }
+
+    const missingSamples = Object.fromEntries(
+      Object.entries({
+        reconcileSampleCount: caption.reconcileSampleCount,
+        geometrySampleCount: caption.geometrySampleCount,
+        pauseIntentSampleCount: caption.pauseIntentSampleCount,
+        pauseEventSampleCount: caption.pauseEventSampleCount,
+        resumeSampleCount: caption.resumeSampleCount,
+        disposedSessionCount: caption.disposedSessionCount,
+        maxLogicalHandles: caption.maxLogicalHandles,
+        maxHitboxes: caption.maxHitboxes
+      }).filter(([, value]) => value < 1)
+    );
+    if (Object.keys(missingSamples).length > 0) {
+      failures.push({
+        type: "correctness",
+        metric: "youtube-caption-samples",
+        actual: JSON.stringify(missingSamples),
+        phase: "scenario",
+        hint: "Run initial overlay, pause, resume, caption mutation, and session disposal; zero defaults are not samples."
+      });
+    }
+
+    if (
+      caption.reservedPlayerLegacyTextNodesVisited !== 0 ||
+      caption.reservedPlayerLegacyWrapCount !== 0
+    ) {
+      failures.push({
+        type: "correctness",
+        metric: "youtube-caption-no-wrap",
+        actual: JSON.stringify({
+          reservedPlayerLegacyTextNodesVisited: caption.reservedPlayerLegacyTextNodesVisited,
+          reservedPlayerLegacyWrapCount: caption.reservedPlayerLegacyWrapCount
+        }),
+        phase: "scan",
+        hint: "The reserved player subtree must never fall back to legacy scanning or DOM-span wrapping."
+      });
+    }
+
+    if (!caption.nativeCaptionDomInvariantPassed) {
+      failures.push({
+        type: "correctness",
+        metric: "youtube-caption-native-dom-invariant",
+        actual: JSON.stringify(caption.nativeCaptionDomEvidence),
+        phase: "runtime",
+        hint: "Inspect original Element/Text identity and data before mutation, then verify the replacement root has no extension wrapping."
+      });
+    }
+
+    if (caption.maxPendingRafPerScheduler < 0 || caption.maxPendingRafPerScheduler > 1) {
+      failures.push({
+        type: "correctness",
+        metric: "youtube-caption-pending-raf",
+        actual: caption.maxPendingRafPerScheduler,
+        phase: "runtime",
+        hint: "Each caption scheduler may own at most one pending animation frame."
+      });
+    }
+
+    const nonzeroResidue = Object.fromEntries(
+      Object.entries(caption.teardownResidue).filter(([, value]) => value !== 0)
+    );
+    if (!captionTeardownResidueIsClean(caption.teardownResidue)) {
+      failures.push({
+        type: "correctness",
+        metric: "youtube-caption-teardown-residue",
+        actual: JSON.stringify(nonzeroResidue),
+        phase: "teardown",
+        hint: "Dispose the caption session and remove its observers, listeners, timers, rAF, overlays, and playback lease."
+      });
+    }
+  }
+
   return failures;
 }
 
 async function writeCaseArtifacts(
   caseId: string,
   diagnostics: Diagnostics,
+  correctnessDiagnostics: Diagnostics,
   stability: BenchmarkStability,
   baselines: BenchmarkBaselines,
   backendBaseUrl: string
@@ -694,17 +1199,28 @@ async function writeCaseArtifacts(
   const caseReportDir = join(reportsDir, caseId);
   await mkdir(caseReportDir, { recursive: true });
   await writeFile(join(caseReportDir, "diagnostics.json"), `${JSON.stringify(diagnostics, null, 2)}\n`, "utf8");
+  if (caseId === "youtube-captions") {
+    await writeFile(
+      join(caseReportDir, "correctness-diagnostics.json"),
+      `${JSON.stringify(correctnessDiagnostics, null, 2)}\n`,
+      "utf8"
+    );
+  }
   await writeFile(join(caseReportDir, "stability.json"), `${JSON.stringify(stability, null, 2)}\n`, "utf8");
   await writeFile(join(caseReportDir, "baselines.json"), `${JSON.stringify(baselines, null, 2)}\n`, "utf8");
-  await writeFile(join(caseReportDir, "actual-highlights.json"), `${JSON.stringify(diagnostics.actualHighlights, null, 2)}\n`, "utf8");
+  await writeFile(
+    join(caseReportDir, "actual-highlights.json"),
+    `${JSON.stringify(correctnessDiagnostics.actualHighlights, null, 2)}\n`,
+    "utf8"
+  );
   await writeFile(
     join(caseReportDir, "diff.json"),
     `${JSON.stringify(
       {
-        missing: diagnostics.correctness.missing,
-        falsePositive: diagnostics.correctness.falsePositive,
-        wrongContainer: diagnostics.correctness.wrongContainer,
-        duplicateWrap: diagnostics.correctness.duplicateWrap
+        missing: correctnessDiagnostics.correctness.missing,
+        falsePositive: correctnessDiagnostics.correctness.falsePositive,
+        wrongContainer: correctnessDiagnostics.correctness.wrongContainer,
+        duplicateWrap: correctnessDiagnostics.correctness.duplicateWrap
       },
       null,
       2
@@ -768,22 +1284,28 @@ function settleMsFor(caseId: string): number {
   return 100;
 }
 
-type ScenarioAction = "none" | "scroll" | "next-caption" | "double-click-lookup-add" | "export-unknown";
+type ScenarioAction =
+  | "none"
+  | "scroll"
+  | "youtube-caption-lifecycle"
+  | "double-click-lookup-add"
+  | "export-unknown";
+
+function baselineScenarioActionFor(action: ScenarioAction): ScenarioAction {
+  return action === "youtube-caption-lifecycle" ? action : "none";
+}
 
 function scenarioActionFor(caseId: string): ScenarioAction {
   if (caseId === "infinite-scroll") {
     return "scroll";
   }
   if (caseId === "youtube-captions") {
-    return "next-caption";
+    return "youtube-caption-lifecycle";
   }
   return "none";
 }
 
 function expectedHighlightsAfterActionFor(caseId: string): number | undefined {
-  if (caseId === "youtube-captions") {
-    return 4;
-  }
   if (caseId === "infinite-scroll") {
     return 8;
   }
@@ -822,13 +1344,27 @@ function delta(after: Map<string, number>, before: Map<string, number>, key: str
 function artifactsFor(caseId: string): BenchmarkCaseReport["artifacts"] {
   return {
     diagnostics: `reports/${caseId}/diagnostics.json`,
+    ...(caseId === "youtube-captions"
+      ? { correctnessDiagnostics: `reports/${caseId}/correctness-diagnostics.json` }
+      : {}),
     diff: `reports/${caseId}/diff.json`,
     stability: `reports/${caseId}/stability.json`,
     baselines: `reports/${caseId}/baselines.json`,
     backendRequests: `reports/${caseId}/backend-requests.json`,
-    screenshot: `reports/${caseId}/screenshot.png`,
-    trace: `reports/${caseId}/trace.zip`
+    screenshot: `reports/${caseId}/screenshot.png`
   };
+}
+
+async function removeLegacyTraceArtifacts(root: string): Promise<void> {
+  const entries = await readdir(root, { withFileTypes: true });
+  for (const entry of entries) {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) {
+      await removeLegacyTraceArtifacts(path);
+    } else if (entry.isFile() && entry.name.toLocaleLowerCase("en-US") === "trace.zip") {
+      await rm(path, { force: true });
+    }
+  }
 }
 
 function percentile(values: number[], p: number): number {

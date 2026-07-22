@@ -1,0 +1,182 @@
+export const CONFIG_SCHEMA_VERSION = 2 as const;
+
+export type ExtensionConfigMode = "test" | "dev" | "prod";
+
+export interface ExtensionConfigModeDefaults {
+  enableAllSites: boolean;
+  enableLocalhostByDefault: boolean;
+  youtubeCaptionsEnabled: boolean;
+}
+
+export interface ExtensionConfig extends ExtensionConfigModeDefaults {
+  configSchemaVersion: number;
+  siteAllowlist: string[];
+  siteBlocklist: string[];
+  globalAccessNeedsReconfirmation: boolean;
+  userConfirmedEnableAllSitesAt?: number;
+}
+
+export type ExtensionConfigDefaults = Omit<ExtensionConfig, "userConfirmedEnableAllSitesAt">;
+
+export interface ConfigMigrationStep {
+  phase: "migration" | "defaults";
+  values: Partial<ExtensionConfig>;
+}
+
+export interface ConfigMigrationPlan {
+  currentSchemaVersion: number;
+  targetSchemaVersion: typeof CONFIG_SCHEMA_VERSION;
+  steps: ConfigMigrationStep[];
+}
+
+export const EXTENSION_CONFIG_MODE_DEFAULTS: Readonly<
+  Record<ExtensionConfigMode, Readonly<ExtensionConfigModeDefaults>>
+> = Object.freeze({
+  prod: Object.freeze({
+    enableAllSites: false,
+    enableLocalhostByDefault: false,
+    youtubeCaptionsEnabled: false
+  }),
+  dev: Object.freeze({
+    enableAllSites: false,
+    enableLocalhostByDefault: true,
+    youtubeCaptionsEnabled: false
+  }),
+  test: Object.freeze({
+    enableAllSites: false,
+    enableLocalhostByDefault: false,
+    youtubeCaptionsEnabled: false
+  })
+});
+
+export const EXTENSION_CONFIG_STORAGE_KEYS = [
+  "configSchemaVersion",
+  "enableAllSites",
+  "enableLocalhostByDefault",
+  "siteAllowlist",
+  "siteBlocklist",
+  "youtubeCaptionsEnabled",
+  "globalAccessNeedsReconfirmation",
+  "userConfirmedEnableAllSitesAt"
+] as const;
+
+export function normalizeSchemaVersion(value: unknown): number {
+  return Number.isInteger(value) && Number(value) >= 0 ? Number(value) : 0;
+}
+
+export function extensionConfigDefaultsForMode(mode: ExtensionConfigMode): ExtensionConfigDefaults {
+  const modeDefaults = EXTENSION_CONFIG_MODE_DEFAULTS[mode];
+  if (!modeDefaults) {
+    throw new Error(`Unsupported extension config mode: ${String(mode)}`);
+  }
+  return {
+    configSchemaVersion: CONFIG_SCHEMA_VERSION,
+    ...modeDefaults,
+    siteAllowlist: [],
+    siteBlocklist: [],
+    globalAccessNeedsReconfirmation: false
+  };
+}
+
+export function createConfigMigrationPlan(
+  stored: Readonly<Record<string, unknown>>,
+  mode: ExtensionConfigMode
+): ConfigMigrationPlan {
+  const currentSchemaVersion = normalizeSchemaVersion(stored.configSchemaVersion);
+  const migrationValues: Partial<ExtensionConfig> = {};
+
+  if (currentSchemaVersion < CONFIG_SCHEMA_VERSION) {
+    if (mode === "prod") {
+      migrationValues.enableAllSites = false;
+      migrationValues.youtubeCaptionsEnabled = false;
+      migrationValues.globalAccessNeedsReconfirmation = stored.enableAllSites === true;
+    }
+    migrationValues.configSchemaVersion = CONFIG_SCHEMA_VERSION;
+  }
+
+  const projected: Record<string, unknown> = { ...stored, ...migrationValues };
+  const defaultValues: Partial<ExtensionConfig> = {};
+  const writableDefaultValues = defaultValues as Record<string, unknown>;
+  for (const [key, value] of Object.entries(extensionConfigDefaultsForMode(mode))) {
+    if (projected[key] === undefined) {
+      writableDefaultValues[key] = cloneConfigValue(value);
+    }
+  }
+
+  const steps: ConfigMigrationStep[] = [];
+  if (Object.keys(migrationValues).length > 0) {
+    steps.push({ phase: "migration", values: migrationValues });
+  }
+  if (Object.keys(defaultValues).length > 0) {
+    steps.push({ phase: "defaults", values: defaultValues });
+  }
+
+  return {
+    currentSchemaVersion,
+    targetSchemaVersion: CONFIG_SCHEMA_VERSION,
+    steps
+  };
+}
+
+export function applyConfigMigrationPlan(
+  stored: Readonly<Record<string, unknown>>,
+  plan: ConfigMigrationPlan
+): Record<string, unknown> {
+  const result: Record<string, unknown> = { ...stored };
+  for (const step of plan.steps) {
+    Object.assign(result, step.values);
+  }
+  return result;
+}
+
+export function normalizeExtensionConfig(
+  stored: Readonly<Record<string, unknown>>,
+  mode: ExtensionConfigMode
+): ExtensionConfig {
+  const defaults = extensionConfigDefaultsForMode(mode);
+  const migrated = applyConfigMigrationPlan(stored, createConfigMigrationPlan(stored, mode));
+  const confirmedAt = normalizeConfirmationTimestamp(migrated.userConfirmedEnableAllSitesAt);
+  const normalized: ExtensionConfig = {
+    configSchemaVersion: Math.max(CONFIG_SCHEMA_VERSION, normalizeSchemaVersion(migrated.configSchemaVersion)),
+    enableAllSites: booleanOrDefault(migrated.enableAllSites, defaults.enableAllSites),
+    enableLocalhostByDefault: booleanOrDefault(
+      migrated.enableLocalhostByDefault,
+      defaults.enableLocalhostByDefault
+    ),
+    siteAllowlist: normalizeStringList(migrated.siteAllowlist),
+    siteBlocklist: normalizeStringList(migrated.siteBlocklist),
+    youtubeCaptionsEnabled: booleanOrDefault(
+      migrated.youtubeCaptionsEnabled,
+      defaults.youtubeCaptionsEnabled
+    ),
+    globalAccessNeedsReconfirmation: booleanOrDefault(
+      migrated.globalAccessNeedsReconfirmation,
+      defaults.globalAccessNeedsReconfirmation
+    )
+  };
+
+  if (confirmedAt !== undefined) {
+    normalized.userConfirmedEnableAllSitesAt = confirmedAt;
+  }
+  return normalized;
+}
+
+function booleanOrDefault(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function normalizeStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const strings = value.filter((item): item is string => typeof item === "string").map((item) => item.trim());
+  return [...new Set(strings)].filter(Boolean);
+}
+
+function normalizeConfirmationTimestamp(value: unknown): number | undefined {
+  return Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : undefined;
+}
+
+function cloneConfigValue(value: unknown): unknown {
+  return Array.isArray(value) ? [...value] : value;
+}

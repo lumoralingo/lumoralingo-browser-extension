@@ -159,6 +159,8 @@ function contentTypeFor(filePath: string): string {
       return "text/css; charset=utf-8";
     case ".js":
       return "text/javascript; charset=utf-8";
+    case ".webm":
+      return "video/webm";
     default:
       return "text/plain; charset=utf-8";
   }

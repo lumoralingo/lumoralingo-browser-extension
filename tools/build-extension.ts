@@ -1,14 +1,19 @@
 import { execFile } from "node:child_process";
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { build as esbuild } from "esbuild";
 import ts from "typescript";
-import { extensionDistDir, extensionSourceDir } from "../packages/test-harness/src/paths.js";
+import {
+  extensionConfigDefaultsForMode,
+  type ExtensionConfigMode
+} from "../packages/extension-config/src/index.js";
+import { extensionDistDir, extensionSourceDir, workspaceRoot } from "../packages/test-harness/src/paths.js";
 
 const execFileAsync = promisify(execFile);
 
-export type ExtensionBuildMode = "test" | "dev" | "prod";
+export type ExtensionBuildMode = ExtensionConfigMode;
 
 export interface ExtensionBuildConfig {
   mode: ExtensionBuildMode;
@@ -18,10 +23,19 @@ export interface ExtensionBuildConfig {
   authRefreshTokenDefault: string;
 }
 
+const textSourceRuntimeEntry = resolve(workspaceRoot, "apps/extension/runtime-src/index.ts");
+const textSourceTestBridgeEntry = resolve(workspaceRoot, "tests/fixtures/extension/youtube-test-bridge-entry.ts");
+const extensionConfigEntry = resolve(workspaceRoot, "packages/extension-config/src/index.ts");
+const contentScriptEntry = resolve(extensionSourceDir, "content-script.js");
+
 export async function buildExtension(mode = readBuildMode()): Promise<void> {
+  await validateBuildEntryPoints(mode);
   await rm(extensionDistDir, { recursive: true, force: true });
   await mkdir(extensionDistDir, { recursive: true });
-  await cp(extensionSourceDir, extensionDistDir, { recursive: true });
+  await cp(extensionSourceDir, extensionDistDir, {
+    recursive: true,
+    filter: (source) => shouldCopyStaticExtensionSource(source)
+  });
   await writeRuntimeModule("packages/local-wordbook/src/index.ts", "local-wordbook.js");
   await writeRuntimeModule("packages/provider-sdk/src/index.ts", "provider-sdk.js");
   await writeRuntimeModule("packages/llm-provider-config/src/index.ts", "llm-provider-config.js");
@@ -29,7 +43,14 @@ export async function buildExtension(mode = readBuildMode()): Promise<void> {
   await writeRuntimeModule("packages/core-highlighter/src/index.ts", "core-highlighter.js", {
     globalName: "__OWH_CORE_HIGHLIGHTER__"
   });
+  await bundleExtensionConfig(mode);
+  await bundleTextSourceRuntime(mode);
+  if (mode === "test") {
+    await bundleTextSourceTestBridge(mode);
+  }
+  await bundleContentScript(mode);
   await writeBuildConfig(mode);
+  await writeDistManifest(mode);
   await validateJavaScriptSyntax();
 }
 
@@ -45,12 +66,62 @@ export function readBuildMode(
 }
 
 export function buildConfigForMode(mode: ExtensionBuildMode): ExtensionBuildConfig {
+  const configDefaults = extensionConfigDefaultsForMode(mode);
   return {
     mode,
     diagnosticsEnabledDefault: mode === "test",
-    enableLocalhostByDefaultDefault: mode === "test" || mode === "dev",
+    enableLocalhostByDefaultDefault: configDefaults.enableLocalhostByDefault,
     authTokenDefault: mode === "prod" ? "" : "test-token",
     authRefreshTokenDefault: ""
+  };
+}
+
+export function compileTimeDefinesForMode(mode: ExtensionBuildMode): Record<"__OWH_TEST_BUILD__", string> {
+  return {
+    __OWH_TEST_BUILD__: mode === "test" ? "true" : "false"
+  };
+}
+
+export function shouldCopyStaticExtensionSource(sourcePath: string): boolean {
+  return resolve(sourcePath) !== contentScriptEntry;
+}
+
+export function contentScriptFilesForMode(mode: ExtensionBuildMode): string[] {
+  return [
+    "build-config.js",
+    "core-highlighter.js",
+    "text-source-runtime.js",
+    ...(mode === "test" ? ["text-source-test-bridge.js"] : []),
+    "content-script.js"
+  ];
+}
+
+export function createDistManifest(sourceManifest: unknown, mode: ExtensionBuildMode): Record<string, unknown> {
+  if (!isRecord(sourceManifest) || !Array.isArray(sourceManifest.content_scripts)) {
+    throw new Error("Extension manifest must contain content_scripts");
+  }
+
+  let rewrittenContentScriptCount = 0;
+  const contentScripts = sourceManifest.content_scripts.map((entry) => {
+    if (!isRecord(entry) || !Array.isArray(entry.js) || !entry.js.includes("content-script.js")) {
+      return entry;
+    }
+    rewrittenContentScriptCount += 1;
+    return {
+      ...entry,
+      js: contentScriptFilesForMode(mode)
+    };
+  });
+
+  if (rewrittenContentScriptCount !== 1) {
+    throw new Error(
+      `Expected one content script entry containing content-script.js, found ${rewrittenContentScriptCount}`
+    );
+  }
+
+  return {
+    ...sourceManifest,
+    content_scripts: contentScripts
   };
 }
 
@@ -62,12 +133,54 @@ async function writeBuildConfig(mode: ExtensionBuildMode): Promise<void> {
   );
 }
 
+async function bundleExtensionConfig(mode: ExtensionBuildMode): Promise<void> {
+  await bundleBrowserEntry(extensionConfigEntry, "extension-config.js", "esm", mode);
+}
+
+async function bundleTextSourceRuntime(mode: ExtensionBuildMode): Promise<void> {
+  await bundleBrowserEntry(textSourceRuntimeEntry, "text-source-runtime.js", "iife", mode);
+}
+
+async function bundleTextSourceTestBridge(mode: ExtensionBuildMode): Promise<void> {
+  await bundleBrowserEntry(textSourceTestBridgeEntry, "text-source-test-bridge.js", "iife", mode);
+}
+
+async function bundleContentScript(mode: ExtensionBuildMode): Promise<void> {
+  await bundleBrowserEntry(contentScriptEntry, "content-script.js", "iife", mode);
+}
+
+async function bundleBrowserEntry(
+  entryPoint: string,
+  outputFileName: string,
+  format: "esm" | "iife",
+  mode: ExtensionBuildMode
+): Promise<void> {
+  await esbuild({
+    entryPoints: [entryPoint],
+    outfile: resolve(extensionDistDir, outputFileName),
+    bundle: true,
+    define: compileTimeDefinesForMode(mode),
+    format,
+    legalComments: "none",
+    minifySyntax: true,
+    platform: "browser",
+    target: "es2022",
+    treeShaking: true
+  });
+}
+
+async function writeDistManifest(mode: ExtensionBuildMode): Promise<void> {
+  const manifestPath = resolve(extensionDistDir, "manifest.json");
+  const sourceManifest: unknown = JSON.parse(await readFile(manifestPath, "utf8"));
+  await writeFile(manifestPath, `${JSON.stringify(createDistManifest(sourceManifest, mode), null, 2)}\n`, "utf8");
+}
+
 async function writeRuntimeModule(
   sourcePath: string,
   outputFileName: string,
   options: { globalName?: string } = {}
 ): Promise<void> {
-  const source = await readFile(sourcePath, "utf8");
+  const source = await readFile(resolve(workspaceRoot, sourcePath), "utf8");
   const prepared = options.globalName
     ? source
         .replace(/^export type[^\n]*\n/gm, "")
@@ -86,12 +199,32 @@ async function writeRuntimeModule(
   await writeFile(`${extensionDistDir}/${outputFileName}`, body, "utf8");
 }
 
+async function validateBuildEntryPoints(mode: ExtensionBuildMode): Promise<void> {
+  const entries: ReadonlyArray<readonly [string, string]> = [
+    [contentScriptEntry, "content script"],
+    [textSourceRuntimeEntry, "text source runtime"],
+    [extensionConfigEntry, "extension config"],
+    ...(mode === "test" ? ([[textSourceTestBridgeEntry, "text source test bridge"]] as const) : [])
+  ];
+  for (const [entryPoint, label] of entries) {
+    try {
+      await access(entryPoint);
+    } catch {
+      throw new Error(`Missing ${label} entry point: ${entryPoint}`);
+    }
+  }
+}
+
 async function validateJavaScriptSyntax(): Promise<void> {
   const entries = await readdir(extensionDistDir, { recursive: true });
   const scripts = entries.filter((entry) => entry.endsWith(".js"));
   await Promise.all(
     scripts.map((entry) => execFileAsync(process.execPath, ["--check", resolve(extensionDistDir, entry)]))
   );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isMainModule(): boolean {

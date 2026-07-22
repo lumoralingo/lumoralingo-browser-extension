@@ -11,5 +11,9 @@ export const reportsDir = resolve(workspaceRoot, "reports");
 export const tempDir = resolve(workspaceRoot, ".tmp");
 
 export function getExtensionDir(): string {
-  return existsSync(resolve(extensionDistDir, "manifest.json")) ? extensionDistDir : extensionSourceDir;
+  const manifestPath = resolve(extensionDistDir, "manifest.json");
+  if (!existsSync(manifestPath)) {
+    throw new Error(`Built extension not found at ${manifestPath}. Run pnpm build:extension.`);
+  }
+  return extensionDistDir;
 }

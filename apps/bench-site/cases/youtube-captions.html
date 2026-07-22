@@ -2,54 +2,252 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <title>Mock YouTube Captions Case</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>YouTube Captions Fixture</title>
     <style>
+      :root {
+        color-scheme: dark;
+        font-family: Arial, Helvetica, sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
       body {
         margin: 0;
-        background: #111827;
-        color: #f9fafb;
-        font: 16px/1.5 system-ui, sans-serif;
+        min-width: 320px;
+        background: #0f0f0f;
+        color: #f1f1f1;
       }
 
       main {
         display: grid;
         min-height: 100vh;
         place-items: center;
+        padding: 24px;
       }
 
-      .player {
-        width: min(760px, calc(100vw - 32px));
-        aspect-ratio: 16 / 9;
+      .fixture-shell {
+        width: min(960px, 100%);
+      }
+
+      .html5-video-player {
         position: relative;
-        background: #020617;
-        border: 1px solid #334155;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        overflow: hidden;
+        background: #000;
+        box-shadow: 0 18px 60px rgb(0 0 0 / 45%);
       }
 
-      .captions {
+      .html5-video-container,
+      .html5-main-video {
         position: absolute;
-        right: 24px;
-        bottom: 40px;
-        left: 24px;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      .html5-main-video {
+        object-fit: cover;
+      }
+
+      .ytp-gradient-bottom {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        height: 32%;
+        background: linear-gradient(transparent, rgb(0 0 0 / 72%));
+        pointer-events: none;
+      }
+
+      .ytp-caption-window-container {
+        position: absolute;
+        z-index: 2;
+        right: 7%;
+        bottom: 14%;
+        left: 7%;
+        display: grid;
+        justify-items: center;
+        pointer-events: none;
+      }
+
+      .caption-window {
+        max-width: 88%;
         text-align: center;
-        font-size: 22px;
       }
 
-      button {
+      .captions-text {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+      }
+
+      .caption-visual-line {
+        display: block;
+        width: fit-content;
+        padding: 2px 7px 3px;
+        background: rgb(8 8 8 / 82%);
+        color: #fff;
+        font-size: clamp(18px, 3vw, 30px);
+        line-height: 1.28;
+        text-shadow: 0 0 2px #000;
+        white-space: pre-wrap;
+      }
+
+      .ytp-chrome-bottom {
         position: absolute;
-        right: 16px;
-        top: 16px;
+        z-index: 3;
+        right: 14px;
+        bottom: 10px;
+        left: 14px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 28px;
+        pointer-events: none;
+      }
+
+      .ytp-progress-bar-container {
+        flex: 1;
+        height: 3px;
+        background: rgb(255 255 255 / 35%);
+      }
+
+      .ytp-play-progress {
+        width: 36%;
+        height: 100%;
+        background: #f03;
+      }
+
+      .ytp-time-display {
+        color: #fff;
+        font-size: 12px;
+        text-shadow: 0 1px 2px #000;
+      }
+
+      .fixture-playback-target {
+        position: absolute;
+        z-index: 4;
+        top: 12px;
+        right: 12px;
+        min-height: 34px;
+        border: 1px solid rgb(255 255 255 / 32%);
+        border-radius: 4px;
+        padding: 0 10px;
+        background: rgb(0 0 0 / 62%);
+        color: #fff;
+        font: 12px/1 Arial, Helvetica, sans-serif;
+        cursor: default;
+      }
+
+      .fixture-playback-target:focus-visible {
+        outline: 2px solid #3ea6ff;
+        outline-offset: 2px;
+      }
+
+      .fixture-controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        padding: 14px 0 0;
+      }
+
+      .fixture-controls button {
+        min-height: 36px;
+        border: 1px solid #3f3f3f;
+        border-radius: 18px;
+        padding: 0 16px;
+        background: #272727;
+        color: #f1f1f1;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      .fixture-controls button:hover {
+        background: #3f3f3f;
+      }
+
+      .fixture-controls button:focus-visible {
+        outline: 2px solid #3ea6ff;
+        outline-offset: 2px;
+      }
+
+      .fixture-controls button:disabled {
+        cursor: default;
+        opacity: 0.45;
+      }
+
+      #fixture-state {
+        margin-left: auto;
+        color: #aaa;
+        font-size: 13px;
+      }
+
+      @media (max-width: 600px) {
+        main {
+          align-items: start;
+          padding: 12px;
+        }
+
+        #fixture-state {
+          width: 100%;
+          margin-left: 0;
+        }
       }
     </style>
   </head>
-  <body data-owh-case-id="youtube-captions">
+  <body
+    data-owh-case-id="youtube-captions"
+    data-owh-youtube-test-fixture="v0.2.1"
+    data-owh-youtube-fixture-state="initial"
+  >
     <main>
-      <section class="player" aria-label="mock video player">
-        <button id="next-caption" type="button">Next caption</button>
-        <div id="caption-layer" class="captions" data-owh-youtube-caption-root>
-          <span data-caption-segment-id="seg-1" data-owh-container-id="caption-seg-1">The resilient context starts here.</span>
+      <div class="fixture-shell">
+        <section id="movie_player" class="html5-video-player ytp-autohide" aria-label="Synthetic video player">
+          <div class="html5-video-container">
+            <video
+              id="fixture-video"
+              class="video-stream html5-main-video"
+              src="/cases/assets/short-loop.webm"
+              width="320"
+              height="180"
+              autoplay
+              muted
+              loop
+              playsinline
+              preload="auto"
+              disablepictureinpicture
+            ></video>
+          </div>
+          <div class="ytp-gradient-bottom"></div>
+          <div id="caption-layer" class="ytp-caption-window-container" aria-live="off">
+            <div class="caption-window ytp-caption-window-bottom" data-owh-container-id="caption-seg-1">
+              <span class="captions-text"><span class="caption-visual-line"><span class="ytp-caption-segment" data-caption-segment-id="seg-1-a">The resilient </span><span class="ytp-caption-segment" data-caption-segment-id="seg-1-b">context starts here.</span></span></span>
+            </div>
+          </div>
+          <div class="ytp-chrome-bottom" aria-hidden="true">
+            <span class="ytp-time-display">0:00 / 0:02</span>
+            <div class="ytp-progress-bar-container"><div class="ytp-play-progress"></div></div>
+          </div>
+          <button id="fixture-playback-target" class="fixture-playback-target" type="button">Hover target</button>
+        </section>
+
+        <div class="fixture-controls" aria-label="Fixture controls">
+          <button id="initial-caption" data-owh-fixture-action="initial" type="button">Initial</button>
+          <button id="next-caption" data-owh-fixture-action="update" type="button">Update</button>
+          <button id="rebuild-caption" data-owh-fixture-action="same-text-rebuild" type="button">Rebuild same text</button>
+          <button id="hide-caption" data-owh-fixture-action="hide" type="button">Hide</button>
+          <button id="dispose-caption" data-owh-fixture-action="dispose" type="button">Dispose</button>
+          <output id="fixture-state" aria-live="polite">initial</output>
         </div>
-      </section>
+      </div>
     </main>
+
     <script id="owh-expected" type="application/json">
       {
         "caseId": "youtube-captions",
@@ -60,28 +258,101 @@
         "mustNotHighlight": []
       }
     </script>
+    <template id="caption-initial-template">
+      <div class="caption-window ytp-caption-window-bottom" data-owh-container-id="caption-seg-1">
+        <span class="captions-text"><span class="caption-visual-line"><span class="ytp-caption-segment" data-caption-segment-id="seg-1-a">The resilient </span><span class="ytp-caption-segment" data-caption-segment-id="seg-1-b">context starts here.</span></span></span>
+      </div>
+    </template>
+    <template id="caption-updated-template">
+      <div class="caption-window ytp-caption-window-bottom" data-owh-container-id="caption-seg-2">
+        <span class="captions-text"><span class="caption-visual-line"><span class="ytp-caption-segment" data-caption-segment-id="seg-2-a">The next caption </span><span class="ytp-caption-segment" data-caption-segment-id="seg-2-b">studies art</span></span><span class="caption-visual-line"><span class="ytp-caption-segment" data-caption-segment-id="seg-2-c">and ran context.</span></span></span>
+      </div>
+    </template>
     <script>
-      const expectedNode = document.getElementById("owh-expected");
-      const captionLayer = document.getElementById("caption-layer");
-      const nextCaption = document.getElementById("next-caption");
-
-      nextCaption.addEventListener("click", () => {
-        expectedNode.textContent = JSON.stringify({
-          caseId: "youtube-captions",
+      const captionStates = {
+        initial: {
+          templateId: "caption-initial-template",
+          expectedHighlights: [
+            { canonical: "resilient", text: "resilient", containerTestId: "caption-seg-1" },
+            { canonical: "context", text: "context", containerTestId: "caption-seg-1" }
+          ]
+        },
+        updated: {
+          templateId: "caption-updated-template",
           expectedHighlights: [
             { canonical: "study", text: "studies", containerTestId: "caption-seg-2" },
             { canonical: "art", text: "art", containerTestId: "caption-seg-2" },
             { canonical: "run", text: "ran", containerTestId: "caption-seg-2" },
             { canonical: "context", text: "context", containerTestId: "caption-seg-2" }
-          ],
+          ]
+        }
+      };
+
+      const expectedNode = document.getElementById("owh-expected");
+      const captionLayer = document.getElementById("caption-layer");
+      const player = document.getElementById("movie_player");
+      const stateOutput = document.getElementById("fixture-state");
+      const actionButtons = Array.from(document.querySelectorAll("[data-owh-fixture-action]"));
+      let currentCaption = captionStates.initial;
+      let disposed = false;
+
+      function setExpected(expectedHighlights) {
+        expectedNode.textContent = JSON.stringify({
+          caseId: "youtube-captions",
+          expectedHighlights,
           mustNotHighlight: []
         });
+      }
+
+      function setFixtureState(state) {
+        document.body.dataset.owhYoutubeFixtureState = state;
+        stateOutput.value = state;
+      }
+
+      function showCaption(caption, fixtureState) {
+        if (disposed) {
+          return;
+        }
+        currentCaption = caption;
+        const template = document.getElementById(caption.templateId);
+        captionLayer.replaceChildren(template.content.cloneNode(true));
+        setExpected(caption.expectedHighlights);
+        setFixtureState(fixtureState);
+      }
+
+      document.getElementById("initial-caption").addEventListener("click", () => {
+        showCaption(captionStates.initial, "initial");
+      });
+
+      document.getElementById("next-caption").addEventListener("click", () => {
+        showCaption(captionStates.updated, "updated");
+      });
+
+      document.getElementById("rebuild-caption").addEventListener("click", () => {
+        showCaption(currentCaption, "same-text-rebuilt");
+      });
+
+      document.getElementById("hide-caption").addEventListener("click", () => {
+        if (disposed) {
+          return;
+        }
         captionLayer.replaceChildren();
-        const segment = document.createElement("span");
-        segment.setAttribute("data-caption-segment-id", "seg-2");
-        segment.setAttribute("data-owh-container-id", "caption-seg-2");
-        segment.textContent = "The next caption studies art and ran context.";
-        captionLayer.append(segment);
+        setExpected([]);
+        setFixtureState("hidden");
+      });
+
+      document.getElementById("dispose-caption").addEventListener("click", () => {
+        if (disposed) {
+          return;
+        }
+        disposed = true;
+        setExpected([]);
+        setFixtureState("disposed");
+        window.dispatchEvent(new Event("pagehide"));
+        player.remove();
+        for (const button of actionButtons) {
+          button.disabled = true;
+        }
       });
     </script>
   </body>

@@ -1,61 +1,85 @@
 import { describe, expect, test } from "vitest";
-import { YouTubeCaptionAdapter, type CaptionElement, type CaptionRoot } from "../../packages/text-source-adapters/src/index.js";
+import {
+  YouTubeCaptionAdapter,
+  decideYouTubeSupport,
+  type PageContext
+} from "../../packages/text-source-adapters/src/index.js";
 
-class FakeCaptionElement implements CaptionElement {
-  private readonly attributes = new Map<string, string>();
-
-  constructor(
-    readonly id: string,
-    readonly textContent: string
-  ) {
-    this.attributes.set("data-caption-segment-id", id);
-  }
-
-  getAttribute(name: string): string | null {
-    return this.attributes.get(name) ?? null;
-  }
-
-  setAttribute(name: string, value: string): void {
-    this.attributes.set(name, value);
-  }
+interface PageContextOptions {
+  protocol?: string;
+  hostname?: string;
+  pathname?: string;
+  search?: string;
+  isTopFrame?: boolean;
+  siteEnabled?: boolean;
+  youtubeCaptionsEnabled?: boolean;
 }
 
-function fakeRoot(elements: FakeCaptionElement[]): CaptionRoot {
+function pageContext(options: PageContextOptions = {}): PageContext {
+  const protocol = options.protocol ?? "https:";
+  const hostname = options.hostname ?? "www.youtube.com";
+  const pathname = options.pathname ?? "/watch";
+  const search = options.search ?? "?v=fixture-video";
   return {
-    querySelectorAll() {
-      return elements;
-    }
+    window: {} as Window,
+    document: {} as Document,
+    location: {
+      href: `${protocol}//${hostname}${pathname}${search}`,
+      protocol,
+      hostname,
+      pathname,
+      search
+    },
+    isTopFrame: options.isTopFrame ?? true,
+    buildMode: "test",
+    pageGeneration: 1,
+    siteEnabled: options.siteEnabled ?? true,
+    features: { youtubeCaptionsEnabled: options.youtubeCaptionsEnabled ?? true },
+    signal: new AbortController().signal
   };
 }
 
-describe("YouTubeCaptionAdapter", () => {
-  test("detects YouTube watch pages only", () => {
-    const adapter = new YouTubeCaptionAdapter({ root: fakeRoot([]) });
-
-    expect(adapter.canHandle({ hostname: "www.youtube.com", pathname: "/watch" })).toBe(true);
-    expect(adapter.canHandle({ hostname: "music.youtube.com", pathname: "/watch" })).toBe(true);
-    expect(adapter.canHandle({ hostname: "www.youtube.com", pathname: "/shorts/abc" })).toBe(false);
-    expect(adapter.canHandle({ hostname: "example.com", pathname: "/watch" })).toBe(false);
+describe("YouTube text source activation config", () => {
+  test("accepts only the exact top-frame HTTPS YouTube watch route", () => {
+    expect(decideYouTubeSupport(pageContext())).toEqual({ supported: true, activation: "live" });
+    expect(decideYouTubeSupport(pageContext({ protocol: "http:" }))).toEqual({
+      supported: false,
+      reason: "unsupported-protocol"
+    });
+    expect(decideYouTubeSupport(pageContext({ hostname: "youtube.com" }))).toEqual({
+      supported: false,
+      reason: "unsupported-host"
+    });
+    expect(decideYouTubeSupport(pageContext({ hostname: "music.youtube.com" }))).toEqual({
+      supported: false,
+      reason: "unsupported-host"
+    });
+    expect(decideYouTubeSupport(pageContext({ pathname: "/shorts/fixture-video" }))).toEqual({
+      supported: false,
+      reason: "unsupported-path"
+    });
+    expect(decideYouTubeSupport(pageContext({ isTopFrame: false }))).toEqual({
+      supported: false,
+      reason: "not-top-frame"
+    });
   });
 
-  test("observes caption segments and marks highlight ranges", () => {
-    const first = new FakeCaptionElement("seg-1", "The resilient context starts.");
-    const adapter = new YouTubeCaptionAdapter({ root: fakeRoot([first]) });
-    const snapshots: unknown[] = [];
+  test("requires both site access and the YouTube feature flag", () => {
+    expect(decideYouTubeSupport(pageContext({ siteEnabled: false }))).toEqual({
+      supported: false,
+      reason: "site-disabled"
+    });
+    expect(decideYouTubeSupport(pageContext({ youtubeCaptionsEnabled: false }))).toEqual({
+      supported: false,
+      reason: "feature-disabled"
+    });
+  });
 
-    const unsubscribe = adapter.observe((segments) => snapshots.push(segments));
-    adapter.highlight("seg-1", [{ start: 4, end: 13 }]);
-    unsubscribe();
+  test("uses the structured source contract without a DOM-mutating highlight stub", () => {
+    const adapter = new YouTubeCaptionAdapter();
 
-    expect(snapshots).toEqual([
-      [
-        {
-          id: "seg-1",
-          text: "The resilient context starts.",
-          source: "youtube-captions"
-        }
-      ]
-    ]);
-    expect(first.getAttribute("data-owh-highlight-ranges")).toBe('[{"start":4,"end":13}]');
+    expect(adapter.canHandle(pageContext())).toEqual({ supported: true, activation: "live" });
+    expect("highlight" in adapter).toBe(false);
+    expect("observe" in adapter).toBe(false);
   });
 });

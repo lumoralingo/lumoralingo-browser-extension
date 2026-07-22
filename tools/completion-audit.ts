@@ -1,69 +1,181 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { basename, join, relative } from "node:path";
-import type { BenchmarkReport } from "../packages/benchmark-schema/src/index.js";
+import { basename, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type {
+  BenchmarkCaseReport,
+  BenchmarkReport,
+  CaptionBenchmarkMetrics
+} from "../packages/benchmark-schema/src/index.js";
 import { reportsDir, workspaceRoot } from "../packages/test-harness/src/paths.js";
+import { EXTENSION_VERSION, type ProductionPackageValidation } from "./package-extension.js";
+import type { SecurityAuditReport } from "./security-audit.js";
 
-type AuditStatus = "pass" | "fail" | "needs-owner-decision" | "deferred";
+export type AuditStatus = "pass" | "fail" | "needs-owner-decision" | "deferred";
+export type FeatureMaturity = "stable" | "beta" | "deferred";
 
-interface AuditItem {
+export interface AuditItem {
   id: string;
   status: AuditStatus;
+  maturity?: FeatureMaturity;
   requirement: string;
   evidence: string[];
   hint?: string;
 }
 
-interface AuditReport {
+export interface AuditReport {
   status: Exclude<AuditStatus, "deferred">;
   strict: boolean;
   generatedAt: string;
+  evidenceScope: string;
   summary: Record<AuditStatus, number>;
+  maturitySummary: Record<FeatureMaturity, number>;
   items: AuditItem[];
 }
 
-const strict = process.argv.includes("--strict");
 const reportPath = join(reportsDir, "completion-audit.json");
 const summaryPath = join(reportsDir, "completion-audit.txt");
+const securityReportPath = join(reportsDir, "security-audit.json");
+const packageManifestPath = join(workspaceRoot, "artifacts/extension-package-manifest.json");
+const packageValidationExpectations: Readonly<Partial<Record<keyof ProductionPackageValidation, boolean>>> = {
+  prodBuildMode: true,
+  diagnosticsDefaultOff: true,
+  localhostDefaultOff: true,
+  noDefaultAccessToken: true,
+  runtimeBundlePresent: true,
+  runtimeGlobalPresent: true,
+  manifestContentScriptOrderExact: true,
+  staticContentScriptMatchesExact: true,
+  testBridgeFileAbsent: true,
+  testBridgeManifestEntryAbsent: true,
+  fixtureSourceAbsent: true,
+  fixtureMarkerAbsent: true,
+  testBridgeGlobalAbsent: true,
+  syntheticActivationBranchAbsent: true,
+  enableAllSitesDefaultOff: true,
+  youtubeFeatureDefaultOff: true,
+  broadStaticContentScriptAccess: true,
+  broadRequiredProviderHostPermissions: false,
+  broadAccessDisclosed: true,
+  optionalProviderHostPermissionsDeclared: true,
+  knownTestSecretsAbsent: true,
+  manifestVersionV021: true,
+  runtimeVersionMatchesManifest: true,
+  workspaceVersionMatchesManifest: true,
+  benchmarkReportVersionMatchesManifest: true,
+  productionJavaScriptScanned: true
+};
+export const YOUTUBE_V021_REQUIRED_PATHS = [
+  "apps/extension/runtime-src/index.ts",
+  "apps/extension/runtime-src/runtime.ts",
+  "apps/extension/runtime-src/route.ts",
+  "apps/extension/runtime-src/caption.ts",
+  "apps/extension/runtime-src/interaction.ts",
+  "apps/extension/runtime-src/playback.ts",
+  "apps/extension/runtime-src/scheduling.ts",
+  "packages/extension-config/src/index.ts",
+  "packages/text-source-adapters/src/contracts.ts",
+  "packages/text-source-adapters/src/youtube.ts",
+  "tests/fixtures/extension/youtube-test-bridge-entry.ts",
+  "apps/bench-site/cases/assets/short-loop.webm",
+  "tests/e2e/youtube-caption-pause.spec.ts",
+  "tests/e2e/youtube-fake-live.spec.ts",
+  "tests/e2e/youtube-session-lifecycle.spec.ts",
+  "tests/unit/caption-geometry.test.ts",
+  "tests/unit/config-migration.test.ts",
+  "tests/unit/interaction-target-registry.test.ts",
+  "tests/unit/media-epoch.test.ts",
+  "tests/unit/playback-lease.test.ts",
+  "tests/unit/segment-coordinator.test.ts",
+  "tests/unit/service-worker-config-contract.test.ts",
+  "tests/unit/youtube-caption-locator.test.ts",
+  "tests/unit/youtube-caption-parser.test.ts",
+  "tests/unit/youtube-caption-route.test.ts",
+  "tests/unit/youtube-caption-runtime.test.ts",
+  "tests/unit/youtube-diagnostics.test.ts",
+  "tests/unit/package-extension.test.ts",
+  "tests/unit/security-audit.test.ts",
+  "tests/unit/completion-audit-youtube.test.ts"
+] as const;
 
-const packageJson = await readJson<{ scripts?: Record<string, string> }>(join(workspaceRoot, "package.json"));
-const benchmarkReport = await readOptionalJson<BenchmarkReport>(join(reportsDir, "benchmark-current.json"));
-const packageManifest = await readOptionalJson<{
+let strict = false;
+let packageJson: { version?: string; scripts?: Record<string, string> } = {};
+let benchmarkReport: BenchmarkReport | undefined;
+let packageManifest: {
+  version?: string;
   packagePath?: string;
   sha256?: string;
+  versions?: {
+    workspace?: string;
+    manifest?: string;
+    runtime?: string;
+    benchmark?: string[];
+  };
   validation?: Record<string, boolean>;
-}>(join(workspaceRoot, "artifacts/extension-package-manifest.json"));
+} | undefined;
+let securityReport: SecurityAuditReport | undefined;
+let items: AuditItem[] = [];
 
-const items: AuditItem[] = [];
+export async function runCompletionAudit(): Promise<AuditReport> {
+  strict = process.argv.includes("--strict");
+  packageJson = await readJson<{ version?: string; scripts?: Record<string, string> }>(join(workspaceRoot, "package.json"));
+  benchmarkReport = await readOptionalJson<BenchmarkReport>(join(reportsDir, "benchmark-current.json"));
+  packageManifest = await readOptionalJson<{
+    version?: string;
+    packagePath?: string;
+    sha256?: string;
+    versions?: {
+      workspace?: string;
+      manifest?: string;
+      runtime?: string;
+      benchmark?: string[];
+    };
+    validation?: Record<string, boolean>;
+  }>(packageManifestPath);
+  securityReport = await readOptionalJson<SecurityAuditReport>(securityReportPath);
+  items = [];
 
-addScriptChecks();
-addWorkspaceChecks();
-addCiChecks();
-addBuildModeChecks();
-addOfflineWordbookChecks();
-addBenchmarkChecks();
-addPackageChecks();
-await addArtifactRedactionChecks();
-addOwnerDecisionChecks();
-addDeferredRoadmapChecks();
+  addScriptChecks();
+  addWorkspaceChecks();
+  addCiChecks();
+  addBuildModeChecks();
+  addOfflineWordbookChecks();
+  addBenchmarkChecks();
+  addPackageChecks();
+  addVersionChecks();
+  addSecurityChecks();
+  addYouTubeV021Checks();
+  await addArtifactRedactionChecks();
+  addOwnerDecisionChecks();
+  addDeferredRoadmapChecks();
 
-const summary = summarize(items);
-const reportStatus = summary.fail > 0 || (strict && summary["needs-owner-decision"] > 0) ? "fail" : summary["needs-owner-decision"] > 0 ? "needs-owner-decision" : "pass";
-const report: AuditReport = {
-  status: reportStatus,
-  strict,
-  generatedAt: new Date().toISOString(),
-  summary,
-  items
-};
+  const summary = summarize(items);
+  const reportStatus =
+    summary.fail > 0 || (strict && summary["needs-owner-decision"] > 0)
+      ? "fail"
+      : summary["needs-owner-decision"] > 0
+        ? "needs-owner-decision"
+        : "pass";
+  const report: AuditReport = {
+    status: reportStatus,
+    strict,
+    generatedAt: new Date().toISOString(),
+    evidenceScope: "Static repository artifacts and existing machine-readable reports only; this command does not run or attest fresh unit/E2E execution.",
+    summary,
+    maturitySummary: summarizeMaturity(items),
+    items
+  };
 
-await mkdir(reportsDir, { recursive: true });
-await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-await writeFile(summaryPath, formatReport(report), "utf8");
-console.log(formatReport(report));
+  await mkdir(reportsDir, { recursive: true });
+  await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+  await writeFile(summaryPath, formatReport(report), "utf8");
+  console.log(formatReport(report));
 
-if (reportStatus === "fail") {
-  process.exitCode = 1;
+  if (reportStatus === "fail") {
+    process.exitCode = 1;
+  }
+  return report;
 }
 
 function addScriptChecks(): void {
@@ -422,7 +534,17 @@ function addBenchmarkChecks(): void {
     status: benchmarkReport.status === "pass" ? "pass" : "fail",
     requirement: "Current benchmark report passes correctness, stability, and smoke performance gates.",
     evidence: [`reports/benchmark-current.json status=${benchmarkReport.status}`],
-    hint: "Inspect reports/<case>/diff.json, stability.json, baselines.json, and trace.zip for failing cases."
+    hint: "Inspect reports/<case>/diff.json, stability.json, baselines.json, screenshot.png, and console/page errors."
+  });
+  const traceDeclarations = benchmarkReport.cases
+    .filter((testCase) => typeof testCase.artifacts?.trace === "string")
+    .map((testCase) => `${testCase.caseId}:${testCase.artifacts?.trace}`);
+  add({
+    id: "benchmark:no-trace-artifact-declarations",
+    status: traceDeclarations.length === 0 ? "pass" : "fail",
+    requirement: "Current benchmark report does not claim Playwright trace artifacts.",
+    evidence: traceDeclarations.length === 0 ? ["artifacts.trace absent for every case"] : traceDeclarations,
+    hint: "Rerun pnpm bench with tracing disabled to replace the stale benchmark report."
   });
 
   const benchmarkCases = [
@@ -459,7 +581,6 @@ function addBenchmarkChecks(): void {
     add({
       id: `benchmark:${caseId}:correctness`,
       status:
-        testCase.status === "pass" &&
         testCase.correctness.missing === 0 &&
         testCase.correctness.falsePositive === 0 &&
         testCase.correctness.wrongContainer === 0 &&
@@ -492,7 +613,7 @@ function addBenchmarkChecks(): void {
       hint: "Benchmark cases must keep all three baseline states."
     });
 
-    for (const artifactName of ["diagnostics", "diff", "stability", "baselines", "backendRequests", "screenshot", "trace"] as const) {
+    for (const artifactName of ["diagnostics", "diff", "stability", "baselines", "backendRequests", "screenshot"] as const) {
       const artifactPath = testCase.artifacts?.[artifactName];
       add({
         id: `benchmark:${caseId}:artifact:${artifactName}`,
@@ -506,12 +627,11 @@ function addBenchmarkChecks(): void {
 }
 
 function addPackageChecks(): void {
-  const manifestPath = join(workspaceRoot, "artifacts/extension-package-manifest.json");
   add({
     id: "package:manifest",
     status: packageManifest ? "pass" : "fail",
     requirement: "`pnpm package:extension` writes production package manifest.",
-    evidence: [relativePath(manifestPath)],
+    evidence: [relativePath(packageManifestPath)],
     hint: "Run `pnpm package:extension` or `pnpm release:check`."
   });
   if (!packageManifest) {
@@ -532,47 +652,381 @@ function addPackageChecks(): void {
     evidence: [`sha256=${packageManifest.sha256 ?? "<missing>"}`]
   });
 
-  const requiredValidations = [
-    "diagnosticsDefaultOff",
-    "localhostDefaultOff",
-    "noDefaultAccessToken",
-    "noBroadHostPermissions"
-  ];
-  for (const validationName of requiredValidations) {
-    const validationPassed = packageManifest.validation?.[validationName] === true;
+  for (const [validationName, expected] of Object.entries(packageValidationExpectations)) {
+    const actual = packageManifest.validation?.[validationName];
+    const validationPassed = actual === expected;
     add({
       id: `package:validation:${validationName}`,
       status: validationPassed ? "pass" : "fail",
-      requirement: `Production package validation passes: ${validationName}.`,
-      evidence: ["artifacts/extension-package-manifest.json"],
+      requirement: `Production package records ${validationName}=${String(expected)}.`,
+      evidence: [`artifacts/extension-package-manifest.json validation.${validationName}=${String(actual ?? "<missing>")}`],
       hint: "Fix production build defaults or package validation."
     });
   }
+}
+
+function addVersionChecks(): void {
+  const sourceManifestText = readTextSync(join(workspaceRoot, "apps/extension/src/manifest.json"));
+  const sourceManifestVersion = readJsonVersion(sourceManifestText);
+  const productionVersions = {
+    workspace: packageJson.version,
+    sourceManifest: sourceManifestVersion,
+    packagedManifest: packageManifest?.versions?.manifest ?? packageManifest?.version,
+    runtime: packageManifest?.versions?.runtime
+  };
+  const productionVersionPassed = Object.values(productionVersions).every(
+    (version) => version === EXTENSION_VERSION
+  );
+  add({
+    id: "version:production",
+    status: productionVersionPassed ? "pass" : "fail",
+    requirement: `Workspace, source manifest, packaged manifest, and runtime versions all equal ${EXTENSION_VERSION}.`,
+    evidence: Object.entries(productionVersions).map(
+      ([name, version]) => `${name}=${version ?? "<missing>"}`
+    ),
+    hint: "Rebuild the production package after aligning package.json, manifest.json, and runtime version."
+  });
+
+  const benchmarkVersions = benchmarkReport?.cases.map((testCase) => testCase.extensionVersion) ?? [];
+  const benchmarkVersionPassed =
+    benchmarkVersions.length > 0 && benchmarkVersions.every((version) => version === EXTENSION_VERSION);
+  add({
+    id: "version:benchmark-report",
+    status: benchmarkVersionPassed ? "pass" : "fail",
+    requirement: `Every case in the current benchmark report records extensionVersion=${EXTENSION_VERSION}.`,
+    evidence:
+      benchmarkVersions.length > 0
+        ? [...new Set(benchmarkVersions)].map((version) => `reported extensionVersion=${version}`)
+        : ["reports/benchmark-current.json contains no case version evidence"],
+    hint: "Regenerate the benchmark with the 0.2.1 manifest; an older report is not valid release evidence."
+  });
+}
+
+function addSecurityChecks(): void {
+  add({
+    id: "security:report",
+    status: securityReport ? "pass" : "fail",
+    requirement: "`pnpm security:audit` writes a machine-readable security report.",
+    evidence: [relativePath(securityReportPath)],
+    hint: "Run `pnpm security:audit`; this item checks its report and does not infer a fresh run."
+  });
+  if (!securityReport) {
+    return;
+  }
+
+  add({
+    id: "security:status",
+    status: securityReport.status === "pass" ? "pass" : "fail",
+    requirement: "The current security report passes its source, production, permission, bridge, token, and redaction gates.",
+    evidence: [`reports/security-audit.json status=${securityReport.status}`],
+    hint: "Inspect reports/security-audit.json failures."
+  });
+
+  const expectations: Readonly<Record<keyof SecurityAuditReport["validation"], boolean>> = {
+    runtimeSourceScanned: true,
+    productionDistScanned: true,
+    productionJavaScriptScanned: true,
+    remoteCodePolicyPassed: true,
+    knownTestTokensAbsent: true,
+    artifactRedactionPassed: true,
+    traceArtifactsAbsent: true,
+    playwrightTraceDisabled: true,
+    broadStaticContentScriptAccess: true,
+    broadRequiredProviderHostPermissions: false,
+    broadAccessDisclosed: true,
+    productionTestBridgeAbsent: true
+  };
+  for (const [name, expected] of Object.entries(expectations) as Array<
+    [keyof SecurityAuditReport["validation"], boolean]
+  >) {
+    const actual = securityReport.validation?.[name];
+    add({
+      id: `security:validation:${name}`,
+      status: actual === expected ? "pass" : "fail",
+      requirement: `Security report records ${name}=${String(expected)}.`,
+      evidence: [`reports/security-audit.json validation.${name}=${String(actual ?? "<missing>")}`],
+      hint: "Regenerate the production security report after fixing the named gate."
+    });
+  }
+}
+
+export interface YouTubeBenchmarkGateEvaluation {
+  passed: boolean;
+  failures: string[];
+  evidence: string[];
+}
+
+export interface YouTubeCompletionEvidence {
+  requiredArtifactsPresent: boolean;
+  packageEvidencePassed: boolean;
+  securityEvidencePassed: boolean;
+  documentationEvidencePassed: boolean;
+  benchmarkReportPassed: boolean;
+  benchmarkArtifactsPresent: boolean;
+  versionEvidencePassed: boolean;
+  benchmarkCase?: BenchmarkCaseReport;
+}
+
+export interface YouTubeCompletionEvaluation {
+  status: Extract<AuditStatus, "pass" | "fail">;
+  maturity: Extract<FeatureMaturity, "beta" | "deferred">;
+  failures: string[];
+  evidence: string[];
+}
+
+export function evaluateYouTubeBenchmarkHardGates(
+  testCase: BenchmarkCaseReport | undefined
+): YouTubeBenchmarkGateEvaluation {
+  if (!testCase) {
+    return {
+      passed: false,
+      failures: ["benchmark case youtube-captions is missing"],
+      evidence: ["reports/benchmark-current.json case youtube-captions=<missing>"]
+    };
+  }
+
+  const failures: string[] = [];
+  const evidence: string[] = [`youtube-captions status=${testCase.status}`];
+  const requireGate = (name: string, passed: boolean, actual: unknown): void => {
+    evidence.push(`${name}=${formatEvidenceValue(actual)}`);
+    if (!passed) {
+      failures.push(`${name} gate failed (actual=${formatEvidenceValue(actual)})`);
+    }
+  };
+
+  requireGate("caseStatus", testCase.status === "pass", testCase.status);
+  requireGate("caseFailures", Array.isArray(testCase.failures) && testCase.failures.length === 0, testCase.failures?.length);
+  requireGate("correctness.missing", testCase.correctness?.missing === 0, testCase.correctness?.missing);
+  requireGate("correctness.falsePositive", testCase.correctness?.falsePositive === 0, testCase.correctness?.falsePositive);
+  requireGate("correctness.wrongContainer", testCase.correctness?.wrongContainer === 0, testCase.correctness?.wrongContainer);
+  requireGate("correctness.duplicateWrap", testCase.correctness?.duplicateWrap === 0, testCase.correctness?.duplicateWrap);
+
+  const metrics: CaptionBenchmarkMetrics | undefined = testCase.featureMetrics?.youtubeCaptions;
+  if (!metrics) {
+    failures.push("featureMetrics.youtubeCaptions is missing; an older benchmark report cannot prove v0.2.1");
+    evidence.push("featureMetrics.youtubeCaptions=<missing>");
+    return { passed: false, failures, evidence };
+  }
+
+  requireGate("reconcileCount", metrics.reconcileCount >= 1, metrics.reconcileCount);
+  requireGate("reconcileSampleCount", metrics.reconcileSampleCount >= 1, metrics.reconcileSampleCount);
+  requireGate("geometrySampleCount", metrics.geometrySampleCount >= 1, metrics.geometrySampleCount);
+  requireGate("pauseIntentSampleCount", metrics.pauseIntentSampleCount >= 1, metrics.pauseIntentSampleCount);
+  requireGate("pauseEventSampleCount", metrics.pauseEventSampleCount >= 1, metrics.pauseEventSampleCount);
+  requireGate("resumeSampleCount", metrics.resumeSampleCount >= 1, metrics.resumeSampleCount);
+  requireGate("disposedSessionCount", metrics.disposedSessionCount >= 1, metrics.disposedSessionCount);
+  requireGate(
+    "reservedPlayerLegacyTextNodesVisited",
+    metrics.reservedPlayerLegacyTextNodesVisited === 0,
+    metrics.reservedPlayerLegacyTextNodesVisited
+  );
+  requireGate(
+    "reservedPlayerLegacyWrapCount",
+    metrics.reservedPlayerLegacyWrapCount === 0,
+    metrics.reservedPlayerLegacyWrapCount
+  );
+  requireGate(
+    "maxPendingRafPerScheduler",
+    metrics.maxPendingRafPerScheduler <= 1,
+    metrics.maxPendingRafPerScheduler
+  );
+  requireGate(
+    "nativeCaptionDomInvariantPassed",
+    metrics.nativeCaptionDomInvariantPassed === true,
+    metrics.nativeCaptionDomInvariantPassed
+  );
+  for (const residueName of ["observers", "listeners", "timers", "raf", "overlayNodes", "activeLease"] as const) {
+    const actual = metrics.teardownResidue?.[residueName];
+    requireGate(`teardownResidue.${residueName}`, actual === 0, actual);
+  }
+
+  return { passed: failures.length === 0, failures, evidence };
+}
+
+export function evaluateYouTubeCompletionEvidence(
+  input: YouTubeCompletionEvidence
+): YouTubeCompletionEvaluation {
+  const hardGates = evaluateYouTubeBenchmarkHardGates(input.benchmarkCase);
+  const failures = [...hardGates.failures];
+  const evidence = [...hardGates.evidence];
+  const requireEvidence = (name: string, passed: boolean): void => {
+    evidence.push(`${name}=${String(passed)}`);
+    if (!passed) {
+      failures.push(`${name} is missing or failed`);
+    }
+  };
+  requireEvidence("requiredArtifactsPresent", input.requiredArtifactsPresent);
+  requireEvidence("packageEvidencePassed", input.packageEvidencePassed);
+  requireEvidence("securityEvidencePassed", input.securityEvidencePassed);
+  requireEvidence("documentationEvidencePassed", input.documentationEvidencePassed);
+  requireEvidence("benchmarkReportPassed", input.benchmarkReportPassed);
+  requireEvidence("benchmarkArtifactsPresent", input.benchmarkArtifactsPresent);
+  requireEvidence("versionEvidencePassed", input.versionEvidencePassed);
+
+  return {
+    status: failures.length === 0 ? "pass" : "fail",
+    maturity: failures.length === 0 ? "beta" : "deferred",
+    failures,
+    evidence
+  };
+}
+
+function addYouTubeV021Checks(): void {
+  const missingPaths = YOUTUBE_V021_REQUIRED_PATHS.filter((path) => !existsSync(join(workspaceRoot, path)));
+  for (const path of YOUTUBE_V021_REQUIRED_PATHS) {
+    addFileItem(`youtube:file:${path}`, path, `YouTube v0.2.1 repository artifact exists: \`${path}\`.`);
+  }
+
+  const youtubeCase = benchmarkReport?.cases.find((testCase) => testCase.caseId === "youtube-captions");
+  const benchmarkArtifactNames = [
+    "diagnostics",
+    "diff",
+    "stability",
+    "baselines",
+    "backendRequests",
+    "screenshot"
+  ] as const;
+  const benchmarkArtifactsPresent = Boolean(
+    youtubeCase &&
+      benchmarkArtifactNames.every((name) => {
+        const path = youtubeCase.artifacts?.[name];
+        return typeof path === "string" && existsSync(join(workspaceRoot, path));
+      })
+  );
+  const packageEvidencePassed = Boolean(
+    packageManifest &&
+      Object.entries(packageValidationExpectations).every(
+        ([name, expected]) => packageManifest?.validation?.[name] === expected
+      )
+  );
+  const securityEvidencePassed = Boolean(
+    securityReport?.status === "pass" &&
+      securityReport.validation.runtimeSourceScanned === true &&
+      securityReport.validation.productionDistScanned === true &&
+      securityReport.validation.productionJavaScriptScanned === true &&
+      securityReport.validation.remoteCodePolicyPassed === true &&
+      securityReport.validation.knownTestTokensAbsent === true &&
+      securityReport.validation.artifactRedactionPassed === true &&
+      securityReport.validation.traceArtifactsAbsent === true &&
+      securityReport.validation.playwrightTraceDisabled === true &&
+      securityReport.validation.broadStaticContentScriptAccess === true &&
+      securityReport.validation.broadRequiredProviderHostPermissions === false &&
+      securityReport.validation.broadAccessDisclosed === true &&
+      securityReport.validation.productionTestBridgeAbsent === true
+  );
+  const readmeText = readTextSync(join(workspaceRoot, "README.md"));
+  const privacyText = readTextSync(join(workspaceRoot, "PRIVACY.md"));
+  const documentationEvidencePassed =
+    readmeText.includes("YouTube Live Beta Manual Checklist") &&
+    readmeText.includes("https://www.youtube.com/watch") &&
+    privacyText.includes("280 Unicode code points") &&
+    privacyText.includes("Caption-origin Add to Learning");
+  const benchmarkVersionEvidencePassed = Boolean(
+    youtubeCase?.extensionVersion === EXTENSION_VERSION &&
+      packageManifest?.versions?.workspace === EXTENSION_VERSION &&
+      packageManifest.versions.manifest === EXTENSION_VERSION &&
+      packageManifest.versions.runtime === EXTENSION_VERSION
+  );
+  const evaluation = evaluateYouTubeCompletionEvidence({
+    requiredArtifactsPresent: missingPaths.length === 0,
+    packageEvidencePassed,
+    securityEvidencePassed,
+    documentationEvidencePassed,
+    benchmarkReportPassed: benchmarkReport?.status === "pass",
+    benchmarkArtifactsPresent,
+    versionEvidencePassed: benchmarkVersionEvidencePassed,
+    benchmarkCase: youtubeCase
+  });
+
+  add({
+    id: "feature:youtube-captions",
+    status: evaluation.status,
+    maturity: evaluation.maturity,
+    requirement: "YouTube caption Live remains beta only after all v0.2.1 deterministic file, benchmark hard-gate, package, security, and documentation evidence passes.",
+    evidence: [
+      ...evaluation.evidence,
+      ...(missingPaths.length > 0 ? missingPaths.map((path) => `missing=${path}`) : ["required v0.2.1 files present"]),
+      "This audit reads existing evidence; it does not claim unit or E2E tests were run by this command."
+    ],
+    hint:
+      evaluation.status === "pass"
+        ? undefined
+        : `Resolve: ${evaluation.failures.join("; ")}. Regenerate benchmark/package/security evidence rather than hard-coding pass.`
+  });
 }
 
 async function addArtifactRedactionChecks(): Promise<void> {
   const roots = ["reports", "artifacts"];
   const secretPattern = /test-token|refresh-token|custom-provider-token|secret-token|secret-access-token|secret-refresh-token/;
   const leakedFiles: string[] = [];
+  const forbiddenTraceFiles: string[] = [];
+  const binaryZipFiles: string[] = [];
   for (const root of roots) {
     const absoluteRoot = join(workspaceRoot, root);
     if (!existsSync(absoluteRoot)) {
       continue;
     }
     for (const file of await listFiles(absoluteRoot)) {
+      const path = relativePath(file);
+      if (/(^|\/)trace\.zip$/i.test(path)) {
+        forbiddenTraceFiles.push(path);
+        continue;
+      }
+      if (/\.zip$/i.test(path)) {
+        binaryZipFiles.push(file);
+        continue;
+      }
       const text = await readFile(file, "utf8").catch(() => "");
       if (secretPattern.test(text)) {
-        leakedFiles.push(relativePath(file));
+        leakedFiles.push(path);
       }
     }
   }
 
+  const unverifiedZipFiles: string[] = [];
+  for (const file of binaryZipFiles) {
+    const path = relativePath(file);
+    const declaredPath = packageManifest?.packagePath?.replaceAll("\\", "/");
+    const expectedSha256 = packageManifest?.sha256;
+    const packageValidated = packageManifest?.validation?.knownTestSecretsAbsent === true;
+    if (path !== declaredPath || !packageValidated || !expectedSha256) {
+      unverifiedZipFiles.push(`${path} (not covered by the current package manifest and validation)`);
+      continue;
+    }
+    const actualSha256 = createHash("sha256").update(await readFile(file)).digest("hex");
+    if (actualSha256 !== expectedSha256) {
+      unverifiedZipFiles.push(`${path} (SHA-256 does not match extension-package-manifest.json)`);
+    }
+  }
+
+  add({
+    id: "privacy:trace-artifacts-absent",
+    status: forbiddenTraceFiles.length === 0 ? "pass" : "fail",
+    requirement: "Reports contain no trace.zip archives with potentially captured authorization headers.",
+    evidence:
+      forbiddenTraceFiles.length === 0
+        ? ["reports/**/trace.zip absent"]
+        : forbiddenTraceFiles,
+    hint: "Delete historical trace.zip files, keep Playwright trace off, and rerun the affected benchmark case."
+  });
+
   add({
     id: "privacy:artifact-redaction",
-    status: leakedFiles.length === 0 ? "pass" : "fail",
-    requirement: "Reports and package artifacts do not contain known test tokens or secrets.",
-    evidence: leakedFiles.length === 0 ? roots : leakedFiles,
-    hint: "Ensure benchmark request logs and package files redact token-like fields."
+    status:
+      leakedFiles.length === 0 && forbiddenTraceFiles.length === 0 && unverifiedZipFiles.length === 0
+        ? "pass"
+        : "fail",
+    requirement: "Text artifacts contain no known secrets; binary ZIPs are never treated as UTF-8 and must be absent or verified by package SHA-256 and validation evidence.",
+    evidence:
+      leakedFiles.length === 0 && forbiddenTraceFiles.length === 0 && unverifiedZipFiles.length === 0
+        ? [
+            ...roots.map((root) => `${root} text artifacts checked`),
+            binaryZipFiles.length > 0
+              ? "declared production package ZIP hash and knownTestSecretsAbsent validation verified"
+              : "no binary ZIP artifacts present"
+          ]
+        : [...leakedFiles, ...forbiddenTraceFiles, ...unverifiedZipFiles],
+    hint: "Remove trace/unknown ZIPs, redact request fields, and regenerate the production package manifest and ZIP together."
   });
 }
 
@@ -590,19 +1044,14 @@ function addOwnerDecisionChecks(): void {
 function addDeferredRoadmapChecks(): void {
   const deferredItems = [
     {
-      id: "deferred:live-youtube",
-      requirement: "Live YouTube integration is deferred; V0.1 uses deterministic mock caption pages.",
-      evidence: ["browser_word_highlighter_agent_validation_plan_v0_1_updated.md section 11", "apps/bench-site/cases/youtube-captions.html"]
-    },
-    {
       id: "deferred:ci-dashboard",
-      requirement: "CI benchmark dashboard is future productization; V0.1 writes reports/history locally and in CI artifacts.",
+      requirement: "CI benchmark dashboard is future productization; V0.2.1 writes reports/history locally and in CI artifacts.",
       evidence: ["browser_word_highlighter_agent_validation_plan_v0_1_updated.md section 12.3", ".github/workflows/ci.yml"]
     }
   ];
 
   for (const item of deferredItems) {
-    add({ ...item, status: "deferred" });
+    add({ ...item, status: "deferred", maturity: "deferred" });
   }
 }
 
@@ -616,8 +1065,11 @@ function addFileItem(id: string, relativeFilePath: string, requirement: string):
   });
 }
 
-function add(item: AuditItem): void {
-  items.push(item);
+function add(item: Omit<AuditItem, "maturity"> & { maturity?: FeatureMaturity }): void {
+  items.push({
+    ...item,
+    maturity: item.maturity ?? (item.status === "deferred" ? "deferred" : "stable")
+  });
 }
 
 function summarize(auditItems: AuditItem[]): Record<AuditStatus, number> {
@@ -630,19 +1082,32 @@ function summarize(auditItems: AuditItem[]): Record<AuditStatus, number> {
   );
 }
 
+function summarizeMaturity(auditItems: AuditItem[]): Record<FeatureMaturity, number> {
+  return auditItems.reduce<Record<FeatureMaturity, number>>(
+    (accumulator, item) => {
+      accumulator[item.maturity ?? "stable"] += 1;
+      return accumulator;
+    },
+    { stable: 0, beta: 0, deferred: 0 }
+  );
+}
+
 function formatReport(report: AuditReport): string {
   const lines = [
     `Completion audit ${report.status.toUpperCase()}`,
     `generatedAt: ${report.generatedAt}`,
     `strict: ${report.strict}`,
-    `summary: pass=${report.summary.pass} fail=${report.summary.fail} needs-owner-decision=${report.summary["needs-owner-decision"]} deferred=${report.summary.deferred}`
+    `evidenceScope: ${report.evidenceScope}`,
+    `summary: pass=${report.summary.pass} fail=${report.summary.fail} needs-owner-decision=${report.summary["needs-owner-decision"]} deferred=${report.summary.deferred}`,
+    `maturity: stable=${report.maturitySummary.stable} beta=${report.maturitySummary.beta} deferred=${report.maturitySummary.deferred}`
   ];
 
   for (const item of report.items) {
-    if (item.status === "pass") {
+    const maturity = item.maturity ?? "stable";
+    if (item.status === "pass" && maturity === "stable") {
       continue;
     }
-    lines.push(`${item.status.toUpperCase()} ${item.id}: ${item.requirement}`);
+    lines.push(`${item.status.toUpperCase()} ${item.id} maturity=${maturity}: ${item.requirement}`);
     lines.push(`  evidence: ${item.evidence.join(", ")}`);
     if (item.hint) {
       lines.push(`  hint: ${item.hint}`);
@@ -666,6 +1131,15 @@ async function readOptionalJson<T>(path: string): Promise<T | undefined> {
 
 function readTextSync(path: string): string {
   return existsSync(path) ? readFileSync(path, "utf8") : "";
+}
+
+function readJsonVersion(text: string): string | undefined {
+  try {
+    const value = JSON.parse(text) as { version?: unknown };
+    return typeof value.version === "string" ? value.version : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function listFiles(root: string): Promise<string[]> {
@@ -693,4 +1167,19 @@ function slug(value: string): string {
 
 function hasBooleanConfig(text: string, key: string, expected: boolean): boolean {
   return new RegExp(`["']?${key}["']?\\s*:\\s*${expected}`).test(text);
+}
+
+function formatEvidenceValue(value: unknown): string {
+  if (value === undefined) {
+    return "<missing>";
+  }
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+function isMainModule(): boolean {
+  return resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url);
+}
+
+if (isMainModule()) {
+  await runCompletionAudit();
 }

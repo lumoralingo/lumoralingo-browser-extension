@@ -46,6 +46,7 @@ export interface LocalWordEntry {
   source: LocalWordSource;
   addedAt: string;
   definition?: CachedLookupResult;
+  kind?: "word" | "phrase";
 }
 
 export interface ImportedWordList {
@@ -61,12 +62,14 @@ export interface UnknownWordList {
   name: "Unknown Words";
   revision: string;
   words: LocalWordEntry[];
+  phrases?: LocalWordEntry[];
 }
 
 export interface Wordbook {
   revision: string;
   lang: "en";
   words: LocalWordEntry[];
+  phrases: LocalWordEntry[];
 }
 
 export interface ParseWordListResult {
@@ -83,7 +86,7 @@ export const LOOKUP_CACHE_SCHEMA_VERSION = 2;
 export const LOOKUP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const LOOKUP_CACHE_MAX_ENTRIES = 500;
 
-const WORD_RE = /^[A-Za-z]+(?:'[A-Za-z]+)?$/;
+const WORD_RE = /^[A-Za-z]+(?:['’\-][A-Za-z]+)*$/;
 const LOOKUP_CACHE_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 export function createEmptyLookupCacheStore<T = unknown>(): LookupCacheStore<T> {
@@ -225,7 +228,8 @@ export function createEmptyUnknownWordList(now = new Date().toISOString()): Unkn
     id: "unknown-default",
     name: "Unknown Words",
     revision: revisionFor("unknown", now),
-    words: []
+    words: [],
+    phrases: []
   };
 }
 
@@ -237,34 +241,37 @@ export function addUnknownWordToList(input: {
 }): { list: UnknownWordList; entry: LocalWordEntry; added: boolean } {
   const now = input.now ?? new Date().toISOString();
   const surface = input.surface.trim();
-  if (!isValidWordSurface(surface)) {
+  const kind = surface.split(/\s+/u).length > 1 ? "phrase" : "word";
+  if (kind === "word" ? !isValidWordSurface(surface) : !isValidPhraseSurface(surface)) {
     throw new Error(`Invalid word: ${input.surface}`);
   }
 
   const canonical = normalizeWord(surface);
   const list = cloneUnknownWordList(input.list) ?? createEmptyUnknownWordList(now);
-  const existingIndex = list.words.findIndex((word) => word.canonical === canonical);
+  const entries = kind === "phrase" ? list.phrases! : list.words;
+  const existingIndex = entries.findIndex((word) => word.canonical === canonical);
   const entry = createLocalWordEntry({
     surface,
     canonical,
     source: "unknown",
     now,
+    kind,
     definition: input.definition
   });
 
   if (existingIndex >= 0) {
-    const existing = list.words[existingIndex];
+    const existing = entries[existingIndex];
     const updated = {
       ...existing,
       surface: existing.surface || surface,
       definition: input.definition ?? existing.definition
     };
-    list.words[existingIndex] = updated;
+    entries[existingIndex] = updated;
     list.revision = revisionFor("unknown", now);
     return { list, entry: updated, added: false };
   }
 
-  list.words.push(entry);
+  entries.push(entry);
   list.revision = revisionFor("unknown", now);
   return { list, entry, added: true };
 }
@@ -275,6 +282,7 @@ export function mergeWordbooks(input: {
   revision?: string;
 }): Wordbook {
   const words = new Map<string, LocalWordEntry>();
+  const phrases = new Map<string, LocalWordEntry>();
 
   for (const word of input.importedWordList?.words ?? []) {
     if (word.highlight !== true || word.status !== "learning") {
@@ -289,6 +297,12 @@ export function mergeWordbooks(input: {
     }
     words.set(word.canonical, word);
   }
+  for (const phrase of input.unknownWordList?.phrases ?? []) {
+    if (phrase.highlight !== true || phrase.status !== "learning") {
+      continue;
+    }
+    phrases.set(phrase.canonical, { ...phrase, kind: "phrase" });
+  }
 
   const revision =
     input.revision ??
@@ -299,12 +313,15 @@ export function mergeWordbooks(input: {
   return {
     revision,
     lang: "en",
-    words: Array.from(words.values())
+    words: Array.from(words.values()),
+    phrases: Array.from(phrases.values())
   };
 }
 
 export function exportUnknownWordsTxt(list?: UnknownWordList | null): string {
-  return (list?.words ?? []).map((word) => word.canonical).join("\n");
+  return [...(list?.words ?? []), ...(list?.phrases ?? [])]
+    .map((word) => word.canonical)
+    .join("\n");
 }
 
 export function exportUnknownWordsJson(list?: UnknownWordList | null): string {
@@ -321,6 +338,13 @@ export function exportUnknownWordsJson(list?: UnknownWordList | null): string {
         definition: word.definition,
         source: word.source,
         addedAt: word.addedAt
+      })),
+      phrases: (safeList.phrases ?? []).map((phrase) => ({
+        surface: phrase.surface,
+        canonical: phrase.canonical,
+        definition: phrase.definition,
+        source: phrase.source,
+        addedAt: phrase.addedAt
       }))
     },
     null,
@@ -329,11 +353,16 @@ export function exportUnknownWordsJson(list?: UnknownWordList | null): string {
 }
 
 export function normalizeWord(value: string): string {
-  return value.trim().toLocaleLowerCase("en-US");
+  return value.trim().replace(/\s+/gu, " ").toLocaleLowerCase("en-US");
 }
 
 export function isValidWordSurface(value: string): boolean {
   return WORD_RE.test(value.trim());
+}
+
+export function isValidPhraseSurface(value: string): boolean {
+  const words = value.trim().split(/\s+/u);
+  return words.length > 1 && words.every((word) => isValidWordSurface(word));
 }
 
 export function revisionFor(prefix: string, now: string): string {
@@ -345,6 +374,7 @@ function createLocalWordEntry(input: {
   canonical: string;
   source: LocalWordSource;
   now: string;
+  kind?: "word" | "phrase";
   definition?: CachedLookupResult;
 }): LocalWordEntry {
   return {
@@ -355,6 +385,7 @@ function createLocalWordEntry(input: {
     status: "learning",
     highlight: true,
     source: input.source,
+    kind: input.kind ?? "word",
     addedAt: input.now,
     definition: input.definition
   };
@@ -368,7 +399,8 @@ function cloneUnknownWordList(list?: UnknownWordList | null): UnknownWordList | 
     id: "unknown-default",
     name: "Unknown Words",
     revision: list.revision,
-    words: Array.isArray(list.words) ? list.words.map((word) => ({ ...word })) : []
+    words: Array.isArray(list.words) ? list.words.map((word) => ({ ...word })) : [],
+    phrases: Array.isArray(list.phrases) ? list.phrases.map((phrase) => ({ ...phrase })) : []
   };
 }
 

@@ -7,6 +7,47 @@ export interface BenchmarkCorrectness {
   duplicateWrap: number;
 }
 
+export interface BenchmarkCorrectnessDiagnostics {
+  readonly errors?: readonly unknown[];
+  readonly correctness: {
+    readonly expected: number;
+    readonly actual: number;
+    readonly missing: readonly unknown[];
+    readonly falsePositive: readonly unknown[];
+    readonly wrongContainer: readonly unknown[];
+    readonly duplicateWrap: readonly unknown[];
+  };
+}
+
+export function benchmarkCorrectnessFromDiagnostics(
+  diagnostics: BenchmarkCorrectnessDiagnostics
+): BenchmarkCorrectness {
+  return {
+    expected: diagnostics.correctness.expected,
+    actual: diagnostics.correctness.actual,
+    missing: diagnostics.correctness.missing.length,
+    falsePositive: diagnostics.correctness.falsePositive.length,
+    wrongContainer: diagnostics.correctness.wrongContainer.length,
+    duplicateWrap: diagnostics.correctness.duplicateWrap.length
+  };
+}
+
+export function benchmarkCorrectnessIsClean(
+  diagnostics: BenchmarkCorrectnessDiagnostics,
+  options: { readonly requireNonzero?: boolean } = {}
+): boolean {
+  const correctness = benchmarkCorrectnessFromDiagnostics(diagnostics);
+  return (
+    (!options.requireNonzero || (correctness.expected > 0 && correctness.actual > 0)) &&
+    correctness.expected === correctness.actual &&
+    correctness.missing === 0 &&
+    correctness.falsePositive === 0 &&
+    correctness.wrongContainer === 0 &&
+    correctness.duplicateWrap === 0 &&
+    (diagnostics.errors?.length ?? 0) === 0
+  );
+}
+
 export interface BenchmarkPerformance {
   wordbookFetchMs: number;
   vocabBuildMs: number;
@@ -54,6 +95,66 @@ export interface BenchmarkStability {
   pageStillResponsive: boolean;
 }
 
+export interface CaptionTeardownResidue {
+  readonly observers: number;
+  readonly listeners: number;
+  readonly timers: number;
+  readonly raf: number;
+  readonly overlayNodes: number;
+  readonly activeLease: number;
+}
+
+export function captionTeardownResidueIsClean(
+  residue: Readonly<Partial<CaptionTeardownResidue>>
+): boolean {
+  return (["observers", "listeners", "timers", "raf", "overlayNodes", "activeLease"] as const)
+    .every((field) => residue[field] === 0);
+}
+
+export interface CaptionNativeDomInvariantEvidence {
+  readonly originalElementCount: number;
+  readonly originalTextCount: number;
+  readonly originalRootIdentityPreserved: boolean;
+  readonly originalElementIdentityPreserved: boolean;
+  readonly originalTextIdentityPreserved: boolean;
+  readonly originalChildStructurePreserved: boolean;
+  readonly originalTextDataPreserved: boolean;
+  readonly originalAttributeDataPreserved: boolean;
+  readonly originalMutationCount: number;
+  readonly updatedRootReplaced: boolean;
+  readonly updatedRootHasNoExtensionWrap: boolean;
+}
+
+export interface CaptionBenchmarkMetrics {
+  readonly reconcileSampleCount: number;
+  readonly reconcileCount: number;
+  readonly reconcileP50Ms: number;
+  readonly reconcileP95Ms: number;
+  readonly geometrySampleCount: number;
+  readonly geometryMeasureP95Ms: number;
+  readonly pauseIntentP95Ms: number;
+  readonly pauseIntentSampleCount: number;
+  readonly pauseEventLatencyP95Ms: number;
+  readonly pauseEventSampleCount: number;
+  readonly resumeLatencyP95Ms: number;
+  readonly resumeSampleCount: number;
+  readonly maxLogicalHandles: number;
+  readonly maxHitboxes: number;
+  readonly maxPendingRafPerScheduler: number;
+  readonly reservedPlayerPruneCount: number;
+  readonly reservedPlayerLegacyTextNodesVisited: number;
+  readonly reservedPlayerLegacyWrapCount: number;
+  readonly staleLookupMessagesDropped: number;
+  readonly nativeCaptionDomInvariantPassed: boolean;
+  readonly nativeCaptionDomEvidence: CaptionNativeDomInvariantEvidence;
+  readonly disposedSessionCount: number;
+  readonly teardownResidue: CaptionTeardownResidue;
+}
+
+export interface BenchmarkFeatureMetrics {
+  readonly youtubeCaptions?: CaptionBenchmarkMetrics;
+}
+
 export interface BenchmarkFailure {
   type: "correctness" | "performance-budget" | "stability";
   metric: string;
@@ -70,10 +171,12 @@ export interface BenchmarkCaseReport {
   extensionVersion: string;
   correctness: BenchmarkCorrectness;
   performance: BenchmarkPerformance;
+  featureMetrics?: BenchmarkFeatureMetrics;
   baselines?: BenchmarkBaselines;
   stability?: BenchmarkStability;
   artifacts?: {
     diagnostics?: string;
+    correctnessDiagnostics?: string;
     diff?: string;
     stability?: string;
     baselines?: string;

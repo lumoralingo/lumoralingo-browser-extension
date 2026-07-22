@@ -51,7 +51,7 @@ export interface HighlightMatcher {
   phrases: Map<string, VocabularyMatch>;
 }
 
-interface TokenSpan {
+export interface TokenSpan {
   start: number;
   end: number;
   text: string;
@@ -255,7 +255,7 @@ export function highlightKey(item: ExpectedHighlight): string {
   return [normalizeSurface(item.canonical), normalizeSurface(item.text), item.containerTestId].join("|");
 }
 
-function tokenizeWithSpans(text: string): TokenSpan[] {
+export function tokenizeWithSpans(text: string): TokenSpan[] {
   const tokens: TokenSpan[] = [];
   ENGLISH_TOKEN_RE.lastIndex = 0;
   for (let match = ENGLISH_TOKEN_RE.exec(text); match; match = ENGLISH_TOKEN_RE.exec(text)) {

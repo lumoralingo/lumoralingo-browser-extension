@@ -1,7 +1,12 @@
 import { expect, test, type BrowserContext } from "@playwright/test";
 import { startBenchSite, type StartedBenchSite } from "../../apps/bench-site/src/server.js";
+import { CONFIG_SCHEMA_VERSION } from "../../packages/extension-config/src/index.js";
 import { readDiagnostics } from "../../packages/test-harness/src/diagnostics.js";
-import { getExtensionId, launchExtensionContext } from "../../packages/test-harness/src/extension.js";
+import {
+  getExtensionId,
+  launchExtensionContext,
+  setExtensionStorage
+} from "../../packages/test-harness/src/extension.js";
 
 let benchSite: StartedBenchSite;
 let context: BrowserContext;
@@ -10,6 +15,15 @@ test.beforeAll(async () => {
   benchSite = await startBenchSite();
   const launched = await launchExtensionContext();
   context = launched.context;
+  await setExtensionStorage(context, {
+    configSchemaVersion: CONFIG_SCHEMA_VERSION,
+    diagnosticsEnabled: true,
+    enableAllSites: false,
+    enableLocalhostByDefault: false,
+    siteAllowlist: ["127.0.0.1"],
+    siteBlocklist: [],
+    youtubeCaptionsEnabled: false
+  });
 });
 
 test.afterAll(async () => {
