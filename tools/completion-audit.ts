@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -369,8 +369,24 @@ function addBuildModeChecks(): void {
 
 function addOfflineWordbookChecks(): void {
   const manifestText = readTextSync(join(workspaceRoot, "apps/extension/src/manifest.json"));
-  const serviceWorkerText = readTextSync(join(workspaceRoot, "apps/extension/src/service-worker.js"));
-  const contentScriptText = readTextSync(join(workspaceRoot, "apps/extension/src/content-script.js"));
+  const workerModuleDir = join(workspaceRoot, "apps/extension/src/worker");
+  const contentModuleDir = join(workspaceRoot, "apps/extension/src/content");
+  const serviceWorkerPaths = [
+    join(workspaceRoot, "apps/extension/src/service-worker.js"),
+    ...readdirSync(workerModuleDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".js"))
+      .map((entry) => join(workerModuleDir, entry.name))
+  ];
+  const contentScriptPaths = [
+    join(workspaceRoot, "apps/extension/src/content-script.js"),
+    ...readdirSync(contentModuleDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".js"))
+      .map((entry) => join(contentModuleDir, entry.name))
+  ];
+  const serviceWorkerEvidence = serviceWorkerPaths.map((path) => relative(workspaceRoot, path).replaceAll("\\", "/"));
+  const contentScriptEvidence = contentScriptPaths.map((path) => relative(workspaceRoot, path).replaceAll("\\", "/"));
+  const serviceWorkerText = serviceWorkerPaths.map(readTextSync).join("\n");
+  const contentScriptText = contentScriptPaths.map(readTextSync).join("\n");
   const optionsText = readTextSync(join(workspaceRoot, "apps/extension/src/options.html"));
   const e2eText = readTextSync(join(workspaceRoot, "tests/e2e/highlighter.spec.ts"));
   const offlineE2eText = readTextSync(join(workspaceRoot, "tests/e2e/offline-wordbook.spec.ts"));
@@ -397,7 +413,7 @@ function addOfflineWordbookChecks(): void {
       id: `offline:message:${messageType}`,
       status: serviceWorkerText.includes(messageType) ? "pass" : "fail",
       requirement: `Service worker implements offline wordbook message \`${messageType}\`.`,
-      evidence: ["apps/extension/src/service-worker.js"],
+      evidence: serviceWorkerEvidence,
       hint: `Wire ${messageType} in the service worker runtime message switch.`
     });
   }
@@ -406,7 +422,7 @@ function addOfflineWordbookChecks(): void {
     id: "offline:local-wordbook-priority",
     status: serviceWorkerText.includes("mergeWordbooks") && serviceWorkerText.includes("getBackendWordbook") ? "pass" : "fail",
     requirement: "`OWH_GET_WORDBOOK` can serve the merged local imported/unknown wordbook before backend fallback.",
-    evidence: ["apps/extension/src/service-worker.js", "packages/local-wordbook/src/index.ts"]
+    evidence: [...serviceWorkerEvidence, "packages/local-wordbook/src/index.ts"]
   });
 
   add({
@@ -430,7 +446,7 @@ function addOfflineWordbookChecks(): void {
         ? "pass"
         : "fail",
     requirement: "Content script supports double-click lookup, add-to-unknown, and immediate re-highlight.",
-    evidence: ["apps/extension/src/content-script.js"]
+    evidence: contentScriptEvidence
   });
 
   for (const evidenceText of [

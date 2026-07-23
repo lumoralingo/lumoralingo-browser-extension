@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { access, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { build as esbuild } from "esbuild";
@@ -27,6 +27,7 @@ const textSourceRuntimeEntry = resolve(workspaceRoot, "apps/extension/runtime-sr
 const textSourceTestBridgeEntry = resolve(workspaceRoot, "tests/fixtures/extension/youtube-test-bridge-entry.ts");
 const extensionConfigEntry = resolve(workspaceRoot, "packages/extension-config/src/index.ts");
 const contentScriptEntry = resolve(extensionSourceDir, "content-script.js");
+const contentModuleDir = resolve(extensionSourceDir, "content");
 
 export async function buildExtension(mode = readBuildMode()): Promise<void> {
   await validateBuildEntryPoints(mode);
@@ -83,7 +84,10 @@ export function compileTimeDefinesForMode(mode: ExtensionBuildMode): Record<"__O
 }
 
 export function shouldCopyStaticExtensionSource(sourcePath: string): boolean {
-  return resolve(sourcePath) !== contentScriptEntry;
+  const resolvedSource = resolve(sourcePath);
+  return resolvedSource !== contentScriptEntry &&
+    resolvedSource !== contentModuleDir &&
+    !resolvedSource.startsWith(`${contentModuleDir}${sep}`);
 }
 
 export function contentScriptFilesForMode(mode: ExtensionBuildMode): string[] {

@@ -1,16 +1,35 @@
 import { readFile } from "node:fs/promises";
 import { beforeAll, describe, expect, test } from "vitest";
 
-let source = "";
+let serviceWorkerSource = "";
+let configSource = "";
+let learningSource = "";
+let localWordbookSource = "";
+let lookupStreamSource = "";
+let lumoraSessionSource = "";
+let siteAccessSource = "";
 
 beforeAll(async () => {
-  source = await readFile(
-    new URL("../../apps/extension/src/service-worker.js", import.meta.url),
-    "utf8"
-  );
+  [
+    serviceWorkerSource,
+    configSource,
+    learningSource,
+    localWordbookSource,
+    lookupStreamSource,
+    lumoraSessionSource,
+    siteAccessSource
+  ] = await Promise.all([
+    "../../apps/extension/src/service-worker.js",
+    "../../apps/extension/src/worker/config.js",
+    "../../apps/extension/src/worker/learning.js",
+    "../../apps/extension/src/worker/local-wordbook.js",
+    "../../apps/extension/src/worker/lookup-stream.js",
+    "../../apps/extension/src/worker/lumora-session.js",
+    "../../apps/extension/src/worker/site-access.js"
+  ].map((path) => readFile(new URL(path, import.meta.url), "utf8")));
 });
 
-function section(start: string, end: string): string {
+function section(source: string, start: string, end: string): string {
   const startIndex = source.indexOf(start);
   const endIndex = source.indexOf(end, startIndex + start.length);
   expect(startIndex, `missing section start: ${start}`).toBeGreaterThanOrEqual(0);
@@ -20,12 +39,13 @@ function section(start: string, end: string): string {
 
 describe("service worker v2 config and protocol contracts", () => {
   test("uses the shared mode defaults and applies migration phases before app defaults", () => {
-    expect(source).toContain('from "./extension-config.js"');
-    expect(source).toContain("extensionConfigDefaultsForMode(CONFIG_MODE)");
+    expect(configSource).toContain('from "../extension-config.js"');
+    expect(configSource).toContain("extensionConfigDefaultsForMode(CONFIG_MODE)");
 
     const migration = section(
+      configSource,
       "async function migrateThenFillConfigDefaults()",
-      "chrome.runtime.onInstalled.addListener"
+      "export async function getConfig()"
     );
     const rawRead = migration.indexOf("chrome.storage.local.get(null)");
     const plan = migration.indexOf("createConfigMigrationPlan(rawStored, CONFIG_MODE)");
@@ -37,28 +57,29 @@ describe("service worker v2 config and protocol contracts", () => {
     expect(missingDefaults).toBeGreaterThan(phasedWrites);
     expect(migration).toContain("await chrome.storage.local.set(step.values)");
 
-    const getConfig = section("async function getConfig()", "function publicConfig(config)");
+    const getConfig = section(configSource, "export async function getConfig()", "export function publicConfig(config)");
     expect(getConfig).toContain("await ensureConfigReady()");
     expect(getConfig).toContain("chrome.storage.local.get(CONFIG_STORAGE_KEYS)");
 
     const installed = section(
+      serviceWorkerSource,
       "chrome.runtime.onInstalled.addListener",
       "chrome.runtime.onStartup?.addListener"
     );
     expect(installed).toContain("await ensureConfigReady()");
-    for (const [start, end] of [
-      ["async function getWordbook(site)", "async function getBackendWordbook"],
-      ["async function updateContextMenuForSite(site)", "async function toggleHighlightingForSite"],
-      ["async function toggleHighlightingForSite(site, tabId)", "async function disableHighlightingForSite"],
-      ["async function disableHighlightingForSite(site, tabId)", "async function enableHighlightingForSite"],
-      ["async function enableHighlightingForSite(site, tabId)", "function isSiteEnabled"]
+    for (const [source, start, end] of [
+      [serviceWorkerSource, "async function getWordbook(site)", "async function getBackendWordbook"],
+      [siteAccessSource, "async function updateContextMenuForSite(site)", "async function toggleHighlightingForSite"],
+      [siteAccessSource, "async function toggleHighlightingForSite(site, tabId)", "async function disableHighlightingForSite"],
+      [siteAccessSource, "async function disableHighlightingForSite(site, tabId)", "async function enableHighlightingForSite"],
+      [siteAccessSource, "async function enableHighlightingForSite(site, tabId)", "function isSiteEnabled"]
     ]) {
-      expect(section(start, end)).toContain("await ensureConfigReady()");
+      expect(section(source, start, end)).toContain("await ensureConfigReady()");
     }
   });
 
   test("exposes the v2 public flags without exposing credentials", () => {
-    const publicConfig = section("function publicConfig(config)", "async function getWordbook(site)");
+    const publicConfig = section(configSource, "export function publicConfig(config)", "function arrayOfStrings(value)");
     for (const field of [
       "configSchemaVersion",
       "youtubeCaptionsEnabled",
@@ -80,11 +101,10 @@ describe("service worker v2 config and protocol contracts", () => {
   });
 
   test("echoes one immutable stream envelope on every response type", () => {
-    const stream = section("function handleLookupStreamPort(port)", "async function handleMessage(message, sender)");
-    expect(stream).not.toMatch(/\brequestId\b/);
-    expect(stream).toContain("transportRequestId");
-    expect(stream).toContain("deepFreeze(message.lookupToken)");
-    expect(stream).toContain("isValidLookupToken(message.lookupToken)");
+    expect(lookupStreamSource).not.toMatch(/\brequestId\b/);
+    expect(lookupStreamSource).toContain("transportRequestId");
+    expect(lookupStreamSource).toContain("deepFreeze(message.lookupToken)");
+    expect(lookupStreamSource).toContain("isValidLookupToken(message.lookupToken)");
     for (const type of [
       "OWH_LOOKUP_STREAM_START",
       "OWH_LOOKUP_PROVIDER_RESULT",
@@ -92,24 +112,28 @@ describe("service worker v2 config and protocol contracts", () => {
       "OWH_LOOKUP_CONTEXT_RESULT",
       "OWH_LOOKUP_STREAM_COMPLETE"
     ]) {
-      const responseStart = stream.indexOf(`type: "${type}"`);
+      const responseStart = lookupStreamSource.indexOf(`type: "${type}"`);
       expect(responseStart, `missing stream response: ${type}`).toBeGreaterThanOrEqual(0);
-      expect(stream.slice(responseStart, responseStart + 140)).toContain("...envelope");
+      expect(lookupStreamSource.slice(responseStart, responseStart + 140)).toContain("...envelope");
     }
   });
 
   test("validates add origins before the config storage barrier", () => {
-    const origins = section("const ALLOWED_ADD_INTERACTION_ORIGINS", "const OPTIONS_ONLY_MESSAGE_TYPES");
+    const origins = section(
+      learningSource,
+      "const ALLOWED_ADD_INTERACTION_ORIGINS",
+      "export function createLearningService"
+    );
     for (const origin of ["legacy-dom", "manual-page", "youtube-caption", "reserved-player-selection"]) {
       expect(origins).toContain(`"${origin}"`);
     }
 
-    const messages = section("async function handleMessage(message, sender)", "async function getConfig()");
+    const messages = section(serviceWorkerSource, "async function handleMessage(message, sender)", "function isOptionsPageSender");
     expect(messages.indexOf("validateAddUnknownWordInteractionOrigin(message)")).toBeLessThan(
       messages.indexOf("await ensureConfigReady()")
     );
 
-    const add = section("async function addUnknownWord(message, sender)", "async function addLumoraLearningWord(input)");
+    const add = section(learningSource, "async function addUnknownWord(message, sender)", "async function addLumoraLearningWord(input)");
     expect(add.indexOf("validateAddUnknownWordInteractionOrigin(message)")).toBeLessThan(
       add.indexOf("await ensureConfigReady()")
     );
@@ -117,7 +141,7 @@ describe("service worker v2 config and protocol contracts", () => {
   });
 
   test("derives page-scoped commands and learning provenance from trusted sender metadata", () => {
-    const messages = section("async function handleMessage(message, sender)", "function httpPageUrlForSender(sender)");
+    const messages = section(serviceWorkerSource, "async function handleMessage(message, sender)", "function isOptionsPageSender");
     expect(messages).not.toContain("message.site");
     for (const type of [
       "OWH_GET_WORDBOOK",
@@ -130,11 +154,11 @@ describe("service worker v2 config and protocol contracts", () => {
       expect(messages.slice(caseStart, caseStart + 180)).toContain("httpPageUrlForSender(sender)");
     }
 
-    const senderUrl = section("function httpPageUrlForSender(sender)", "function tabTitleForSender(sender)");
+    const senderUrl = section(serviceWorkerSource, "function httpPageUrlForSender(sender)", "function tabTitleForSender(sender)");
     expect(senderUrl).toContain("validHttpPageUrl(sender?.url) || validHttpPageUrl(sender?.tab?.url)");
     expect(senderUrl).toContain('url.protocol === "http:" || url.protocol === "https:"');
 
-    const add = section("async function addUnknownWord(message, sender)", "async function addLumoraLearningWord(input)");
+    const add = section(learningSource, "async function addUnknownWord(message, sender)", "async function addLumoraLearningWord(input)");
     expect(add).toContain("sourceId: httpPageUrlForSender(sender)");
     expect(add).toContain("sourceTitle: tabTitleForSender(sender)");
     expect(add).toContain("contextSentence: message.contextSentence ?? message.context ?? null");
@@ -142,7 +166,7 @@ describe("service worker v2 config and protocol contracts", () => {
   });
 
   test("allows only the exact options page to invoke an options-only command", () => {
-    const allowlist = section("const OPTIONS_ONLY_MESSAGE_TYPES", "const lumoraRefreshPromises");
+    const allowlist = section(serviceWorkerSource, "const OPTIONS_ONLY_MESSAGE_TYPES", "function logLearningEvent");
     const optionsOnlyTypes = [
       "OWH_ENSURE_CONFIG_READY",
       "OWH_LIST_LUMORA_WORDBOOKS",
@@ -177,14 +201,14 @@ describe("service worker v2 config and protocol contracts", () => {
       expect(allowlist).not.toContain(`"${contentType}"`);
     }
 
-    const messages = section("async function handleMessage(message, sender)", "async function getConfig()");
+    const messages = section(serviceWorkerSource, "async function handleMessage(message, sender)", "function isOptionsPageSender");
     const gate = messages.indexOf("OPTIONS_ONLY_MESSAGE_TYPES.has(message?.type) && !isOptionsPageSender(sender)");
     expect(gate).toBeGreaterThanOrEqual(0);
     expect(messages.slice(gate, gate + 260)).toContain('status: "sender-not-allowed"');
     expect(gate).toBeLessThan(messages.indexOf("validateAddUnknownWordInteractionOrigin(message)"));
     expect(gate).toBeLessThan(messages.indexOf("await ensureConfigReady()"));
 
-    const senderCheck = section("function isOptionsPageSender(sender)", "function httpPageUrlForSender(sender)");
+    const senderCheck = section(serviceWorkerSource, "function isOptionsPageSender(sender)", "function httpPageUrlForSender(sender)");
     expect(senderCheck).toContain('chrome.runtime.getURL("options.html")');
     expect(senderCheck).toContain("sender?.url === optionsPageUrl");
     expect(senderCheck).toContain("!sender.tab || sender.tab.url === optionsPageUrl");
@@ -192,6 +216,7 @@ describe("service worker v2 config and protocol contracts", () => {
 
   test("keeps highlight broadcasts on an explicit non-secret payload", () => {
     const broadcaster = section(
+      lumoraSessionSource,
       "async function broadcastHighlightStateUpdate(update)",
       "async function ensureValidLumoraAccessToken(session)"
     );
@@ -200,8 +225,8 @@ describe("service worker v2 config and protocol contracts", () => {
     expect(broadcaster).not.toContain("...update");
     expect(broadcaster).not.toMatch(/authToken|refreshToken|apiKey|identity/);
 
-    expect(source).toContain('broadcastEffectiveHighlightStateUpdate("local-import")');
-    expect(source).toContain('broadcastEffectiveHighlightStateUpdate("local-clear")');
-    expect(source).toContain('broadcastEffectiveHighlightStateUpdate("add-learning")');
+    expect(localWordbookSource).toContain('broadcastEffectiveHighlightStateUpdate("local-import")');
+    expect(localWordbookSource).toContain('broadcastEffectiveHighlightStateUpdate("local-clear")');
+    expect(learningSource).toContain('broadcastEffectiveHighlightStateUpdate("add-learning")');
   });
 });

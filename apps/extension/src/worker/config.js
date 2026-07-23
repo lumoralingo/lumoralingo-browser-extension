@@ -1,0 +1,135 @@
+import {
+  CONFIG_SCHEMA_VERSION,
+  EXTENSION_CONFIG_STORAGE_KEYS,
+  createConfigMigrationPlan,
+  extensionConfigDefaultsForMode,
+  normalizeExtensionConfig
+} from "../extension-config.js";
+import { resolveActiveLlmProfile } from "../llm-provider-config.js";
+
+const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
+export const CONFIG_MODE = ["test", "dev", "prod"].includes(BUILD_CONFIG.mode)
+  ? BUILD_CONFIG.mode
+  : "prod";
+const SHARED_CONFIG_DEFAULTS = extensionConfigDefaultsForMode(CONFIG_MODE);
+
+const DEFAULT_CONFIG = {
+  backendBaseUrl: "http://127.0.0.1:5123/v1",
+  lumoraBackendOrigin: "",
+  authToken: BUILD_CONFIG.authTokenDefault ?? "",
+  authRefreshToken: BUILD_CONFIG.authRefreshTokenDefault ?? "",
+  lumoraSession: null,
+  lumoraHighlightCache: null,
+  providerId: "free-dictionary-api",
+  enabledDictionaryProviderIds: ["free-dictionary-api", "datamuse"],
+  enabledTranslationProviderIds: BUILD_CONFIG.mode === "test" ? [] : ["mymemory-translate"],
+  customHttpProviderConfig: "",
+  targetLanguage: "zh-Hans",
+  myMemoryEmail: "",
+  googleTranslateApiKey: "",
+  microsoftTranslatorApiKey: "",
+  microsoftTranslatorRegion: "",
+  deepLApiKey: "",
+  deepLApiBaseUrl: "https://api-free.deepl.com/v2/translate",
+  deepLXBaseUrl: "http://127.0.0.1:1188",
+  deepLXApiKey: "",
+  llmEnabled: false,
+  llmProviderType: "openai-compatible",
+  llmBaseUrl: "https://api.openai.com/v1",
+  llmApiKey: "",
+  llmModel: "gpt-4.1-mini",
+  llmPrompt: "",
+  llmTimeoutMs: 15_000,
+  llmProfiles: [],
+  activeLlmProfileId: "",
+  sendContext: true,
+  ...SHARED_CONFIG_DEFAULTS,
+  diagnosticsEnabled: Boolean(BUILD_CONFIG.diagnosticsEnabledDefault),
+  lookupTimeoutMs: 5000
+};
+const CONFIG_STORAGE_KEYS = Array.from(
+  new Set([...Object.keys(DEFAULT_CONFIG), ...EXTENSION_CONFIG_STORAGE_KEYS])
+);
+
+let configReadyPromise = null;
+
+export { CONFIG_SCHEMA_VERSION };
+
+export function ensureConfigReady() {
+  if (!configReadyPromise) {
+    configReadyPromise = migrateThenFillConfigDefaults();
+  }
+  return configReadyPromise;
+}
+
+async function migrateThenFillConfigDefaults() {
+  const rawStored = await chrome.storage.local.get(null);
+  const migrationPlan = createConfigMigrationPlan(rawStored, CONFIG_MODE);
+  const projected = { ...rawStored };
+
+  for (const phase of ["migration", "defaults"]) {
+    for (const step of migrationPlan.steps) {
+      if (step.phase !== phase || Object.keys(step.values).length === 0) {
+        continue;
+      }
+      await chrome.storage.local.set(step.values);
+      Object.assign(projected, step.values);
+    }
+  }
+
+  const missingDefaults = {};
+  for (const [key, value] of Object.entries(DEFAULT_CONFIG)) {
+    if (projected[key] === undefined) {
+      missingDefaults[key] = Array.isArray(value) ? [...value] : value;
+    }
+  }
+  if (Object.keys(missingDefaults).length > 0) {
+    await chrome.storage.local.set(missingDefaults);
+  }
+}
+
+export async function getConfig() {
+  await ensureConfigReady();
+  const stored = await chrome.storage.local.get(CONFIG_STORAGE_KEYS);
+  return {
+    ...DEFAULT_CONFIG,
+    ...stored,
+    ...normalizeExtensionConfig(stored, CONFIG_MODE)
+  };
+}
+
+export function publicConfig(config) {
+  const activeLlmProfile = resolveActiveLlmProfile(config);
+  return {
+    configSchemaVersion: Number(config.configSchemaVersion),
+    backendBaseUrl: config.backendBaseUrl,
+    lumoraBackendOrigin: config.lumoraBackendOrigin ?? "",
+    lumoraSignedIn: Boolean(config.lumoraSession?.userId),
+    providerId: config.providerId,
+    enabledDictionaryProviderIds: arrayOfStrings(config.enabledDictionaryProviderIds),
+    enabledTranslationProviderIds: arrayOfStrings(config.enabledTranslationProviderIds),
+    targetLanguage: config.targetLanguage,
+    llmEnabled: Boolean(config.llmEnabled),
+    activeLlmProfileId: activeLlmProfile.id,
+    activeLlmProfileName: activeLlmProfile.name,
+    llmProviderType: activeLlmProfile.protocol,
+    llmBaseUrl: activeLlmProfile.baseUrl,
+    llmModel: activeLlmProfile.model,
+    lookupTimeoutMs: Number(config.lookupTimeoutMs),
+    sendContext: Boolean(config.sendContext),
+    diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
+    youtubeCaptionsEnabled: Boolean(config.youtubeCaptionsEnabled),
+    globalAccessNeedsReconfirmation: Boolean(config.globalAccessNeedsReconfirmation),
+    ...(Number.isSafeInteger(config.userConfirmedEnableAllSitesAt) && config.userConfirmedEnableAllSitesAt > 0
+      ? { userConfirmedEnableAllSitesAt: Number(config.userConfirmedEnableAllSitesAt) }
+      : {}),
+    enableLocalhostByDefault: Boolean(config.enableLocalhostByDefault),
+    enableAllSites: Boolean(config.enableAllSites),
+    siteAllowlist: Array.isArray(config.siteAllowlist) ? config.siteAllowlist : [],
+    siteBlocklist: Array.isArray(config.siteBlocklist) ? config.siteBlocklist : []
+  };
+}
+
+function arrayOfStrings(value) {
+  return Array.isArray(value) ? value.map((item) => String(item).trim()).filter(Boolean) : [];
+}

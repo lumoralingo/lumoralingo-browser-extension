@@ -1,0 +1,713 @@
+export function createDomHighlighter(options) {
+  const {
+    applyHighlightStyle,
+    closeInvalidInteractionTargets,
+    closeLookupTrigger,
+    closePopup,
+    closePopupIfTargetDetached,
+    diagnostics,
+    ensureShadowStyle,
+    getHighlightCountForCanonical,
+    legacyHandleByElement,
+    legacyHandleUnregister,
+    logLearningEvent,
+    nodeInsideReservedPlayer,
+    normalize,
+    percentile,
+    registerLegacyHighlightTarget,
+    scanGuard,
+    state,
+    syncRuntimeDiagnosticsPublicationGeneration,
+    textSourceRuntime
+  } = options;
+  const CORE = options.core;
+  const DIAGNOSTICS_ID = options.diagnosticsId;
+  const EXPECTED_ID = options.expectedId;
+  const HIGHLIGHT_CLASS = options.highlightClass;
+  const MUTATION_DEBOUNCE_MS = options.mutationDebounceMs;
+  const SKIP_TAGS = options.skipTags;
+  const TOKEN_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
+  const WRAP_CHUNK_TEXT_NODE_COUNT = options.wrapChunkTextNodeCount;
+  let occurrenceIndex = 0;
+  let mutationTimer = 0;
+  let scanInProgress = false;
+  let forceDocumentRescanPending = false;
+  const pendingMutationRoots = new Set();
+  const scannedTextNodes = new WeakSet();
+  const mutationScanDurations = [];
+  const observedMutationRoots = new WeakSet();
+
+  function installMutationObserver(root = document.documentElement) {
+    if (!root || observedMutationRoots.has(root)) {
+      return;
+    }
+
+    const observer = new MutationObserver((mutations) => {
+      const popup = state.activePopupElement;
+      if (
+        popup &&
+        !popup.isConnected &&
+        mutations.some((mutation) => Array.from(mutation.removedNodes).some(
+          (node) => node === popup || node.contains?.(popup)
+        ))
+      ) {
+        closePopup({ restorePointerHold: false });
+      }
+      if (state.highlightingDisabled) {
+        if (mutations.some((mutation) => !shouldIgnoreMutation(mutation))) {
+          pendingMutationRoots.clear();
+          pendingMutationRoots.add(document.body ?? document.documentElement);
+        }
+        return;
+      }
+      for (const mutation of mutations) {
+        if (shouldIgnoreMutation(mutation)) {
+          continue;
+        }
+
+        if (mutation.type === "characterData") {
+          scannedTextNodes.delete(mutation.target);
+          pendingMutationRoots.add(mutation.target);
+          continue;
+        }
+
+        for (const node of mutation.removedNodes) {
+          unregisterLegacyTargetsInSubtree(node);
+          if (
+            state.activeLookupTrigger &&
+            !state.activeLookupTrigger.isConnected &&
+            (node === state.activeLookupTrigger || node.contains?.(state.activeLookupTrigger))
+          ) {
+            closeLookupTrigger();
+          }
+        }
+
+        for (const node of mutation.addedNodes) {
+          if (node.nodeType === Node.TEXT_NODE) {
+            if (legacyScanDecision(node).skip) {
+              continue;
+            }
+            scannedTextNodes.delete(node);
+            pendingMutationRoots.add(node);
+          } else if (node.nodeType === Node.ELEMENT_NODE && !shouldPruneLegacyElement(node, true)) {
+            if (node.shadowRoot) {
+              ensureShadowStyle(node.shadowRoot);
+              installMutationObserver(node.shadowRoot);
+            }
+            pendingMutationRoots.add(node);
+          }
+        }
+      }
+
+      closeInvalidInteractionTargets("dom-mutation");
+
+      if (pendingMutationRoots.size > 0) {
+        scheduleMutationScan();
+      }
+    });
+
+    observer.observe(root, {
+      childList: true,
+      characterData: true,
+      subtree: true
+    });
+    observedMutationRoots.add(root);
+  }
+
+  function installOpenShadowRootObservers(root) {
+    for (const shadowRoot of collectOpenShadowRoots(root, { recordPrune: true })) {
+      ensureShadowStyle(shadowRoot);
+      installMutationObserver(shadowRoot);
+    }
+  }
+
+  function unregisterLegacyTargetsInSubtree(root) {
+    const highlights = [];
+    if (root instanceof Element && root.classList.contains(HIGHLIGHT_CLASS)) {
+      highlights.push(root);
+    }
+    if (typeof root?.querySelectorAll === "function") {
+      highlights.push(...root.querySelectorAll(`.${HIGHLIGHT_CLASS}`));
+    }
+    for (const highlight of highlights) {
+      legacyHandleUnregister.get(highlight)?.();
+      legacyHandleUnregister.delete(highlight);
+      legacyHandleByElement.delete(highlight);
+    }
+  }
+
+  function shouldIgnoreMutation(mutation) {
+    const target = mutation.target;
+    if (target.nodeType === Node.ELEMENT_NODE && shouldPruneLegacyElement(target, false)) {
+      return true;
+    }
+    if (target.nodeType === Node.TEXT_NODE && shouldSkipLegacyScanNode(target)) {
+      return true;
+    }
+    return false;
+  }
+
+  function scheduleMutationScan() {
+    if (state.highlightingDisabled) {
+      return;
+    }
+    window.clearTimeout(mutationTimer);
+    mutationTimer = window.setTimeout(async () => {
+      if (state.highlightingDisabled) {
+        return;
+      }
+      if (scanInProgress) {
+        scheduleMutationScan();
+        return;
+      }
+      const roots = Array.from(pendingMutationRoots);
+      pendingMutationRoots.clear();
+      const force = forceDocumentRescanPending;
+      forceDocumentRescanPending = false;
+      const startedAt = performance.now();
+      scanInProgress = true;
+      try {
+        for (const root of roots) {
+          await scanRoot(root, force ? "boundary-reserved" : "mutation", { force });
+        }
+      } catch (error) {
+        diagnostics.errors.push({
+          phase: "mutation",
+          message: error instanceof Error ? error.message : String(error)
+        });
+      } finally {
+        scanInProgress = false;
+      }
+
+      mutationScanDurations.push(performance.now() - startedAt);
+      diagnostics.workload.mutationBatches += 1;
+      diagnostics.timing.mutationScanP95Ms = percentile(mutationScanDurations, 95);
+      closePopupIfTargetDetached();
+      refreshDiagnostics();
+      writeDiagnostics();
+    }, MUTATION_DEBOUNCE_MS);
+  }
+
+  async function scanRoot(root, phase, options = {}) {
+    if (state.highlightingDisabled || !root || shouldSkipLegacyScanNode(root, { recordPrune: true })) {
+      return;
+    }
+    const scanStartedAt = performance.now();
+    const textNodes = collectTextNodes(root, { force: Boolean(options.force), observeShadowRoots: phase !== "initial" });
+    const scanElapsedMs = performance.now() - scanStartedAt;
+    if (phase === "initial") {
+      diagnostics.timing.initialScanMs += scanElapsedMs;
+    }
+
+    diagnostics.timing.wrapMs += await highlightTextNodes(textNodes);
+  }
+
+  function collectTextNodes(root, options = {}) {
+    if (!root || shouldSkipLegacyScanNode(root, { recordPrune: true })) {
+      return [];
+    }
+    const textNodes = [];
+    const stack = [root];
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (!node) {
+        continue;
+      }
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (acceptTextNode(node, options)) {
+          textNodes.push(node);
+        }
+        continue;
+      }
+      if (node.nodeType === Node.ELEMENT_NODE && shouldPruneLegacyElement(node, true)) {
+        continue;
+      }
+      if (node instanceof ShadowRoot && shouldSkipLegacyScanNode(node.host, { recordPrune: true })) {
+        continue;
+      }
+      if (node.nodeType === Node.ELEMENT_NODE && node.shadowRoot) {
+        ensureShadowStyle(node.shadowRoot);
+        if (options.observeShadowRoots !== false) {
+          installMutationObserver(node.shadowRoot);
+        }
+        stack.push(node.shadowRoot);
+      }
+      for (let child = node.lastChild; child; child = child.previousSibling) {
+        stack.push(child);
+      }
+    }
+    return textNodes;
+  }
+
+  function collectOpenShadowRoots(root, options = {}) {
+    const roots = [];
+    const stack = root ? [root] : [];
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (!node) {
+        continue;
+      }
+      if (node.nodeType === Node.ELEMENT_NODE && shouldPruneLegacyElement(node, Boolean(options.recordPrune))) {
+        continue;
+      }
+      if (node instanceof ShadowRoot && shouldSkipLegacyScanNode(node.host, {
+        recordPrune: Boolean(options.recordPrune)
+      })) {
+        continue;
+      }
+      if (node.nodeType === Node.ELEMENT_NODE && node.shadowRoot) {
+        roots.push(node.shadowRoot);
+        stack.push(node.shadowRoot);
+      }
+      for (let child = node.lastElementChild; child; child = child.previousElementSibling) {
+        stack.push(child);
+      }
+    }
+    return roots;
+  }
+
+  function acceptTextNode(node, options = {}) {
+    if (nodeInsideReservedPlayer(node)) {
+      diagnostics.youtubeCaptions.counters.reservedPlayerLegacyTextNodesVisited += 1;
+      return false;
+    }
+    if (
+      (!options.force && scannedTextNodes.has(node)) ||
+      !node.nodeValue?.trim() ||
+      shouldSkipLegacyScanNode(node)
+    ) {
+      return false;
+    }
+
+    diagnostics.workload.textNodesVisited += 1;
+    diagnostics.workload.charactersScanned += node.nodeValue.length;
+    scannedTextNodes.add(node);
+    return true;
+  }
+
+  function shouldSkipNode(node) {
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      return shouldSkipElement(node);
+    }
+
+    let element = node.parentElement;
+    while (element) {
+      if (shouldSkipElement(element)) {
+        return true;
+      }
+      element = element.parentElement;
+    }
+    return false;
+  }
+
+  function shouldSkipLegacyScanNode(node, options = {}) {
+    if (!node || shouldSkipNode(node)) {
+      return true;
+    }
+    const guardedNode = node instanceof ShadowRoot ? node.host : node;
+    const decision = legacyScanDecision(guardedNode);
+    if (decision.skip && options.recordPrune && guardedNode.nodeType === Node.ELEMENT_NODE) {
+      recordReservedPlayerPrune(guardedNode, decision);
+    }
+    return decision.skip;
+  }
+
+  function shouldPruneLegacyElement(element, recordPrune) {
+    if (shouldSkipElement(element)) {
+      return true;
+    }
+    const decision = legacyScanDecision(element);
+    if (decision.skip && recordPrune) {
+      recordReservedPlayerPrune(element, decision);
+    }
+    return decision.skip;
+  }
+
+  function legacyScanDecision(node) {
+    try {
+      return scanGuard.shouldSkip(node) ?? { skip: false };
+    } catch (error) {
+      diagnostics.errors.push({
+        phase: "scan-guard",
+        message: error instanceof Error ? error.message : String(error)
+      });
+      return { skip: true, reason: "guard-error" };
+    }
+  }
+
+  function recordReservedPlayerPrune(node, decision) {
+    if (decision.reason !== "reserved-player") {
+      return;
+    }
+    scanGuard.recordReservedPlayerPrune?.(node);
+    diagnostics.youtubeCaptions.counters.reservedPlayerPruneCount =
+      Number(scanGuard.reservedPlayerPruneCount ?? diagnostics.youtubeCaptions.counters.reservedPlayerPruneCount);
+  }
+
+  function shouldSkipElement(element) {
+    return Boolean(
+      SKIP_TAGS.has(element.tagName) ||
+        element.isContentEditable ||
+        element.id === EXPECTED_ID ||
+        element.id === DIAGNOSTICS_ID ||
+        element.classList?.contains(HIGHLIGHT_CLASS) ||
+        element.hasAttribute("data-owh-popup") ||
+        element.hasAttribute("data-owh-quick-actions") ||
+        element.hasAttribute("data-owh-lookup-trigger") ||
+        element.hasAttribute("data-owh-caption-portal") ||
+        element.hasAttribute("data-owh-caption-overlay") ||
+        element.hasAttribute("data-owh-caption-visual") ||
+        element.hasAttribute("data-owh-interaction-target")
+    );
+  }
+
+  async function highlightTextNodes(textNodes, onlyCanonical = null) {
+    if (state.highlightingDisabled) {
+      return 0;
+    }
+    let elapsedMs = 0;
+    let chunkStartedAt = performance.now();
+
+    for (let index = 0; index < textNodes.length; index += 1) {
+      const textNode = textNodes[index];
+      if (!textNode.isConnected || shouldSkipLegacyScanNode(textNode)) {
+        continue;
+      }
+      const text = textNode.nodeValue ?? "";
+      const matches = findMatches(text, onlyCanonical);
+      if (matches.length > 0) {
+        const wrapDecision = legacyScanDecision(textNode);
+        if (wrapDecision.skip) {
+          if (wrapDecision.reason === "reserved-player" || nodeInsideReservedPlayer(textNode)) {
+            diagnostics.youtubeCaptions.counters.reservedPlayerLegacyWrapCount += 1;
+          }
+          scannedTextNodes.delete(textNode);
+          continue;
+        }
+        diagnostics.workload.matches += matches.length;
+        const fragment = document.createDocumentFragment();
+        const insertedHighlights = [];
+        let cursor = 0;
+        const parent = textNode.parentElement;
+        const containerTestId = parent?.closest("[data-owh-container-id]")?.getAttribute("data-owh-container-id") ?? "body";
+
+        for (const match of matches) {
+          if (match.start > cursor) {
+            fragment.append(document.createTextNode(text.slice(cursor, match.start)));
+          }
+
+          const highlight = document.createElement("span");
+          const occurrenceId = `${diagnostics.caseId ?? "case"}-${occurrenceIndex}`;
+          highlight.className = HIGHLIGHT_CLASS;
+          highlight.textContent = match.text;
+          highlight.dataset.owhWordId = match.wordId;
+          highlight.dataset.owhWord = match.text;
+          highlight.dataset.owhCanonical = match.canonical;
+          highlight.dataset.owhOccurrence = occurrenceId;
+          highlight.dataset.owhContainer = containerTestId;
+          highlight.dataset.owhMatchKind = match.kind ?? "word";
+          highlight.tabIndex = 0;
+          highlight.setAttribute("role", "button");
+          highlight.setAttribute("aria-label", `Look up ${match.text}`);
+          applyHighlightStyle(highlight);
+          fragment.append(highlight);
+          insertedHighlights.push(highlight);
+
+          diagnostics.workload.domNodesInserted += 1;
+          occurrenceIndex += 1;
+          cursor = match.end;
+        }
+
+        if (cursor < text.length) {
+          fragment.append(document.createTextNode(text.slice(cursor)));
+        }
+
+        textNode.replaceWith(fragment);
+        for (const highlight of insertedHighlights) {
+          registerLegacyHighlightTarget(highlight);
+        }
+      }
+
+      if ((index + 1) % WRAP_CHUNK_TEXT_NODE_COUNT === 0 && index < textNodes.length - 1) {
+        elapsedMs += performance.now() - chunkStartedAt;
+        await yieldToMainThread();
+        chunkStartedAt = performance.now();
+      }
+    }
+
+    return elapsedMs + performance.now() - chunkStartedAt;
+  }
+
+  function yieldToMainThread() {
+    return new Promise((resolve) => window.setTimeout(resolve, 0));
+  }
+
+  function findMatches(text, onlyCanonical = null) {
+    if (state.highlightingDisabled) {
+      return [];
+    }
+    if (CORE?.findTextMatches) {
+      return CORE.findTextMatches(text, state.highlightMatcher, { onlyCanonical }).map((match) => ({
+        start: match.start,
+        end: match.end,
+        text: match.text,
+        wordId: match.wordId,
+        canonical: match.canonical,
+        kind: match.kind
+      }));
+    }
+    const matches = [];
+    const canonicalFilter = onlyCanonical ? normalize(onlyCanonical) : null;
+    TOKEN_RE.lastIndex = 0;
+    for (let match = TOKEN_RE.exec(text); match; match = TOKEN_RE.exec(text)) {
+      const token = match[0];
+      const vocabularyMatch = state.vocabulary.get(normalize(token));
+      if (!vocabularyMatch) {
+        continue;
+      }
+      if (canonicalFilter && vocabularyMatch.canonical !== canonicalFilter) {
+        continue;
+      }
+
+      matches.push({
+        start: match.index,
+        end: match.index + token.length,
+        text: token,
+        wordId: vocabularyMatch.wordId,
+        canonical: vocabularyMatch.canonical,
+        kind: vocabularyMatch.kind ?? "word"
+      });
+    }
+    return matches;
+  }
+
+  function refreshDiagnostics() {
+    const expected = readExpected();
+    diagnostics.expected = expected.expectedHighlights;
+    diagnostics.actualHighlights = collectActualHighlights();
+    diagnostics.correctness = computeCorrectness(expected, diagnostics.actualHighlights);
+  }
+
+  function collectActualHighlights() {
+    const legacyHighlights = collectMatchingElements(`.${HIGHLIGHT_CLASS}`).map((node) => ({
+      sourceId: "legacy-dom",
+      rendererId: "dom-span",
+      canonical: node.getAttribute("data-owh-canonical") ?? "",
+      text: node.textContent ?? "",
+      matchedText: node.textContent ?? "",
+      matchKind: node.getAttribute("data-owh-match-kind") ?? "word",
+      containerTestId: node.getAttribute("data-owh-container") ?? "body",
+      occurrenceId: node.getAttribute("data-owh-occurrence") ?? "",
+      wordId: node.getAttribute("data-owh-word-id") ?? "",
+      start: 0,
+      end: (node.textContent ?? "").length
+    }));
+    return [...legacyHighlights, ...state.captionActualHighlights];
+  }
+
+  function readExpected() {
+    const fallback = {
+      caseId: diagnostics.caseId,
+      expectedHighlights: [],
+      mustNotHighlight: []
+    };
+    const expectedNode = document.getElementById(EXPECTED_ID);
+    if (!expectedNode?.textContent) {
+      return fallback;
+    }
+
+    try {
+      return {
+        ...fallback,
+        ...JSON.parse(expectedNode.textContent)
+      };
+    } catch (error) {
+      diagnostics.errors.push({
+        phase: "expected",
+        message: error instanceof Error ? error.message : String(error)
+      });
+      return fallback;
+    }
+  }
+
+  function computeCorrectness(expected, actual) {
+    const expectedHighlights = expected.expectedHighlights ?? [];
+    const missing = [];
+    const falsePositive = [];
+    const wrongContainer = [];
+    const expectedCounts = countByKey(expectedHighlights);
+
+    for (const item of actual) {
+      const key = highlightKey(item);
+      const remaining = expectedCounts.get(key) ?? 0;
+      if (remaining > 0) {
+        expectedCounts.set(key, remaining - 1);
+      } else {
+        falsePositive.push(item);
+      }
+    }
+
+    for (const item of expectedHighlights) {
+      const key = highlightKey(item);
+      const remaining = expectedCounts.get(key) ?? 0;
+      if (remaining > 0) {
+        missing.push(item);
+        expectedCounts.set(key, remaining - 1);
+      }
+    }
+
+    for (const blocked of expected.mustNotHighlight ?? []) {
+      const blockedWord = normalize(blocked.canonical ?? blocked.word ?? blocked.text ?? "");
+      for (const item of actual) {
+        if (
+          item.containerTestId === blocked.containerTestId &&
+          (normalize(item.canonical) === blockedWord || normalize(item.text) === blockedWord)
+        ) {
+          wrongContainer.push(item);
+        }
+      }
+    }
+
+    return {
+      expected: expectedHighlights.length,
+      actual: actual.length,
+      missing,
+      falsePositive,
+      wrongContainer,
+      duplicateWrap: collectMatchingElements(`.${HIGHLIGHT_CLASS} .${HIGHLIGHT_CLASS}`).map((node) => ({
+        canonical: node.getAttribute("data-owh-canonical") ?? "",
+        text: node.textContent ?? "",
+        containerTestId: node.getAttribute("data-owh-container") ?? "body"
+      }))
+    };
+  }
+
+  function collectMatchingElements(selector, root = document) {
+    const nodes = [];
+    if (typeof root.querySelectorAll === "function") {
+      nodes.push(...root.querySelectorAll(selector));
+    }
+    for (const shadowRoot of collectOpenShadowRoots(root)) {
+      nodes.push(...shadowRoot.querySelectorAll(selector));
+    }
+    return nodes;
+  }
+
+  function countByKey(items) {
+    const counts = new Map();
+    for (const item of items) {
+      const key = highlightKey(item);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }
+
+  function highlightKey(item) {
+    return [normalize(item.canonical), normalize(item.text), item.containerTestId].join("|");
+  }
+
+  function writeDiagnostics() {
+    if (!state.diagnosticsEnabled) {
+      return;
+    }
+    const runtimeSnapshot = syncRuntimeDiagnosticsPublicationGeneration();
+    if (runtimeSnapshot?.effectiveSourceDesired && !state.runtimeDiagnosticsSourceReady) {
+      return;
+    }
+
+    let node = document.getElementById(DIAGNOSTICS_ID);
+    if (!node) {
+      node = document.createElement("script");
+      node.id = DIAGNOSTICS_ID;
+      node.type = "application/json";
+      document.documentElement.append(node);
+    }
+    node.textContent = JSON.stringify(diagnostics);
+  }
+
+  async function rescanForCanonical(canonical) {
+    if (state.highlightingDisabled) {
+      console.warn("[LumoraLingo][learning] rescan:skipped", {
+        canonical: normalize(canonical),
+        reason: "site-highlighting-disabled",
+        revision: diagnostics.revision
+      });
+      return;
+    }
+    const normalized = normalize(canonical);
+    if (!normalized) {
+      return;
+    }
+    const startedAt = performance.now();
+    const beforeCount = getHighlightCountForCanonical(normalized);
+    logLearningEvent("rescan:start", {
+      canonical: normalized,
+      beforeCount,
+      revision: diagnostics.revision
+    });
+    scanInProgress = true;
+    try {
+      const textNodes = collectTextNodes(document.body, { force: true });
+      diagnostics.timing.wrapMs += await highlightTextNodes(textNodes, normalized);
+    } catch (error) {
+      diagnostics.errors.push({
+        phase: "rescan",
+        message: error instanceof Error ? error.message : String(error)
+      });
+    } finally {
+      scanInProgress = false;
+    }
+
+    mutationScanDurations.push(performance.now() - startedAt);
+    diagnostics.workload.mutationBatches += 1;
+    diagnostics.timing.mutationScanP95Ms = percentile(mutationScanDurations, 95);
+    refreshDiagnostics();
+    writeDiagnostics();
+    logLearningEvent("rescan:complete", {
+      canonical: normalized,
+      beforeCount,
+      afterCount: getHighlightCountForCanonical(normalized),
+      durationMs: Math.round((performance.now() - startedAt) * 10) / 10,
+      revision: diagnostics.revision
+    });
+  }
+
+  function clearPendingRoots() {
+    pendingMutationRoots.clear();
+    forceDocumentRescanPending = false;
+  }
+
+  function requestDocumentRescan(root = document.body) {
+    if (!root) {
+      return;
+    }
+    forceDocumentRescanPending = true;
+    pendingMutationRoots.clear();
+    pendingMutationRoots.add(root);
+    scheduleMutationScan();
+  }
+
+  function resetPendingScan() {
+    clearPendingRoots();
+    window.clearTimeout(mutationTimer);
+    mutationTimer = 0;
+  }
+
+  return Object.freeze({
+    collectMatchingElements,
+    collectTextNodes,
+    highlightTextNodes,
+    installMutationObserver,
+    installOpenShadowRootObservers,
+    legacyScanDecision,
+    refreshDiagnostics,
+    rescanForCanonical,
+    scanRoot,
+    scheduleMutationScan,
+    shouldSkipNode,
+    writeDiagnostics,
+    clearPendingRoots,
+    requestDocumentRescan,
+    resetPendingScan
+  });
+}

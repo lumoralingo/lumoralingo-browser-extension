@@ -59,6 +59,7 @@ describe("extension build modes", () => {
 
   test("does not copy the shared content script as a static file", () => {
     expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "content-script.js"))).toBe(false);
+    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "content/runtime-diagnostics.js"))).toBe(false);
     expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "manifest.json"))).toBe(true);
   });
 
