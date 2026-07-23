@@ -366,11 +366,14 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
           {
             message: {
               role: "assistant",
-              content: JSON.stringify({
-                english: "In this context, resilient means able to recover after difficulty.",
-                simple_english: "It can become strong again after a problem.",
-                chinese: "在这里，resilient 表示遇到困难后能够恢复。"
-              })
+              content: [
+                "## EN",
+                "In this context, resilient means able to recover after difficulty.",
+                "## SE",
+                "It can become strong again after a problem.",
+                "## ZH",
+                "在这里，resilient 表示遇到困难后能够恢复。"
+              ].join("\n")
             }
           }
         ]
@@ -571,7 +574,7 @@ async function writeOpenAIStream(
       `data: ${JSON.stringify({
         id: "mock-context-explanation",
         model,
-        choices: [{ index: 0, delta: { content: '{"english":"Started' }, finish_reason: null }]
+        choices: [{ index: 0, delta: { content: "## EN\nStarted" }, finish_reason: null }]
       })}\n\n`
     );
     await delay(1500);
@@ -586,9 +589,9 @@ async function writeOpenAIStream(
   }
 
   const contentChunks = [
-    '{"english":"In this context, resilient means able to recover',
-    ' after difficulty.","simple_english":"It can become strong again after a problem.',
-    '","chinese":"在这里，resilient 表示遇到困难后能够恢复。"}'
+    "## EN\nIn this context, resilient means able to recover",
+    " after difficulty.\n## SE\nIt can become strong again after a problem.",
+    "\n## ZH\n在这里，resilient 表示遇到困难后能够恢复。"
   ];
   for (let index = 0; index < contentChunks.length; index += 1) {
     if (response.destroyed || response.writableEnded) {

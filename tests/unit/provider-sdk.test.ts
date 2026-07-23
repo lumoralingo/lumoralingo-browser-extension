@@ -447,7 +447,10 @@ describe("provider-sdk authenticated providers", () => {
     const body = JSON.parse(String(requests[0].init.body));
     expect(body.model).toBe("test-model");
     expect(body.max_tokens).toBe(700);
-    expect(body.messages[0].content).toContain("simple_english");
+    expect(body.messages[0].content).toContain("## EN");
+    expect(body.messages[0].content).toContain("## SE");
+    expect(body.messages[0].content).toContain("## ZH");
+    expect(body.messages[0].content).not.toContain("Return strictly valid JSON");
     expect(body.messages[1].content).toContain("Word: resilient");
     expect(body.messages[1].content).toContain("Context: The system is resilient under load.");
     expect(result).toMatchObject({
@@ -477,6 +480,50 @@ describe("provider-sdk authenticated providers", () => {
         lang: "zh"
       }
     ]);
+  });
+
+  test("normalizes fixed Markdown context sections without requiring JSON", async () => {
+    const provider = createOpenAICompatibleContextProvider(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: [
+                    "## EN",
+                    "In this sentence, steady means continuing without interruption.",
+                    "## SE",
+                    "It keeps going and does not stop.",
+                    "## ZH",
+                    "这里表示持续进行而不中断。"
+                  ].join("\n")
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        ),
+      {
+        apiKey: "llm-key",
+        model: "marker-model"
+      }
+    );
+
+    const result = await provider.explain({
+      word: "steady",
+      lang: "en",
+      context: "The service maintained a steady response rate."
+    });
+
+    expect(result).toMatchObject({
+      english: "In this sentence, steady means continuing without interruption.",
+      simpleEnglish: "It keeps going and does not stop.",
+      chinese: "这里表示持续进行而不中断。",
+      source: "openai-compatible",
+      model: "marker-model"
+    });
+    expect(result.text).not.toContain("## EN");
   });
 
   test("streams OpenAI-compatible SSE deltas as readable staged progress", async () => {
@@ -523,6 +570,45 @@ describe("provider-sdk authenticated providers", () => {
       chinese: "这里表示能够恢复。",
       source: "openai-compatible",
       model: "stream-model"
+    });
+  });
+
+  test("streams fixed Markdown markers across chunks with only marker-prefix buffering", async () => {
+    const provider = createOpenAICompatibleContextProvider(
+      async () =>
+        eventStreamResponse([
+          { choices: [{ delta: { content: "## E" } }] },
+          { choices: [{ delta: { content: "N\nA durable process keeps wor" } }] },
+          { choices: [{ delta: { content: "king under pressure.\n## S" } }] },
+          { choices: [{ delta: { content: "E\nIt keeps working.\n## Z" } }] },
+          { choices: [{ delta: { content: "H\n即使有压力，它仍能运行。" } }] },
+          "[DONE]"
+        ]),
+      {
+        apiKey: "stream-key",
+        model: "marker-stream-model"
+      }
+    );
+    const progress: Array<{ text: string; english?: string; simpleEnglish?: string; chinese?: string }> = [];
+
+    const result = await provider.explainStream(
+      { word: "durable", lang: "en", context: "The durable process kept working under pressure." },
+      (update) => progress.push(update)
+    );
+
+    expect(progress[0]).toMatchObject({ english: "A durable process keeps wor" });
+    expect(progress.some((update) => update.text.includes("##"))).toBe(false);
+    expect(progress.at(-1)).toMatchObject({
+      english: "A durable process keeps working under pressure.",
+      simpleEnglish: "It keeps working.",
+      chinese: "即使有压力，它仍能运行。"
+    });
+    expect(result).toMatchObject({
+      english: "A durable process keeps working under pressure.",
+      simpleEnglish: "It keeps working.",
+      chinese: "即使有压力，它仍能运行。",
+      source: "openai-compatible",
+      model: "marker-stream-model"
     });
   });
 

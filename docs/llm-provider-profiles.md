@@ -30,6 +30,8 @@ The runtime supports three request protocols:
 - **Anthropic Messages**: native `system` and `messages` fields, `anthropic-version`, and browser-access headers.
 - **Gemini generateContent**: native `systemInstruction`, `contents`, `generationConfig`, and `{model}` endpoint substitution.
 
+Context explanations use three fixed Markdown headings: `## EN`, `## SE`, and `## ZH`. Each heading is five ASCII characters, so streaming adapters need to retain at most a four-character marker prefix when a heading crosses response chunks. Valid JSON and unstructured text responses remain supported as compatibility fallbacks.
+
 Most third-party and self-hosted providers implement the OpenAI-compatible protocol. Choose that protocol even when the provider itself is not OpenAI.
 
 ## Advanced compatibility settings

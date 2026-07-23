@@ -824,6 +824,26 @@ interface ServerSentEvent {
   data: string;
 }
 
+type ContextExplanationSectionField = "english" | "simpleEnglish" | "chinese";
+
+interface ContextExplanationSectionStream {
+  activeField?: ContextExplanationSectionField;
+  buffer: string;
+  fields: Record<ContextExplanationSectionField, string>;
+  markerFound: boolean;
+}
+
+const CONTEXT_EXPLANATION_SECTION_MARKERS: ReadonlyArray<{
+  marker: string;
+  field: ContextExplanationSectionField;
+}> = [
+  { marker: "## EN", field: "english" },
+  { marker: "## SE", field: "simpleEnglish" },
+  { marker: "## ZH", field: "chinese" }
+];
+const CONTEXT_EXPLANATION_SECTION_MARKER_LENGTH = 5;
+const CONTEXT_EXPLANATION_SECTION_BUFFER_LIMIT = CONTEXT_EXPLANATION_SECTION_MARKER_LENGTH - 1;
+
 function isEventStreamResponse(response: Response): boolean {
   return response.headers.get("content-type")?.toLocaleLowerCase("en-US").includes("text/event-stream") ?? false;
 }
@@ -833,6 +853,7 @@ async function readContextExplanationEventStream(
   options: ContextExplanationStreamOptions
 ): Promise<NormalizedContextExplanation> {
   let rawText = "";
+  const sectionStream = createContextExplanationSectionStream();
   await readServerSentEvents(response, (event) => {
     if (!event.data || event.data.trim() === "[DONE]") {
       return;
@@ -855,7 +876,12 @@ async function readContextExplanationEventStream(
       return;
     }
     rawText += delta;
-    const progress = normalizePartialContextExplanation(rawText);
+    const sectionProgress = appendContextExplanationSectionChunk(sectionStream, delta);
+    const progress = sectionStream.markerFound
+      ? sectionProgress
+      : sectionStream.buffer
+        ? null
+        : normalizePartialContextExplanation(rawText);
     if (progress) {
       options.onProgress?.({
         ...progress,
@@ -868,8 +894,9 @@ async function readContextExplanationEventStream(
   if (!rawText.trim()) {
     throw new Error(`The ${options.source} stream returned no text content.`);
   }
+  const sectionResult = appendContextExplanationSectionChunk(sectionStream, "", true);
   return {
-    ...normalizeContextExplanation(rawText),
+    ...(sectionResult ?? normalizeContextExplanation(rawText)),
     source: options.source,
     model: options.model
   };
@@ -1508,12 +1535,15 @@ function contextSystemPrompt(targetLang = "zh-Hans"): string {
   return [
     "You explain English vocabulary in context for a learner.",
     "Choose only the meaning that fits the sentence.",
-    "Return strictly valid JSON with these exact fields:",
-    '{ "english": "...", "simple_english": "...", "chinese": "..." }',
-    "english: natural English explanation with the contextual meaning and one short usage note.",
-    "simple_english: easier English using common words and short sentences.",
-    `chinese: ${targetLang} explanation that clarifies why this meaning fits the context.`,
-    "Do not include markdown fences, preamble, or unrelated dictionary meanings."
+    "Return only three sections using these exact five-character Markdown headings:",
+    "## EN",
+    "## SE",
+    "## ZH",
+    "EN section: natural English explanation with the contextual meaning and one short usage note.",
+    "SE section: easier English using common words and short sentences.",
+    `ZH section: ${targetLang} explanation that clarifies why this meaning fits the context.`,
+    "Keep each heading on its own line and use the order shown above.",
+    "Do not include JSON, markdown fences, a preamble, or unrelated dictionary meanings."
   ].join("\n");
 }
 
@@ -1524,6 +1554,10 @@ function renderContextPrompt(input: ContextExplanationInput, overridePrompt?: st
 }
 
 function normalizeContextExplanation(rawText: string): Omit<NormalizedContextExplanation, "source" | "model"> {
+  const sectionExplanation = parseContextExplanationSections(rawText);
+  if (sectionExplanation) {
+    return sectionExplanation;
+  }
   const parsed = parseContextExplanationJson(rawText);
   const english = optionalString(parsed?.english) ?? rawText.trim();
   const simpleEnglish =
@@ -1563,6 +1597,99 @@ function normalizePartialContextExplanation(
     return null;
   }
   return contextExplanationFromFields(plainText, undefined, undefined);
+}
+
+function createContextExplanationSectionStream(): ContextExplanationSectionStream {
+  return {
+    buffer: "",
+    fields: {
+      english: "",
+      simpleEnglish: "",
+      chinese: ""
+    },
+    markerFound: false
+  };
+}
+
+function appendContextExplanationSectionChunk(
+  state: ContextExplanationSectionStream,
+  chunk: string,
+  final = false
+): Omit<NormalizedContextExplanation, "source" | "model"> | null {
+  state.buffer += chunk;
+  while (state.buffer) {
+    const marker = firstContextExplanationSectionMarker(state.buffer);
+    if (marker) {
+      appendContextExplanationSectionText(state, state.buffer.slice(0, marker.index));
+      state.buffer = state.buffer.slice(marker.index + CONTEXT_EXPLANATION_SECTION_MARKER_LENGTH);
+      state.activeField = marker.field;
+      state.markerFound = true;
+      continue;
+    }
+
+    const retainedLength = final ? 0 : contextExplanationSectionMarkerPrefixLength(state.buffer);
+    const flushLength = state.buffer.length - retainedLength;
+    if (flushLength > 0) {
+      appendContextExplanationSectionText(state, state.buffer.slice(0, flushLength));
+      state.buffer = state.buffer.slice(flushLength);
+    }
+    break;
+  }
+
+  return contextExplanationFromSectionStream(state);
+}
+
+function firstContextExplanationSectionMarker(
+  value: string
+): { index: number; field: ContextExplanationSectionField } | null {
+  let first: { index: number; field: ContextExplanationSectionField } | null = null;
+  for (const { marker, field } of CONTEXT_EXPLANATION_SECTION_MARKERS) {
+    const index = value.indexOf(marker);
+    if (index >= 0 && (!first || index < first.index)) {
+      first = { index, field };
+    }
+  }
+  return first;
+}
+
+function contextExplanationSectionMarkerPrefixLength(value: string): number {
+  const maximumLength = Math.min(CONTEXT_EXPLANATION_SECTION_BUFFER_LIMIT, value.length);
+  for (let length = maximumLength; length > 0; length -= 1) {
+    const suffix = value.slice(-length);
+    if (CONTEXT_EXPLANATION_SECTION_MARKERS.some(({ marker }) => marker.startsWith(suffix))) {
+      return length;
+    }
+  }
+  return 0;
+}
+
+function appendContextExplanationSectionText(state: ContextExplanationSectionStream, value: string): void {
+  if (!state.activeField || !value) {
+    return;
+  }
+  state.fields[state.activeField] += value;
+}
+
+function contextExplanationFromSectionStream(
+  state: ContextExplanationSectionStream
+): Omit<NormalizedContextExplanation, "source" | "model"> | null {
+  if (!state.markerFound) {
+    return null;
+  }
+  const english = optionalString(state.fields.english.trim());
+  const simpleEnglish = optionalString(state.fields.simpleEnglish.trim());
+  const chinese = optionalString(state.fields.chinese.trim());
+  if (!english && !simpleEnglish && !chinese) {
+    return null;
+  }
+  return contextExplanationFromFields(english, simpleEnglish, chinese);
+}
+
+function parseContextExplanationSections(
+  rawText: string
+): Omit<NormalizedContextExplanation, "source" | "model"> | null {
+  const state = createContextExplanationSectionStream();
+  return appendContextExplanationSectionChunk(state, rawText, true);
 }
 
 function contextExplanationFromFields(
