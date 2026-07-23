@@ -127,12 +127,19 @@ export interface LumoraDictionaryTranslation {
   provider: string;
 }
 
+export interface LumoraDictionaryLookupSource {
+  sourceId: string;
+  displayName: string;
+  entries: Record<string, unknown>[];
+}
+
 export interface LumoraDictionaryLookupResult {
   word: string;
   phonetic?: string;
   definitions: LumoraDictionaryDefinition[];
   examples: string[];
   translations: LumoraDictionaryTranslation[];
+  dictionarySources: LumoraDictionaryLookupSource[];
   source: string;
 }
 
@@ -445,7 +452,8 @@ export function countHighlightSnapshot(
 
 export function parseDictionaryLookupResponse(
   body: unknown,
-  fallbackWord: string
+  fallbackWord: string,
+  sourceDisplayNames: Readonly<Record<string, string>> = {}
 ): LumoraDictionaryLookupResult {
   if (!isRecord(body) || !Array.isArray(body.results)) {
     throw new LumoraApiError("protocol", "Dictionary lookup response is malformed.");
@@ -455,6 +463,7 @@ export function parseDictionaryLookupResponse(
   const examples = new Set<string>();
   const translations = new Map<string, LumoraDictionaryTranslation>();
   const sourceIds = new Set<string>();
+  const dictionarySources = new Map<string, LumoraDictionaryLookupSource>();
   const word = stringField(body, "word") ?? fallbackWord;
   let phonetic: string | undefined;
 
@@ -498,6 +507,17 @@ export function parseDictionaryLookupResponse(
     const provider = sourceId ? `lumoralingo:${sourceId}` : "lumoralingo";
     if (sourceId) {
       sourceIds.add(sourceId);
+    }
+    const lookupSourceId = sourceId ?? "lumoralingo";
+    const existingSource = dictionarySources.get(lookupSourceId);
+    if (existingSource) {
+      existingSource.entries.push(entry);
+    } else {
+      dictionarySources.set(lookupSourceId, {
+        sourceId: lookupSourceId,
+        displayName: sourceDisplayNames[lookupSourceId]?.trim() || lookupSourceId,
+        entries: [entry]
+      });
     }
 
     if (!phonetic && Array.isArray(entry.pronunciations)) {
@@ -545,6 +565,7 @@ export function parseDictionaryLookupResponse(
     definitions: [...definitions.values()],
     examples: [...examples],
     translations: [...translations.values()],
+    dictionarySources: [...dictionarySources.values()],
     source: sourceIds.size > 0 ? `lumoralingo:${[...sourceIds].join(",")}` : "lumoralingo"
   };
 }
@@ -790,7 +811,11 @@ export class LumoraAuthClient {
   async lookupDictionary(
     accessToken: string,
     value: string,
-    options: { signal?: AbortSignal; sourceIds?: readonly string[] } = {}
+    options: {
+      signal?: AbortSignal;
+      sourceIds?: readonly string[];
+      sourceDisplayNames?: Readonly<Record<string, string>>;
+    } = {}
   ): Promise<LumoraDictionaryLookupResult> {
     const word = canonicalizeWordbookEntry(value);
     if (word.length < 2) {
@@ -810,7 +835,11 @@ export class LumoraAuthClient {
         signal: options.signal
       }
     );
-    return parseDictionaryLookupResponse(await readJson(response), word);
+    return parseDictionaryLookupResponse(
+      await readJson(response),
+      word,
+      options.sourceDisplayNames
+    );
   }
 
   async getDictionarySelection(

@@ -472,11 +472,13 @@ describe("LumoraAuthClient", () => {
       })
     ]);
 
-    await expect(
-      client.lookupDictionary("access-1", "Take  Care", {
-        sourceIds: selection.sourceIds
-      })
-    ).resolves.toEqual({
+    const lookup = await client.lookupDictionary("access-1", "Take  Care", {
+      sourceIds: selection.sourceIds,
+      sourceDisplayNames: Object.fromEntries(
+        selection.sources.map((source) => [source.sourceId, source.displayName])
+      )
+    });
+    expect(lookup).toMatchObject({
       word: "take care",
       phonetic: "/teɪk keə/",
       definitions: [
@@ -491,6 +493,24 @@ describe("LumoraAuthClient", () => {
       translations: [{ text: "小心；保重", provider: "lumoralingo:free_ecdict" }],
       source: "lumoralingo:free_ecdict,free_wiktextract_en"
     });
+    expect(lookup.dictionarySources).toEqual([
+      {
+        sourceId: "free_ecdict",
+        displayName: "free_ecdict",
+        entries: [expect.objectContaining({
+          headword: "take care",
+          senses: [expect.objectContaining({ part_of_speech: "phrase" })]
+        })]
+      },
+      {
+        sourceId: "free_wiktextract_en",
+        displayName: "free_wiktextract_en",
+        entries: [expect.objectContaining({
+          headword: "take care",
+          senses: [expect.objectContaining({ part_of_speech: "verb" })]
+        })]
+      }
+    ]);
   });
 
   test("loads highlight-state and respects 304", async () => {

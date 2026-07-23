@@ -106,6 +106,12 @@ const LUMORA_BACKEND_ORIGIN_KEY = "lumoraBackendOrigin";
 const LUMORA_HIGHLIGHT_CACHE_KEY = "lumoraHighlightCache";
 const LUMORA_DICTIONARY_PROVIDER_ID = "lumoralingo";
 const LUMORA_DICTIONARY_SELECTION_TTL_MS = 60_000;
+const MAX_CACHED_DICTIONARY_SOURCES = 12;
+const MAX_CACHED_DICTIONARY_ENTRIES_PER_SOURCE = 4;
+const MAX_CACHED_DICTIONARY_ARRAY_ITEMS = 100;
+const MAX_CACHED_DICTIONARY_OBJECT_FIELDS = 100;
+const MAX_CACHED_DICTIONARY_VALUE_DEPTH = 10;
+const MAX_CACHED_DICTIONARY_TEXT_LENGTH = 20_000;
 const LOCAL_OPAQUE_WORDBOOK_KEY = "local";
 const REJECTED_OPAQUE_WORDBOOK_KEY = "rejected";
 const ALLOWED_ADD_INTERACTION_ORIGINS = new Set([
@@ -983,7 +989,10 @@ async function lookupConfiguredProviders(config, input, dictionaryProviderIds, t
     const providerId = providerRequests[index].providerId;
     const response = responses[index];
     if (response.ok) {
-      providerResults.push(response.result);
+      providerResults.push({
+        ...response.result,
+        providerId
+      });
     } else {
       errors.push({
         source: providerId,
@@ -1128,13 +1137,19 @@ async function lookupLumoraDictionaryProvider(config, input) {
   }
 
   try {
+    const sourceDisplayNames = Object.fromEntries(
+      (input.lumoraDictionarySelection?.selection?.sources ?? [])
+        .filter((source) => source?.sourceId && source?.displayName)
+        .map((source) => [source.sourceId, source.displayName])
+    );
     const request = await runLumoraAuthenticated(validSession, (session) =>
       new LumoraAuthClient({
         backendOrigin: session.backendOrigin,
         timeoutMs: Number(config.lookupTimeoutMs)
       }).lookupDictionary(session.accessToken, input.word, {
         signal: input.signal,
-        sourceIds
+        sourceIds,
+        sourceDisplayNames
       })
     );
     return {
@@ -1371,13 +1386,14 @@ function providerErrorResponse(error) {
 }
 
 function shouldFallbackFromStreaming(error) {
+  const message = error instanceof Error ? error.message : String(error);
   if (!(error instanceof ProviderHttpError)) {
-    return false;
+    return /(?:stream returned no text content|empty response stream)/i.test(message);
   }
   if ([404, 405, 415, 501].includes(error.status)) {
     return true;
   }
-  return [400, 422].includes(error.status) && /\b(?:stream|streaming|sse|event stream)\b/i.test(error.message);
+  return [400, 422].includes(error.status) && /\b(?:stream|streaming|sse|event stream)\b/i.test(message);
 }
 
 function primaryProviderError(errors) {
@@ -1405,6 +1421,7 @@ function aggregateLookupResults(word, providerResults, options = {}) {
   const definitions = [];
   const examples = [];
   const translations = [];
+  const dictionarySources = [];
   const sources = [];
   let phonetic;
 
@@ -1415,6 +1432,7 @@ function aggregateLookupResults(word, providerResults, options = {}) {
     definitions.push(...(Array.isArray(result.definitions) ? result.definitions : []));
     examples.push(...(Array.isArray(result.examples) ? result.examples : []));
     translations.push(...(Array.isArray(result.translations) ? result.translations : []));
+    dictionarySources.push(...(Array.isArray(result.dictionarySources) ? result.dictionarySources : []));
     if (result.source) {
       sources.push(result.source);
     }
@@ -1426,6 +1444,7 @@ function aggregateLookupResults(word, providerResults, options = {}) {
     definitions,
     examples,
     translations,
+    dictionarySources,
     contextExplanation: options.contextExplanation ?? undefined,
     providerResults,
     errors: options.errors ?? [],
@@ -2201,7 +2220,31 @@ function setMemoryLookupCacheEntry(cacheKey, entry) {
 }
 
 function hasProviderIssues(result) {
-  return Array.isArray(result?.errors) && result.errors.length > 0;
+  return (
+    (Array.isArray(result?.errors) && result.errors.length > 0) ||
+    hasLegacySparseLumoraResult(result)
+  );
+}
+
+function hasLegacySparseLumoraResult(result) {
+  if (!result || typeof result !== "object") {
+    return false;
+  }
+  const hasDictionaryContent =
+    (Array.isArray(result.definitions) && result.definitions.length > 0) ||
+    (Array.isArray(result.examples) && result.examples.length > 0) ||
+    (Array.isArray(result.translations) && result.translations.length > 0);
+  if (
+    optionalString(result.source)?.startsWith("lumoralingo") &&
+    hasDictionaryContent &&
+    (!Array.isArray(result.dictionarySources) || result.dictionarySources.length === 0)
+  ) {
+    return true;
+  }
+  return (
+    Array.isArray(result.providerResults) &&
+    result.providerResults.some(hasLegacySparseLumoraResult)
+  );
 }
 
 function cachedLookupResult(value, fallbackWord) {
@@ -2211,10 +2254,12 @@ function cachedLookupResult(value, fallbackWord) {
     : [];
   return {
     word: optionalString(body.word) ?? fallbackWord,
+    providerId: optionalString(body.providerId),
     phonetic: optionalString(body.phonetic),
     definitions,
     examples: stringArray(body.examples),
     translations: normalizeCachedTranslations(body.translations),
+    dictionarySources: normalizeCachedDictionarySources(body.dictionarySources),
     contextExplanation: normalizeCachedContextExplanation(body.contextExplanation),
     providerResults: Array.isArray(body.providerResults)
       ? body.providerResults.map((result) => cachedLookupResult(result, fallbackWord))
@@ -2223,6 +2268,74 @@ function cachedLookupResult(value, fallbackWord) {
     source: optionalString(body.source) ?? "free-dictionary-api",
     fetchedAt: optionalString(body.fetchedAt) ?? new Date().toISOString()
   };
+}
+
+function normalizeCachedDictionarySources(value) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .slice(0, MAX_CACHED_DICTIONARY_SOURCES)
+    .map((source) => {
+      if (!source || typeof source !== "object") {
+        return null;
+      }
+      const sourceId = optionalString(source.sourceId);
+      if (!sourceId) {
+        return null;
+      }
+      const entries = Array.isArray(source.entries)
+        ? source.entries
+            .slice(0, MAX_CACHED_DICTIONARY_ENTRIES_PER_SOURCE)
+            .map((entry) => cloneCachedDictionaryValue(entry))
+            .filter((entry) => entry && typeof entry === "object" && !Array.isArray(entry))
+        : [];
+      if (entries.length === 0) {
+        return null;
+      }
+      return {
+        sourceId,
+        displayName: optionalString(source.displayName) ?? sourceId,
+        entries
+      };
+    })
+    .filter(Boolean);
+}
+
+function cloneCachedDictionaryValue(value, depth = 0) {
+  if (depth > MAX_CACHED_DICTIONARY_VALUE_DEPTH || value == null) {
+    return value == null ? value : undefined;
+  }
+  if (typeof value === "string") {
+    return value.slice(0, MAX_CACHED_DICTIONARY_TEXT_LENGTH);
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === "boolean") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .slice(0, MAX_CACHED_DICTIONARY_ARRAY_ITEMS)
+      .map((item) => cloneCachedDictionaryValue(item, depth + 1))
+      .filter((item) => item !== undefined);
+  }
+  if (typeof value !== "object") {
+    return undefined;
+  }
+
+  const result = {};
+  for (const [key, item] of Object.entries(value).slice(0, MAX_CACHED_DICTIONARY_OBJECT_FIELDS)) {
+    if (["__proto__", "constructor", "prototype"].includes(key)) {
+      continue;
+    }
+    const normalized = cloneCachedDictionaryValue(item, depth + 1);
+    if (normalized !== undefined) {
+      result[key] = normalized;
+    }
+  }
+  return result;
 }
 
 function normalizeCachedDefinition(value) {

@@ -224,7 +224,23 @@ test("highlight hover shows a lookup trigger and its click reuses cache", async 
   await trigger.click();
   await expect(popup).toBeVisible();
   await expect(popup).toContainText("有韧性的");
-  await expect(popup).toContainText("source: mock");
+  const backendDictionaryToggle = popup.getByRole("button", {
+    name: "Backend Dictionary",
+    exact: true
+  });
+  await expect(backendDictionaryToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    backendDictionaryToggle.locator("[data-owh-dictionary-source-indicator]")
+  ).toHaveText("-");
+  await expect(
+    popup.locator("[data-owh-dictionary-source-heading='backend'] svg")
+  ).toHaveCount(0);
+  await backendDictionaryToggle.click();
+  await expect(backendDictionaryToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(
+    backendDictionaryToggle.locator("[data-owh-dictionary-source-indicator]")
+  ).toHaveText("+");
+  await backendDictionaryToggle.click();
   await expect(popup).toHaveAttribute("data-owh-glass-tone", "light");
 
   await page.keyboard.press("Escape");
@@ -429,7 +445,7 @@ test("selected sentence uses translation providers without dictionary lookup", a
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toHaveAttribute("data-state", "success");
   await expect(popup).toContainText("translated: a resilient team studies context before each release.");
-  await expect(popup).toContainText("source: deeplx");
+  await expect(popup.getByRole("button", { name: "DeepLX", exact: true })).toBeVisible();
   await expect(popup).not.toContainText("mock definition for a resilient team studies context before each release.");
   await expect(popup).not.toContainText("Provider issues");
   await expect(
@@ -578,6 +594,14 @@ test("options page automatically saves backend configuration", async () => {
 });
 
 test("options signs in through the MV3 worker and revalidates highlight state", async () => {
+  const llmProfile = mockLlmProfile("mock-context-model");
+  await saveOptions({
+    providerId: "backend",
+    sendContext: true,
+    llmEnabled: true,
+    llmProfiles: [llmProfile],
+    activeLlmProfileId: llmProfile.id
+  });
   const extensionId = await getExtensionId(context);
   const page = await context.newPage();
   let contentPage: Page | null = null;
@@ -662,10 +686,110 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
     await expect(phrase).toHaveCount(1);
     await openHighlightLookup(contentPage, phrase);
     const popup = contentPage.locator("[data-owh-popup]");
+    const wordbookToggle = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
+    await expect.poll(async () => popup.evaluate((element) =>
+      Boolean(element.querySelector(":scope > [data-owh-popup-wordbook-toggle]")) &&
+        ["loading", "streaming"].includes((element as HTMLElement).dataset.contextState ?? "")
+    )).toBe(true);
+    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+    await expect(wordbookToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(wordbookToggle).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(wordbookToggle).toHaveCSS("border-top-width", "0px");
+    await expect(wordbookToggle).toHaveCSS("box-shadow", "none");
     await expect(popup).toHaveAttribute("data-state", "success");
-    await expect(popup.locator("[data-owh-provider-result='lumoralingo']")).toContainText(
-      "小心；保重"
+    const lumoraResult = popup.locator("[data-owh-provider-result='lumoralingo']");
+    await expect(lumoraResult).toHaveAttribute("data-owh-rich-dictionary", "");
+    await expect(
+      popup.locator("[data-owh-lookup-slot='providers'] > [data-owh-slot-title]")
+    ).toBeHidden();
+    const ecdictToggle = lumoraResult.getByRole("button", { name: "ECDICT", exact: true });
+    const wiktextractToggle = lumoraResult.getByRole("button", {
+      name: "Wiktextract",
+      exact: true
+    });
+    const backendToggle = popup.getByRole("button", {
+      name: "Backend Dictionary",
+      exact: true
+    });
+    await expect(backendToggle).toBeVisible();
+    if ((await ecdictToggle.getAttribute("aria-expanded")) !== "true") {
+      await ecdictToggle.click();
+    }
+    await expect(ecdictToggle).toHaveAttribute(
+      "aria-expanded",
+      "true"
     );
+    await expect(wiktextractToggle).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    await expect(backendToggle).toHaveAttribute("aria-expanded", "false");
+    const ecdictPanel = lumoraResult.locator("[data-owh-dictionary-source='free_ecdict']");
+    await expect(ecdictPanel).toBeVisible();
+    await expect(
+      lumoraResult.locator("[data-owh-entry-title]:visible").filter({ hasText: /^take care$/ })
+    ).toHaveCount(1);
+    await expect(ecdictPanel).toContainText("to be careful or stay safe");
+    await expect(ecdictPanel).toContainText("to look after someone or something");
+    await expect(ecdictPanel.locator("[data-owh-dictionary-sense='2']")).toContainText("verb");
+    await expect(ecdictPanel).toContainText("The nurse took care of the patient.");
+    await expect(ecdictPanel).toContainText("Take care on your way home.");
+    await expect(ecdictPanel).not.toContainText("Please take care in the rain.");
+    await expect(ecdictPanel).not.toContainText("Take care when crossing the road.");
+    await expect(ecdictPanel).not.toContainText("Often used when saying goodbye.");
+    await expect(ecdictPanel).toContainText("Forms");
+    await expect(ecdictPanel).toContainText("takes care");
+    await expect(ecdictPanel).toContainText("Phrases");
+    await expect(ecdictPanel).toContainText("take care of");
+    await expect(ecdictPanel).not.toContainText("Related Terms");
+    await expect(ecdictPanel).not.toContainText("Cross References");
+    await expect(ecdictPanel).not.toContainText("related: cautious");
+    const firstTranslation = ecdictPanel
+      .locator("[data-owh-dictionary-sense='1'] [data-owh-dictionary-translation]")
+      .first();
+    await expect(firstTranslation).toBeHidden();
+    await ecdictPanel
+      .locator("[data-owh-dictionary-sense='1']")
+      .getByRole("button", { name: "Translate" })
+      .first()
+      .click();
+    await expect(firstTranslation).toBeVisible();
+    await expect(firstTranslation).toHaveText("小心；保重");
+    await ecdictPanel.getByRole("button", { name: "Word Origin" }).click();
+    await expect(ecdictPanel).toContainText("The farewell sense developed from the idea of caution.");
+
+    await expect(wordbookToggle).toBeVisible();
+    await expect(wordbookToggle).toHaveCount(1);
+    await expect(wordbookToggle).toHaveAttribute("title", "Remove from wordbook");
+    await expect(wordbookToggle).toHaveCSS("position", "absolute");
+    await expect(
+      popup.locator("[data-owh-dictionary-entry-heading] [data-owh-popup-wordbook-toggle]")
+    ).toHaveCount(0);
+    await wiktextractToggle.click();
+    await expect(ecdictToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(wiktextractToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(ecdictPanel).toBeHidden();
+    const wiktextractPanel = lumoraResult.locator(
+      "[data-owh-dictionary-source='free_wiktextract_en']"
+    );
+    await expect(wiktextractPanel).toBeVisible();
+    await expect(wiktextractPanel).toContainText("Used as a friendly farewell.");
+    await expect(wordbookToggle).toBeVisible();
+    await expect(
+      lumoraResult.locator("[data-owh-dictionary-source-heading] svg")
+    ).toHaveCount(0);
+    await backendToggle.click();
+    await expect(wiktextractToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(backendToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      popup.locator("[data-owh-dictionary-source='backend']")
+    ).toBeVisible();
+    await backendToggle.click();
+    await expect(backendToggle).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    await expect(wiktextractPanel).toBeHidden();
     const dictionaryRequest = mockBackend.requests.find((request) =>
       request.path.startsWith("/api/dictionary/sources/lookup/")
     );
@@ -680,6 +804,22 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
     ]);
     expect(dictionaryRequest?.query.source_id).not.toContain("local_private");
     expect(dictionaryRequest?.headers.authorization).toMatch(/^Bearer lumora-access-token/);
+    const dictionaryRequestCount = mockBackend.requests.filter((request) =>
+      request.path.startsWith("/api/dictionary/sources/lookup/")
+    ).length;
+    await contentPage.keyboard.press("Escape");
+
+    await openHighlightLookup(contentPage, phrase);
+    const cachedLumoraResult = contentPage.locator(
+      "[data-owh-popup] [data-owh-provider-result='lumoralingo']"
+    );
+    await expect(cachedLumoraResult).toHaveAttribute("data-owh-rich-dictionary", "");
+    await expect(cachedLumoraResult).toContainText("to look after someone or something");
+    expect(
+      mockBackend.requests.filter((request) =>
+        request.path.startsWith("/api/dictionary/sources/lookup/")
+      )
+    ).toHaveLength(dictionaryRequestCount);
     await contentPage.keyboard.press("Escape");
 
     await page.locator("#lumora-logout").click();
@@ -807,6 +947,7 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     });
     let wordbookToggle = popup.locator("[data-owh-popup-wordbook-toggle]");
     await expect(wordbookToggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
+    await expect(wordbookToggle).toHaveAttribute("aria-pressed", "false");
     await wordbookToggle.click();
     await expect(popup).toHaveCount(0);
     await expect(contentPage.locator("[data-owh-lookup-trigger]")).toHaveCount(0);
@@ -829,6 +970,7 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     await expect(popup).toHaveAttribute("data-state", "success");
     wordbookToggle = popup.locator("[data-owh-popup-wordbook-toggle]");
     await expect(wordbookToggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+    await expect(wordbookToggle).toHaveAttribute("aria-pressed", "true");
     await wordbookToggle.click();
     await expect(popup).toHaveCount(0);
     await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(0);
@@ -1334,6 +1476,49 @@ test("active LLM profile drives contextual explanations through its custom endpo
   }
 });
 
+test("an empty compatible stream retries the context request without streaming", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await clearLookupCache();
+  const profile = {
+    ...mockLlmProfile("mock-empty-stream-context-model"),
+    timeoutMs: 1000
+  };
+  let page: Page | undefined;
+  try {
+    await saveOptions({
+      providerId: "backend",
+      llmEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id
+    });
+    page = await context.newPage();
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+    await doubleClickWord(page, "resilient");
+    await page.locator("[data-owh-lookup-trigger]").click();
+
+    const popup = page.locator("[data-owh-popup]");
+    const contextSlot = popup.locator("[data-owh-lookup-slot='context']");
+    await expect(contextSlot).toHaveAttribute("data-state", "success");
+    await expect(contextSlot).toContainText("In this context");
+    await expect(popup).not.toContainText("stream returned no text content");
+    await expect(popup).not.toContainText("Provider issues");
+
+    const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
+    const log = (await logResponse.json()) as {
+      requests: Array<{ path: string; body: { stream?: boolean } }>;
+    };
+    const contextRequests = log.requests.filter(
+      (request) => request.path === "/v1/llm/chat/completions"
+    );
+    expect(contextRequests).toHaveLength(2);
+    expect(contextRequests.map((request) => request.body.stream)).toEqual([true, undefined]);
+  } finally {
+    await page?.close();
+    await saveOptions({ providerId: "backend" });
+  }
+});
+
 test("stream idle timeout preserves partial context and is not cached", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
@@ -1531,7 +1716,9 @@ test("site blocklist disables highlighting while double-click lookup still works
     const popup = page.locator("[data-owh-popup]");
     await expect(popup).toBeVisible();
     await expect(popup).toHaveAttribute("data-state", "success");
-    await expect(popup).toContainText("source: mock");
+    await expect(
+      popup.getByRole("button", { name: "Backend Dictionary", exact: true })
+    ).toBeVisible();
     await page.keyboard.press("Escape");
 
     await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, siteBlocklist: [] });
@@ -1675,7 +1862,9 @@ test("custom HTTP provider lookup uses declarative mapping without remote code",
     await expect(popup).toBeVisible();
     await expect(popup).toHaveAttribute("data-state", "success");
     await expect(popup).toContainText("custom provider definition for resilient");
-    await expect(popup).toContainText("source: custom-http");
+    await expect(
+      popup.getByRole("button", { name: "Custom Dictionary", exact: true })
+    ).toBeVisible();
 
     const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
     const log = (await logResponse.json()) as {

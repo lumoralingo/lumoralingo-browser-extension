@@ -171,6 +171,15 @@
   outline-offset: 2px !important;
 }
 
+.owh-popup [data-owh-dictionary-control]:focus-visible {
+  outline: 2px solid var(--owh-popup-accent) !important;
+  outline-offset: 2px !important;
+}
+
+.owh-popup [data-owh-dictionary-control="details"][aria-expanded="true"] {
+  color: var(--owh-popup-text) !important;
+}
+
 .owh-popup [data-owh-popup-action]:active,
 .owh-popup [data-owh-context-stage-toggle]:active {
   transform: scale(0.96) !important;
@@ -191,13 +200,6 @@
   background: transparent !important;
   box-shadow: none !important;
   transition: color 140ms ease, opacity 140ms ease, transform 140ms ease !important;
-}
-
-.owh-popup [data-owh-wordbook-heading] {
-  display: flex !important;
-  align-items: center !important;
-  box-sizing: border-box !important;
-  width: 100% !important;
 }
 
 .owh-popup [data-owh-popup-wordbook-toggle]:hover {

@@ -694,8 +694,65 @@ function lumoraDictionaryLookupResultFor(value: string, sourceIds: string[] = []
             source_id: "free_ecdict",
             word,
             headword: word,
-            pronunciations: [],
-            senses: [],
+            pronunciations: [
+              { value: "teɪk keə", system: "ipa", region: "uk" },
+              { value: "teɪk ker", system: "ipa", region: "us" }
+            ],
+            forms: [
+              { form: "takes care", label: "third-person singular" },
+              { form: "took care", label: "past tense" }
+            ],
+            labels: ["common_expression"],
+            senses: [
+              {
+                index: 1,
+                part_of_speech: "phrase",
+                domain: "general",
+                definitions: [
+                  {
+                    text: "to be careful or stay safe",
+                    translation: "小心；保重"
+                  },
+                  { text: "to act with caution" }
+                ],
+                translations: ["小心；保重"],
+                examples: [
+                  {
+                    text: "Take care on your way home.",
+                    translation: "回家路上要小心。",
+                    grammar_pattern: "take care + adverbial"
+                  },
+                  { text: "Please take care in the rain." },
+                  { text: "Take care when crossing the road." }
+                ],
+                labels: ["spoken"],
+                synonyms: ["be careful"],
+                related_terms: [{ term: "cautious", relation: "related" }],
+                note: "Often used when saying goodbye.",
+                collocations: [
+                  {
+                    phrase: "take great care",
+                    type: "collocation",
+                    definitions: [{ text: "act very carefully" }]
+                  }
+                ]
+              },
+              {
+                index: 2,
+                definitions: [
+                  {
+                    text: "v to look after someone or something",
+                    translation: "照顾；处理"
+                  }
+                ],
+                examples: [
+                  {
+                    text: "The nurse took care of the patient.",
+                    translation: "护士照顾了病人。"
+                  }
+                ]
+              }
+            ],
             definitions: [
               {
                 text: "to be careful or stay safe",
@@ -703,10 +760,67 @@ function lumoraDictionaryLookupResultFor(value: string, sourceIds: string[] = []
               }
             ],
             translations: ["小心；保重"],
-            examples: [{ text: "Take care on your way home." }]
+            examples: [{ text: "Take care on your way home." }],
+            phrases: [
+              {
+                phrase: "take care of",
+                type: "phrase",
+                definitions: [{ text: "to deal with or be responsible for" }],
+                translations: ["负责；照料"],
+                examples: [{ text: "I will take care of the booking." }]
+              }
+            ],
+            idioms: [
+              {
+                phrase: "take care of number one",
+                type: "idiom",
+                definition: "to put your own interests first"
+              }
+            ],
+            related_terms: [{ term: "careful", relation: "related" }],
+            links: [{ label: "care", target: "care", relation: "cross_reference" }],
+            etymology: {
+              century: "Old English",
+              origin: "caru",
+              meaning: "sorrow or concern",
+              note: "The farewell sense developed from the idea of caution."
+            },
+            collocations: [
+              {
+                phrase: "take special care",
+                pattern: "take + adjective + care",
+                part_of_speech: "verb phrase",
+                examples: [{ text: "Take special care with fragile items." }]
+              }
+            ],
+            extra_examples: [
+              { text: "Take care, and write soon.", source: "CORPUS" }
+            ]
           }
         },
-        { source_id: "free_wiktextract_en", word, found: false, artifact_version: 1 }
+        {
+          source_id: "free_wiktextract_en",
+          word,
+          found: true,
+          artifact_version: 1,
+          entry: {
+            source_id: "free_wiktextract_en",
+            word,
+            headword: word,
+            part_of_speech: "interjection",
+            senses: [
+              {
+                index: 1,
+                part_of_speech: "interjection",
+                definitions: [{ text: "Used as a friendly farewell." }],
+                examples: [{ text: "See you next week. Take care!" }]
+              }
+            ],
+            definitions: [{ text: "Used as a friendly farewell." }],
+            translations: [],
+            examples: []
+          }
+        }
       ]
     }, sourceIds);
   }
@@ -800,6 +914,17 @@ async function writeOpenAIStream(
     if (!response.destroyed && !response.writableEnded) {
       response.end();
     }
+    return;
+  }
+
+  if (model === "mock-empty-stream-context-model") {
+    response.end(
+      `data: ${JSON.stringify({
+        id: "mock-context-explanation",
+        model,
+        choices: [{ index: 0, delta: { role: "assistant" }, finish_reason: "stop" }]
+      })}\n\ndata: [DONE]\n\n`
+    );
     return;
   }
 
