@@ -194,6 +194,9 @@ test("synthetic YouTube captions use range overlays and close a stale popup afte
   const initialHitbox = page.getByRole("button", { name: "Look up resilient" });
   await initialHitbox.hover();
   const quickActions = page.locator("[data-owh-quick-actions]");
+  await expect(initialHitbox).toHaveCSS("cursor", "pointer");
+  await expect(quickActions).toHaveCount(0);
+  await initialHitbox.click();
   await expect(quickActions).toHaveAttribute("data-owh-glass-tone", "dark");
   expect(await quickActions.evaluate((toolbar) => {
     const bounds = toolbar.getBoundingClientRect();

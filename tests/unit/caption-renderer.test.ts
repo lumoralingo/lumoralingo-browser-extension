@@ -196,7 +196,7 @@ function frame(): CaptionFrameSnapshot {
 }
 
 describe("RangeCaptionOverlayRenderer", () => {
-  test("reuses unchanged targets and removes only obsolete matcher targets", () => {
+  test("preserves target identity while a caption word enters and leaves the learning set", () => {
     const document = {
       activeElement: null,
       createElement: () => new FakeElement()
@@ -247,7 +247,11 @@ describe("RangeCaptionOverlayRenderer", () => {
       unitId: "unit-1",
       matches: findTextMatches("alpha beta", matcher)
     }];
-    const first = renderer.update(currentFrame, allMatches);
+    const alphaOnlyMatches: UnitMatches[] = [{
+      unitId: "unit-1",
+      matches: allMatches[0].matches.filter((match) => match.canonical === "alpha")
+    }];
+    const first = renderer.update(currentFrame, alphaOnlyMatches);
     const alpha = first.handles.find(
       (handle) => handle.canonical === "alpha"
     ) as ElementLookupTargetHandle;
@@ -257,28 +261,42 @@ describe("RangeCaptionOverlayRenderer", () => {
     const alphaElement = alpha.primaryElement;
     const alphaGeneration = registry.getBindingGeneration(alpha.token.interactionId);
     const writesAfterInitialRender = styleWriteCount(portalRoot);
+    expect(beta.wordId).toBe("caption-token:beta");
+    expect(beta.primaryElement.getAttribute("data-owh-interaction-target")).toBe("caption-word");
+    expect((beta.primaryElement as unknown as FakeElement).styles.get("cursor")).toBe("pointer");
 
     expect(renderer.refreshGeometry().valid).toBe(true);
     expect(styleWriteCount(portalRoot)).toBe(writesAfterInitialRender);
 
-    const second = renderer.update(currentFrame, [{
-      unitId: "unit-1",
-      matches: allMatches[0].matches.filter((match) => match.canonical === "alpha")
-    }]);
+    const second = renderer.update(currentFrame, allMatches);
+    const learnedBeta = second.handles.find(
+      (handle) => handle.canonical === "beta"
+    ) as ElementLookupTargetHandle;
+    expect(learnedBeta).toBe(beta);
+    expect(learnedBeta.wordId).toBe("beta");
+    expect(learnedBeta.primaryElement.getAttribute("data-owh-interaction-target")).toBe(
+      "caption-highlight"
+    );
+    expect(second.visualRectCount).toBe(2);
+    expect(second.removedInteractionIds).toEqual([]);
+    expect(findElement(portalRoot, "data-owh-caption-visual", "beta")!.styles.get("background"))
+      .toBe("transparent");
 
-    const unhighlightedBeta = second.handles.find(
+    const third = renderer.update(currentFrame, alphaOnlyMatches);
+    const unhighlightedBeta = third.handles.find(
       (handle) => handle.wordId === "caption-token:beta"
     ) as ElementLookupTargetHandle;
-    expect(second.handles).toEqual([alpha, unhighlightedBeta]);
+    expect(unhighlightedBeta).toBe(beta);
+    expect(third.handles).toEqual([alpha, unhighlightedBeta]);
     expect(unhighlightedBeta.primaryElement.getAttribute("data-owh-interaction-target")).toBe(
       "caption-word"
     );
-    expect(second.visualRectCount).toBe(1);
-    expect(second.hitboxCount).toBe(2);
-    expect(second.handles[0].primaryElement).toBe(alphaElement);
+    expect(third.visualRectCount).toBe(1);
+    expect(third.hitboxCount).toBe(2);
+    expect(third.handles[0].primaryElement).toBe(alphaElement);
     expect(registry.getBindingGeneration(alpha.token.interactionId)).toBe(alphaGeneration);
-    expect(second.removedInteractionIds).toEqual([beta.token.interactionId]);
-    expect(recalibrate).toHaveBeenCalledTimes(3);
+    expect(third.removedInteractionIds).toEqual([]);
+    expect(recalibrate).toHaveBeenCalledTimes(4);
 
     const overlay = findElement(portalRoot, "data-owh-caption-overlay", "range-overlay")!;
     let alphaVisual = findElement(overlay, "data-owh-caption-visual", "alpha")!;

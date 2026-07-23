@@ -401,8 +401,8 @@ class RawRangeUiAnchor implements UiAnchor {
 
 interface RenderedMatch {
   unit: CaptionMatchUnit;
-  readonly match: TextMatch;
-  readonly highlighted: boolean;
+  match: TextMatch;
+  highlighted: boolean;
   readonly handle: CaptionLookupTargetHandle;
   visualElements: readonly HTMLElement[];
   hitboxElements: readonly HTMLElement[];
@@ -557,6 +557,10 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
       const existing = existingById.get(plan.interactionId);
       if (existing) {
         existingById.delete(plan.interactionId);
+        existing.unit = plan.unit;
+        existing.match = plan.match;
+        existing.highlighted = plan.highlighted;
+        existing.handle.updateMatchMetadata(plan.match, frame.contextText);
         if (this.updateRecordGeometry(existing, frame, plan.boxes)) {
           nextRendered.push(existing);
         } else {
@@ -626,7 +630,7 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
       matchKind: match.kind,
       contextText: frame.contextText,
       binding,
-      getActionPolicy: () => captionActionPolicy(this.options.getActionPolicy(match.canonical)),
+      getActionPolicy: (canonical) => captionActionPolicy(this.options.getActionPolicy(canonical)),
       isCurrent: () =>
         this.frame?.segmentId === frame.segmentId && this.frame.revision === frame.revision,
       onDispose: () => {
@@ -1074,8 +1078,7 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
         visual.setAttribute("data-owh-caption-visual", match.canonical);
         setImportantStyles(visual, {
           display: "block",
-          background: "rgba(255, 214, 10, 0.3)",
-          "border-radius": "0.2em",
+          background: "transparent",
           opacity: "1",
           "pointer-events": "none",
           transform: "none",
@@ -1098,7 +1101,7 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
         margin: "0",
         padding: "0",
         background: "transparent",
-        cursor: "default",
+        cursor: "pointer",
         "min-width": "0",
         "min-height": "0",
         "max-width": "none",
@@ -1258,11 +1261,9 @@ function setImportantStyles(element: HTMLElement, properties: Readonly<Record<st
 function matchContentSignature(unit: CaptionMatchUnit, match: TextMatch): string {
   return JSON.stringify([
     unit.rawText,
-    match.wordId,
-    match.canonical,
-    match.kind,
     match.start,
-    match.end
+    match.end,
+    match.text
   ]);
 }
 

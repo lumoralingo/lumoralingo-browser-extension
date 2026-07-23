@@ -447,7 +447,7 @@ export interface CaptionLookupTargetHandleOptions {
   readonly matchKind: "word" | "phrase";
   readonly contextText: string;
   readonly binding: CaptionHandleBinding;
-  readonly getActionPolicy: () => WordActionPolicy;
+  readonly getActionPolicy: (canonical: string) => WordActionPolicy;
   readonly isCurrent: () => boolean;
   readonly onDispose?: (reason: string) => void;
 }
@@ -455,11 +455,11 @@ export interface CaptionLookupTargetHandleOptions {
 export class CaptionLookupTargetHandle implements ElementLookupTargetHandle {
   readonly targetKind = "element" as const;
   readonly token: Extract<TargetToken, { readonly source: "youtube-caption" }>;
-  readonly wordId: string;
-  readonly canonical: string;
-  readonly matchedText: string;
-  readonly matchKind: "word" | "phrase";
-  readonly contextText: string;
+  wordId: string;
+  canonical: string;
+  matchedText: string;
+  matchKind: "word" | "phrase";
+  contextText: string;
   private binding: CaptionHandleBinding;
   private disposed = false;
 
@@ -493,7 +493,16 @@ export class CaptionLookupTargetHandle implements ElementLookupTargetHandle {
   }
 
   getActionPolicy(): WordActionPolicy {
-    return captionActionPolicy(this.options.getActionPolicy());
+    return captionActionPolicy(this.options.getActionPolicy(this.canonical));
+  }
+
+  updateMatchMetadata(match: TextMatch, contextText: string): void {
+    this.wordId = match.wordId;
+    this.canonical = match.canonical;
+    this.matchedText = match.text;
+    this.matchKind = match.kind;
+    this.contextText = contextText;
+    this.binding = { ...this.binding, match };
   }
 
   isValid(): boolean {

@@ -6,7 +6,11 @@ import {
   readDiagnostics,
   waitForCleanDiagnosticsCount
 } from "../../packages/test-harness/src/diagnostics.js";
-import { launchExtensionContext, setExtensionStorage } from "../../packages/test-harness/src/extension.js";
+import {
+  getExtensionId,
+  launchExtensionContext,
+  setExtensionStorage
+} from "../../packages/test-harness/src/extension.js";
 
 let benchSite: StartedBenchSite;
 let mockBackend: StartedMockBackend;
@@ -89,7 +93,7 @@ test("caption hover pauses after intent without lookup and popup-open holds unti
   await page.close();
 });
 
-test("an unhighlighted caption word pauses after natural pointer movement and shows lookup", async () => {
+test("caption hover pauses but lookup appears only after the word is selected", async () => {
   const page = await openYouTubeFixture();
   const video = page.locator("#fixture-video");
   const ordinaryWord = page.locator(
@@ -104,13 +108,256 @@ test("an unhighlighted caption word pauses after natural pointer movement and sh
   await page.mouse.move(box!.x + box!.width - 1, box!.y + box!.height / 2, { steps: 4 });
 
   await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+  await expect(ordinaryWord).toHaveCSS("cursor", "pointer");
+  await expect(page.locator("[data-owh-quick-actions]")).toHaveCount(0);
+  expect(await page.evaluate(() => {
+    const highlight = CSS.highlights?.get("owh-caption-hover");
+    const style = getComputedStyle(document.documentElement, "::highlight(owh-caption-hover)");
+    return {
+      rangeCount: highlight?.size ?? 0,
+      textShadow: style.textShadow
+    };
+  })).toMatchObject({
+    rangeCount: 1,
+    textShadow: expect.stringContaining("0.35px")
+  });
+
+  await ordinaryWord.click();
   await expect(
     page.locator("[data-owh-quick-actions]").getByRole("button", { name: "Look up The", exact: true })
   ).toBeVisible();
   expect(lookupRequestCount()).toBe(0);
+  await page.locator("[data-owh-lookup-trigger]").click();
+  await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+  expect(lookupRequestCount()).toBe(1);
 
   await page.mouse.move(1, 1);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-owh-popup]")).toHaveCount(0);
   await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+  await page.close();
+});
+
+test("adding a selected caption word keeps the lookup popup and selection-style highlight", async () => {
+  const page = await openYouTubeFixture();
+  const extensionId = await getExtensionId(context);
+  const optionsPage = await context.newPage();
+  let signedIn = false;
+
+  try {
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
+    await optionsPage.locator("#lumoraPassword").fill("secret");
+    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    signedIn = true;
+    await expect(
+      page.getByRole("button", { name: "Look up context", exact: true })
+    ).toHaveAttribute("data-owh-interaction-target", "caption-word");
+
+    await page.evaluate(() => {
+      const segment = document.querySelector<HTMLElement>("[data-caption-segment-id='seg-1-a']");
+      if (!segment) {
+        throw new Error("The initial caption segment is unavailable.");
+      }
+      segment.textContent = "The quizzacious resilient ";
+    });
+    const target = page.getByRole("button", { name: "Look up quizzacious", exact: true });
+    await expect(target).toBeVisible();
+
+    await target.click();
+    await page.locator("[data-owh-lookup-trigger]").click();
+    const popup = page.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    let wordbookToggle = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
+    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
+
+    await wordbookToggle.click();
+
+    await expect(popup).toBeVisible();
+    await expect(popup).toHaveAttribute("data-state", "success");
+    wordbookToggle = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
+    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Look up quizzacious", exact: true })
+    ).toHaveAttribute("data-owh-interaction-target", "caption-highlight");
+    await expect(page.locator("[data-owh-caption-visual='quizzacious']")).toHaveCSS(
+      "background-color",
+      "rgba(0, 0, 0, 0)"
+    );
+    const highlightState = await page.evaluate(() => {
+      const rangeText = (range: AbstractRange) => {
+        const liveRange = document.createRange();
+        liveRange.setStart(range.startContainer, range.startOffset);
+        liveRange.setEnd(range.endContainer, range.endOffset);
+        return liveRange.toString().toLowerCase();
+      };
+      const texts = (name: string) => Array.from(
+        CSS.highlights?.get(name) ?? [],
+        rangeText
+      );
+      const style = (name: string) => {
+        const computed = getComputedStyle(document.documentElement, `::highlight(${name})`);
+        return {
+          color: computed.color,
+          decoration: computed.textDecoration,
+          shadow: computed.textShadow
+        };
+      };
+      return {
+        learningTexts: texts("owh-caption-learning"),
+        selectionTexts: texts("owh-caption-selection"),
+        learningStyle: style("owh-caption-learning"),
+        selectionStyle: style("owh-caption-selection")
+      };
+    });
+    expect(highlightState.learningTexts).toContain("quizzacious");
+    expect(highlightState.selectionTexts).toContain("quizzacious");
+    expect(highlightState.learningStyle).toEqual(highlightState.selectionStyle);
+  } finally {
+    await page.close();
+    if (signedIn) {
+      await optionsPage.locator("#lumora-logout").click().catch(() => undefined);
+    }
+    await optionsPage.close();
+  }
+});
+
+test("a learned caption selection spanning visual lines stays highlighted after popup dismiss", async () => {
+  const page = await openYouTubeFixture();
+  const extensionId = await getExtensionId(context);
+  const optionsPage = await context.newPage();
+  let signedIn = false;
+
+  try {
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
+    await optionsPage.locator("#lumoraPassword").fill("secret");
+    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    signedIn = true;
+
+    await page.evaluate(() => {
+      const captions = document.querySelector<HTMLElement>(".caption-window .captions-text");
+      if (!captions) {
+        throw new Error("The caption text fixture is unavailable.");
+      }
+      captions.innerHTML = `
+        <span class="caption-visual-line" style="display: block;">
+          <span class="ytp-caption-segment">leading quizzacious</span>
+        </span>
+        <span class="caption-visual-line" style="display: block;">
+          <span class="ytp-caption-segment">zeugma trailing</span>
+        </span>`;
+    });
+
+    const first = page.getByRole("button", { name: "Look up quizzacious", exact: true });
+    const second = page.getByRole("button", { name: "Look up zeugma", exact: true });
+    await expect(first).toBeVisible();
+    await expect(second).toBeVisible();
+    await first.click();
+    await second.click();
+    await page.getByRole("button", { name: "Translate selection", exact: true }).click();
+
+    const popup = page.locator("[data-owh-popup]");
+    await expect(popup).toBeVisible();
+    const wordbookToggle = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
+    await expect(wordbookToggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
+    await wordbookToggle.click();
+    await expect(
+      popup.locator(":scope > [data-owh-popup-wordbook-toggle] [data-owh-wordbook-icon='added']")
+    ).toBeVisible();
+
+    await page.locator("#fixture-playback-target").click();
+    await expect(popup).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => {
+      const text = (range: AbstractRange) => {
+        const liveRange = document.createRange();
+        liveRange.setStart(range.startContainer, range.startOffset);
+        liveRange.setEnd(range.endContainer, range.endOffset);
+        return liveRange.toString().toLowerCase();
+      };
+      return {
+        learning: Array.from(CSS.highlights?.get("owh-caption-learning") ?? [], text).sort(),
+        selectionCount: CSS.highlights?.get("owh-caption-selection")?.size ?? 0
+      };
+    })).toEqual({
+      learning: ["quizzacious", "zeugma"],
+      selectionCount: 0
+    });
+  } finally {
+    await page.close();
+    if (signedIn) {
+      await optionsPage.locator("#lumora-logout").click().catch(() => undefined);
+    }
+    await optionsPage.close();
+  }
+});
+
+test("a learning highlight stays painted while a rolling caption waits for reconciliation", async () => {
+  const page = await openYouTubeFixture();
+  const video = page.locator("#fixture-video");
+  await video.evaluate((element) => (element as HTMLVideoElement).pause());
+  const revisionBeforeMutation = (await readDiagnostics(page)).youtubeCaptions.frame.revision;
+
+  const continuity = await page.evaluate(async () => {
+    const registry = CSS.highlights;
+    const before = registry?.get("owh-caption-learning");
+    const segment = document.querySelector<HTMLElement>("[data-caption-segment-id='seg-1-a']");
+    const textNode = segment?.firstChild;
+    if (!registry || !before || !(textNode instanceof Text)) {
+      throw new Error("The initial learning highlight is unavailable.");
+    }
+
+    const mutationObserved = new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(textNode, { characterData: true });
+    });
+    textNode.nodeValue = "The resilient phrase keeps rolling ";
+    await mutationObserved;
+
+    const after = registry.get("owh-caption-learning");
+    const ranges = Array.from(after ?? []);
+    const resilientStart = textNode.data.indexOf("resilient");
+    const probe = document.createRange();
+    probe.setStart(textNode, resilientStart);
+    probe.setEnd(textNode, resilientStart + "resilient".length);
+    const rect = probe.getBoundingClientRect();
+    const pointRegistry = registry as HighlightRegistry & {
+      highlightsFromPoint(x: number, y: number): Array<{ highlight: Highlight }>;
+    };
+    const hits = pointRegistry.highlightsFromPoint(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2
+    );
+    return {
+      sameHighlightObject: after === before,
+      usesStableRanges: ranges.length > 0 && ranges.every((range) => range instanceof StaticRange),
+      stillPainted: hits.some((hit) => hit.highlight === after)
+    };
+  });
+
+  expect(continuity).toEqual({
+    sameHighlightObject: true,
+    usesStableRanges: true,
+    stillPainted: true
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .not.toBe(revisionBeforeMutation);
+  await expect.poll(() => page.evaluate(() => {
+    const highlight = CSS.highlights?.get("owh-caption-learning");
+    return Array.from(highlight ?? []).some((range) => {
+      const liveRange = document.createRange();
+      liveRange.setStart(range.startContainer, range.startOffset);
+      liveRange.setEnd(range.endContainer, range.endOffset);
+      return liveRange.toString() === "resilient";
+    });
+  })).toBe(true);
   await page.close();
 });
 

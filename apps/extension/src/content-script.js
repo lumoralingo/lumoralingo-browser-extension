@@ -78,6 +78,7 @@ import {
   const RUNTIME_METRIC_SAMPLE_LIMIT = 512;
   const GEOMETRY_DIAGNOSTICS_INTERVAL_MS = 250;
   const CAPTION_HOVER_HIGHLIGHT_NAME = "owh-caption-hover";
+  const CAPTION_LEARNING_HIGHLIGHT_NAME = "owh-caption-learning";
   const CAPTION_SELECTION_HIGHLIGHT_NAME = "owh-caption-selection";
   const POPUP_CAPTION_HOLD_REASONS = ["popup-open", "popup-pointer", "popup-focus"];
   const ALL_CAPTION_HOLD_REASONS = [
@@ -174,6 +175,7 @@ import {
   let captionResumeStartedAt = 0;
 
   const pendingLearningMutations = new Map();
+  const retainedCaptionLearningSelections = new Map();
   const hoverLookupDurations = [];
   const popupRenderDurations = [];
   const popupAnchorRects = new WeakMap();
@@ -277,7 +279,11 @@ import {
     get currentCaptionFrame() { return currentCaptionFrame; },
     set currentCaptionFrame(value) { currentCaptionFrame = value; },
     get currentCaptionHandles() { return currentCaptionHandles; },
-    set currentCaptionHandles(value) { currentCaptionHandles = value; },
+    set currentCaptionHandles(value) {
+      currentCaptionHandles = value;
+      syncCaptionLearningVisual();
+      syncCaptionTargetVisual();
+    },
     get currentCaptionPortal() { return currentCaptionPortal; },
     set currentCaptionPortal(value) { currentCaptionPortal = value; },
     get diagnosticsEnabled() { return diagnosticsEnabled; },
@@ -876,6 +882,7 @@ import {
 
     matcherGeneration = nextGeneration;
     publishedMatcherIdentity = identity;
+    syncCaptionLearningVisual();
     reconcileActiveInteractionPolicies(reason);
     syncYouTubeRuntimeDiagnostics(`matcher-${reason}`);
     return true;
@@ -1158,11 +1165,9 @@ import {
         if (captionClickSelectionHandle?.isValid?.()) {
           pointerCaptionHandle = handle;
           syncCaptionTargetVisual();
-          showHighlightLookupTrigger(handle, { x: event.clientX, y: event.clientY });
           return;
         }
         if (sameInteractionHandle(pointerCaptionHandle, handle)) {
-          showHighlightLookupTrigger(handle, { x: event.clientX, y: event.clientY });
           return;
         }
         if (activePopupHandle && !sameInteractionHandle(activePopupHandle, handle)) {
@@ -1175,6 +1180,7 @@ import {
         );
         pointerCaptionHandle = handle;
         syncCaptionTargetVisual();
+        return;
       }
       showHighlightLookupTrigger(handle, { x: event.clientX, y: event.clientY });
     }, true);
@@ -1213,9 +1219,6 @@ import {
       if (captionClickSelectionHandle?.isValid?.()) {
         pointerCaptionHandle = isCaptionHandle(handle) ? handle : null;
         syncCaptionTargetVisual();
-        if (isCaptionHandle(handle)) {
-          showHighlightLookupTrigger(handle, { x: event.clientX, y: event.clientY });
-        }
         return;
       }
       if (isCaptionHandle(handle)) {
@@ -1230,7 +1233,6 @@ import {
           );
           pointerCaptionHandle = handle;
           syncCaptionTargetVisual();
-          showHighlightLookupTrigger(handle, { x: event.clientX, y: event.clientY });
           return;
         }
         if (textSourceRuntime?.pointerMoveInteraction({ x: event.clientX, y: event.clientY })) {
@@ -1320,8 +1322,12 @@ import {
           closePopup({ restorePointerHold: false });
         }
         holdCaptionInteraction(handle, "highlight-focus", true);
+        showHighlightLookupTrigger(handle);
+        return;
       }
-      showHighlightLookupTrigger(handle);
+      if (!isCaptionHandle(handle)) {
+        showHighlightLookupTrigger(handle);
+      }
     }, true);
     document.addEventListener("focusout", (event) => {
       if (!event.isTrusted) {
@@ -2214,7 +2220,6 @@ import {
       pointerCaptionHandle = handle;
       captionPauseIntentStartedAt = performance.now();
       textSourceRuntime?.pointerEnterInteraction(handle.token.interactionId, pointer);
-      showHighlightLookupTrigger(handle, pointer);
       syncCaptionTargetVisual();
       return;
     }
@@ -2572,7 +2577,6 @@ import {
     }
     pointerCaptionHandle = handle;
     syncCaptionTargetVisual();
-    showHighlightLookupTrigger(handle, continuation.point);
   }
 
   function disposeEphemeralHandle(handle, reason, preserveHandle = null) {
@@ -2821,7 +2825,7 @@ import {
     registry?.delete?.(CAPTION_HOVER_HIGHLIGHT_NAME);
     registry?.delete?.(CAPTION_SELECTION_HIGHLIGHT_NAME);
 
-    const handle = [activePopupHandle, activeLookupHandle, captionClickSelectionHandle]
+    const handle = [activePopupHandle, activeLookupHandle, captionClickSelectionHandle, pointerCaptionHandle]
       .find(isCaptionScopedHandle) ?? null;
     if (!handle) {
       return;
@@ -2844,16 +2848,112 @@ import {
     );
   }
 
+  function syncCaptionLearningVisual() {
+    const registry = captionHighlightRegistry();
+    const HighlightConstructor = globalThis.Highlight;
+    if (!registry || typeof HighlightConstructor !== "function") {
+      return;
+    }
+    const ranges = [
+      ...captionTextHighlightRanges(currentCaptionHandles.filter(isCaptionLearningHandle), true),
+      ...retainedCaptionLearningSelectionRanges()
+    ];
+    if (ranges.length === 0) {
+      registry.delete?.(CAPTION_LEARNING_HIGHLIGHT_NAME);
+      return;
+    }
+    try {
+      registry.set(CAPTION_LEARNING_HIGHLIGHT_NAME, new HighlightConstructor(...ranges));
+    } catch {
+      // Keep the previous learning highlight until a complete valid frame can replace it.
+    }
+  }
+
+  function isCaptionLearningHandle(handle) {
+    return isCaptionHandle(handle) &&
+      handle.primaryElement?.getAttribute?.("data-owh-interaction-target") === "caption-highlight";
+  }
+
+  function captureCaptionLearningSelection(handle) {
+    const frame = currentCaptionFrame;
+    if (
+      !isCaptionHandle(handle) ||
+      handle.matchKind !== "selection" ||
+      !frame ||
+      handle.token.segmentId !== frame.segmentId ||
+      handle.token.segmentRevision !== frame.revision
+    ) {
+      return null;
+    }
+    const selectedHandles = Array.from(handle.selectedHandles ?? []);
+    const ranges = captionTextHighlightRanges(selectedHandles.length > 0 ? selectedHandles : [handle], true);
+    if (ranges.length === 0) {
+      return null;
+    }
+    return Object.freeze({
+      sourceSessionId: handle.token.sourceSessionId,
+      sourceGeneration: handle.token.sourceGeneration,
+      segmentId: handle.token.segmentId,
+      segmentRevision: handle.token.segmentRevision,
+      surfaceEpoch: frame.surfaceEpoch,
+      ranges: Object.freeze(ranges)
+    });
+  }
+
+  function retainCaptionLearningSelection(selection, value) {
+    const canonical = normalize(value);
+    if (!selection || !canonical) {
+      return;
+    }
+    retainedCaptionLearningSelections.set(canonical, Object.freeze({ ...selection, canonical }));
+    syncCaptionLearningVisual();
+  }
+
+  function forgetCaptionLearningSelection(value) {
+    const canonical = normalize(value);
+    if (canonical && retainedCaptionLearningSelections.delete(canonical)) {
+      syncCaptionLearningVisual();
+    }
+  }
+
+  function retainedCaptionLearningSelectionRanges() {
+    const frame = currentCaptionFrame;
+    const snapshot = textSourceRuntime?.snapshot;
+    const ranges = [];
+    for (const [canonical, selection] of retainedCaptionLearningSelections) {
+      const current = Boolean(
+        frame &&
+        snapshot?.effectiveSourceDesired &&
+        Number(snapshot.sourceGeneration) === selection.sourceGeneration &&
+        frame.segmentId === selection.segmentId &&
+        frame.revision === selection.segmentRevision &&
+        frame.surfaceEpoch === selection.surfaceEpoch &&
+        selection.ranges.every((range) =>
+          range.startContainer?.isConnected && range.endContainer?.isConnected
+        ) &&
+        matcherContainsCanonical(canonical)
+      );
+      if (!current) {
+        retainedCaptionLearningSelections.delete(canonical);
+        continue;
+      }
+      ranges.push(...selection.ranges);
+    }
+    return ranges;
+  }
+
+  function matcherContainsCanonical(canonical) {
+    return [...highlightMatcher.words.values(), ...highlightMatcher.phrases.values()].some(
+      (match) => normalize(match.canonical) === canonical
+    );
+  }
+
   function setCaptionTextHighlight(registry, name, handles) {
     const HighlightConstructor = globalThis.Highlight;
     if (!registry || typeof HighlightConstructor !== "function") {
       return;
     }
-    const ranges = handles.flatMap((handle) =>
-      Array.from(handle?.highlightRanges ?? []).filter(
-        (range) => range instanceof Range && !range.collapsed
-      )
-    );
+    const ranges = captionTextHighlightRanges(handles);
     if (ranges.length === 0) {
       return;
     }
@@ -2861,6 +2961,28 @@ import {
       registry.set(name, new HighlightConstructor(...ranges));
     } catch {
       // Native selection remains available when the Custom Highlight API is unavailable.
+    }
+  }
+
+  function captionTextHighlightRanges(handles, stable = false) {
+    const ranges = handles.flatMap((handle) =>
+      Array.from(handle?.highlightRanges ?? []).filter(
+        (range) => range instanceof Range && !range.collapsed
+      )
+    );
+    const StaticRangeConstructor = globalThis.StaticRange;
+    if (!stable || typeof StaticRangeConstructor !== "function") {
+      return ranges;
+    }
+    try {
+      return ranges.map((range) => new StaticRangeConstructor({
+        startContainer: range.startContainer,
+        startOffset: range.startOffset,
+        endContainer: range.endContainer,
+        endOffset: range.endOffset
+      }));
+    } catch {
+      return ranges;
     }
   }
 
@@ -3864,6 +3986,7 @@ import {
       handle?.matchKind === "selection" ? surface : result.word ?? surface
     );
     const requestedKind = requestedCanonical.includes(" ") ? "phrase" : "word";
+    const captionLearningSelection = captureCaptionLearningSelection(handle);
     logLearningEvent("add:start", {
       operationId,
       canonical: requestedCanonical,
@@ -3947,6 +4070,7 @@ import {
         });
       }
       addVocabularyEntry(entry, operationId);
+      retainCaptionLearningSelection(captionLearningSelection, canonical);
       await rescanForCanonical(canonical);
       if (canUpdateLearningUi(handle, button)) {
         setLearningActionButton(button, "mark-known", "Mark Known");
@@ -3980,6 +4104,10 @@ import {
       kind: requestedKind
     };
     addVocabularyEntry(localEntry, operationId);
+    retainCaptionLearningSelection(
+      captionLearningSelection,
+      localEntry.canonical ?? requestedCanonical
+    );
     await rescanForCanonical(localEntry.canonical ?? requestedCanonical);
     if (canUpdateLearningUi(handle, button)) {
       button.textContent = response.added ? "Added" : "Already added";
@@ -4028,8 +4156,8 @@ import {
       button.title = response.error ?? "Unable to mark this word as known.";
       return false;
     }
+    const normalized = normalize(response.word || canonical || surface);
     if (response.mode === "lumoralingo") {
-      const normalized = normalize(response.word || canonical || surface);
       pendingLearningMutations.set(normalized, {
         state: "mastered",
         operationId,
@@ -4044,6 +4172,7 @@ import {
         });
       }
       removeVocabularyEntry(normalized, operationId);
+      forgetCaptionLearningSelection(normalized);
       unwrapHighlightsForCanonical(normalized);
       if (!options.quickAction && canUpdateLearningUi(options.handle, button)) {
         setLearningActionButton(button, "mark-learning", "Mark Learning");
@@ -4053,8 +4182,9 @@ import {
       }
       return true;
     }
-    removeVocabularyEntry(response.word || canonical || surface, operationId);
-    unwrapHighlightsForCanonical(response.word || canonical || surface);
+    removeVocabularyEntry(normalized, operationId);
+    forgetCaptionLearningSelection(normalized);
+    unwrapHighlightsForCanonical(normalized);
     if (!options.quickAction && canUpdateLearningUi(options.handle, button)) {
       button.textContent = "Marked Known";
     }
@@ -4066,6 +4196,7 @@ import {
 
   async function markWordLearning(surface, canonical, button, options = {}) {
     const operationId = nextLearningOperationId();
+    const captionLearningSelection = captureCaptionLearningSelection(options.handle);
     const popupToggle = button.hasAttribute("data-owh-popup-wordbook-toggle");
     const previousAction = button.dataset.owhLearningAction ?? "mark-learning";
     const previousLabel = button.textContent;
@@ -4118,6 +4249,7 @@ import {
       });
     }
     addVocabularyEntry(entry, operationId);
+    retainCaptionLearningSelection(captionLearningSelection, normalized);
     await rescanForCanonical(normalized);
     if (canUpdateLearningUi(options.handle, button)) {
       setLearningActionButton(button, "mark-known", "Mark Known");
