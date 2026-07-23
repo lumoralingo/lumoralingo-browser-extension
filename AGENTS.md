@@ -59,3 +59,4 @@ CI runs `pnpm release:check` and uploads `reports/`, `test-results/`, and `artif
 - Do not use git worktrees unless the user explicitly asks. If needed, use Worktree tools instead of raw `git worktree` commands.
 - Preserve user changes in a dirty worktree. Never revert unrelated edits without explicit instruction.
 - Keep `AGENTS.md` concise. Prefer playbook updates for detailed procedures.
+- Do not over-engineering or excessive review
