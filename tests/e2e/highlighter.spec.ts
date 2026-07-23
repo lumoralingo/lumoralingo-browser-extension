@@ -1227,6 +1227,7 @@ test("active LLM profile drives contextual explanations through its custom endpo
     const contextSlot = popup.locator("[data-owh-lookup-slot='context']");
     await expect(providerSlot).toHaveAttribute("data-state", "success");
     await expect(providerSlot).toContainText("able to recover quickly");
+    await expect(providerSlot.locator("[data-owh-markdown] strong")).toHaveText("recover quickly");
     await expect(contextSlot).toHaveAttribute("data-state", "loading");
     await expect(contextSlot).toContainText("Loading context explanation");
     await expect(popup).toHaveAttribute("data-state", "partial");
@@ -1238,6 +1239,16 @@ test("active LLM profile drives contextual explanations through its custom endpo
     expect(Number(await popup.getAttribute("data-stream-updates"))).toBeGreaterThan(0);
     await expect(popup).toContainText("Context");
     await expect(popup).toContainText("able to recover after difficulty");
+    const englishMarkdown = contextSlot.locator("[data-owh-context-stage='english'] [data-owh-markdown]");
+    await expect(englishMarkdown.locator("strong")).toHaveText("resilient");
+    await expect(englishMarkdown.locator("code")).toHaveText("recover");
+    await expect(englishMarkdown.locator("li")).toHaveCount(2);
+    await expect(englishMarkdown.locator("a")).toHaveText("usage guidance");
+    await expect(englishMarkdown.locator("a")).toHaveCount(1);
+    await expect(englishMarkdown.locator("a")).toHaveAttribute("href", "https://example.com/vocabulary");
+    await expect(englishMarkdown.locator("a")).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(englishMarkdown).toContainText("blocked guidance");
+    await expect(englishMarkdown).not.toContainText("**resilient**");
     const chineseStage = contextSlot.locator("[data-owh-context-stage='chinese']");
     const simpleStage = contextSlot.locator("[data-owh-context-stage='simple-english']");
     const simpleToggle = contextSlot.locator("[data-owh-context-simple-toggle]");

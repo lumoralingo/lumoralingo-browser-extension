@@ -368,11 +368,16 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
               role: "assistant",
               content: [
                 "## EN",
-                "In this context, resilient means able to recover after difficulty.",
+                "In this context, **resilient** means able to `recover` after difficulty.",
+                "",
+                "- It describes recovery after pressure.",
+                "- It is the meaning that fits this sentence.",
+                "",
+                "See [usage guidance](https://example.com/vocabulary) and [blocked guidance](javascript:alert).",
                 "## SE",
-                "It can become strong again after a problem.",
+                "It can become **strong again** after a problem.",
                 "## ZH",
-                "在这里，resilient 表示遇到困难后能够恢复。"
+                "在这里，**resilient** 表示遇到困难后能够恢复。"
               ].join("\n")
             }
           }
@@ -512,7 +517,7 @@ function lookupResultFor(word: string): unknown {
       definitions: [
         {
           pos: "adjective",
-          meaning: "able to recover quickly",
+          meaning: "able to **recover quickly**",
           translation: "有韧性的；能恢复的"
         }
       ],
@@ -589,9 +594,9 @@ async function writeOpenAIStream(
   }
 
   const contentChunks = [
-    "## EN\nIn this context, resilient means able to recover",
-    " after difficulty.\n## SE\nIt can become strong again after a problem.",
-    "\n## ZH\n在这里，resilient 表示遇到困难后能够恢复。"
+    "## EN\nIn this context, **resilient** means able to `recover`",
+    " after difficulty.\n\n- It describes recovery after pressure.\n- It is the meaning that fits this sentence.\n\nSee [usage guidance](https://example.com/vocabulary) and [blocked guidance](javascript:alert).\n## SE\nIt can become **strong again** after a problem.",
+    "\n## ZH\n在这里，**resilient** 表示遇到困难后能够恢复。"
   ];
   for (let index = 0; index < contentChunks.length; index += 1) {
     if (response.destroyed || response.writableEnded) {
