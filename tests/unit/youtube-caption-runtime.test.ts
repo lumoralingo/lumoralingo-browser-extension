@@ -690,6 +690,9 @@ describe("text source runtime API", () => {
     expect(release).toHaveBeenCalledWith("active-matcher-target-removed", true);
     expect(onInvalidate).toHaveBeenCalledWith("active-matcher-target-removed");
 
+    internals.handleCoordinatorInvalidation("caption-mutation");
+    expect(release).toHaveBeenCalledWith("caption-mutation", false);
+
     internals.handleCoordinatorInvalidation("route-change");
     expect(abandon).toHaveBeenCalledWith("route-change");
   });

@@ -149,8 +149,26 @@ describe("PlaybackLeaseController", () => {
     expect(media.playCalls).toBe(0);
     clock.advance(1);
     expect(media.playCalls).toBe(1);
-    expect(lease.snapshot).toMatchObject({ state: "IDLE", lastReleaseOutcome: "resumed" });
+    expect(lease.snapshot).toMatchObject({
+      state: "IDLE",
+      activeInteractionId: null,
+      lastReleaseOutcome: "resumed"
+    });
     expect(lease.pendingTimerCount).toBe(0);
+  });
+
+  test("continues elapsed hover intent after a caption target rebind", () => {
+    const clock = new FakeClock();
+    const media = new FakeMedia(false);
+    const lease = controller(media, clock);
+
+    lease.pointerEnter(owner(), { x: 10, y: 10 }, 100);
+    clock.advance(49);
+    expect(media.pauseCalls).toBe(0);
+
+    clock.advance(1);
+    expect(media.pauseCalls).toBe(1);
+    expect(lease.state).toBe("HELD_OWNED");
   });
 
   test("restarts hover intent after natural pointer drift instead of getting stuck idle", () => {
@@ -160,7 +178,7 @@ describe("PlaybackLeaseController", () => {
 
     lease.pointerEnter(owner(), { x: 0, y: 0 });
     clock.advance(75);
-    lease.pointerMove({ x: 10, y: 0 });
+    expect(lease.pointerMove({ x: 10, y: 0 })).toBe(true);
 
     expect(lease.state).toBe("ARMING");
     expect(lease.snapshot.holdReasons).toEqual(["highlight-pointer"]);
@@ -218,6 +236,25 @@ describe("PlaybackLeaseController", () => {
     expect(media.playCalls).toBe(0);
     clock.advance(1);
 
+    expect(media.playCalls).toBe(1);
+    expect(lease.state).toBe("IDLE");
+  });
+
+  test("keeps deferred release grace while a pause operation settles", () => {
+    const clock = new FakeClock();
+    const media = new FakeMedia(false);
+    media.autoPauseEvent = false;
+    const lease = controller(media, clock);
+
+    lease.addHold("highlight-focus", owner());
+    lease.release("caption-mutation", false);
+    clock.advance(100);
+    media.externalPause();
+    expect(media.playCalls).toBe(0);
+
+    clock.advance(119);
+    expect(media.playCalls).toBe(0);
+    clock.advance(1);
     expect(media.playCalls).toBe(1);
     expect(lease.state).toBe("IDLE");
   });

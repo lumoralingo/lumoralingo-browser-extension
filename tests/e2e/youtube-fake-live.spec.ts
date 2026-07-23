@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { startBenchSite, type StartedBenchSite } from "../../apps/bench-site/src/server.js";
 import { startMockBackend, type StartedMockBackend } from "../../apps/mock-backend/src/server.js";
 import { CONFIG_SCHEMA_VERSION } from "../../packages/extension-config/src/index.js";
@@ -75,7 +75,7 @@ test("fake-live captions preserve native DOM across overlay interaction and reco
   await expect(page.locator("[data-owh-interaction-target='caption-word']")).toHaveCount(3);
 
   const popup = page.locator("[data-owh-popup]");
-  await page.getByRole("button", { name: "Look up resilient" }).click();
+  await activateCaptionTarget(page, page.getByRole("button", { name: "Look up resilient" }));
   await expect(popup).toHaveAttribute("data-state", "success");
   await expect(popup.getByRole("button", { name: /add to (?:unknown words|learning)/i })).toHaveCount(0);
   expect(await nativeCaptionProbeIsIntact(page)).toBe(true);
@@ -85,9 +85,9 @@ test("fake-live captions preserve native DOM across overlay interaction and reco
   await installSlowCaption(page);
   await waitForCleanDiagnosticsCount(page, 2, 10_000);
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
-  await page.locator(
+  await activateCaptionTarget(page, page.locator(
     "button[data-owh-interaction-target='caption-highlight'][aria-label='Look up timeout']"
-  ).click();
+  ));
   await expect(popup).toHaveAttribute("data-state", "loading");
   await clickFixtureAction(page, "#next-caption");
   await expect(popup).toHaveCount(0);
@@ -320,4 +320,9 @@ async function currentCaptionRootWasReplaced(page: Page): Promise<boolean> {
 
 async function clickFixtureAction(page: Page, selector: string): Promise<void> {
   await page.locator(selector).click();
+}
+
+async function activateCaptionTarget(page: Page, target: Locator): Promise<void> {
+  await target.focus();
+  await page.keyboard.press("Enter");
 }

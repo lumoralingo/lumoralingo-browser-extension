@@ -61,6 +61,7 @@
   const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION", "CODE", "PRE"]);
   const MUTATION_DEBOUNCE_MS = 40;
   const SELECTION_LOOKUP_DEBOUNCE_MS = 80;
+  const CAPTION_HOVER_INTENT_MS = 150;
   const HIGHLIGHT_ACTIONS_CLOSE_DELAY_MS = 140;
   const MAX_SELECTION_LOOKUP_CHARS = 500;
   const WRAP_CHUNK_TEXT_NODE_COUNT = 100;
@@ -157,6 +158,8 @@
   let nativeCaptionHoverHandle = null;
   let pointerCaptionHandle = null;
   let stationaryCaptionExit = null;
+  let pendingCaptionHoverContinuation = null;
+  let blockedCaptionHoverPoint = null;
   let lastPointerMotionAt = 0;
   let captionClickSelectionHandle = null;
   let selectedCaptionHandles = [];
@@ -275,6 +278,7 @@
   for (const eventName of ["yt-navigate-start", "yt-navigate-finish", "popstate", "pagehide"]) {
     window.addEventListener(eventName, () => invalidateCaptionInteractions(eventName), true);
   }
+  window.addEventListener("blur", cancelCaptionPointerInteraction, true);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       invalidateCaptionInteractions("document-hidden");
@@ -1755,6 +1759,9 @@
       } else if (!value) {
         currentCaptionHandles = [];
       }
+      if (value) {
+        restoreCaptionHoverContinuation();
+      }
       captionActualHighlights = value
         ? serializeCaptionActualHighlights(value, currentCaptionHandles)
         : [];
@@ -2250,6 +2257,10 @@
       if (!event.isTrusted || performance.now() < suppressHoverLookupUntil) {
         return;
       }
+      if (shouldIgnoreBlockedCaptionHover(event)) {
+        return;
+      }
+      cancelCaptionHoverContinuationForPointerMotion(event);
       if (lastTrustedPointer && pointerPositionChanged(lastTrustedPointer, event)) {
         lastPointerMotionAt = performance.now();
       }
@@ -2266,6 +2277,10 @@
         if (captionClickSelectionHandle?.isValid?.()) {
           pointerCaptionHandle = handle;
           syncCaptionTargetVisual();
+          showHighlightLookupTrigger(handle, { x: event.clientX, y: event.clientY });
+          return;
+        }
+        if (sameInteractionHandle(pointerCaptionHandle, handle)) {
           showHighlightLookupTrigger(handle, { x: event.clientX, y: event.clientY });
           return;
         }
@@ -2286,6 +2301,10 @@
       if (!event.isTrusted) {
         return;
       }
+      if (shouldIgnoreBlockedCaptionHover(event)) {
+        return;
+      }
+      cancelCaptionHoverContinuationForPointerMotion(event);
       if (lastTrustedPointer && pointerPositionChanged(lastTrustedPointer, event, 0)) {
         lastPointerMotionAt = performance.now();
       }
@@ -2333,7 +2352,9 @@
           showHighlightLookupTrigger(handle, { x: event.clientX, y: event.clientY });
           return;
         }
-        textSourceRuntime?.pointerMoveInteraction({ x: event.clientX, y: event.clientY });
+        if (textSourceRuntime?.pointerMoveInteraction({ x: event.clientX, y: event.clientY })) {
+          captionPauseIntentStartedAt = performance.now();
+        }
         return;
       }
       if (isCaptionHandle(pointerCaptionHandle)) {
@@ -2347,6 +2368,7 @@
       if (!event.isTrusted) {
         return;
       }
+      cancelCaptionHoverContinuationForPointerMotion(event);
       const previousPointer = lastTrustedPointer;
       lastTrustedPointer = { x: event.clientX, y: event.clientY };
       const handle = highlightTargetFromEvent(event);
@@ -2391,6 +2413,16 @@
       }
       if (isActiveUiHandle && related !== "ui") {
         scheduleHighlightActionsClose();
+      }
+    }, true);
+    document.addEventListener("pointercancel", (event) => {
+      if (event.isTrusted) {
+        cancelCaptionPointerInteraction();
+      }
+    }, true);
+    document.documentElement.addEventListener("pointerleave", (event) => {
+      if (event.isTrusted && event.target === document.documentElement) {
+        cancelCaptionPointerInteraction();
       }
     }, true);
     document.addEventListener("focusin", (event) => {
@@ -2524,7 +2556,9 @@
     }
     const registered = textSourceRuntime?.targets?.resolvePath?.(path);
     if (registered) {
-      return registered;
+      return isCaptionHandle(registered)
+        ? captionHandleAtPoint({ x: event.clientX, y: event.clientY }) ?? registered
+        : registered;
     }
     if (
       event.type === "pointerout" &&
@@ -2568,7 +2602,9 @@
       }
       let rects;
       try {
-        rects = Array.from(handle.hitboxElements ?? [], (element) => element.getBoundingClientRect());
+        rects = Array.from(handle.hitboxElements ?? [])
+          .filter(captionHitboxIsInteractive)
+          .map((element) => element.getBoundingClientRect());
       } catch {
         continue;
       }
@@ -2586,6 +2622,12 @@
       }
     }
     return best?.handle ?? null;
+  }
+
+  function captionHitboxIsInteractive(element) {
+    return element.isConnected &&
+      element.style.getPropertyValue("pointer-events") !== "none" &&
+      element.style.getPropertyValue("visibility") !== "hidden";
   }
 
   function nativeCaptionTargetFromEvent(event, path) {
@@ -3534,6 +3576,124 @@
     captionResumeStartedAt = 0;
   }
 
+  function cancelCaptionPointerInteraction() {
+    const handle = pointerCaptionHandle;
+    pointerCaptionHandle = null;
+    stationaryCaptionExit = null;
+    pendingCaptionHoverContinuation = null;
+    blockedCaptionHoverPoint = null;
+    captionPauseIntentStartedAt = 0;
+    if (isCaptionHandle(handle)) {
+      textSourceRuntime?.pointerLeaveInteraction(handle.token.interactionId);
+    }
+    if (isCaptionScopedHandle(activeLookupHandle) && !activePopupElement) {
+      closeLookupTrigger();
+    }
+    syncCaptionTargetVisual();
+  }
+
+  function cancelCaptionHoverContinuationForPointerMotion(event) {
+    if (
+      pendingCaptionHoverContinuation &&
+      pointerPositionChanged(pendingCaptionHoverContinuation.point, event, 0)
+    ) {
+      pendingCaptionHoverContinuation = null;
+    }
+  }
+
+  function shouldIgnoreBlockedCaptionHover(event) {
+    if (!blockedCaptionHoverPoint) {
+      return false;
+    }
+    if (pointerPositionChanged(blockedCaptionHoverPoint, event, 0)) {
+      if (textSourceRuntime?.snapshot?.playback?.activeInteractionId) {
+        blockedCaptionHoverPoint = { x: event.clientX, y: event.clientY };
+        return true;
+      }
+      blockedCaptionHoverPoint = null;
+      return false;
+    }
+    return true;
+  }
+
+  function canContinueCaptionHoverAfterInvalidation(reason) {
+    return reason === "caption-mutation" ||
+      reason === "caption-revision-changed" ||
+      (typeof reason === "string" && reason.startsWith("rebind-"));
+  }
+
+  function captureCaptionHoverContinuation(reason) {
+    if (!canContinueCaptionHoverAfterInvalidation(reason)) {
+      return null;
+    }
+    if (pendingCaptionHoverContinuation) {
+      return pendingCaptionHoverContinuation;
+    }
+    if (
+      isCaptionHandle(pointerCaptionHandle) &&
+      pointerCaptionHandle.isValid?.() &&
+      isFinitePoint(lastTrustedPointer)
+    ) {
+      const playback = textSourceRuntime?.snapshot?.playback;
+      const wasHeld = playback?.activeInteractionId === pointerCaptionHandle.token.interactionId &&
+        ["HELD_OWNED", "HELD_PASSIVE", "RELEASE_PENDING", "RESUMING"].includes(playback.state);
+      if (captionPauseIntentStartedAt || wasHeld) {
+        return {
+          point: { ...lastTrustedPointer },
+          intentStartedAt: captionPauseIntentStartedAt,
+          wasHeld,
+          canonical: pointerCaptionHandle.canonical
+        };
+      }
+    }
+    return null;
+  }
+
+  function restoreCaptionHoverContinuation() {
+    const continuation = pendingCaptionHoverContinuation;
+    if (!continuation) {
+      return;
+    }
+    pendingCaptionHoverContinuation = null;
+    if (
+      document.hidden ||
+      !isFinitePoint(lastTrustedPointer) ||
+      Math.hypot(
+        continuation.point.x - lastTrustedPointer.x,
+        continuation.point.y - lastTrustedPointer.y
+      ) > 0
+    ) {
+      return;
+    }
+    const handle = captionHandleAtPoint(continuation.point);
+    if (!isCaptionHandle(handle)) {
+      return;
+    }
+    const sameWord = handle.canonical === continuation.canonical;
+    if (continuation.wasHeld && !sameWord) {
+      blockedCaptionHoverPoint = continuation.point;
+      return;
+    }
+    const intentStartedAt = continuation.wasHeld || sameWord
+      ? continuation.intentStartedAt
+      : performance.now();
+    const elapsedIntentMs = continuation.wasHeld
+      ? CAPTION_HOVER_INTENT_MS
+      : Math.max(0, performance.now() - intentStartedAt);
+    captionPauseIntentStartedAt = continuation.wasHeld ? 0 : intentStartedAt;
+    if (!textSourceRuntime?.pointerEnterInteraction(
+      handle.token.interactionId,
+      continuation.point,
+      elapsedIntentMs
+    )) {
+      captionPauseIntentStartedAt = 0;
+      return;
+    }
+    pointerCaptionHandle = handle;
+    syncCaptionTargetVisual();
+    showHighlightLookupTrigger(handle, continuation.point);
+  }
+
   function disposeEphemeralHandle(handle, reason, preserveHandle = null) {
     const ephemeral = ["manual-page", "reserved-player-selection"].includes(handle?.token?.source) ||
       (handle?.targetKind === "range" && handle?.token?.source === "youtube-caption");
@@ -3568,11 +3728,16 @@
   }
 
   function invalidateCaptionInteractions(reason) {
+    if (!canContinueCaptionHoverAfterInvalidation(reason)) {
+      blockedCaptionHoverPoint = null;
+    }
+    const hoverContinuation = captureCaptionHoverContinuation(reason);
     cancelCaptionInteractionState([
       activeLookupHandle,
       activePopupHandle,
       ...currentCaptionHandles
     ]);
+    pendingCaptionHoverContinuation = hoverContinuation;
     if (isCaptionScopedHandle(activeLookupHandle)) {
       closeLookupTrigger();
     }

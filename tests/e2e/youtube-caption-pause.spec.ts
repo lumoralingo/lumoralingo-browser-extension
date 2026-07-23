@@ -52,7 +52,7 @@ test("caption hover pauses after intent without lookup and popup-open holds unti
   expect(paused.youtubeCaptions.metrics.pauseEventSampleCount).toBeGreaterThanOrEqual(1);
   expect(lookupRequestCount()).toBe(0);
 
-  await hitbox.click();
+  await activateCaptionTarget(page, hitbox);
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toHaveAttribute("data-state", "success");
   await page.mouse.move(1, 1);
@@ -71,23 +71,21 @@ test("caption hover pauses after intent without lookup and popup-open holds unti
 
   await hitbox.hover();
   await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
-  await hitbox.click();
+  await activateCaptionTarget(page, hitbox);
   await expect(popup).toHaveAttribute("data-state", "success");
   const contextHitbox = page.locator(
     "button[data-owh-interaction-target='caption-highlight'][aria-label='Look up context']"
   );
-  await contextHitbox.click();
+  await activateCaptionTarget(page, contextHitbox);
   await expect(popup).toHaveAttribute("data-state", "success");
   await expect(popup).toContainText("mock definition for context");
   expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+  await page.locator("#fixture-playback-target").focus();
 
   await page.keyboard.press("Escape");
   await expect(popup).toHaveCount(0);
-  await page.waitForTimeout(300);
-  expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
-  expect((await readDiagnostics(page)).youtubeCaptions.playback.holdReasons).toContain("highlight-pointer");
-  await page.mouse.move(1, 1);
   await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.playback.leaseState).toBe("IDLE");
   await page.close();
 });
 
@@ -113,6 +111,102 @@ test("an unhighlighted caption word pauses after natural pointer movement and sh
 
   await page.mouse.move(1, 1);
   await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+  await page.close();
+});
+
+test("rollup caption mutations preserve hover intent under a stationary pointer", async () => {
+  const page = await openYouTubeFixture();
+  const video = page.locator("#fixture-video");
+  await page.evaluate(() => {
+    const layer = document.getElementById("caption-layer");
+    if (!layer) {
+      throw new Error("The caption layer is unavailable.");
+    }
+    layer.innerHTML = `
+      <div class="caption-window ytp-caption-window-bottom ytp-caption-window-rollup" id="caption-window-1" dir="ltr" tabindex="0" lang="en" draggable="true" style="touch-action: none; text-align: left; overflow: hidden; left: 21.2%; width: 728px; height: 66px; bottom: 2%;">
+        <span class="captions-text" style="overflow-wrap: normal; display: block;">
+          <span class="caption-visual-line" style="display: block;"><span class="ytp-caption-segment" style="display: inline-block; white-space: pre-wrap; background: rgba(8, 8, 8, 0.75); font-size: 27.7333px; color: rgb(255, 255, 255);">we'll get to gdau but I highly suggest</span></span>
+          <span class="caption-visual-line" style="display: block;"><span class="ytp-caption-segment" style="display: inline-block; white-space: pre-wrap; background: rgba(8, 8, 8, 0.75); font-size: 27.7333px; color: rgb(255, 255, 255);">starting with pico8 here's</span></span>
+        </span>
+      </div>`;
+  });
+  const target = page.getByRole("button", { name: "Look up highly", exact: true });
+  await expect(target).toBeVisible();
+  await ensurePlaying(page);
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+
+  await page.evaluate(() => {
+    const segment = document.querySelector<HTMLElement>("#caption-window-1 .ytp-caption-segment");
+    const video = document.getElementById("fixture-video") as HTMLVideoElement | null;
+    if (!segment?.firstChild || !video) {
+      throw new Error("The rollup caption fixture is unavailable.");
+    }
+    document.addEventListener("pointermove", () => {
+      let update = 0;
+      const timer = window.setInterval(() => {
+        if (video.paused || update >= 20) {
+          window.clearInterval(timer);
+          return;
+        }
+        update += 1;
+        segment.firstChild!.nodeValue = `we'll get to gdau but I highly suggest${update % 2 ? " " : ""}`;
+      }, 100);
+    }, { once: true });
+  });
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+
+  await expect.poll(
+    () => video.evaluate((element) => (element as HTMLVideoElement).paused),
+    { timeout: 1_500 }
+  ).toBe(true);
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.playback.leaseState)
+    .toBe("HELD_OWNED");
+  expect((await readDiagnostics(page)).youtubeCaptions.metrics.pauseIntentSampleCount)
+    .toBeGreaterThanOrEqual(1);
+
+  await page.waitForTimeout(120);
+  const revisionBeforeHeldMutation = (await readDiagnostics(page)).youtubeCaptions.frame.revision;
+  await video.evaluate((element) => {
+    const targetWindow = window as Window & { __owhPlayEventsDuringRollup?: number };
+    targetWindow.__owhPlayEventsDuringRollup = 0;
+    element.addEventListener("play", () => {
+      targetWindow.__owhPlayEventsDuringRollup =
+        (targetWindow.__owhPlayEventsDuringRollup ?? 0) + 1;
+    });
+  });
+  await page.evaluate(() => {
+    const segment = document.querySelector<HTMLElement>("#caption-window-1 .ytp-caption-segment");
+    if (!segment?.firstChild) {
+      throw new Error("The held rollup caption is unavailable.");
+    }
+    segment.firstChild.nodeValue = `${segment.firstChild.nodeValue} still`;
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .not.toBe(revisionBeforeHeldMutation);
+  await page.waitForTimeout(300);
+  expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+  expect(await page.evaluate(
+    () => (window as Window & { __owhPlayEventsDuringRollup?: number }).__owhPlayEventsDuringRollup ?? 0
+  )).toBe(0);
+
+  const revisionBeforeWordReplacement = (await readDiagnostics(page)).youtubeCaptions.frame.revision;
+  await page.evaluate(() => {
+    const segment = document.querySelector<HTMLElement>("#caption-window-1 .ytp-caption-segment");
+    if (!segment?.firstChild) {
+      throw new Error("The rollup caption word is unavailable.");
+    }
+    segment.firstChild.nodeValue = "we'll get to gdau but I deeply suggest still";
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .not.toBe(revisionBeforeWordReplacement);
+  await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+  await page.waitForTimeout(300);
+  expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+
+  await page.mouse.move(1, 1);
+  await page.getByRole("button", { name: "Look up deeply", exact: true }).hover();
+  await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
   await page.close();
 });
 
@@ -211,7 +305,7 @@ test("host popup removal inside the ignored caption portal cancels lookup and re
   const hitbox = page.locator(
     "button[data-owh-interaction-target='caption-highlight'][aria-label='Look up timeout']"
   );
-  await hitbox.click();
+  await activateCaptionTarget(page, hitbox);
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toHaveAttribute("data-state", "loading");
   await expect.poll(() => lookupRequestCount()).toBe(1);
@@ -362,6 +456,11 @@ async function tabTo(page: Page, target: Locator): Promise<void> {
     }
   }
   throw new Error("Unable to reach the target with trusted Tab navigation.");
+}
+
+async function activateCaptionTarget(page: Page, target: Locator): Promise<void> {
+  await target.focus();
+  await page.keyboard.press("Enter");
 }
 
 async function installSlowCaption(page: Page): Promise<void> {

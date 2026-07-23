@@ -1104,7 +1104,7 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
         "max-width": "none",
         "max-height": "none",
         opacity: "1",
-        "pointer-events": "none",
+        "pointer-events": surfaceSuspended || interactionsSuspended ? "none" : "auto",
         "touch-action": "none",
         transform: "none",
         "user-select": "none",
@@ -1150,6 +1150,11 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
     }
     record.hitboxElements.forEach((hitbox, index) => {
       hitbox.style.setProperty("visibility", visibility, "important");
+      hitbox.style.setProperty(
+        "pointer-events",
+        this.surfaceSuspended || this.interactionsSuspended || clipped ? "none" : "auto",
+        "important"
+      );
       hitbox.tabIndex = this.surfaceSuspended || this.interactionsSuspended || clipped || !record.highlighted
         ? -1
         : index === 0
@@ -1173,7 +1178,11 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
       }
       record.hitboxElements.forEach((hitbox, index) => {
         hitbox.style.setProperty("visibility", recordVisibility, "important");
-        hitbox.style.setProperty("pointer-events", "none", "important");
+        hitbox.style.setProperty(
+          "pointer-events",
+          this.surfaceSuspended || this.interactionsSuspended || record.clipped ? "none" : "auto",
+          "important"
+        );
         hitbox.tabIndex = this.surfaceSuspended || this.interactionsSuspended || record.clipped || !record.highlighted
           ? -1
           : index === 0
@@ -1465,6 +1474,8 @@ export class SegmentCoordinatorImpl implements SegmentCoordinator {
       if (!this.options.renderer.resumeSurface("same-surface-reconcile")) {
         this.frame = frame;
         this.render(frame, "same-surface-reconcile");
+      } else {
+        this.options.onFrame?.(frame);
       }
       return;
     } else if (previous) {

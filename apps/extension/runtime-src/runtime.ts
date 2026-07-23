@@ -485,18 +485,19 @@ export class YouTubeRuntimeController {
 
   pointerEnterInteraction(
     interactionId: string,
-    point?: { readonly x: number; readonly y: number }
+    point?: { readonly x: number; readonly y: number },
+    elapsedIntentMs = 0
   ): boolean {
     const video = this.pageSession?.videoSession;
     const handle = this.targets.get(interactionId);
     if (!video?.playback || !handle || handle.token.source !== "youtube-caption") {
       return false;
     }
-    return video.playback.pointerEnter(video.holdOwner(interactionId), point);
+    return video.playback.pointerEnter(video.holdOwner(interactionId), point, elapsedIntentMs);
   }
 
-  pointerMoveInteraction(point: { readonly x: number; readonly y: number }): void {
-    this.pageSession?.videoSession?.playback?.pointerMove(point);
+  pointerMoveInteraction(point: { readonly x: number; readonly y: number }): boolean {
+    return this.pageSession?.videoSession?.playback?.pointerMove(point) ?? false;
   }
 
   pointerLeaveInteraction(interactionId: string): void {
@@ -1578,7 +1579,7 @@ export class YouTubeVideoSession {
       renderer,
       onHealth: this.options.ui.onHealth,
       onFrame: (frame, result) => {
-        this.lastRenderResult = result ?? null;
+        this.lastRenderResult = frame ? (result ?? this.lastRenderResult) : null;
         this.updateGeometryTracking();
         if (frame && (result?.hitboxCount ?? 0) > 0) {
           this.geometry?.invalidate("caption-frame");
@@ -1761,7 +1762,10 @@ export class YouTubeVideoSession {
     ) {
       this.playback?.abandon(reason);
     } else {
-      this.playback?.release(reason, true);
+      const transientCaptionSurface = reason === "caption-mutation" ||
+        reason === "caption-revision-changed" ||
+        reason.startsWith("rebind-");
+      this.playback?.release(reason, !transientCaptionSurface);
     }
     this.options.ui.onInvalidate?.(reason);
   }

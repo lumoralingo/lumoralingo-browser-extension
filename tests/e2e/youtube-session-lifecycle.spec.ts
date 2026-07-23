@@ -51,7 +51,9 @@ test("feature toggle disposes an active caption session and restarts exactly one
       await media.play();
     }
   });
-  await page.getByRole("button", { name: "Look up resilient" }).click();
+  const lookupTarget = page.getByRole("button", { name: "Look up resilient" });
+  await lookupTarget.focus();
+  await page.keyboard.press("Enter");
   await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
   await expect(page.locator("[data-owh-popup]")).toBeVisible();
 

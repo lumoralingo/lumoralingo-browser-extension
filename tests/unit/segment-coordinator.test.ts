@@ -160,7 +160,13 @@ describe("SegmentCoordinator", () => {
 
   test("reactivates hitboxes after a relevant mutation reconciles to the same surface", () => {
     const renderer = new RecordingRenderer();
-    const coordinator = new SegmentCoordinatorImpl({ session, core: { findTextMatches }, renderer });
+    const onFrame = vi.fn();
+    const coordinator = new SegmentCoordinatorImpl({
+      session,
+      core: { findTextMatches },
+      renderer,
+      onFrame
+    });
     coordinator.setMatcher(matcherSnapshot());
     const unchanged = frame(1, 1);
 
@@ -169,6 +175,7 @@ describe("SegmentCoordinator", () => {
     coordinator.accept({ type: "upsert", session, sequence: 2, frame: unchanged });
 
     expect(renderer.resumeCalls).toBe(1);
+    expect(onFrame).toHaveBeenCalledTimes(2);
   });
 
   test("keeps handles for policy-only updates and rerenders changed match sets", () => {

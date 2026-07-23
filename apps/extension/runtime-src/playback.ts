@@ -204,7 +204,11 @@ export class PlaybackLeaseController {
     return new Promise((resolve) => this.settleWaiters.add(resolve));
   }
 
-  pointerEnter(owner: HoldOwner, point?: { readonly x: number; readonly y: number }): boolean {
+  pointerEnter(
+    owner: HoldOwner,
+    point?: { readonly x: number; readonly y: number },
+    elapsedIntentMs = 0
+  ): boolean {
     if (!this.acceptOwner(owner)) {
       return false;
     }
@@ -221,13 +225,13 @@ export class PlaybackLeaseController {
       this.restoreHeldStateIfPending();
       return true;
     }
-    this.arm(owner, point ?? null);
+    this.arm(owner, point ?? null, elapsedIntentMs);
     return true;
   }
 
-  pointerMove(point: { readonly x: number; readonly y: number }): void {
+  pointerMove(point: { readonly x: number; readonly y: number }): boolean {
     if (this.stateValue !== "ARMING" || !this.armPoint) {
-      return;
+      return false;
     }
     const distance = Math.hypot(point.x - this.armPoint.x, point.y - this.armPoint.y);
     if (distance > (this.options.maxPointerDriftPx ?? MAX_POINTER_DRIFT_PX)) {
@@ -235,8 +239,10 @@ export class PlaybackLeaseController {
       const pointerOwner = this.holds.get("highlight-pointer");
       if (owner && pointerOwner && sameOwner(pointerOwner, owner)) {
         this.arm(owner, point);
+        return true;
       }
     }
+    return false;
   }
 
   pointerLeave(owner: HoldOwner): void {
@@ -413,7 +419,11 @@ export class PlaybackLeaseController {
     }
     this.lease.releaseRequested = true;
     if (this.expectedOperation?.type === "pause") {
-      this.notify();
+      if (immediate) {
+        this.notify();
+      } else {
+        this.requestReleaseAfterGrace();
+      }
       return;
     }
     if (immediate) {
@@ -489,7 +499,7 @@ export class PlaybackLeaseController {
       return;
     }
     this.consumeOperation(operation);
-    if (this.lease?.releaseRequested) {
+    if (this.lease?.releaseRequested && this.releaseTimer === null) {
       this.beginConditionalRelease("pause-operation-complete");
     }
   };
@@ -549,7 +559,11 @@ export class PlaybackLeaseController {
     this.notify();
   }
 
-  private arm(owner: HoldOwner, point: { readonly x: number; readonly y: number } | null): void {
+  private arm(
+    owner: HoldOwner,
+    point: { readonly x: number; readonly y: number } | null,
+    elapsedIntentMs = 0
+  ): void {
     if (this.disposed || this.lease || this.stateValue === "OVERRIDDEN") {
       return;
     }
@@ -558,6 +572,12 @@ export class PlaybackLeaseController {
     this.armPoint = point;
     const ordinal = ++this.armOrdinal;
     this.transition("ARMING");
+    const elapsed = Number.isFinite(elapsedIntentMs) ? Math.max(0, elapsedIntentMs) : 0;
+    const delayMs = Math.max(0, (this.options.hoverIntentMs ?? PAUSE_HOVER_INTENT_MS) - elapsed);
+    if (delayMs === 0) {
+      this.acquireNow(owner);
+      return;
+    }
     this.armTimer = this.clock.setTimeout(() => {
       this.armTimer = null;
       if (
@@ -570,7 +590,7 @@ export class PlaybackLeaseController {
         return;
       }
       this.acquireNow(owner);
-    }, this.options.hoverIntentMs ?? PAUSE_HOVER_INTENT_MS);
+    }, delayMs);
   }
 
   private cancelArming(): void {
@@ -579,6 +599,7 @@ export class PlaybackLeaseController {
       this.clock.clearTimeout(this.armTimer);
       this.armTimer = null;
     }
+    this.armOwner = null;
     this.armPoint = null;
   }
 
@@ -736,7 +757,7 @@ export class PlaybackLeaseController {
       return;
     }
     if (operation.type === "pause") {
-      if (this.lease?.releaseRequested) {
+      if (this.lease?.releaseRequested && this.releaseTimer === null) {
         this.beginConditionalRelease("pause-operation-timeout");
       }
       return;
@@ -765,6 +786,7 @@ export class PlaybackLeaseController {
       this.rejectOperation(this.expectedOperation);
     }
     this.lease = null;
+    this.armOwner = null;
     this.lastReleaseOutcomeValue = resumed ? "resumed" : "paused";
     this.transition(resumed ? "IDLE" : "RELEASED_PAUSED");
     const reacquire = this.queuedReacquire ?? this.firstHoldOwner();
