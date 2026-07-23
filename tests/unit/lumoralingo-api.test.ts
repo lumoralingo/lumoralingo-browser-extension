@@ -8,6 +8,8 @@ import {
   buildWordbookFromHighlightSnapshot,
   countHighlightSnapshot,
   normalizeBackendOrigin,
+  parseDictionaryLookupResponse,
+  parseDictionarySelectionResponses,
   parseHighlightStateResponse,
   parseTokenResponse,
   parseUserResponse,
@@ -350,6 +352,147 @@ describe("LumoraAuthClient", () => {
     });
   });
 
+  test("looks up words and phrases through structured dictionary sources", async () => {
+    const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      expect(init?.method).toBe("GET");
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer access-1");
+      if (url.endsWith("/api/settings/preferences")) {
+        return jsonResponse({
+          schema_version: 1,
+          revision: 9,
+          preferences: {
+            enabledDictionarySourceIds: [
+              "free_wiktextract_en",
+              "missing_source",
+              "free_ecdict"
+            ]
+          }
+        });
+      }
+      if (url.endsWith("/api/dictionary/sources")) {
+        return jsonResponse({
+          items: [
+            dictionarySource("free_ecdict", "free"),
+            dictionarySource("free_wiktextract_en", "free"),
+            dictionarySource("local_private", "local")
+          ],
+          runtime: { state: "ready" }
+        });
+      }
+      expect(url).toBe(
+        "https://app.example.com/api/dictionary/sources/lookup/take%20care" +
+          "?source_id=free_wiktextract_en&source_id=free_ecdict"
+      );
+      return jsonResponse({
+        word: "take care",
+        found: true,
+        results: [
+          {
+            source_id: "free_ecdict",
+            word: "take care",
+            found: true,
+            entry: {
+              source_id: "free_ecdict",
+              word: "take care",
+              headword: "take care",
+              pronunciations: [{ value: "/teɪk keə/", system: "ipa" }],
+              senses: [
+                {
+                  part_of_speech: "phrase",
+                  definitions: [
+                    {
+                      text: "to be careful or remain safe",
+                      translation: "小心；保重"
+                    }
+                  ],
+                  translations: ["小心；保重"],
+                  examples: [{ text: "Take care on your way home." }]
+                }
+              ],
+              definitions: [{ text: "to be careful or remain safe" }],
+              translations: ["小心；保重"],
+              examples: []
+            }
+          },
+          {
+            source_id: "free_wiktextract_en",
+            word: "take care",
+            found: true,
+            entry: {
+              source_id: "free_wiktextract_en",
+              word: "take care",
+              headword: "take care",
+              pronunciations: [],
+              senses: [
+                {
+                  part_of_speech: "verb",
+                  definitions: [{ text: "To act cautiously." }],
+                  examples: []
+                }
+              ],
+              definitions: [],
+              translations: [],
+              examples: []
+            }
+          }
+        ]
+      });
+    });
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl
+    });
+    const selection = await client.getDictionarySelection("access-1");
+    expect(selection).toMatchObject({
+      revision: 9,
+      sourceIds: ["free_wiktextract_en", "free_ecdict"],
+      configuredSourceIds: [
+        "free_wiktextract_en",
+        "missing_source",
+        "free_ecdict"
+      ],
+      usesDefaults: false
+    });
+    expect(selection.sources).toEqual([
+      expect.objectContaining({
+        sourceId: "free_ecdict",
+        enabled: true,
+        queryable: true
+      }),
+      expect.objectContaining({
+        sourceId: "free_wiktextract_en",
+        enabled: true,
+        queryable: true
+      }),
+      expect.objectContaining({
+        sourceId: "local_private",
+        enabled: false,
+        queryable: true
+      })
+    ]);
+
+    await expect(
+      client.lookupDictionary("access-1", "Take  Care", {
+        sourceIds: selection.sourceIds
+      })
+    ).resolves.toEqual({
+      word: "take care",
+      phonetic: "/teɪk keə/",
+      definitions: [
+        {
+          pos: "phrase",
+          meaning: "to be careful or remain safe",
+          translation: "小心；保重"
+        },
+        { pos: "verb", meaning: "To act cautiously.", translation: undefined }
+      ],
+      examples: ["Take care on your way home."],
+      translations: [{ text: "小心；保重", provider: "lumoralingo:free_ecdict" }],
+      source: "lumoralingo:free_ecdict,free_wiktextract_en"
+    });
+  });
+
   test("loads highlight-state and respects 304", async () => {
     const snapshotBody = {
       schema_version: 1,
@@ -477,6 +620,63 @@ describe("highlight-state helpers", () => {
   });
 });
 
+describe("dictionary lookup helpers", () => {
+  test("rejects malformed multi-source responses", () => {
+    expect(() => parseDictionaryLookupResponse({ word: "run" }, "run")).toThrow(
+      /malformed/
+    );
+  });
+
+  test("uses free ready sources when the account has no explicit selection", () => {
+    expect(
+      parseDictionarySelectionResponses(
+        {
+          revision: 3,
+          preferences: { enabledDictionarySourceIds: [] }
+        },
+        {
+          items: [
+            dictionarySource("local_private", "local"),
+            dictionarySource("free_ecdict", "free"),
+            {
+              ...dictionarySource("redistributable_custom", "custom"),
+              license: { redistributable: true }
+            },
+            {
+              ...dictionarySource("not_ready", "free"),
+              status: "missing"
+            }
+          ]
+        }
+      )
+    ).toMatchObject({
+      revision: 3,
+      sourceIds: ["free_ecdict", "redistributable_custom"],
+      configuredSourceIds: [],
+      usesDefaults: true
+    });
+  });
+
+  test("does not fall back when explicitly enabled sources are unavailable", () => {
+    expect(
+      parseDictionarySelectionResponses(
+        {
+          revision: 4,
+          preferences: { enabledDictionarySourceIds: ["missing_source"] }
+        },
+        {
+          items: [dictionarySource("free_ecdict", "free")]
+        }
+      )
+    ).toMatchObject({
+      revision: 4,
+      sourceIds: [],
+      configuredSourceIds: ["missing_source"],
+      usesDefaults: false
+    });
+  });
+});
+
 function jsonResponse(
   body: unknown,
   status = 200,
@@ -489,4 +689,17 @@ function jsonResponse(
       ...headers
     }
   });
+}
+
+function dictionarySource(sourceId: string, kind: string): Record<string, unknown> {
+  return {
+    source_id: sourceId,
+    display_name: sourceId,
+    kind,
+    format: "fixture",
+    capabilities: ["entry"],
+    status: "ready",
+    artifact_version: 1,
+    license: { redistributable: kind === "free" }
+  };
 }

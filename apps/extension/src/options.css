@@ -644,6 +644,80 @@ input[type="file"]::file-selector-button {
   margin: 0;
 }
 
+.account-dictionary-sources {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.account-dictionary-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  color: var(--ink-faint);
+  font-size: 10px;
+}
+
+.account-dictionary-heading > :first-child {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.account-dictionary-list {
+  display: grid;
+}
+
+.account-dictionary-list > .field-hint {
+  margin: 7px 0 2px;
+}
+
+.account-dictionary-check {
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: default;
+  padding: 7px 0;
+}
+
+.account-dictionary-check:last-child {
+  border-bottom: 0;
+}
+
+.account-dictionary-check:hover {
+  color: var(--ink-soft);
+}
+
+.account-dictionary-check input:disabled {
+  opacity: 1;
+}
+
+.account-dictionary-copy {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.account-dictionary-name,
+.account-dictionary-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-dictionary-name {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.account-dictionary-meta {
+  color: var(--ink-faint);
+  font-size: 10px;
+}
+
 .inline-check {
   display: flex;
   align-items: center;

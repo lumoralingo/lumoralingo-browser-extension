@@ -78,7 +78,7 @@
                   <button class="button soft" id="lumora-logout" type="button">Sign out</button>
                 </div>
                 <p class="field-hint" id="lumora-password-hint">Password is used only for the current login request and is not stored by this extension. Registration is not available in this version.</p>
-                <p class="field-hint">When signed in, Add to Learning sends the selected word, page URL and title, and its sentence context to the connected LumoraLingo backend.</p>
+                <p class="field-hint">When signed in, word and highlighted-phrase lookups concurrently query the dictionaries enabled for the LumoraLingo account. Add to Learning also sends the selected term, page URL and title, and its sentence context.</p>
               </form>
 
               <div class="subsection" id="lumora-wordbooks-panel">
@@ -186,7 +186,7 @@
               <div class="choice-groups">
                 <div class="choice-group">
                   <h3>Dictionaries</h3>
-                  <p>Definitions and examples</p>
+                  <p>Definitions and examples. Account-enabled LumoraLingo dictionaries are included automatically.</p>
                   <div class="check-grid">
                     <label class="check-card">
                       <input name="dictionaryProvider" type="checkbox" value="free-dictionary-api">
@@ -200,6 +200,15 @@
                       <input name="dictionaryProvider" type="checkbox" value="custom-http">
                       <span>Custom HTTP</span>
                     </label>
+                  </div>
+                  <div class="account-dictionary-sources" aria-labelledby="lumora-dictionary-heading">
+                    <div class="account-dictionary-heading">
+                      <span id="lumora-dictionary-heading">LumoraLingo account</span>
+                      <span id="lumora-dictionary-summary">Signed out</span>
+                    </div>
+                    <div id="lumora-dictionary-list" class="account-dictionary-list" aria-live="polite">
+                      <p class="field-hint">Sign in to view registered dictionaries.</p>
+                    </div>
                   </div>
                 </div>
                 <div class="choice-group">

@@ -970,6 +970,7 @@ async function refreshLumoraSessionStatus() {
     byId("lumora-account-status").textContent = "—";
     byId("lumora-highlight-status").textContent = "—";
     renderLumoraWordbooks([], { signedIn: false, message: "Sign in to manage Shared Wordbooks." });
+    renderLumoraDictionarySources([], { signedIn: false });
     return;
   }
   const session = response.session;
@@ -979,6 +980,7 @@ async function refreshLumoraSessionStatus() {
     byId("lumora-account-status").textContent = "—";
     byId("lumora-highlight-status").textContent = "—";
     renderLumoraWordbooks([], { signedIn: false, message: "Sign in to manage Shared Wordbooks." });
+    renderLumoraDictionarySources([], { signedIn: false });
     return;
   }
   byId("lumora-signed-in-status").textContent = "Signed in";
@@ -990,8 +992,96 @@ async function refreshLumoraSessionStatus() {
   if (session.email && !byId("lumoraEmail").value.trim()) {
     setValue("lumoraEmail", session.email);
   }
-  await refreshLumoraHighlightStatus();
-  await refreshLumoraWordbooks();
+  await Promise.all([
+    refreshLumoraHighlightStatus(),
+    refreshLumoraWordbooks(),
+    refreshLumoraDictionarySources()
+  ]);
+}
+
+async function refreshLumoraDictionarySources(options = {}) {
+  const list = byId("lumora-dictionary-list");
+  if (options.force) {
+    list.dataset.loading = "true";
+  }
+  try {
+    const response = await chrome.runtime.sendMessage({
+      type: "OWH_GET_LUMORA_DICTIONARY_SOURCES",
+      force: Boolean(options.force)
+    });
+    if (!response?.ok) {
+      renderLumoraDictionarySources([], {
+        signedIn: response?.category !== "signed_out",
+        message: response?.error ?? "Unable to load account dictionaries."
+      });
+      return;
+    }
+    renderLumoraDictionarySources(response.sources ?? [], {
+      signedIn: true,
+      usesDefaults: Boolean(response.usesDefaults)
+    });
+  } catch (error) {
+    renderLumoraDictionarySources([], {
+      signedIn: true,
+      message: `Unable to load account dictionaries: ${errorMessage(error)}`
+    });
+  } finally {
+    delete list.dataset.loading;
+  }
+}
+
+function renderLumoraDictionarySources(sources, options = {}) {
+  const list = byId("lumora-dictionary-list");
+  const summary = byId("lumora-dictionary-summary");
+  list.replaceChildren();
+  if (!options.signedIn) {
+    summary.textContent = "Signed out";
+  } else if (sources.length === 0) {
+    summary.textContent = "Unavailable";
+  } else {
+    const enabledCount = sources.filter((source) => source.enabled && source.queryable).length;
+    summary.textContent = `${enabledCount} enabled · ${sources.length} registered${options.usesDefaults ? " · defaults" : ""}`;
+  }
+
+  if (!options.signedIn || sources.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "field-hint";
+    empty.textContent = options.message ?? (
+      options.signedIn
+        ? "No registered dictionary sources are available."
+        : "Sign in to view registered dictionaries."
+    );
+    list.append(empty);
+    return;
+  }
+
+  for (const source of sources) {
+    const item = document.createElement("label");
+    item.className = "check-card account-dictionary-check";
+    item.dataset.sourceId = source.sourceId;
+    item.dataset.enabled = String(Boolean(source.enabled));
+    item.dataset.queryable = String(Boolean(source.queryable));
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = Boolean(source.enabled);
+    checkbox.disabled = true;
+    checkbox.setAttribute(
+      "aria-label",
+      `${source.displayName || source.sourceId} is ${source.enabled ? "enabled" : "not enabled"} for this account`
+    );
+    const copy = document.createElement("span");
+    copy.className = "account-dictionary-copy";
+    const name = document.createElement("span");
+    name.className = "account-dictionary-name";
+    name.textContent = source.displayName || source.sourceId;
+    const meta = document.createElement("span");
+    meta.className = "account-dictionary-meta";
+    meta.textContent = `${source.sourceId} · ${source.kind}${source.queryable ? "" : " · unavailable"}`;
+    copy.append(name, meta);
+    item.append(checkbox, copy);
+    list.append(item);
+  }
 }
 
 async function refreshLumoraHighlightStatus() {
@@ -1019,7 +1109,10 @@ async function refreshLumoraHighlightState() {
   setStatus("Refreshing highlight state…", { state: "pending", dismissAfterMs: 0 });
   try {
     const response = await chrome.runtime.sendMessage({ type: "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE" });
-    await refreshLumoraHighlightStatus();
+    await Promise.all([
+      refreshLumoraHighlightStatus(),
+      refreshLumoraDictionarySources({ force: true })
+    ]);
     if (!response?.ok && !response?.highlight?.revision) {
       setStatus(response?.error ?? "Highlight refresh failed.", { state: "error", dismissAfterMs: 0 });
       return;

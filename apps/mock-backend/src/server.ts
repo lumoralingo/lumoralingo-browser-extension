@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 export interface BackendRequestLog {
   method: string;
   path: string;
+  query: Record<string, string[]>;
   headers: Record<string, string | string[] | undefined>;
   body: unknown;
   receivedAt: string;
@@ -26,6 +27,7 @@ const DEFAULT_TOKEN = "test-token";
 const LUMORA_ACCESS_TOKEN = "lumora-access-token";
 const LUMORA_REFRESH_TOKEN = "lumora-refresh-token";
 const LUMORA_EMAIL = "learner@example.com";
+const LUMORA_ENABLED_DICTIONARY_SOURCE_IDS = ["free_ecdict", "free_wiktextract_en"];
 
 const wordbook = {
   revision: "mock-v0.1",
@@ -108,6 +110,9 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     requests.push({
       method: request.method ?? "GET",
       path: requestUrl.pathname,
+      query: Object.fromEntries(
+        [...new Set(requestUrl.searchParams.keys())].map((key) => [key, requestUrl.searchParams.getAll(key)])
+      ),
       headers: request.headers,
       body,
       receivedAt: new Date().toISOString()
@@ -211,6 +216,68 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         return;
       }
       writeJson(response, 200, lumoraHighlightState, { ETag: etag });
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/settings/preferences" && request.method === "GET") {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      writeJson(response, 200, {
+        schema_version: 1,
+        revision: 7,
+        preferences: {
+          enabledDictionarySourceIds: LUMORA_ENABLED_DICTIONARY_SOURCE_IDS
+        },
+        field_updated_at: {},
+        updated_at: "2026-07-20T00:00:00Z"
+      });
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/dictionary/sources" && request.method === "GET") {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      writeJson(response, 200, {
+        items: [
+          dictionarySourceSummary("free_ecdict", "ECDICT", "free"),
+          dictionarySourceSummary("free_wiktextract_en", "Wiktextract", "free"),
+          dictionarySourceSummary("local_private", "Private Dictionary", "local")
+        ],
+        runtime: {
+          state: "ready",
+          source_count: 3,
+          queryable_source_count: 3,
+          issues: []
+        }
+      });
+      return;
+    }
+
+    const lumoraDictionaryLookupPrefix = "/api/dictionary/sources/lookup/";
+    if (requestUrl.pathname.startsWith(lumoraDictionaryLookupPrefix) && request.method === "GET") {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      let lookupWord: string;
+      try {
+        lookupWord = decodeURIComponent(requestUrl.pathname.slice(lumoraDictionaryLookupPrefix.length));
+      } catch {
+        writeJson(response, 400, { detail: "Invalid dictionary lookup term" });
+        return;
+      }
+      writeJson(
+        response,
+        200,
+        lumoraDictionaryLookupResultFor(
+          lookupWord,
+          requestUrl.searchParams.getAll("source_id")
+        )
+      );
       return;
     }
 
@@ -550,6 +617,153 @@ function lookupResultFor(word: string): unknown {
     ],
     examples: [],
     source: "mock"
+  };
+}
+
+function lumoraDictionaryLookupResultFor(value: string, sourceIds: string[] = []): unknown {
+  const word = canonicalizeLumoraEntry(value);
+  if (word === "resilient") {
+    return selectLumoraDictionaryResults({
+      word,
+      found: true,
+      results: [
+        {
+          source_id: "free_ecdict",
+          word,
+          found: true,
+          artifact_version: 1,
+          entry: {
+            source_id: "free_ecdict",
+            word,
+            headword: word,
+            pronunciations: [{ value: "/rɪˈzɪliənt/", system: "ipa" }],
+            senses: [
+              {
+                part_of_speech: "adjective",
+                definitions: [
+                  {
+                    text: "able to recover quickly after difficulty",
+                    translation: "有韧性的；能恢复的"
+                  }
+                ],
+                examples: [{ text: "The system is resilient under load." }]
+              }
+            ],
+            definitions: [{ text: "able to recover quickly after difficulty" }],
+            translations: ["有韧性的；能恢复的"],
+            examples: []
+          }
+        },
+        {
+          source_id: "free_wiktextract_en",
+          word,
+          found: true,
+          artifact_version: 1,
+          entry: {
+            source_id: "free_wiktextract_en",
+            word,
+            headword: word,
+            pronunciations: [],
+            senses: [
+              {
+                part_of_speech: "adjective",
+                definitions: [{ text: "Returning quickly to an original state." }],
+                examples: []
+              }
+            ],
+            definitions: [],
+            translations: [],
+            examples: []
+          }
+        }
+      ]
+    }, sourceIds);
+  }
+
+  if (word === "take care") {
+    return selectLumoraDictionaryResults({
+      word,
+      found: true,
+      results: [
+        {
+          source_id: "free_ecdict",
+          word,
+          found: true,
+          artifact_version: 1,
+          entry: {
+            source_id: "free_ecdict",
+            word,
+            headword: word,
+            pronunciations: [],
+            senses: [],
+            definitions: [
+              {
+                text: "to be careful or stay safe",
+                translation: "小心；保重"
+              }
+            ],
+            translations: ["小心；保重"],
+            examples: [{ text: "Take care on your way home." }]
+          }
+        },
+        { source_id: "free_wiktextract_en", word, found: false, artifact_version: 1 }
+      ]
+    }, sourceIds);
+  }
+
+  return selectLumoraDictionaryResults({
+    word,
+    found: false,
+    results: [
+      { source_id: "free_ecdict", word, found: false, artifact_version: 1 },
+      { source_id: "free_wiktextract_en", word, found: false, artifact_version: 1 }
+    ]
+  }, sourceIds);
+}
+
+function dictionarySourceSummary(
+  sourceId: string,
+  displayName: string,
+  kind: "free" | "local"
+): unknown {
+  return {
+    source_id: sourceId,
+    display_name: displayName,
+    kind,
+    format: "fixture",
+    capabilities: ["entry"],
+    status: "ready",
+    entry_count: 100,
+    artifact_version: 1,
+    license: {
+      name: kind === "free" ? "fixture-free" : "fixture-private",
+      redistributable: kind === "free"
+    }
+  };
+}
+
+function selectLumoraDictionaryResults(
+  payload: { word: string; found: boolean; results: Array<Record<string, unknown>> },
+  sourceIds: string[]
+): unknown {
+  const selectedSourceIds = sourceIds.length > 0
+    ? [...new Set(sourceIds)]
+    : ["free_ecdict", "free_wiktextract_en", "local_private"];
+  const resultsBySourceId = new Map(
+    payload.results.map((result) => [String(result.source_id), result])
+  );
+  const results = selectedSourceIds.map((sourceId) =>
+    resultsBySourceId.get(sourceId) ?? {
+      source_id: sourceId,
+      word: payload.word,
+      found: false,
+      artifact_version: 1
+    }
+  );
+  return {
+    word: payload.word,
+    found: results.some((result) => result.found === true),
+    results
   };
 }
 

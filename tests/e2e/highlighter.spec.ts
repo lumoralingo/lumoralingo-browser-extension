@@ -594,6 +594,28 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
     await expect(page.locator("#lumora-account-status")).toHaveText("learner@example.com");
     await expect(page.locator("#lumoraPassword")).toHaveValue("");
     await expect(page.locator("#lumora-highlight-status")).toContainText("3 effective");
+    await expect(page.locator("#lumora-dictionary-summary")).toHaveText(
+      "2 enabled · 3 registered"
+    );
+    await expect(page.locator("#lumora-dictionary-list .account-dictionary-check")).toHaveCount(3);
+    await expect(
+      page.locator("[data-source-id='free_ecdict']")
+    ).toHaveAttribute("data-enabled", "true");
+    await expect(
+      page.locator("[data-source-id='free_ecdict'] input[type='checkbox']")
+    ).toBeChecked();
+    await expect(
+      page.locator("[data-source-id='free_wiktextract_en'] input[type='checkbox']")
+    ).toBeChecked();
+    await expect(
+      page.locator("[data-source-id='local_private']")
+    ).toHaveAttribute("data-enabled", "false");
+    await expect(
+      page.locator("[data-source-id='local_private'] input[type='checkbox']")
+    ).not.toBeChecked();
+    await expect(
+      page.locator("#lumora-dictionary-list input[type='checkbox']").first()
+    ).toBeDisabled();
 
     const accountPaths = mockBackend.requests
       .map((request) => request.path)
@@ -636,10 +658,34 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
       paragraph.textContent = "Please take care while studying.";
       document.body.append(paragraph);
     });
-    await expect(contentPage.locator("[data-owh-canonical='take care']")).toHaveCount(1);
+    const phrase = contentPage.locator("[data-owh-canonical='take care']");
+    await expect(phrase).toHaveCount(1);
+    await openHighlightLookup(contentPage, phrase);
+    const popup = contentPage.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    await expect(popup.locator("[data-owh-provider-result='lumoralingo']")).toContainText(
+      "小心；保重"
+    );
+    const dictionaryRequest = mockBackend.requests.find((request) =>
+      request.path.startsWith("/api/dictionary/sources/lookup/")
+    );
+    expect(
+      decodeURIComponent(
+        dictionaryRequest?.path.slice("/api/dictionary/sources/lookup/".length) ?? ""
+      )
+    ).toBe("take care");
+    expect(dictionaryRequest?.query.source_id).toEqual([
+      "free_ecdict",
+      "free_wiktextract_en"
+    ]);
+    expect(dictionaryRequest?.query.source_id).not.toContain("local_private");
+    expect(dictionaryRequest?.headers.authorization).toMatch(/^Bearer lumora-access-token/);
+    await contentPage.keyboard.press("Escape");
 
     await page.locator("#lumora-logout").click();
     await expect(page.locator("#lumora-signed-in-status")).toHaveText("Signed out");
+    await expect(page.locator("#lumora-dictionary-summary")).toHaveText("Signed out");
+    await expect(page.locator("#lumora-dictionary-list .account-dictionary-check")).toHaveCount(0);
     signedOut = true;
     await expect(contentPage.locator("[data-owh-canonical='take care']")).toHaveCount(0);
   } finally {

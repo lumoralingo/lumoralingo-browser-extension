@@ -116,6 +116,44 @@ export interface WordbookImportResult {
   totalCount: number;
 }
 
+export interface LumoraDictionaryDefinition {
+  pos?: string;
+  meaning: string;
+  translation?: string;
+}
+
+export interface LumoraDictionaryTranslation {
+  text: string;
+  provider: string;
+}
+
+export interface LumoraDictionaryLookupResult {
+  word: string;
+  phonetic?: string;
+  definitions: LumoraDictionaryDefinition[];
+  examples: string[];
+  translations: LumoraDictionaryTranslation[];
+  source: string;
+}
+
+export interface LumoraDictionarySelection {
+  revision: number;
+  sourceIds: string[];
+  configuredSourceIds: string[];
+  usesDefaults: boolean;
+  sources: LumoraDictionarySource[];
+}
+
+export interface LumoraDictionarySource {
+  sourceId: string;
+  displayName: string;
+  kind: string;
+  status: string;
+  capabilities: string[];
+  enabled: boolean;
+  queryable: boolean;
+}
+
 export class LumoraApiError extends Error {
   readonly category: LumoraAuthErrorCategory;
   readonly status?: number;
@@ -405,6 +443,167 @@ export function countHighlightSnapshot(
   };
 }
 
+export function parseDictionaryLookupResponse(
+  body: unknown,
+  fallbackWord: string
+): LumoraDictionaryLookupResult {
+  if (!isRecord(body) || !Array.isArray(body.results)) {
+    throw new LumoraApiError("protocol", "Dictionary lookup response is malformed.");
+  }
+
+  const definitions = new Map<string, LumoraDictionaryDefinition>();
+  const examples = new Set<string>();
+  const translations = new Map<string, LumoraDictionaryTranslation>();
+  const sourceIds = new Set<string>();
+  const word = stringField(body, "word") ?? fallbackWord;
+  let phonetic: string | undefined;
+
+  const addDefinition = (value: unknown, pos: string | undefined, provider: string) => {
+    if (!isRecord(value)) {
+      return;
+    }
+    const meaning = stringField(value, "text") ?? stringField(value, "meaning");
+    if (!meaning) {
+      return;
+    }
+    const translation = stringField(value, "translation");
+    const key = meaning;
+    if (!definitions.has(key)) {
+      definitions.set(key, { pos, meaning, translation });
+    }
+    if (translation && !translations.has(translation)) {
+      translations.set(translation, { text: translation, provider });
+    }
+  };
+  const addTranslation = (value: unknown, provider: string) => {
+    const text = typeof value === "string" ? value.trim() : "";
+    if (!text || translations.has(text)) {
+      return;
+    }
+    translations.set(text, { text, provider });
+  };
+  const addExample = (value: unknown) => {
+    const text = isRecord(value) ? stringField(value, "text") : undefined;
+    if (text) {
+      examples.add(text);
+    }
+  };
+
+  for (const rawResult of body.results) {
+    if (!isRecord(rawResult) || rawResult.found !== true || !isRecord(rawResult.entry)) {
+      continue;
+    }
+    const entry = rawResult.entry;
+    const sourceId = stringField(rawResult, "source_id") ?? stringField(entry, "source_id");
+    const provider = sourceId ? `lumoralingo:${sourceId}` : "lumoralingo";
+    if (sourceId) {
+      sourceIds.add(sourceId);
+    }
+
+    if (!phonetic && Array.isArray(entry.pronunciations)) {
+      for (const pronunciation of entry.pronunciations) {
+        if (isRecord(pronunciation)) {
+          phonetic = stringField(pronunciation, "value");
+        }
+        if (phonetic) {
+          break;
+        }
+      }
+    }
+
+    if (Array.isArray(entry.senses)) {
+      for (const rawSense of entry.senses) {
+        if (!isRecord(rawSense)) {
+          continue;
+        }
+        const pos = stringField(rawSense, "part_of_speech");
+        if (Array.isArray(rawSense.definitions)) {
+          rawSense.definitions.forEach((definition) => addDefinition(definition, pos, provider));
+        }
+        if (Array.isArray(rawSense.translations)) {
+          rawSense.translations.forEach((translation) => addTranslation(translation, provider));
+        }
+        if (Array.isArray(rawSense.examples)) {
+          rawSense.examples.forEach(addExample);
+        }
+      }
+    }
+    if (Array.isArray(entry.definitions)) {
+      entry.definitions.forEach((definition) => addDefinition(definition, undefined, provider));
+    }
+    if (Array.isArray(entry.translations)) {
+      entry.translations.forEach((translation) => addTranslation(translation, provider));
+    }
+    if (Array.isArray(entry.examples)) {
+      entry.examples.forEach(addExample);
+    }
+  }
+
+  return {
+    word,
+    phonetic,
+    definitions: [...definitions.values()],
+    examples: [...examples],
+    translations: [...translations.values()],
+    source: sourceIds.size > 0 ? `lumoralingo:${[...sourceIds].join(",")}` : "lumoralingo"
+  };
+}
+
+export function parseDictionarySelectionResponses(
+  preferencesBody: unknown,
+  sourcesBody: unknown
+): LumoraDictionarySelection {
+  if (!isRecord(preferencesBody) || !isRecord(sourcesBody) || !Array.isArray(sourcesBody.items)) {
+    throw new LumoraApiError("protocol", "Dictionary source preferences response is malformed.");
+  }
+
+  const preferences = isRecord(preferencesBody.preferences) ? preferencesBody.preferences : {};
+  const configuredSourceIds = normalizeStringValues(preferences.enabledDictionarySourceIds);
+  const registeredSources = sourcesBody.items
+    .filter(isRecord)
+    .filter((source) => Boolean(stringField(source, "source_id")));
+  const readySources = registeredSources.filter(
+    (source) => source.status === "ready" && normalizeStringValues(source.capabilities).includes("entry")
+  );
+  const readySourceIds = new Set(
+    readySources.map((source) => stringField(source, "source_id")).filter((sourceId): sourceId is string => Boolean(sourceId))
+  );
+  const usesDefaults = configuredSourceIds.length === 0;
+  let sourceIds: string[];
+  if (!usesDefaults) {
+    sourceIds = configuredSourceIds.filter((sourceId) => readySourceIds.has(sourceId));
+  } else {
+    const defaultSources = readySources.filter((source) => {
+      const license = isRecord(source.license) ? source.license : null;
+      return source.kind === "free" || license?.redistributable === true;
+    });
+    sourceIds = (defaultSources.length > 0 ? defaultSources : readySources)
+      .map((source) => stringField(source, "source_id"))
+      .filter((sourceId): sourceId is string => Boolean(sourceId));
+  }
+
+  return {
+    revision: numberField(preferencesBody, "revision") ?? 0,
+    sourceIds,
+    configuredSourceIds,
+    usesDefaults,
+    sources: registeredSources.map((source) => {
+      const sourceId = stringField(source, "source_id") as string;
+      const capabilities = normalizeStringValues(source.capabilities);
+      const queryable = source.status === "ready" && capabilities.includes("entry");
+      return {
+        sourceId,
+        displayName: stringField(source, "display_name") ?? sourceId,
+        kind: stringField(source, "kind") ?? "unknown",
+        status: stringField(source, "status") ?? "unknown",
+        capabilities,
+        enabled: usesDefaults ? sourceIds.includes(sourceId) : configuredSourceIds.includes(sourceId),
+        queryable
+      };
+    })
+  };
+}
+
 export function publicHighlightCache(
   cache: HighlightSnapshotCache | null | undefined
 ): {
@@ -588,6 +787,54 @@ export class LumoraAuthClient {
     };
   }
 
+  async lookupDictionary(
+    accessToken: string,
+    value: string,
+    options: { signal?: AbortSignal; sourceIds?: readonly string[] } = {}
+  ): Promise<LumoraDictionaryLookupResult> {
+    const word = canonicalizeWordbookEntry(value);
+    if (word.length < 2) {
+      throw new LumoraApiError("protocol", "Word or phrase is required for dictionary lookup.");
+    }
+    const sourceIds = normalizeStringValues(options.sourceIds);
+    const query = sourceIds.length > 0
+      ? `?${sourceIds.map((sourceId) => `source_id=${encodeURIComponent(sourceId)}`).join("&")}`
+      : "";
+    const response = await this.request(
+      `/api/dictionary/sources/lookup/${encodeURIComponent(word)}${query}`,
+      {
+        method: "GET",
+        headers: {
+          authorization: `Bearer ${accessToken}`
+        },
+        signal: options.signal
+      }
+    );
+    return parseDictionaryLookupResponse(await readJson(response), word);
+  }
+
+  async getDictionarySelection(
+    accessToken: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<LumoraDictionarySelection> {
+    const requestInit = {
+      method: "GET",
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      signal: options.signal
+    } satisfies RequestInit;
+    const [preferencesResponse, sourcesResponse] = await Promise.all([
+      this.request("/api/settings/preferences", requestInit),
+      this.request("/api/dictionary/sources", requestInit)
+    ]);
+    const [preferencesBody, sourcesBody] = await Promise.all([
+      readJson(preferencesResponse),
+      readJson(sourcesResponse)
+    ]);
+    return parseDictionarySelectionResponses(preferencesBody, sourcesBody);
+  }
+
   async logVocabulary(
     accessToken: string,
     input: {
@@ -766,6 +1013,13 @@ export class LumoraAuthClient {
     options: { acceptStatuses?: number[] } = {}
   ): Promise<Response> {
     const controller = new AbortController();
+    const parentSignal = init.signal ?? undefined;
+    const abortFromParent = () => controller.abort(parentSignal?.reason);
+    if (parentSignal?.aborted) {
+      abortFromParent();
+    } else {
+      parentSignal?.addEventListener("abort", abortFromParent, { once: true });
+    }
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     const acceptStatuses = new Set(options.acceptStatuses ?? []);
     try {
@@ -791,6 +1045,11 @@ export class LumoraAuthClient {
       if (error instanceof LumoraApiError) {
         throw error;
       }
+      if (parentSignal?.aborted) {
+        throw parentSignal.reason instanceof Error
+          ? parentSignal.reason
+          : new DOMException("The operation was aborted.", "AbortError");
+      }
       if (error instanceof Error && error.name === "AbortError") {
         throw new LumoraApiError("network", "Request timed out.");
       }
@@ -800,6 +1059,7 @@ export class LumoraAuthClient {
       );
     } finally {
       clearTimeout(timer);
+      parentSignal?.removeEventListener("abort", abortFromParent);
     }
   }
 }
@@ -878,6 +1138,21 @@ function numberField(record: Record<string, unknown>, key: string): number | und
     return Number.isFinite(parsed) ? parsed : undefined;
   }
   return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function normalizeStringValues(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const values = value
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return [...new Set(values)];
 }
 
 function parseWordbookSummary(value: unknown): WordbookSummary {

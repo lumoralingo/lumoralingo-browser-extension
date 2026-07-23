@@ -158,6 +158,7 @@ describe("service worker v2 config and protocol contracts", () => {
       "OWH_GET_LUMORA_SESSION",
       "OWH_LUMORA_LOGIN",
       "OWH_LUMORA_LOGOUT",
+      "OWH_GET_LUMORA_DICTIONARY_SOURCES",
       "OWH_GET_LUMORA_HIGHLIGHT_STATE",
       "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE"
     ];
