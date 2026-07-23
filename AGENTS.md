@@ -51,3 +51,11 @@ Security-sensitive changes must pass `pnpm security:audit`; do not add eval/new 
 Completion audit reports are generated at `reports/completion-audit.json` and `reports/completion-audit.txt`. A `needs-owner-decision` result is expected until the repository owner selects a public license.
 
 CI runs `pnpm release:check` and uploads `reports/`, `test-results/`, and `artifacts/` as workflow artifacts.
+
+## Agent Constraints
+
+- Do not load an already loaded skill.
+- Do not use SubAgent to implement features or change code unless the user explicitly asks for it.
+- Do not use git worktrees unless the user explicitly asks. If needed, use Worktree tools instead of raw `git worktree` commands.
+- Preserve user changes in a dirty worktree. Never revert unrelated edits without explicit instruction.
+- Keep `AGENTS.md` concise. Prefer playbook updates for detailed procedures.
