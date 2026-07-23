@@ -107,6 +107,45 @@ test("hostile-css keeps highlights and popup visible", async () => {
   await expect(popup).toHaveAttribute("data-owh-glass-tone", "light");
   await expect(popup.getByRole("button", { name: "Close" })).toHaveCount(0);
   await expect(popup).toContainText("有韧性的");
+  const firstSense = popup.locator("[data-owh-dictionary-sense]").first();
+  const partOfSpeech = firstSense.locator("[data-owh-dictionary-part-of-speech]");
+  await expect(partOfSpeech).toHaveText("adjective");
+  await expect(partOfSpeech).toHaveCSS("border-radius", "999px");
+  expect(await firstSense.locator("[data-owh-dictionary-definition-line]").evaluate((line) => {
+    const tag = line.querySelector("[data-owh-dictionary-part-of-speech]");
+    const definition = line.querySelector("[data-owh-dictionary-definition]");
+    if (!tag || !definition) {
+      return false;
+    }
+    return definition.contains(tag) && getComputedStyle(line).display === "block";
+  })).toBe(true);
+  const popupOverflow = await popup.evaluate((element) => {
+    const tallContent = document.createElement("div");
+    tallContent.style.setProperty("height", "900px", "important");
+    tallContent.style.setProperty("min-height", "900px", "important");
+    element.append(tallContent);
+    const style = getComputedStyle(element);
+    const scrollbarStyle = getComputedStyle(element, "::-webkit-scrollbar");
+    const scrollbarThumbStyle = getComputedStyle(element, "::-webkit-scrollbar-thumb");
+    const dimensions = {
+      height: element.getBoundingClientRect().height,
+      maxHeight: Number.parseFloat(style.maxHeight),
+      overflowY: style.overflowY,
+      scrollbarWidth: scrollbarStyle.width,
+      scrollbarThumbRadius: scrollbarThumbStyle.borderRadius,
+      scrollable: element.scrollHeight > element.clientHeight
+    };
+    tallContent.remove();
+    return dimensions;
+  });
+  expect(popupOverflow).toMatchObject({
+    height: 560,
+    maxHeight: 560,
+    overflowY: "auto",
+    scrollbarWidth: "10px",
+    scrollbarThumbRadius: "999px",
+    scrollable: true
+  });
 });
 
 test("synthetic YouTube captions use range overlays and close a stale popup after segment changes", async () => {

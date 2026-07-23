@@ -1535,18 +1535,64 @@ export function createLookupView(options) {
       padding: "0",
       "min-width": "0"
     });
-    const metaValues = [sense.partOfSpeech ?? sense.grammar, sense.domain].filter(Boolean);
-    if (metaValues.length > 0) {
-      const meta = dictionaryMetaText(metaValues.join(" · "));
-      meta.style.setProperty("font-weight", "600", "important");
-      content.append(meta);
-    }
-    if (sense.definition) {
-      content.append(
-        sense.definitionMarkdown
+    const partOfSpeech = sense.partOfSpeech ?? sense.grammar;
+    if (partOfSpeech || sense.domain || sense.definition) {
+      const definitionLine = document.createElement("div");
+      definitionLine.setAttribute("data-owh-dictionary-definition-line", "");
+      applyImportantStyles(definitionLine, {
+        display: "block",
+        margin: "0",
+        padding: "0",
+        "min-width": "0"
+      });
+      const tags = [];
+      if (partOfSpeech) {
+        const tag = dictionaryChip(dictionaryLabelText(partOfSpeech), true);
+        tag.setAttribute("data-owh-dictionary-part-of-speech", "");
+        applyImportantStyles(tag, {
+          margin: "0 6px 0 0",
+          padding: "1px 6px",
+          "border-radius": "999px",
+          font: "600 9.5px/1.35 system-ui, sans-serif",
+          "vertical-align": "0.05em",
+          "white-space": "nowrap"
+        });
+        tags.push(tag);
+      }
+      if (sense.domain) {
+        const tag = dictionaryChip(dictionaryLabelText(sense.domain));
+        tag.setAttribute("data-owh-dictionary-domain", "");
+        applyImportantStyles(tag, {
+          margin: "0 6px 0 0",
+          padding: "1px 6px",
+          "border-radius": "999px",
+          font: "500 9.5px/1.35 system-ui, sans-serif",
+          "vertical-align": "0.05em",
+          "white-space": "nowrap"
+        });
+        tags.push(tag);
+      }
+      if (sense.definition) {
+        const definition = sense.definitionMarkdown
           ? popupMarkdownNode(sense.definition)
-          : dictionaryParagraphNode(sense.definition)
-      );
+          : dictionaryParagraphNode(sense.definition);
+        definition.setAttribute("data-owh-dictionary-definition", "");
+        applyImportantStyles(definition, {
+          "min-width": "0"
+        });
+        const inlineHost = definition.matches("p, h1, h2, h3, h4, h5, h6, li")
+          ? definition
+          : definition.querySelector("p, h1, h2, h3, h4, h5, h6, li");
+        if (inlineHost) {
+          inlineHost.prepend(...tags);
+        } else {
+          definitionLine.append(...tags);
+        }
+        definitionLine.append(definition);
+      } else {
+        definitionLine.append(...tags);
+      }
+      content.append(definitionLine);
     }
     if (sense.translation) {
       content.append(dictionaryTranslationNode(sense.translation));
@@ -2182,8 +2228,9 @@ export function createLookupView(options) {
     style.setProperty("isolation", "isolate", "important");
     style.setProperty("width", "min(420px, calc(100vw - 16px))", "important");
     style.setProperty("height", "auto", "important");
-    style.setProperty("max-height", "calc(100vh - 16px)", "important");
-    style.setProperty("overflow", "auto", "important");
+    style.setProperty("max-height", "min(560px, calc(100vh - 32px))", "important");
+    style.setProperty("overflow-x", "hidden", "important");
+    style.setProperty("overflow-y", "auto", "important");
     style.setProperty("overscroll-behavior", "contain", "important");
     style.setProperty("min-height", "66px", "important");
     style.setProperty("padding", "18px", "important");
