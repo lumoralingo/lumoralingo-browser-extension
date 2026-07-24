@@ -29,20 +29,21 @@ const session: SourceSessionToken = {
 function frame(
   revision = 1,
   surfaceEpoch = 1,
-  texts: readonly string[] = ["high quality", "never cross"]
+  texts: readonly string[] = ["high quality boundary", "bridge never cross"]
 ): CaptionFrameSnapshot {
+  const rawText = texts.join("\n");
   return {
     segmentId: "segment-1",
     revision,
     surfaceEpoch,
-    frameFingerprint: texts.map((text) => `${text.length}:${text}`).join("|"),
-    matchUnits: texts.map((rawText, index) => ({
-      snapshotUnitId: `unit-${index}`,
+    frameFingerprint: `${rawText.length}:${rawText}`,
+    matchUnits: [{
+      snapshotUnitId: "window-0",
       windowOrdinal: 0,
-      lineOrdinal: index,
+      lineOrdinal: 0,
       rawText,
       runs: []
-    })),
+    }],
     contextText: texts.join("\n"),
     surface: {
       playerRoot: {} as HTMLElement,
@@ -65,7 +66,7 @@ function matcherSnapshot(generation = 1): MatcherSnapshot {
     matcher: buildHighlightMatcher({
       words: [
         { id: "in-line", surface: "high quality", kind: "phrase" },
-        { id: "cross-line", surface: "quality never", kind: "phrase" }
+        { id: "cross-line", surface: "boundary bridge", kind: "phrase" }
       ]
     }),
     learningState: {
@@ -122,7 +123,7 @@ class RecordingRenderer implements CaptionOverlayRenderer {
 }
 
 describe("SegmentCoordinator", () => {
-  test("matches each visual line independently and rejects stale delta sequences", () => {
+  test("matches phrases across visual lines and rejects stale delta sequences", () => {
     const renderer = new RecordingRenderer();
     const coordinator = new SegmentCoordinatorImpl({
       session,
@@ -134,7 +135,7 @@ describe("SegmentCoordinator", () => {
     coordinator.accept({ type: "reset", session, sequence: 1, reason: "route-change" });
 
     const matchedIds = renderer.updates[0].matches.flatMap((unit) => unit.matches.map((match) => match.wordId));
-    expect(matchedIds).toEqual(["in-line"]);
+    expect(matchedIds).toEqual(["in-line", "cross-line"]);
     expect(renderer.clears).toEqual([]);
     expect(coordinator.lastAcceptedSequence).toBe(2);
   });

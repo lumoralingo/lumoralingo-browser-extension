@@ -2891,11 +2891,15 @@ import {
       return null;
     }
     return Object.freeze({
-      sourceSessionId: handle.token.sourceSessionId,
-      sourceGeneration: handle.token.sourceGeneration,
       segmentId: handle.token.segmentId,
       segmentRevision: handle.token.segmentRevision,
       surfaceEpoch: frame.surfaceEpoch,
+      selectedInteractionIds: Object.freeze(
+        selectedHandles.map((selectedHandle) => selectedHandle.token.interactionId)
+      ),
+      selectedCanonicals: Object.freeze(
+        selectedHandles.map((selectedHandle) => normalize(selectedHandle.canonical))
+      ),
       ranges: Object.freeze(ranges)
     });
   }
@@ -2905,7 +2909,16 @@ import {
     if (!selection || !canonical) {
       return;
     }
-    retainedCaptionLearningSelections.set(canonical, Object.freeze({ ...selection, canonical }));
+    if (hasCurrentCaptionLearningCanonical(canonical)) {
+      retainedCaptionLearningSelections.delete(canonical);
+      syncCaptionLearningVisual();
+      return;
+    }
+    retainedCaptionLearningSelections.set(canonical, Object.freeze({
+      ...selection,
+      canonical,
+      matcherGeneration
+    }));
     syncCaptionLearningVisual();
   }
 
@@ -2920,26 +2933,116 @@ import {
     const frame = currentCaptionFrame;
     const snapshot = textSourceRuntime?.snapshot;
     const ranges = [];
-    for (const [canonical, selection] of retainedCaptionLearningSelections) {
-      const current = Boolean(
-        frame &&
-        snapshot?.effectiveSourceDesired &&
-        Number(snapshot.sourceGeneration) === selection.sourceGeneration &&
-        frame.segmentId === selection.segmentId &&
-        frame.revision === selection.segmentRevision &&
-        frame.surfaceEpoch === selection.surfaceEpoch &&
-        selection.ranges.every((range) =>
-          range.startContainer?.isConnected && range.endContainer?.isConnected
-        ) &&
-        matcherContainsCanonical(canonical)
-      );
-      if (!current) {
+    for (const [canonical, retainedSelection] of retainedCaptionLearningSelections) {
+      if (hasCurrentCaptionLearningCanonical(canonical)) {
         retainedCaptionLearningSelections.delete(canonical);
         continue;
+      }
+      // YouTube can restart its caption source while the same rollup words remain visible.
+      const sourceEnabled = Boolean(snapshot?.effectiveSourceDesired);
+      const learningCurrent = matcherContainsCanonical(canonical) ||
+        pendingLearningMutations.get(canonical)?.state === "learning" ||
+        matcherGeneration <= retainedSelection.matcherGeneration;
+      if (!sourceEnabled || !learningCurrent) {
+        retainedCaptionLearningSelections.delete(canonical);
+        continue;
+      }
+      if (!frame) {
+        continue;
+      }
+      const selection = rebindRetainedCaptionLearningSelection(retainedSelection, frame);
+      if (!selection) {
+        if (retainedSelection.selectedCanonicals.length === 0) {
+          retainedCaptionLearningSelections.delete(canonical);
+        }
+        continue;
+      }
+      if (selection !== retainedSelection) {
+        retainedCaptionLearningSelections.set(canonical, selection);
       }
       ranges.push(...selection.ranges);
     }
     return ranges;
+  }
+
+  function rebindRetainedCaptionLearningSelection(selection, frame) {
+    if (
+      frame.segmentId === selection.segmentId &&
+      frame.revision === selection.segmentRevision &&
+      frame.surfaceEpoch === selection.surfaceEpoch &&
+      selection.ranges.every((range) =>
+        range.startContainer?.isConnected && range.endContainer?.isConnected
+      )
+    ) {
+      return selection;
+    }
+    let handles = selection.selectedInteractionIds.map((interactionId) =>
+      currentCaptionHandles.find((handle) =>
+        handle?.token?.interactionId === interactionId && interactionHandleIsCurrent(handle)
+      )
+    );
+    if (handles.some((handle) => !handle)) {
+      handles = findRetainedCaptionSelectionHandles(selection.selectedCanonicals);
+    }
+    if (handles.length === 0) {
+      return null;
+    }
+    const ranges = captionTextHighlightRanges(handles, true);
+    if (ranges.length === 0) {
+      return null;
+    }
+    return Object.freeze({
+      ...selection,
+      segmentId: frame.segmentId,
+      segmentRevision: frame.revision,
+      surfaceEpoch: frame.surfaceEpoch,
+      selectedInteractionIds: Object.freeze(
+        handles.map((handle) => handle.token.interactionId)
+      ),
+      ranges: Object.freeze(ranges)
+    });
+  }
+
+  function findRetainedCaptionSelectionHandles(canonicals) {
+    if (canonicals.length === 0) {
+      return [];
+    }
+    const handles = currentCaptionHandles.filter((handle) =>
+      isCaptionHandle(handle) && interactionHandleIsCurrent(handle)
+    );
+    const candidates = [];
+    for (let index = 0; index <= handles.length - canonicals.length; index += 1) {
+      const candidate = handles.slice(index, index + canonicals.length);
+      if (
+        candidate.every((handle, offset) => normalize(handle.canonical) === canonicals[offset]) &&
+        captionHandlesShareWindow(candidate)
+      ) {
+        candidates.push(candidate);
+      }
+    }
+    return candidates.length === 1 ? candidates[0] : [];
+  }
+
+  function captionHandlesShareWindow(handles) {
+    let captionWindow = null;
+    for (const handle of handles) {
+      const range = Array.from(handle.highlightRanges ?? [])[0];
+      const boundaryElement = range?.startContainer?.nodeType === Node.TEXT_NODE
+        ? range.startContainer.parentElement
+        : range?.startContainer;
+      const currentWindow = boundaryElement?.closest?.(".caption-window") ?? null;
+      if (!currentWindow || (captionWindow && currentWindow !== captionWindow)) {
+        return false;
+      }
+      captionWindow = currentWindow;
+    }
+    return Boolean(captionWindow);
+  }
+
+  function hasCurrentCaptionLearningCanonical(canonical) {
+    return currentCaptionHandles.some((handle) =>
+      isCaptionLearningHandle(handle) && normalize(handle.canonical) === canonical
+    );
   }
 
   function matcherContainsCanonical(canonical) {

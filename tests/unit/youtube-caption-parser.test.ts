@@ -5,6 +5,7 @@ import {
 } from "../../packages/core-highlighter/src/index.js";
 import {
   CaptionFrameRevisionController,
+  mapRawMatchToBoundaries,
   mapRawMatchToBoundary,
   parseCaptionFrame,
   validateCaptionFrameSurface,
@@ -116,7 +117,7 @@ function mediaBinding(): MediaBinding {
 }
 
 describe("YouTube caption parser", () => {
-  test("keeps raw offsets exact across Text nodes and creates hard line barriers", () => {
+  test("keeps raw offsets exact and maps phrases across visual lines", () => {
     const player = new FakeElement("player");
     const first = captionWindow(["High\u00a0", "quality!"], ["Never ", "cross lines"]);
     player.append(first.root);
@@ -124,31 +125,70 @@ describe("YouTube caption parser", () => {
     const parsed = parseCaptionFrame(player as unknown as HTMLElement, locator);
 
     expect(parsed?.matchUnits.map((unit) => unit.rawText)).toEqual([
-      "High\u00a0quality!",
-      "Never cross lines"
+      "High\u00a0quality!\nNever cross lines"
     ]);
     expect(parsed?.contextText).toBe("High quality!\nNever cross lines");
 
     const matcher = buildHighlightMatcher({
       words: [
-        { id: "phrase-in-line", surface: "high quality", kind: "phrase" },
-        { id: "phrase-across-lines", surface: "quality never", kind: "phrase" }
+        { id: "phrase-across-lines", surface: "quality never", kind: "phrase" },
+        { id: "phrase-in-line", surface: "cross lines", kind: "phrase" }
       ]
     });
     const unitMatches = parsed!.matchUnits.flatMap((unit) => findTextMatches(unit.rawText, matcher));
-    expect(unitMatches.map((match) => match.wordId)).toEqual(["phrase-in-line"]);
+    expect(unitMatches.map((match) => match.wordId)).toEqual([
+      "phrase-across-lines",
+      "phrase-in-line"
+    ]);
 
-    const match = unitMatches[0];
-    const boundary = mapRawMatchToBoundary(parsed!.matchUnits[0], match);
-    expect(boundary).toEqual({
-      startNode: first.textNodes[0][0],
+    const crossLineMatch = unitMatches[0];
+    expect(mapRawMatchToBoundary(parsed!.matchUnits[0], crossLineMatch)).toEqual({
+      startNode: first.textNodes[0][1],
       startOffset: 0,
-      endNode: first.textNodes[0][1],
-      endOffset: 7
+      endNode: first.textNodes[1][0],
+      endOffset: 5
     });
+    expect(mapRawMatchToBoundaries(parsed!.matchUnits[0], crossLineMatch)).toEqual([
+      {
+        startNode: first.textNodes[0][1],
+        startOffset: 0,
+        endNode: first.textNodes[0][1],
+        endOffset: 8
+      },
+      {
+        startNode: first.textNodes[1][0],
+        startOffset: 0,
+        endNode: first.textNodes[1][0],
+        endOffset: 5
+      }
+    ]);
+
+    const sameLineMatch = findTextMatches(
+      parsed!.matchUnits[0].rawText,
+      buildHighlightMatcher({
+        words: [{ id: "same-line", surface: "high quality", kind: "phrase" }]
+      })
+    )[0];
+    expect(mapRawMatchToBoundaries(parsed!.matchUnits[0], sameLineMatch)).toEqual([
+      {
+        startNode: first.textNodes[0][0],
+        startOffset: 0,
+        endNode: first.textNodes[0][1],
+        endOffset: 7
+      }
+    ]);
+
+    const snapshot = new CaptionFrameRevisionController({
+      session: {
+        sourceId: "youtube-captions",
+        sourceSessionId: "cross-line-validation",
+        sourceGeneration: 1
+      }
+    }).accept(parsed!, mediaBinding());
+    expect(validateCaptionFrameSurface(snapshot)).toBe(true);
   });
 
-  test("uses line and window separators only for context, never raw matching", () => {
+  test("matches across visual lines but keeps caption windows as hard barriers", () => {
     const player = new FakeElement("player");
     const first = captionWindow(["  One\t line  "]);
     const second = captionWindow(["Second   line"]);
@@ -160,6 +200,11 @@ describe("YouTube caption parser", () => {
 
     expect(parsed?.matchUnits.map((unit) => unit.rawText)).toEqual(["  One\t line  ", "Second   line"]);
     expect(parsed?.contextText).toBe("One line\n\nSecond line");
+
+    const matcher = buildHighlightMatcher({
+      words: [{ id: "cross-window", surface: "line second", kind: "phrase" }]
+    });
+    expect(parsed!.matchUnits.flatMap((unit) => findTextMatches(unit.rawText, matcher))).toEqual([]);
   });
 
   test("invalidates a snapshot before Range work when live Text data changes", () => {

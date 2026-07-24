@@ -195,6 +195,56 @@ function frame(): CaptionFrameSnapshot {
   };
 }
 
+function crossLineFrame(): CaptionFrameSnapshot {
+  const player = new FakeElement();
+  const root = new FakeElement();
+  const firstLine = new FakeElement();
+  const secondLine = new FakeElement();
+  const firstText = new FakeText("Off");
+  const secondText = new FakeText("rip");
+  firstLine.append(firstText);
+  secondLine.append(secondText);
+  root.append(firstLine, secondLine);
+  player.append(root);
+  return {
+    segmentId: "segment-cross-line",
+    revision: 1,
+    surfaceEpoch: 1,
+    frameFingerprint: "3:Off|3:rip",
+    matchUnits: [{
+      snapshotUnitId: "window-0",
+      windowOrdinal: 0,
+      lineOrdinal: 0,
+      rawText: "Off\nrip",
+      runs: [
+        {
+          node: firstText as unknown as Text,
+          unitStart: 0,
+          unitEnd: 3,
+          nodeStart: 0,
+          nodeEnd: 3,
+          expectedNodeData: firstText.data
+        },
+        {
+          node: secondText as unknown as Text,
+          unitStart: 4,
+          unitEnd: 7,
+          nodeStart: 0,
+          nodeEnd: 3,
+          expectedNodeData: secondText.data
+        }
+      ]
+    }],
+    contextText: "Off\nrip",
+    surface: {
+      playerRoot: player as unknown as HTMLElement,
+      captionRoots: [root as unknown as HTMLElement],
+      textNodesInOrder: [firstText as unknown as Text, secondText as unknown as Text]
+    },
+    media: { video: {} as HTMLVideoElement, videoGeneration: 1, mediaEpoch: 1 }
+  };
+}
+
 describe("RangeCaptionOverlayRenderer", () => {
   test("preserves target identity while a caption word enters and leaves the learning set", () => {
     const document = {
@@ -377,5 +427,90 @@ describe("RangeCaptionOverlayRenderer", () => {
         matchUnits: [currentFrame.matchUnits[0], repeatedUnit]
       })
     ).toEqual({ rebound: false, reason: "ambiguous" });
+  });
+
+  test("renders a cross-line phrase as one target without invalidating its selected word handles", () => {
+    const document = {
+      activeElement: null,
+      createElement: () => new FakeElement()
+    } as unknown as Document;
+    const portalRoot = new FakeElement();
+    const portal: CaptionUiPortal = {
+      mode: "document",
+      host: portalRoot as unknown as HTMLElement,
+      root: portalRoot as unknown as HTMLElement,
+      recalibrate: () => true,
+      viewportToLocal: identityQuad,
+      mountOverlay: (node) => portalRoot.append(node as unknown as FakeNode),
+      mountToolbar() {},
+      mountPopup() {},
+      dispose() {}
+    };
+    const registry = new InteractionTargetRegistryImpl();
+    const renderer = new RangeCaptionOverlayRenderer({
+      document,
+      portal,
+      registry,
+      session: {
+        sourceId: "youtube-captions",
+        sourceSessionId: "source-cross-line",
+        sourceGeneration: 1
+      },
+      getActionPolicy: () => ({
+        allowLookup: true,
+        allowMarkKnown: false,
+        allowMarkLearning: false,
+        allowAddLearning: true,
+        allowCaptionContextForLearning: true
+      }),
+      measureRects: (_document, _frame, _unit, match) =>
+        match.kind === "phrase"
+          ? [rect(10, 20), rect(10, 35)]
+          : [rect(match.canonical === "off" ? 10 : 40, match.canonical === "off" ? 20 : 35)]
+    });
+    const currentFrame = crossLineFrame();
+    const noMatches: UnitMatches[] = [{ unitId: "window-0", matches: [] }];
+    const initial = renderer.update(currentFrame, noMatches);
+    const selectedOff = initial.handles.find(
+      (handle) => handle.wordId === "caption-token:off"
+    ) as ElementLookupTargetHandle;
+    const selectedRip = initial.handles.find(
+      (handle) => handle.wordId === "caption-token:rip"
+    ) as ElementLookupTargetHandle;
+
+    const matcher = buildHighlightMatcher({
+      words: [{ id: "off-rip", surface: "off rip", kind: "phrase" }]
+    });
+    const highlighted = renderer.update(currentFrame, [{
+      unitId: "window-0",
+      matches: findTextMatches("Off\nrip", matcher)
+    }]);
+    const phrase = highlighted.handles.find(
+      (handle) => handle.wordId === "off-rip"
+    ) as ElementLookupTargetHandle;
+    const coveredOff = highlighted.handles.find(
+      (handle) => handle.wordId === "caption-token:off"
+    ) as ElementLookupTargetHandle;
+    const coveredRip = highlighted.handles.find(
+      (handle) => handle.wordId === "caption-token:rip"
+    ) as ElementLookupTargetHandle;
+
+    expect(phrase.matchedText).toBe("Off rip");
+    expect(phrase.primaryElement.getAttribute("aria-label")).toBe("Look up Off rip");
+    expect(phrase.hitboxElements).toHaveLength(2);
+    expect(highlighted.visualRectCount).toBe(2);
+    expect(highlighted.hitboxCount).toBe(4);
+    expect(coveredOff).toBe(selectedOff);
+    expect(coveredRip).toBe(selectedRip);
+    expect(coveredOff.primaryElement.getAttribute("aria-hidden")).toBe("true");
+    expect((coveredOff.primaryElement as unknown as FakeElement).styles.get("pointer-events"))
+      .toBe("none");
+
+    const restored = renderer.update(currentFrame, noMatches);
+    expect(restored.handles.find((handle) => handle.wordId === "caption-token:off")).toBe(selectedOff);
+    expect(restored.handles.find((handle) => handle.wordId === "caption-token:rip")).toBe(selectedRip);
+    expect(selectedOff.primaryElement.getAttribute("aria-hidden")).toBeNull();
+    expect((selectedOff.primaryElement as unknown as FakeElement).styles.get("pointer-events"))
+      .toBe("auto");
   });
 });

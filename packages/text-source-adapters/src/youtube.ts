@@ -165,7 +165,9 @@ export class ProductionYouTubeLocator implements YouTubeLocator {
     if (lines.length > 0) {
       return lines;
     }
-    return queryElements<HTMLElement>(window, ".ytp-caption-segment");
+    return queryElements<HTMLElement>(window, ".ytp-caption-segment").length > 0
+      ? [window]
+      : [];
   }
 
   isAdShowing(player: HTMLElement): boolean {
@@ -205,7 +207,7 @@ function collectTextNodes(root: Node): Text[] {
   return result;
 }
 
-function createRawUnit(
+function createRawLineUnit(
   root: HTMLElement,
   windowOrdinal: number,
   lineOrdinal: number
@@ -240,6 +242,50 @@ function createRawUnit(
     lineOrdinal,
     rawText,
     runs: Object.freeze(runs)
+  });
+}
+
+function createRawWindowUnit(
+  lines: readonly HTMLElement[],
+  windowOrdinal: number
+): { readonly unit: CaptionMatchUnit; readonly rawLines: readonly string[] } | null {
+  const lineUnits = lines
+    .map((line, lineOrdinal) => createRawLineUnit(line, windowOrdinal, lineOrdinal))
+    .filter((unit): unit is CaptionMatchUnit => unit !== null);
+  if (lineUnits.length === 0) {
+    return null;
+  }
+
+  let rawText = "";
+  const runs: RawTextRun[] = [];
+  for (const lineUnit of lineUnits) {
+    if (rawText.length > 0) {
+      // This virtual separator lets the phrase tokenizer cross visual wrapping
+      // without pretending that a Text node exists between the two lines.
+      rawText += "\n";
+    }
+    const lineStart = rawText.length;
+    rawText += lineUnit.rawText;
+    runs.push(
+      ...lineUnit.runs.map((run) =>
+        Object.freeze({
+          ...run,
+          unitStart: run.unitStart + lineStart,
+          unitEnd: run.unitEnd + lineStart
+        })
+      )
+    );
+  }
+
+  return Object.freeze({
+    unit: Object.freeze({
+      snapshotUnitId: `window-${windowOrdinal}`,
+      windowOrdinal,
+      lineOrdinal: lineUnits[0].lineOrdinal,
+      rawText,
+      runs: Object.freeze(runs)
+    }),
+    rawLines: Object.freeze(lineUnits.map((unit) => unit.rawText))
   });
 }
 
@@ -280,18 +326,12 @@ export function parseCaptionFrame(
   const contextWindows: string[][] = [];
   for (let windowOrdinal = 0; windowOrdinal < captionRoots.length; windowOrdinal += 1) {
     const lines = Array.from(locator.findVisualLines(captionRoots[windowOrdinal]));
-    const contextLines: string[] = [];
-    for (let lineOrdinal = 0; lineOrdinal < lines.length; lineOrdinal += 1) {
-      const unit = createRawUnit(lines[lineOrdinal], windowOrdinal, lineOrdinal);
-      if (!unit) {
-        continue;
-      }
-      matchUnits.push(unit);
-      contextLines.push(unit.rawText);
+    const windowUnit = createRawWindowUnit(lines, windowOrdinal);
+    if (!windowUnit) {
+      continue;
     }
-    if (contextLines.length > 0) {
-      contextWindows.push(contextLines);
-    }
+    matchUnits.push(windowUnit.unit);
+    contextWindows.push(Array.from(windowUnit.rawLines));
   }
   if (matchUnits.length === 0) {
     return null;
@@ -409,21 +449,29 @@ export function validateCaptionFrameSurface(frame: CaptionFrameSnapshot): boolea
     return false;
   }
   for (const unit of frame.matchUnits) {
-    let reconstructed = "";
+    let unitOffset = 0;
     for (const run of unit.runs) {
+      const virtualSeparator = unit.rawText.slice(unitOffset, run.unitStart);
       if (
+        (virtualSeparator.length > 0 && !/^\n+$/u.test(virtualSeparator)) ||
         !run.node.isConnected ||
         !nodeBelongsToCaptionRoot(run.node, captionRoots) ||
         run.node.data !== run.expectedNodeData ||
         run.nodeStart < 0 ||
         run.nodeEnd > run.node.data.length ||
-        run.nodeStart > run.nodeEnd
+        run.nodeStart > run.nodeEnd ||
+        run.unitStart < unitOffset ||
+        run.unitEnd < run.unitStart ||
+        run.unitEnd - run.unitStart !== run.nodeEnd - run.nodeStart ||
+        unit.rawText.slice(run.unitStart, run.unitEnd) !==
+          run.node.data.slice(run.nodeStart, run.nodeEnd)
       ) {
         return false;
       }
-      reconstructed += run.node.data.slice(run.nodeStart, run.nodeEnd);
+      unitOffset = run.unitEnd;
     }
-    if (reconstructed !== unit.rawText) {
+    const trailingSeparator = unit.rawText.slice(unitOffset);
+    if (trailingSeparator.length > 0 && !/^\n+$/u.test(trailingSeparator)) {
       return false;
     }
   }
@@ -437,21 +485,102 @@ export interface RawRangeBoundary {
   readonly endOffset: number;
 }
 
-export function mapRawMatchToBoundary(unit: CaptionMatchUnit, match: Pick<TextMatch, "start" | "end">): RawRangeBoundary | null {
+export function mapRawMatchToBoundaries(
+  unit: CaptionMatchUnit,
+  match: Pick<TextMatch, "start" | "end">
+): readonly RawRangeBoundary[] {
   if (match.start < 0 || match.end <= match.start || match.end > unit.rawText.length) {
-    return null;
+    return [];
   }
-  const startRun = unit.runs.find((run) => match.start >= run.unitStart && match.start < run.unitEnd);
-  const endRun = unit.runs.find((run) => match.end > run.unitStart && match.end <= run.unitEnd);
-  if (!startRun || !endRun) {
-    return null;
+
+  const boundaries: RawRangeBoundary[] = [];
+  let current: {
+    startNode: Text;
+    startOffset: number;
+    endNode: Text;
+    endOffset: number;
+  } | null = null;
+  let previousRunEnd: number | null = null;
+  for (const run of unit.runs) {
+    const overlapStart = Math.max(match.start, run.unitStart);
+    const overlapEnd = Math.min(match.end, run.unitEnd);
+    if (overlapEnd <= overlapStart) {
+      continue;
+    }
+    const startOffset = run.nodeStart + overlapStart - run.unitStart;
+    const endOffset = run.nodeStart + overlapEnd - run.unitStart;
+    if (!current || previousRunEnd !== run.unitStart) {
+      if (current) {
+        boundaries.push(Object.freeze(current));
+      }
+      current = {
+        startNode: run.node,
+        startOffset,
+        endNode: run.node,
+        endOffset
+      };
+    } else {
+      current.endNode = run.node;
+      current.endOffset = endOffset;
+    }
+    previousRunEnd = run.unitEnd;
   }
-  return {
-    startNode: startRun.node,
-    startOffset: startRun.nodeStart + match.start - startRun.unitStart,
-    endNode: endRun.node,
-    endOffset: endRun.nodeStart + match.end - endRun.unitStart
-  };
+  if (current) {
+    boundaries.push(Object.freeze(current));
+  }
+  return Object.freeze(boundaries);
+}
+
+export function mapRawMatchToBoundary(
+  unit: CaptionMatchUnit,
+  match: Pick<TextMatch, "start" | "end">
+): RawRangeBoundary | null {
+  const boundaries = mapRawMatchToBoundaries(unit, match);
+  const first = boundaries[0];
+  const last = boundaries[boundaries.length - 1];
+  return first && last
+    ? {
+        startNode: first.startNode,
+        startOffset: first.startOffset,
+        endNode: last.endNode,
+        endOffset: last.endOffset
+      }
+    : null;
+}
+
+export function createRangesForRawMatch(
+  document: Document,
+  frame: CaptionFrameSnapshot,
+  unit: CaptionMatchUnit,
+  match: Pick<TextMatch, "start" | "end">,
+  options: { readonly surfaceValidated?: boolean } = {}
+): readonly Range[] {
+  if (!options.surfaceValidated && !validateCaptionFrameSurface(frame)) {
+    return [];
+  }
+  const boundaries = mapRawMatchToBoundaries(unit, match);
+  if (boundaries.length === 0) {
+    return [];
+  }
+  const ranges: Range[] = [];
+  try {
+    for (const boundary of boundaries) {
+      const range = document.createRange();
+      range.setStart(boundary.startNode, boundary.startOffset);
+      range.setEnd(boundary.endNode, boundary.endOffset);
+      ranges.push(range);
+    }
+    return Object.freeze(ranges);
+  } catch {
+    for (const range of ranges) {
+      try {
+        range.detach();
+      } catch {
+        // Range.detach is optional.
+      }
+    }
+    return [];
+  }
 }
 
 export function createRangeForRawMatch(

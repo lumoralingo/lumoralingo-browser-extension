@@ -94,6 +94,14 @@ describe("ProductionYouTubeLocator", () => {
 
     expect(locator.findVisibleCaptionWindows(player as unknown as HTMLElement)).toEqual([container]);
 
+    const visualLine = new FakeDomElement("visual-line");
+    const segment = new FakeDomElement("segment");
+    container.selectors.set(".caption-visual-line", [visualLine]);
+    container.selectors.set(".ytp-caption-segment", [segment]);
+    expect(locator.findVisualLines(container as unknown as HTMLElement)).toEqual([visualLine]);
+    container.selectors.set(".caption-visual-line", []);
+    expect(locator.findVisualLines(container as unknown as HTMLElement)).toEqual([container]);
+
     const videoHost = new FakeDomElement("video-host");
     videoHost.tagName = "VIDEO";
     videoHost.parent = player;

@@ -224,7 +224,7 @@ test("adding a selected caption word keeps the lookup popup and selection-style 
   }
 });
 
-test("a learned caption selection spanning visual lines stays highlighted after popup dismiss", async () => {
+test("a learned phrase spanning visual lines is matched and stays highlighted after popup dismiss", async () => {
   const page = await openYouTubeFixture();
   const extensionId = await getExtensionId(context);
   const optionsPage = await context.newPage();
@@ -239,22 +239,51 @@ test("a learned caption selection spanning visual lines stays highlighted after 
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
 
+    const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
     await page.evaluate(() => {
-      const captions = document.querySelector<HTMLElement>(".caption-window .captions-text");
+      const layer = document.getElementById("caption-layer");
+      if (!layer) {
+        throw new Error("The caption layer fixture is unavailable.");
+      }
+      layer.innerHTML = `
+        <div class="caption-window ytp-caption-window-bottom ytp-caption-window-rollup" id="caption-window-1" dir="ltr" tabindex="0" lang="en" draggable="true" style="left: 21.2%; width: 728px; height: 66px; bottom: 2%;">
+          <span class="captions-text" style="overflow-wrap: normal; display: block;">
+            <span class="caption-visual-line" style="display: block;"><span class="ytp-caption-segment" style="display: inline-block; white-space: pre-wrap;">Rolly 64 does a great job at just kind</span></span>
+            <span class="caption-visual-line" style="display: block;"><span class="ytp-caption-segment" style="display: inline-block; white-space: pre-wrap;">of letting you run wild and discover the</span></span>
+          </span>
+        </div>`;
+    });
+    await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+      .toBeGreaterThan(initialRevision);
+
+    const secondRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+    await page.evaluate(() => {
+      const captions = document.querySelector<HTMLElement>("#caption-window-1 .captions-text");
       if (!captions) {
-        throw new Error("The caption text fixture is unavailable.");
+        throw new Error("The rollup caption text is unavailable.");
       }
       captions.innerHTML = `
-        <span class="caption-visual-line" style="display: block;">
-          <span class="ytp-caption-segment">leading quizzacious</span>
-        </span>
-        <span class="caption-visual-line" style="display: block;">
-          <span class="ytp-caption-segment">zeugma trailing</span>
-        </span>`;
+        <span class="caption-visual-line" style="display: block;"><span class="ytp-caption-segment" style="display: inline-block; white-space: pre-wrap;">of letting you run wild and discover the</span></span>
+        <span class="caption-visual-line" style="display: block;"><span class="ytp-caption-segment" style="display: inline-block; white-space: pre-wrap;">mechanics in pretty much any</span></span>`;
     });
+    await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+      .toBeGreaterThan(secondRevision);
 
-    const first = page.getByRole("button", { name: "Look up quizzacious", exact: true });
-    const second = page.getByRole("button", { name: "Look up zeugma", exact: true });
+    const targetRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+    await page.evaluate(() => {
+      const captions = document.querySelector<HTMLElement>("#caption-window-1 .captions-text");
+      if (!captions) {
+        throw new Error("The rollup caption text is unavailable.");
+      }
+      captions.innerHTML = `
+        <span class="caption-visual-line" style="display: block;"><span class="ytp-caption-segment" style="display: inline-block; white-space: pre-wrap;">mechanics in pretty much any order. Off</span></span>
+        <span class="caption-visual-line" style="display: block;"><span class="ytp-caption-segment" style="display: inline-block; white-space: pre-wrap;">rip, you</span></span>`;
+    });
+    await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+      .toBeGreaterThan(targetRevision);
+
+    const first = page.getByRole("button", { name: "Look up Off", exact: true });
+    const second = page.getByRole("button", { name: "Look up rip", exact: true });
     await expect(first).toBeVisible();
     await expect(second).toBeVisible();
     await first.click();
@@ -269,9 +298,58 @@ test("a learned caption selection spanning visual lines stays highlighted after 
     await expect(
       popup.locator(":scope > [data-owh-popup-wordbook-toggle] [data-owh-wordbook-icon='added']")
     ).toBeVisible();
-
+    await expect(
+      page.getByRole("button", { name: "Look up Off rip", exact: true })
+    ).toHaveAttribute("data-owh-interaction-target", "caption-highlight");
+    await expect(page.locator("[data-owh-caption-visual='off rip']")).toHaveCount(2);
     await page.locator("#fixture-playback-target").click();
     await expect(popup).toHaveCount(0);
+
+    const sourceGeneration = Number(
+      (await readDiagnostics(page)).youtubeCaptions.sessions.sourceGeneration ?? 0
+    );
+    await page.evaluate(() => {
+      const video = document.getElementById("fixture-video");
+      if (!video?.parentNode) {
+        throw new Error("The fixture video is unavailable.");
+      }
+      video.parentNode.replaceChild(video.cloneNode(true), video);
+    });
+    await expect.poll(async () =>
+      (await readDiagnostics(page)).youtubeCaptions.sessions.sourceGeneration
+    ).toBeGreaterThan(sourceGeneration);
+    await expect.poll(async () =>
+      Number((await readDiagnostics(page)).youtubeCaptions.frame.surfaceEpoch ?? 0)
+    ).toBeGreaterThan(0);
+
+    const surfaceEpoch = Number(
+      (await readDiagnostics(page)).youtubeCaptions.frame.surfaceEpoch ?? 0
+    );
+    expect(surfaceEpoch).toBeGreaterThan(0);
+    await page.evaluate(() => {
+      const current = document.getElementById("caption-window-1");
+      if (!current?.parentNode) {
+        throw new Error("The rollup caption window is unavailable.");
+      }
+      current.parentNode.replaceChild(current.cloneNode(true), current);
+    });
+    await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.surfaceEpoch)
+      .toBeGreaterThan(surfaceEpoch);
+
+    const revision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+    expect(revision).toBeGreaterThan(0);
+    await page.evaluate(() => {
+      const firstLine = document.querySelector<HTMLElement>(
+        "#caption-window-1 .caption-visual-line:first-child .ytp-caption-segment"
+      );
+      if (!firstLine) {
+        throw new Error("The first rollup caption line is unavailable.");
+      }
+      firstLine.textContent = "updated mechanics in a different order. Off";
+    });
+    await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+      .toBeGreaterThan(revision);
+
     await expect.poll(() => page.evaluate(() => {
       const text = (range: AbstractRange) => {
         const liveRange = document.createRange();
@@ -284,7 +362,7 @@ test("a learned caption selection spanning visual lines stays highlighted after 
         selectionCount: CSS.highlights?.get("owh-caption-selection")?.size ?? 0
       };
     })).toEqual({
-      learning: ["quizzacious", "zeugma"],
+      learning: ["off", "rip"],
       selectionCount: 0
     });
   } finally {

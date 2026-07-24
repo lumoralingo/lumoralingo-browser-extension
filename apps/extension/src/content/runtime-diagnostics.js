@@ -422,7 +422,11 @@ export function createRuntimeDiagnostics(options) {
   function serializeCaptionActualHighlights(frame, handles) {
     const handleCounts = new Map();
     for (const handle of handles) {
-      const key = [handle.wordId ?? "", normalize(handle.canonical), handle.matchedText ?? ""].join("|");
+      const key = [
+        handle.wordId ?? "",
+        normalize(handle.canonical),
+        normalize(handle.matchedText ?? "")
+      ].join("|");
       handleCounts.set(key, (handleCounts.get(key) ?? 0) + 1);
     }
     const records = [];
@@ -431,7 +435,11 @@ export function createRuntimeDiagnostics(options) {
         ? CORE.findTextMatches(unit.rawText, state.highlightMatcher)
         : fallbackFindTextMatches(unit.rawText, state.highlightMatcher);
       for (const match of matches) {
-        const key = [match.wordId ?? "", normalize(match.canonical), match.text ?? ""].join("|");
+        const key = [
+          match.wordId ?? "",
+          normalize(match.canonical),
+          normalize(match.text ?? "")
+        ].join("|");
         const remaining = handleCounts.get(key) ?? 0;
         if (remaining <= 0) {
           continue;

@@ -496,10 +496,10 @@ export class CaptionLookupTargetHandle implements ElementLookupTargetHandle {
     return captionActionPolicy(this.options.getActionPolicy(this.canonical));
   }
 
-  updateMatchMetadata(match: TextMatch, contextText: string): void {
+  updateMatchMetadata(match: TextMatch, contextText: string, matchedText = match.text): void {
     this.wordId = match.wordId;
     this.canonical = match.canonical;
-    this.matchedText = match.text;
+    this.matchedText = matchedText;
     this.matchKind = match.kind;
     this.contextText = contextText;
     this.binding = { ...this.binding, match };

@@ -4,7 +4,7 @@ import {
   type TextMatch
 } from "../../../packages/core-highlighter/src/index.js";
 import {
-  createRangeForRawMatch,
+  createRangesForRawMatch,
   validateCaptionFrameSurface,
   type CaptionFrameSnapshot,
   type CaptionHandleBinding,
@@ -304,22 +304,26 @@ export function measureRawMatchRects(
   if (!context.surfaceValidated && !validateCaptionFrameSurface(frame)) {
     return [];
   }
-  const range = createRangeForRawMatch(document, frame, unit, match, {
+  const ranges = createRangesForRawMatch(document, frame, unit, match, {
     surfaceValidated: context.surfaceValidated
   });
-  if (!range) {
+  if (ranges.length === 0) {
     return [];
   }
-  let rects: DOMRectReadOnly[];
+  const rects: DOMRectReadOnly[] = [];
   try {
-    rects = Array.from(range.getClientRects());
+    for (const range of ranges) {
+      rects.push(...Array.from(range.getClientRects()));
+    }
   } catch {
-    rects = [];
+    return [];
   } finally {
-    try {
-      range.detach();
-    } catch {
-      // Range.detach is optional in modern engines.
+    for (const range of ranges) {
+      try {
+        range.detach();
+      } catch {
+        // Range.detach is optional in modern engines.
+      }
     }
   }
   let playerRect = context.playerRect;
@@ -374,10 +378,9 @@ class RawRangeUiAnchor implements UiAnchor {
     if (!frame || !validateCaptionFrameSurface(frame)) {
       return [];
     }
-    const range = createRangeForRawMatch(this.document, frame, this.unit, this.match, {
+    return createRangesForRawMatch(this.document, frame, this.unit, this.match, {
       surfaceValidated: true
     });
-    return range ? [range] : [];
   }
 
   getPreferredRect(pointer?: { readonly x: number; readonly y: number }): DOMRectReadOnly | null {
@@ -403,6 +406,7 @@ interface RenderedMatch {
   unit: CaptionMatchUnit;
   match: TextMatch;
   highlighted: boolean;
+  interactive: boolean;
   readonly handle: CaptionLookupTargetHandle;
   visualElements: readonly HTMLElement[];
   hitboxElements: readonly HTMLElement[];
@@ -421,6 +425,7 @@ interface RenderPlan {
   readonly unit: CaptionMatchUnit;
   readonly match: TextMatch;
   readonly highlighted: boolean;
+  readonly interactive: boolean;
   readonly matchId: string;
   readonly interactionId: string;
   readonly boxes: readonly OverlayBox[];
@@ -503,13 +508,24 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
     }
     const measurementContext = this.measurementContext(frame);
     const occurrences = new Map<string, number>();
+    const preservableInteractionIds = new Set(
+      (sameFrame ? previouslyRendered : []).map((record) => record.handle.token.interactionId)
+    );
     const plans: RenderPlan[] = [];
     for (const unitMatches of matches) {
       const unit = frame.matchUnits.find((candidate) => candidate.snapshotUnitId === unitMatches.unitId);
       if (!unit) {
         continue;
       }
-      for (const { match, highlighted } of interactionMatchesForUnit(unit, unitMatches.matches)) {
+      for (const { match, highlighted, interactive } of interactionMatchesForUnit(unit, unitMatches.matches)) {
+        const baseKey = matchContentSignature(unit, match);
+        const ordinal = occurrences.get(baseKey) ?? 0;
+        occurrences.set(baseKey, ordinal + 1);
+        const matchId = `caption-match:${stableOpaqueId(baseKey)}:${ordinal}`;
+        const interactionId = `${this.options.session.sourceSessionId}:${frame.segmentId}:${frame.revision}:${matchId}`;
+        if (!interactive && !preservableInteractionIds.has(interactionId)) {
+          continue;
+        }
         let rects: readonly DOMRectReadOnly[];
         try {
           rects = this.measureRects(frame, unit, match, measurementContext);
@@ -535,12 +551,7 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
         if (boxes.length === 0) {
           continue;
         }
-        const baseKey = matchContentSignature(unit, match);
-        const ordinal = occurrences.get(baseKey) ?? 0;
-        occurrences.set(baseKey, ordinal + 1);
-        const matchId = `caption-match:${stableOpaqueId(baseKey)}:${ordinal}`;
-        const interactionId = `${this.options.session.sourceSessionId}:${frame.segmentId}:${frame.revision}:${matchId}`;
-        plans.push({ unit, match, highlighted, matchId, interactionId, boxes });
+        plans.push({ unit, match, highlighted, interactive, matchId, interactionId, boxes });
       }
     }
 
@@ -560,8 +571,17 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
         existing.unit = plan.unit;
         existing.match = plan.match;
         existing.highlighted = plan.highlighted;
-        existing.handle.updateMatchMetadata(plan.match, frame.contextText);
+        const interactiveChanged = existing.interactive !== plan.interactive;
+        existing.interactive = plan.interactive;
+        existing.handle.updateMatchMetadata(
+          plan.match,
+          frame.contextText,
+          captionDisplayText(plan.match.text)
+        );
         if (this.updateRecordGeometry(existing, frame, plan.boxes)) {
+          if (interactiveChanged) {
+            this.applyRecordHitboxState(existing);
+          }
           nextRendered.push(existing);
         } else {
           removedInteractionIds.push(plan.interactionId);
@@ -597,7 +617,8 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
       match,
       this.surfaceSuspended,
       this.interactionsSuspended,
-      plan.highlighted
+      plan.highlighted,
+      plan.interactive
     );
     const anchor = new RawRangeUiAnchor(
       this.options.document,
@@ -626,7 +647,7 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
       },
       wordId: match.wordId,
       canonical: match.canonical,
-      matchedText: match.text,
+      matchedText: captionDisplayText(match.text),
       matchKind: match.kind,
       contextText: frame.contextText,
       binding,
@@ -651,6 +672,7 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
       unit,
       match,
       highlighted: plan.highlighted,
+      interactive: plan.interactive,
       handle,
       visualElements: elements.visuals,
       hitboxElements: elements.hitboxes,
@@ -683,7 +705,8 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
       record.match,
       this.surfaceSuspended,
       this.interactionsSuspended,
-      record.highlighted
+      record.highlighted,
+      record.interactive
     );
     const result = this.options.registry.replaceBinding(
       record.handle.token.interactionId,
@@ -801,7 +824,8 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
         record.match,
         this.surfaceSuspended,
         this.interactionsSuspended,
-        record.highlighted
+        record.highlighted,
+        record.interactive
       );
       const restoreFocus = record.hitboxElements.some(
         (element) => element === this.options.document.activeElement
@@ -907,7 +931,8 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
         plan.record.match,
         true,
         true,
-        plan.record.highlighted
+        plan.record.highlighted,
+        plan.record.interactive
       );
       const anchor = new RawRangeUiAnchor(
         this.options.document,
@@ -1067,7 +1092,8 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
     match: TextMatch,
     surfaceSuspended: boolean,
     interactionsSuspended: boolean,
-    highlighted: boolean
+    highlighted: boolean,
+    interactive: boolean
   ): { readonly visuals: HTMLElement[]; readonly hitboxes: HTMLElement[] } {
     const visuals: HTMLElement[] = [];
     const hitboxes: HTMLElement[] = [];
@@ -1093,7 +1119,10 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
         "data-owh-interaction-target",
         highlighted ? "caption-highlight" : "caption-word"
       );
-      hitbox.setAttribute("aria-label", `Look up ${match.text}`);
+      hitbox.setAttribute("aria-label", `Look up ${captionDisplayText(match.text)}`);
+      if (!interactive) {
+        hitbox.setAttribute("aria-hidden", "true");
+      }
       setImportantStyles(hitbox, {
         appearance: "none",
         display: "block",
@@ -1107,15 +1136,19 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
         "max-width": "none",
         "max-height": "none",
         opacity: "1",
-        "pointer-events": surfaceSuspended || interactionsSuspended ? "none" : "auto",
+        "pointer-events": surfaceSuspended || interactionsSuspended || !interactive ? "none" : "auto",
         "touch-action": "none",
         transform: "none",
         "user-select": "none",
         "-webkit-user-drag": "none",
-        visibility: surfaceSuspended ? "hidden" : "visible"
+        visibility: surfaceSuspended || !interactive ? "hidden" : "visible"
       });
       applyOverlayBox(hitbox, captionInteractionBox(box));
-      hitbox.tabIndex = surfaceSuspended || interactionsSuspended || !highlighted ? -1 : index === 0 ? 0 : -1;
+      hitbox.tabIndex = surfaceSuspended || interactionsSuspended || !interactive || !highlighted
+        ? -1
+        : index === 0
+          ? 0
+          : -1;
       if (visual) {
         this.overlay.append(visual);
         visuals.push(visual);
@@ -1151,14 +1184,24 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
     for (const visual of record.visualElements) {
       visual.style.setProperty("visibility", visibility, "important");
     }
+    this.applyRecordHitboxState(record);
+  }
+
+  private applyRecordHitboxState(record: RenderedMatch): void {
+    const hidden = this.surfaceSuspended || record.clipped || !record.interactive;
     record.hitboxElements.forEach((hitbox, index) => {
-      hitbox.style.setProperty("visibility", visibility, "important");
+      hitbox.style.setProperty("visibility", hidden ? "hidden" : "visible", "important");
       hitbox.style.setProperty(
         "pointer-events",
-        this.surfaceSuspended || this.interactionsSuspended || clipped ? "none" : "auto",
+        hidden || this.interactionsSuspended ? "none" : "auto",
         "important"
       );
-      hitbox.tabIndex = this.surfaceSuspended || this.interactionsSuspended || clipped || !record.highlighted
+      if (record.interactive) {
+        hitbox.removeAttribute("aria-hidden");
+      } else {
+        hitbox.setAttribute("aria-hidden", "true");
+      }
+      hitbox.tabIndex = hidden || this.interactionsSuspended || !record.highlighted
         ? -1
         : index === 0
           ? 0
@@ -1179,19 +1222,7 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
       for (const visual of record.visualElements) {
         visual.style.setProperty("visibility", recordVisibility, "important");
       }
-      record.hitboxElements.forEach((hitbox, index) => {
-        hitbox.style.setProperty("visibility", recordVisibility, "important");
-        hitbox.style.setProperty(
-          "pointer-events",
-          this.surfaceSuspended || this.interactionsSuspended || record.clipped ? "none" : "auto",
-          "important"
-        );
-        hitbox.tabIndex = this.surfaceSuspended || this.interactionsSuspended || record.clipped || !record.highlighted
-          ? -1
-          : index === 0
-            ? 0
-            : -1;
-      });
+      this.applyRecordHitboxState(record);
     }
   }
 
@@ -1267,16 +1298,33 @@ function matchContentSignature(unit: CaptionMatchUnit, match: TextMatch): string
   ]);
 }
 
+function captionDisplayText(value: string): string {
+  return String(value ?? "").replace(/\s+/gu, " ").trim();
+}
+
 function interactionMatchesForUnit(
   unit: CaptionMatchUnit,
   highlightedMatches: readonly TextMatch[]
-): readonly { readonly match: TextMatch; readonly highlighted: boolean }[] {
-  const interactions = highlightedMatches.map((match) => ({ match, highlighted: true }));
+): readonly {
+  readonly match: TextMatch;
+  readonly highlighted: boolean;
+  readonly interactive: boolean;
+}[] {
+  const interactions = highlightedMatches.map((match) => ({
+    match,
+    highlighted: true,
+    interactive: true
+  }));
   for (const token of tokenizeWithSpans(unit.rawText)) {
-    const overlapsHighlight = highlightedMatches.some(
+    const overlappingHighlight = highlightedMatches.find(
       (match) => token.start < match.end && token.end > match.start
     );
-    if (overlapsHighlight) {
+    const replacesToken = Boolean(
+      overlappingHighlight &&
+      overlappingHighlight.start === token.start &&
+      overlappingHighlight.end === token.end
+    );
+    if (replacesToken) {
       continue;
     }
     const canonical = normalizeSurface(token.text);
@@ -1285,6 +1333,9 @@ function interactionMatchesForUnit(
     }
     interactions.push({
       highlighted: false,
+      // Keep covered phrase tokens registered so an open multi-token selection
+      // remains valid while the new phrase matcher replaces its visible target.
+      interactive: !overlappingHighlight,
       match: Object.freeze({
         start: token.start,
         end: token.end,

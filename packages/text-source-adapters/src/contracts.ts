@@ -91,7 +91,9 @@ export interface CaptionMatchUnit {
   readonly snapshotUnitId: string;
   readonly windowOrdinal: number;
   readonly lineOrdinal: number;
+  /** Exact line text joined by virtual newlines within one caption window. */
   readonly rawText: string;
+  /** Real Text-node spans; gaps between runs represent virtual visual-line separators. */
   readonly runs: readonly RawTextRun[];
 }
 
