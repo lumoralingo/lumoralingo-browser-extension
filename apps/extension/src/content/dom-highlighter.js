@@ -13,6 +13,7 @@ export function createDomHighlighter(options) {
     logLearningEvent,
     nodeInsideReservedPlayer,
     normalize,
+    onPopupDetached,
     percentile,
     registerLegacyHighlightTarget,
     scanGuard,
@@ -51,7 +52,11 @@ export function createDomHighlighter(options) {
           (node) => node === popup || node.contains?.(popup)
         ))
       ) {
-        closePopup({ restorePointerHold: false });
+        if (typeof onPopupDetached === "function") {
+          onPopupDetached(popup, { reason: "host-ancestor-detached" });
+        } else {
+          closePopup({ restorePointerHold: false });
+        }
       }
       if (state.highlightingDisabled) {
         if (mutations.some((mutation) => !shouldIgnoreMutation(mutation))) {

@@ -98,6 +98,15 @@ function diagnosticsWithHealth(health: "active" | "disposed"): Diagnostics {
         holdReasons: [],
         overrideReason: null
       },
+      lookupTimeline: {
+        schemaVersion: 1,
+        buildId: "test-source",
+        extensionVersion: "0.1.0",
+        contentScriptInstanceId: "content-test",
+        lastSequence: 0,
+        events: [],
+        lastLookupIncident: null
+      },
       resources: {
         sessionObservers: 0,
         sessionListeners: 0,

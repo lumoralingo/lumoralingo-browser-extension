@@ -2477,6 +2477,7 @@ export function createLookupView(options) {
     style.setProperty("border-radius", "999px", "important");
     style.setProperty("color", "inherit", "important");
     style.setProperty("cursor", "pointer", "important");
+    style.setProperty("touch-action", "manipulation", "important");
     style.setProperty("font", "inherit", "important");
   }
 

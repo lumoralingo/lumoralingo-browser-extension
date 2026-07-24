@@ -17,6 +17,52 @@ export type CaptionSourceHealth =
   | "unsupported-fullscreen-host"
   | "disposed";
 
+export interface LookupTimelineEvent {
+  sequence: number;
+  performanceNow: number;
+  buildId: string;
+  extensionVersion: string;
+  contentScriptInstanceId: string;
+  event: string;
+  reasonCode: string | null;
+  invalidationClass: string | null;
+  attemptId: string | null;
+  operationId: string | null;
+  requestId: string | null;
+  viewId: string | null;
+  selectionId: string | null;
+  buttonId: string | null;
+  pointerId: number | null;
+  pointerType: string | null;
+  button: number | null;
+  isPrimary: boolean | null;
+  isTrusted: boolean | null;
+  movementDistance: number | null;
+  insideFrozenRect: boolean | null;
+  snapshotAvailable: boolean | null;
+  targetConnected: boolean | null;
+  operationMediaKeyHash: string | null;
+  currentMediaKeyHash: string | null;
+  pageGeneration: number | null;
+  playerGeneration: number | null;
+  videoGeneration: number | null;
+  mediaEpoch: number | null;
+  sourceGeneration: number | null;
+  portalId: string | null;
+  portalConnected: boolean | null;
+  popupConnected: boolean | null;
+  toolbarConnected: boolean | null;
+  intentState: string | null;
+  requestState: string | null;
+  viewState: string | null;
+  visualState: string | null;
+  playbackIntentState: string | null;
+  playbackState: string | null;
+  playbackOwned: boolean | null;
+  holdReasons: string[];
+  videoPaused: boolean | null;
+}
+
 export interface YouTubeCaptionDiagnostics {
   activation: {
     activationKind: "none" | "live" | "synthetic-test";
@@ -62,6 +108,22 @@ export interface YouTubeCaptionDiagnostics {
     owned: boolean;
     holdReasons: string[];
     overrideReason: string | null;
+  };
+  lookupTimeline: {
+    schemaVersion: number;
+    buildId: string;
+    extensionVersion: string;
+    contentScriptInstanceId: string;
+    lastSequence: number;
+    events: LookupTimelineEvent[];
+    lastLookupIncident: {
+      reasonCode: string;
+      frozenAtSequence: number;
+      attemptId: string | null;
+      operationId: string | null;
+      requestId: string | null;
+      events: LookupTimelineEvent[];
+    } | null;
   };
   resources: {
     sessionObservers: number;

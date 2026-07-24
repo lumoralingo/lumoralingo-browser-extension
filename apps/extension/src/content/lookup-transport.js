@@ -37,6 +37,10 @@ export function targetTokensEqual(left, right) {
     return left.playerGeneration === right.playerGeneration &&
       left.selectionSurfaceEpoch === right.selectionSurfaceEpoch;
   }
+  if (left.source === "youtube-caption-operation") {
+    return left.operationId === right.operationId &&
+      left.mediaKeyHash === right.mediaKeyHash;
+  }
   return true;
 }
 
@@ -50,31 +54,37 @@ export function createLookupTransport(options) {
   } = options;
   let activeLookupCancel = null;
   let activeLookupIdentity = null;
+  let activeFreshness = null;
 
-  function lookupMessage(message, identity, handle, onProgress) {
-    cancelActiveLookup();
+  function startLookup(message, identity, freshness, onProgress) {
+    cancelActiveLookup("superseded");
     activeLookupIdentity = identity;
-    return new Promise((resolve) => {
-      let port;
-      let settled = false;
+    activeFreshness = freshness;
+    let port;
+    let settled = false;
+    let started = false;
+    let cancelRequest = () => {};
 
-      const finish = (response) => {
+    const response = new Promise((resolve) => {
+      const finish = (value, event = "transport-response") => {
         if (settled) {
           return;
         }
         settled = true;
         if (activeLookupCancel === cancel) {
           activeLookupCancel = null;
+          activeFreshness = null;
         }
         try {
           port?.disconnect();
         } catch {
           // The service worker already closed the port.
         }
-        resolve(response);
+        options.onTransportEvent?.(event, { identity, response: value });
+        resolve(value);
       };
 
-      const cancel = () => {
+      const cancel = (reason = "cancelled") => {
         if (settled) {
           return;
         }
@@ -91,15 +101,17 @@ export function createLookupTransport(options) {
           ok: false,
           status: "cancelled",
           error: "Lookup cancelled."
-        });
+        }, "transport-cancel");
+        options.onTransportEvent?.("transport-cancel-reason", { identity, reason });
       };
+      cancelRequest = cancel;
 
       try {
         port = chrome.runtime.connect({ name: "owh-lookup-stream" });
         activeLookupCancel = cancel;
         port.onMessage.addListener((streamMessage) => {
           const envelope = lookupEnvelopeFromMessage(streamMessage);
-          if (!lookupEnvelopeIsCurrent(envelope, identity, handle)) {
+          if (!lookupEnvelopeIsCurrent(envelope, identity, freshness)) {
             dropStaleLookupMessage();
             return;
           }
@@ -136,7 +148,7 @@ export function createLookupTransport(options) {
             ok: false,
             status: messageText.includes("Extension context invalidated") ? "extension-context" : "runtime-error",
             error: messageText
-          });
+          }, "transport-error");
         });
         port.postMessage({
           ...message,
@@ -144,22 +156,38 @@ export function createLookupTransport(options) {
           transportRequestId: identity.transportRequestId,
           lookupToken: identity.lookupToken
         });
+        started = true;
+        options.onTransportEvent?.("transport-start", { identity });
       } catch (error) {
         const messageText = error instanceof Error ? error.message : String(error);
         finish({
           ok: false,
           status: messageText.includes("Extension context invalidated") ? "extension-context" : "runtime-error",
           error: messageText
-        });
+        }, "transport-error");
       }
+    });
+
+    return Object.freeze({
+      requestId: identity.transportRequestId,
+      get started() {
+        return started;
+      },
+      response,
+      cancel: (reason) => cancelRequest(reason)
     });
   }
 
-  function cancelActiveLookup() {
+  function lookupMessage(message, identity, freshness, onProgress) {
+    return startLookup(message, identity, freshness, onProgress).response;
+  }
+
+  function cancelActiveLookup(reason = "cancelled") {
     const cancel = activeLookupCancel;
     activeLookupCancel = null;
     activeLookupIdentity = null;
-    cancel?.();
+    activeFreshness = null;
+    cancel?.(reason);
     cancelScheduledContextProgress();
   }
 
@@ -170,13 +198,26 @@ export function createLookupTransport(options) {
     };
   }
 
-  function lookupEnvelopeIsCurrent(envelope, expected, handle) {
+  function lookupEnvelopeIsCurrent(envelope, expected, freshness = activeFreshness) {
     return Boolean(
       envelope?.transportRequestId &&
       envelope.transportRequestId === expected.transportRequestId &&
       lookupTokensEqual(envelope.lookupToken, expected.lookupToken) &&
       activeLookupIdentity?.transportRequestId === expected.transportRequestId &&
       lookupTokensEqual(activeLookupIdentity.lookupToken, expected.lookupToken) &&
+      freshnessIsCurrent(freshness, expected)
+    );
+  }
+
+  function freshnessIsCurrent(freshness, expected) {
+    if (typeof freshness === "function") {
+      return freshness(expected);
+    }
+    if (typeof freshness?.isCurrent === "function") {
+      return freshness.isCurrent(expected);
+    }
+    const handle = freshness;
+    return Boolean(
       expected.lookupToken.popupGeneration === getLatestPopupRequestId() &&
       interactionHandleIsCurrent(handle, expected.lookupToken.target)
     );
@@ -194,6 +235,7 @@ export function createLookupTransport(options) {
     cancelActiveLookup,
     dropStaleLookupMessage,
     lookupEnvelopeIsCurrent,
-    lookupMessage
+    lookupMessage,
+    startLookup
   });
 }

@@ -303,6 +303,13 @@ export type TargetToken =
       readonly matchId: string;
       readonly playerGeneration: number;
       readonly selectionSurfaceEpoch: number;
+    }
+  | {
+      readonly source: "youtube-caption-operation";
+      readonly interactionId: string;
+      readonly matchId: string;
+      readonly operationId: string;
+      readonly mediaKeyHash: string;
     };
 
 export interface LookupToken {
@@ -397,6 +404,7 @@ export interface CaptionOverlayRenderer {
 }
 
 export interface CaptionUiPortal {
+  readonly id: string;
   readonly mode: "document" | "fullscreen";
   readonly host: HTMLElement;
   readonly root: HTMLElement;

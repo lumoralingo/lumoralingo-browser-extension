@@ -115,3 +115,72 @@ Guidance:
 - Keep `apps/mock-backend` available for automated validation.
 - Do not expose `mock` in the extension Options UI or default user configuration.
 - Use explicit internal ids such as `backend` in tests and benchmarks when routing to the fixture backend.
+
+## Caption Lookup During a Revision Change
+
+A real YouTube report showed the first caption lookup losing both its selection and
+query icon, while a second or third attempt succeeded. Do not assume a specific YouTube
+mutation reason without a real event trace. The deterministic failure established the
+more general race:
+
+```text
+lookup button pointerdown
+-> caption revision changes
+-> selection/toolbar visual is removed
+-> pointerup lands on the rebuilt caption
+-> the removed button receives no click
+-> no lookup request is dispatched
+```
+
+The former mitigation attempted to defer lookup from the button's `click` handler and
+recover a word from the old screen coordinate. That path was unreachable when teardown
+happened before `click`, and coordinate recovery could select the wrong later word.
+
+Guidance:
+
+- Capture a mandatory immutable `LookupIntentSnapshot` when the caption selection is
+  created. A caption lookup must not fall back to an old handle, live DOM text, current
+  coordinates, or a later same-canonical word when this snapshot is unavailable.
+- Register each visible action button in a `WeakMap`. Arm from trusted primary
+  `pointerdown` in **window capture**, before host/document capture listeners can remove
+  the button. The target listener is observability only, not the correctness boundary.
+- Give every attempt and operation its own id. Freeze the button/anchor rectangles,
+  pointer id/type, stable media key, and payload. Request freshness uses an
+  operation-native token; no synthetic caption handle or target-registry entry exists.
+- Commit from the matching capture-phase `pointerup`. Mouse release uses frozen bounds;
+  touch/pen additionally use a wider tap slop. Pointer cancellation, Escape, a rejected
+  release, or a real stable-media-key change have explicit reason codes. Suppress the
+  browser's retargeted post-pointer `click` after a successful commit so it cannot toggle
+  the rebuilt caption selection.
+- Keep trusted `click` only as an idempotent keyboard/accessibility fallback. One
+  operation owns at most one transport request id.
+- Separate lifecycle state: intent, request, view, visual selection, and playback pin.
+  Closing or rebuilding a visual handle is not request cancellation. Toolbar removal is
+  allowed only after the popup is connected and visible; a synchronous transport start
+  failure remains a visible error view.
+- Treat caption revisions and portal/source/player replacement as infrastructure churn.
+  A detached popup moves through `DETACHED -> REMOUNTING -> VISIBLE`, reusing the same DOM
+  state, request id, and playback pin; use the document root as a temporary mount when the
+  caption portal is unavailable. Only explicit close, operation replacement, feature or
+  content disable, true navigation/media-key change, or terminal context invalidation
+  cancels the operation.
+- Keep the lookup pause as page/media intent, independent of a visual interaction owner.
+  Video/source handoff rebinds the intent without calling `play()`. Resume only after the
+  final close when the extension originally paused that media and the user has not played,
+  sought, or otherwise overridden it.
+- Record one bounded (256-event), redacted timeline spanning raw input, snapshot/arm,
+  invalidation classification, portal/view, transport, and playback. Include artifact
+  hash, extension version, content-script instance id, hashed media identities, operation
+  id, and request id. Freeze `lastLookupIncident` only at an explicit invariant failure,
+  such as an active operation whose popup cannot be remounted; do not infer an incident
+  from a delayed UI/video snapshot or an expected user close. Never record caption/context
+  text, authorization, API keys, cookies, or provider payloads.
+
+Regression coverage must split `mouse.down()` and `mouse.up()`, mutate the caption while
+pressed, and assert exactly one request for the immutable payload. Also cover arm-before-
+host-capture teardown, mandatory snapshot failure, retargeted click suppression, mouse and
+touch/pen movement rules, portal ancestor/popup removal before and after request start,
+synchronous transport failure, pending video loss and source restart without `play()`,
+stable-media-key cancellation, stale response rejection, explicit close, and untrusted
+programmatic clicks. A settled `locator.click()` after the surface stabilizes does not
+exercise the original race.

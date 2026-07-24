@@ -26,6 +26,7 @@ describe("extension build modes", () => {
   test("test build defaults support automation", () => {
     expect(buildConfigForMode("test")).toEqual({
       mode: "test",
+      buildId: "test-source",
       diagnosticsEnabledDefault: true,
       enableLocalhostByDefaultDefault: false,
       authTokenDefault: "test-token",
@@ -36,6 +37,7 @@ describe("extension build modes", () => {
   test("prod build defaults protect diagnostics and site activation", () => {
     expect(buildConfigForMode("prod")).toEqual({
       mode: "prod",
+      buildId: "prod-source",
       diagnosticsEnabledDefault: false,
       enableLocalhostByDefaultDefault: false,
       authTokenDefault: "",
@@ -116,6 +118,7 @@ describe("extension build modes", () => {
       const testManifest = JSON.parse(
         await readFile(resolve(extensionDistDir, "manifest.json"), "utf8")
       ) as { content_scripts: Array<{ js: string[] }> };
+      const testBuildConfig = await readFile(resolve(extensionDistDir, "build-config.js"), "utf8");
       await expect(access(resolve(extensionDistDir, "text-source-test-bridge.js"))).resolves.toBeUndefined();
       expect(testContentScript).not.toBe(sourceContentScript);
       expect(testContentScript.trimStart()).toMatch(/^\(\(\) => \{/);
@@ -124,12 +127,14 @@ describe("extension build modes", () => {
       expect(containsDedicatedToken(testBridgeScript, YOUTUBE_FIXTURE_MARKER)).toBe(true);
       expect(containsDedicatedToken(testBridgeScript, SYNTHETIC_ACTIVATION_MARKER)).toBe(true);
       expect(testManifest.content_scripts[0]?.js).toEqual(contentScriptFilesForMode("test"));
+      expect(testBuildConfig).toMatch(/"buildId": "test-[0-9a-f]{16}"/);
 
       await buildExtension("prod");
       const prodContentScript = await readFile(resolve(extensionDistDir, "content-script.js"), "utf8");
       const prodManifest = JSON.parse(
         await readFile(resolve(extensionDistDir, "manifest.json"), "utf8")
       ) as { content_scripts: Array<{ js: string[] }> };
+      const prodBuildConfig = await readFile(resolve(extensionDistDir, "build-config.js"), "utf8");
       const prodJavaScriptPaths = (await readdir(extensionDistDir, { recursive: true }))
         .filter((entry) => entry.endsWith(".js"));
       const prodJavaScriptFiles = await Promise.all(
@@ -149,6 +154,7 @@ describe("extension build modes", () => {
         syntheticActivationFiles: []
       });
       expect(prodManifest.content_scripts[0]?.js).toEqual(contentScriptFilesForMode("prod"));
+      expect(prodBuildConfig).toMatch(/"buildId": "prod-[0-9a-f]{16}"/);
     },
     30_000
   );

@@ -45,6 +45,15 @@ export function createEmptyYouTubeCaptionDiagnostics() {
       holdReasons: [],
       overrideReason: null
     },
+    lookupTimeline: {
+      schemaVersion: 1,
+      buildId: "unknown",
+      extensionVersion: "unknown",
+      contentScriptInstanceId: "unknown",
+      lastSequence: 0,
+      events: [],
+      lastLookupIncident: null
+    },
     resources: {
       sessionObservers: 0,
       sessionListeners: 0,
@@ -107,6 +116,7 @@ export function createRuntimeDiagnostics(options) {
     invalidateCaptionInteractions,
     normalize,
     percentile,
+    recordLookupTimeline,
     recordRuntimeMetric,
     refreshDiagnostics,
     repositionActiveInteractionUi,
@@ -138,6 +148,7 @@ export function createRuntimeDiagnostics(options) {
   let runtimeDiagnosticsSourceReady = false;
   let lastRuntimeBoundaryState = scanGuard.boundaryState ?? "not-applicable";
   let lastGeometryDiagnosticsSyncAt = 0;
+  let lastLookupPlaybackTimelineSignature = "";
 
   function syncRuntimeDiagnosticsPublicationGeneration() {
     const snapshot = textSourceRuntime?.snapshot ?? null;
@@ -157,10 +168,16 @@ export function createRuntimeDiagnostics(options) {
     }
     if (type === "portal") {
       state.currentCaptionPortal = value ?? null;
+      recordLookupTimeline?.(value ? "portal-mounted" : "portal-detached", {
+        reasonCode: detail?.reason ?? null
+      });
       document.documentElement.toggleAttribute("data-owh-caption-active", Boolean(state.currentCaptionPortal));
       repositionActiveInteractionUi();
     } else if (type === "frame") {
       state.currentCaptionFrame = value ?? null;
+      recordLookupTimeline?.(value ? "caption-frame" : "caption-frame-cleared", {
+        reasonCode: detail?.reason ?? null
+      });
       if (detail?.handles) {
         state.currentCaptionHandles = Array.from(detail.handles);
       } else if (!value) {
@@ -210,13 +227,35 @@ export function createRuntimeDiagnostics(options) {
     } else if (type === "boundary") {
       handleRuntimeBoundaryChange(value, detail);
     } else if (type === "invalidate") {
-      invalidateCaptionInteractions(String(value ?? "runtime-invalidated"));
+      recordLookupTimeline?.("invalidation", {
+        reasonCode: String(value ?? "runtime-invalidated"),
+        invalidationClass: detail?.classification ?? null
+      });
+      invalidateCaptionInteractions(String(value ?? "runtime-invalidated"), detail);
     } else if (type === "health") {
       diagnostics.youtubeCaptions.source.health = value ?? "idle";
     } else if (type === "playback") {
       updatePlaybackDiagnostics(value);
+      const timelineSignature = JSON.stringify([
+        value?.state ?? null,
+        value?.owned === true,
+        Array.from(value?.holdReasons ?? []).sort(),
+        value?.overrideReason ?? null,
+        value?.lastReleaseOutcome ?? null,
+        value?.pendingOperation?.type ?? null,
+        value?.pendingOperation?.state ?? null
+      ]);
+      if (timelineSignature !== lastLookupPlaybackTimelineSignature) {
+        lastLookupPlaybackTimelineSignature = timelineSignature;
+        recordLookupTimeline?.("playback-state", {
+          reasonCode: value?.overrideReason ?? value?.lastReleaseOutcome ?? null
+        });
+      }
     } else if (type === "session") {
       updateSessionDiagnostics(String(value ?? "ELIGIBLE_DISABLED"));
+      recordLookupTimeline?.("session-state", {
+        reasonCode: String(value ?? "ELIGIBLE_DISABLED")
+      });
     } else if (type === "error") {
       diagnostics.errors.push({
         phase: "youtube-runtime",

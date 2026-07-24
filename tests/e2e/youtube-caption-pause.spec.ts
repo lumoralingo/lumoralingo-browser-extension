@@ -338,6 +338,524 @@ test("a second-line word completes its first lookup across a pending caption rol
   await page.close();
 });
 
+test("a first-line lookup commits across a revision that removes the pressed toolbar", async () => {
+  const page = await openYouTubeFixture();
+  const video = page.locator("#fixture-video");
+  await ensurePlaying(page);
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const segment = document.querySelector<HTMLElement>("[data-caption-segment-id='seg-1-a']");
+    if (!segment) {
+      throw new Error("The initial caption segment is unavailable.");
+    }
+    segment.textContent = "The raceproof ";
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(initialRevision);
+
+  await page.getByRole("button", { name: "Look up raceproof", exact: true }).click();
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(trigger).toHaveAttribute("aria-label", "Look up raceproof");
+  const selectedRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+
+  await page.evaluate(() => {
+    const lookupTrigger = document.querySelector<HTMLElement>("[data-owh-lookup-trigger]");
+    if (!lookupTrigger) {
+      throw new Error("The lookup trigger is unavailable.");
+    }
+    lookupTrigger.addEventListener("pointerdown", () => {
+      const captions = document.querySelector<HTMLElement>(".caption-window .captions-text");
+      if (!captions) {
+        throw new Error("The caption text fixture is unavailable.");
+      }
+      captions.innerHTML = `
+        <span class="caption-visual-line"><span class="ytp-caption-segment">A much longer streaming prefix shifts the still-visible raceproof context here.</span></span>`;
+    }, { once: true });
+  });
+
+  const triggerBox = await trigger.boundingBox();
+  expect(triggerBox).not.toBeNull();
+  const point = {
+    x: triggerBox!.x + triggerBox!.width / 2,
+    y: triggerBox!.y + triggerBox!.height / 2
+  };
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(selectedRevision);
+  await page.mouse.up();
+
+  const popup = page.locator("[data-owh-popup]");
+  await expect(popup).toHaveAttribute("data-state", "success");
+  expect(lookupRequestCount()).toBe(1);
+  expect(
+    mockBackend.requests.find((request) => request.path === "/v1/lookup")?.body
+  ).toMatchObject({
+    word: "raceproof",
+    sentence: "The raceproof context starts here."
+  });
+  expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+  await expect.poll(async () =>
+    (await readDiagnostics(page)).youtubeCaptions.playback.holdReasons.includes("lookup-operation")
+  ).toBe(true);
+  const timelineEvents = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events;
+  expect(timelineEvents.filter((event) => event.event === "request-started")).toHaveLength(1);
+  expect(timelineEvents.find((event) => event.event === "request-started")?.intentState)
+    .toBe("COMMITTED");
+  expect(timelineEvents.map((event) => event.event)).toEqual(expect.arrayContaining([
+    "arm-success",
+    "soft-invalidation",
+    "commit",
+    "request-started"
+  ]));
+  const popupVisibleSequence = timelineEvents.find((event) => event.event === "popup-visible")?.sequence;
+  const toolbarCloseSequence = timelineEvents.find(
+    (event) => event.event === "toolbar-close" && event.reasonCode === "popup-visible"
+  )?.sequence;
+  const requestStartedSequence = timelineEvents.find((event) => event.event === "request-started")?.sequence;
+  expect(popupVisibleSequence).toBeLessThan(requestStartedSequence!);
+  if (toolbarCloseSequence !== undefined) {
+    expect(popupVisibleSequence).toBeLessThan(toolbarCloseSequence);
+    expect(toolbarCloseSequence).toBeLessThan(requestStartedSequence!);
+  }
+
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+  await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+  expect(lookupRequestCount()).toBe(1);
+  await page.close();
+});
+
+test("window capture arms lookup before document capture removes the toolbar", async () => {
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const segment = document.querySelector<HTMLElement>("[data-caption-segment-id='seg-1-a']");
+    if (!segment) {
+      throw new Error("The initial caption segment is unavailable.");
+    }
+    segment.textContent = "The captureproof ";
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(initialRevision);
+
+  await page.getByRole("button", { name: "Look up captureproof", exact: true }).click();
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  const box = await trigger.boundingBox();
+  expect(box).not.toBeNull();
+  await page.evaluate(() => {
+    document.addEventListener("pointerdown", (event) => {
+      const path = event.composedPath();
+      if (!path.some((node) => node instanceof Element && node.hasAttribute("data-owh-lookup-trigger"))) {
+        return;
+      }
+      document.querySelector("[data-owh-quick-actions]")?.remove();
+      event.stopImmediatePropagation();
+    }, { capture: true, once: true });
+  });
+
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+
+  await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+  expect(lookupRequestCount()).toBe(1);
+  const timeline = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events;
+  expect(timeline).toEqual(expect.arrayContaining([
+    expect.objectContaining({ event: "input-pointerdown-window-capture" }),
+    expect.objectContaining({ event: "arm-success" }),
+    expect.objectContaining({ event: "transport-start" })
+  ]));
+  expect(timeline.some((event) => event.event === "input-pointerdown-button-target")).toBe(false);
+  await page.close();
+});
+
+test("caption snapshot failure never falls back to legacy lookup", async () => {
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await page.evaluate(() => {
+    document.documentElement.setAttribute("data-owh-test-caption-snapshot-failure", "true");
+  });
+
+  await page.getByRole("button", { name: "Look up resilient", exact: true }).click();
+  await page.waitForTimeout(100);
+
+  await expect(page.locator("[data-owh-quick-actions], [data-owh-popup]")).toHaveCount(0);
+  expect(lookupRequestCount()).toBe(0);
+  const diagnostics = await readDiagnostics(page);
+  expect(diagnostics.youtubeCaptions.lookupTimeline.events).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      event: "snapshot-failed",
+      reasonCode: "selection-snapshot-unavailable",
+      snapshotAvailable: false
+    })
+  ]));
+  expect(diagnostics.youtubeCaptions.lookupTimeline.events.some(
+    (event) => event.event === "arm-success" || event.event === "request-started"
+  )).toBe(false);
+  await page.close();
+});
+
+test("normal commit keeps toolbar until popup is visible and request can start", async () => {
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const segment = document.querySelector<HTMLElement>("[data-caption-segment-id='seg-1-a']");
+    if (!segment) {
+      throw new Error("The initial caption segment is unavailable.");
+    }
+    segment.textContent = "The orderproof ";
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(initialRevision);
+
+  await page.getByRole("button", { name: "Look up orderproof", exact: true }).click();
+  await page.locator("[data-owh-lookup-trigger]").click();
+  await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+
+  const timeline = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline;
+  expect(timeline.buildId).toMatch(/^test-[0-9a-f]{16}$/);
+  expect(timeline.extensionVersion).toBe("0.2.1");
+  expect(timeline.contentScriptInstanceId).not.toBe("unknown");
+  const visible = timeline.events.find((event) => event.event === "popup-visible")?.sequence;
+  const toolbarClosed = timeline.events.find(
+    (event) => event.event === "toolbar-close" && event.reasonCode === "popup-visible"
+  )?.sequence;
+  const requestStarted = timeline.events.find((event) => event.event === "request-started")?.sequence;
+  expect(visible).toBeLessThan(toolbarClosed!);
+  expect(toolbarClosed).toBeLessThan(requestStarted!);
+  expect(lookupRequestCount()).toBe(1);
+  await page.close();
+});
+
+test("transport start failure leaves a visible error view instead of empty UI", async () => {
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await page.evaluate(() => {
+    document.documentElement.setAttribute("data-owh-test-lookup-start-failure", "true");
+  });
+
+  await page.getByRole("button", { name: "Look up resilient", exact: true }).click();
+  await page.locator("[data-owh-lookup-trigger]").click();
+
+  const popup = page.locator("[data-owh-popup]");
+  await expect(popup).toBeVisible();
+  await expect(popup).toHaveAttribute("data-state", "runtime-error");
+  await expect(popup).toContainText("Forced lookup transport start failure");
+  expect(lookupRequestCount()).toBe(0);
+  const timeline = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events;
+  expect(timeline).toEqual(expect.arrayContaining([
+    expect.objectContaining({ event: "popup-visible" }),
+    expect.objectContaining({ event: "request-start-failed", reasonCode: "transport-not-started" })
+  ]));
+  await page.close();
+});
+
+test("portal ancestor detach before commit uses a connected fallback lookup view", async () => {
+  const page = await openYouTubeFixture();
+  const video = page.locator("#fixture-video");
+  await ensurePlaying(page);
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const segment = document.querySelector<HTMLElement>("[data-caption-segment-id='seg-1-a']");
+    if (!segment) {
+      throw new Error("The initial caption segment is unavailable.");
+    }
+    segment.textContent = "The portalproof ";
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(initialRevision);
+
+  await page.getByRole("button", { name: "Look up portalproof", exact: true }).click();
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  const box = await trigger.boundingBox();
+  expect(box).not.toBeNull();
+  await page.evaluate(() => {
+    document.addEventListener("pointerdown", (event) => {
+      if (!event.composedPath().some(
+        (node) => node instanceof Element && node.hasAttribute("data-owh-lookup-trigger")
+      )) {
+        return;
+      }
+      document.querySelector("[data-owh-caption-portal]")?.remove();
+    }, { capture: true, once: true });
+  });
+
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+
+  const popup = page.locator("[data-owh-popup]");
+  await expect(popup).toHaveAttribute("data-state", "success");
+  await expect(popup).toBeVisible();
+  expect(lookupRequestCount()).toBe(1);
+  expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+  const timeline = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events;
+  expect(timeline).toEqual(expect.arrayContaining([
+    expect.objectContaining({ event: "popup-fallback-mounted" }),
+    expect.objectContaining({ event: "request-started" })
+  ]));
+  await page.close();
+});
+
+test("an armed first-line lookup keeps its original payload after the word disappears", async () => {
+  const page = await openYouTubeFixture();
+  const video = page.locator("#fixture-video");
+  await ensurePlaying(page);
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const segment = document.querySelector<HTMLElement>("[data-caption-segment-id='seg-1-a']");
+    if (!segment) {
+      throw new Error("The initial caption segment is unavailable.");
+    }
+    segment.textContent = "The vanishproof ";
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(initialRevision);
+
+  await page.getByRole("button", { name: "Look up vanishproof", exact: true }).click();
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  const selectedRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const lookupTrigger = document.querySelector<HTMLElement>("[data-owh-lookup-trigger]");
+    if (!lookupTrigger) {
+      throw new Error("The lookup trigger is unavailable.");
+    }
+    lookupTrigger.addEventListener("pointerdown", () => {
+      const captions = document.querySelector<HTMLElement>(".caption-window .captions-text");
+      if (!captions) {
+        throw new Error("The caption text fixture is unavailable.");
+      }
+      captions.innerHTML = `
+        <span class="caption-visual-line"><span class="ytp-caption-segment">The replacement caption contains no original target.</span></span>`;
+    }, { once: true });
+  });
+
+  const box = await trigger.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(selectedRevision);
+  await page.mouse.up();
+
+  await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+  expect(lookupRequestCount()).toBe(1);
+  expect(
+    mockBackend.requests.find((request) => request.path === "/v1/lookup")?.body
+  ).toMatchObject({
+    word: "vanishproof",
+    sentence: "The vanishproof context starts here."
+  });
+  expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+  await page.close();
+});
+
+test("an armed multiword lookup preserves the complete phrase across replacement", async () => {
+  await setExtensionStorage(context, {
+    enabledTranslationProviderIds: ["deeplx"],
+    deepLXBaseUrl: `${mockBackend.baseUrl}/translate`
+  });
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const segment = document.querySelector<HTMLElement>("[data-caption-segment-id='seg-1-a']");
+    if (!segment) {
+      throw new Error("The initial caption segment is unavailable.");
+    }
+    segment.textContent = "Alphaomega betagamma ";
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(initialRevision);
+
+  await page.getByRole("button", { name: "Look up Alphaomega", exact: true }).click();
+  await page.getByRole("button", { name: "Look up betagamma", exact: true }).click();
+  const trigger = page.getByRole("button", { name: "Translate selection", exact: true });
+  const selectedRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await trigger.evaluate((button) => {
+    button.addEventListener("pointerdown", () => {
+      const captions = document.querySelector<HTMLElement>(".caption-window .captions-text");
+      if (!captions) {
+        throw new Error("The caption text fixture is unavailable.");
+      }
+      captions.innerHTML = `
+        <span class="caption-visual-line"><span class="ytp-caption-segment">Entirely different caption words replace the selected phrase.</span></span>`;
+    }, { once: true });
+  });
+
+  const box = await trigger.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(selectedRevision);
+  await page.mouse.up();
+
+  await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+  const translationRequests = mockBackend.requests.filter((request) => request.path === "/translate");
+  expect(translationRequests).toHaveLength(1);
+  expect(translationRequests[0].body).toMatchObject({
+    text: "alphaomega betagamma"
+  });
+  await page.close();
+});
+
+test("dragging away from an armed lookup cancels without dispatch", async () => {
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const segment = document.querySelector<HTMLElement>("[data-caption-segment-id='seg-1-a']");
+    if (!segment) {
+      throw new Error("The initial caption segment is unavailable.");
+    }
+    segment.textContent = "The dragproof ";
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(initialRevision);
+
+  await page.getByRole("button", { name: "Look up dragproof", exact: true }).click();
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  const box = await trigger.boundingBox();
+  expect(box).not.toBeNull();
+  const point = {
+    x: box!.x + box!.width / 2,
+    y: box!.y + box!.height / 2
+  };
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 30, point.y, { steps: 3 });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+
+  await expect(page.locator("[data-owh-popup]")).toHaveCount(0);
+  expect(lookupRequestCount()).toBe(0);
+  const timeline = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events;
+  expect(timeline).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      event: "cancel",
+      reasonCode: "pointerup-outside-activation-rect"
+    })
+  ]));
+  await page.close();
+});
+
+test("Escape cancels an armed gesture before pointerup with zero requests", async () => {
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+
+  await page.getByRole("button", { name: "Look up resilient", exact: true }).click();
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  const box = await trigger.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+
+  await expect(page.locator("[data-owh-popup]")).toHaveCount(0);
+  expect(lookupRequestCount()).toBe(0);
+  const timeline = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events;
+  expect(timeline).toEqual(expect.arrayContaining([
+    expect.objectContaining({ event: "arm-success" }),
+    expect.objectContaining({ event: "cancel", reasonCode: "user-escape" })
+  ]));
+  await page.close();
+});
+
+test("a hard route boundary cancels an armed lookup before pointerup", async () => {
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const segment = document.querySelector<HTMLElement>("[data-caption-segment-id='seg-1-a']");
+    if (!segment) {
+      throw new Error("The initial caption segment is unavailable.");
+    }
+    segment.textContent = "The routeproof ";
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(initialRevision);
+
+  await page.getByRole("button", { name: "Look up routeproof", exact: true }).click();
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await trigger.evaluate((button) => {
+    button.addEventListener("pointerdown", () => {
+      window.dispatchEvent(new Event("yt-navigate-start"));
+    }, { once: true });
+  });
+  const box = await trigger.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+
+  await expect(page.locator("[data-owh-popup]")).toHaveCount(0);
+  expect(lookupRequestCount()).toBe(0);
+  const timeline = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events;
+  expect(timeline).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      event: "cancel",
+      reasonCode: "invalidation:yt-navigate-start"
+    })
+  ]));
+  await page.close();
+});
+
+test("stable media key change aborts an in-flight request and drops the old view", async () => {
+  const page = await openYouTubeFixture();
+  const video = page.locator("#fixture-video");
+  await installSlowCaption(page);
+  await waitForCleanDiagnosticsCount(page, 2, 10_000);
+  await ensurePlaying(page);
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+
+  const hitbox = page.locator(
+    "button[data-owh-interaction-target='caption-highlight'][aria-label='Look up timeout']"
+  );
+  await hitbox.click();
+  await page.locator("[data-owh-lookup-trigger]").click();
+  const popup = page.locator("[data-owh-popup]");
+  await expect(popup).toHaveAttribute("data-state", "loading");
+  await expect.poll(() => lookupRequestCount()).toBe(1);
+  const requestId = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events.find(
+    (event) => event.event === "request-started"
+  )?.requestId;
+  expect(requestId).toBeTruthy();
+
+  await page.evaluate(() => {
+    history.pushState({}, "", `${location.pathname}?v=other-video`);
+    window.dispatchEvent(new Event("yt-navigate-start"));
+  });
+
+  await expect(popup).toHaveCount(0);
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events)
+    .toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        event: "transport-cancel",
+        requestId
+      }),
+      expect.objectContaining({
+        event: "popup-close",
+        reasonCode: "invalidation:yt-navigate-start"
+      })
+    ]));
+  await page.waitForTimeout(1600);
+  await expect(popup).toHaveCount(0);
+  await page.close();
+});
+
 test("a click selection expires when the same word only appears in unrelated new captions", async () => {
   const page = await openYouTubeFixture();
   const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
@@ -858,7 +1376,74 @@ test("trusted keyboard focus transfers popup ownership to the next caption and r
   await page.close();
 });
 
-test("host popup removal inside the ignored caption portal cancels lookup and releases playback", async () => {
+test("video loss pending and same-media recovery preserve request and playback intent", async () => {
+  const page = await openYouTubeFixture();
+  const video = page.locator("#fixture-video");
+  await installSlowCaption(page);
+  await waitForCleanDiagnosticsCount(page, 2, 10_000);
+  await ensurePlaying(page);
+  await page.evaluate(() => {
+    const videoElement = document.querySelector<HTMLVideoElement>("#fixture-video");
+    if (!videoElement) {
+      throw new Error("The fixture video is unavailable.");
+    }
+    const originalPlay = videoElement.play.bind(videoElement);
+    (window as Window & { __owhLookupPlayCalls?: number }).__owhLookupPlayCalls = 0;
+    videoElement.play = () => {
+      const testWindow = window as Window & { __owhLookupPlayCalls?: number };
+      testWindow.__owhLookupPlayCalls = (testWindow.__owhLookupPlayCalls ?? 0) + 1;
+      return originalPlay();
+    };
+  });
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+
+  const hitbox = page.locator(
+    "button[data-owh-interaction-target='caption-highlight'][aria-label='Look up timeout']"
+  );
+  await hitbox.click();
+  await page.locator("[data-owh-lookup-trigger]").click();
+  const popup = page.locator("[data-owh-popup]");
+  await expect(popup).toHaveAttribute("data-state", "loading");
+  await expect.poll(() => lookupRequestCount()).toBe(1);
+  const before = await readDiagnostics(page);
+  const requestId = before.youtubeCaptions.lookupTimeline.events.find(
+    (event) => event.event === "request-started"
+  )?.requestId;
+  expect(requestId).toBeTruthy();
+
+  await page.evaluate(() => {
+    const videoElement = document.querySelector<HTMLVideoElement>("#fixture-video");
+    const parent = videoElement?.parentElement;
+    if (!videoElement || !parent) {
+      throw new Error("The fixture video is unavailable.");
+    }
+    videoElement.remove();
+    window.setTimeout(() => parent.append(videoElement), 50);
+  });
+
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events)
+    .toEqual(expect.arrayContaining([
+      expect.objectContaining({ event: "invalidation", reasonCode: "video-loss-pending" }),
+      expect.objectContaining({ event: "playback-handoff-start", reasonCode: "video-loss-pending" }),
+      expect.objectContaining({ event: "playback-handoff-complete", reasonCode: "binding-recovered" })
+    ]));
+  await expect(popup).toBeVisible();
+  expect(lookupRequestCount()).toBe(1);
+  expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+  expect(await page.evaluate(
+    () => (window as Window & { __owhLookupPlayCalls?: number }).__owhLookupPlayCalls ?? 0
+  )).toBe(0);
+  const after = await readDiagnostics(page);
+  expect(after.youtubeCaptions.lookupTimeline.events.filter(
+    (event) => event.event === "request-started"
+  ).map((event) => event.requestId)).toEqual([requestId]);
+  expect(after.youtubeCaptions.lookupTimeline.events.some(
+    (event) => event.event === "transport-cancel" && event.requestId === requestId
+  )).toBe(false);
+  await page.close();
+});
+
+test("host popup removal remounts the same caption lookup without releasing playback", async () => {
   const page = await openYouTubeFixture();
   const video = page.locator("#fixture-video");
   await installSlowCaption(page);
@@ -869,23 +1454,36 @@ test("host popup removal inside the ignored caption portal cancels lookup and re
   const hitbox = page.locator(
     "button[data-owh-interaction-target='caption-highlight'][aria-label='Look up timeout']"
   );
-  await activateCaptionTarget(page, hitbox);
+  await hitbox.click();
+  await page.locator("[data-owh-lookup-trigger]").click();
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toHaveAttribute("data-state", "loading");
   await expect.poll(() => lookupRequestCount()).toBe(1);
   await page.mouse.move(1, 1);
   await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.playback.holdReasons)
-    .toContain("popup-open");
+    .toContain("lookup-operation");
+  const beforeRemoval = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events;
+  const requestId = beforeRemoval.find((event) => event.event === "request-started")?.requestId;
+  expect(requestId).toBeTruthy();
 
   await page.evaluate(() => document.querySelector("[data-owh-popup]")?.remove());
 
-  await expect(popup).toHaveCount(0);
+  await expect(popup).toHaveCount(1);
+  await expect(popup).toBeVisible();
+  expect(lookupRequestCount()).toBe(1);
   await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.playback.holdReasons)
-    .not.toContain("popup-open");
-  await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
-  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.playback.leaseState).toBe("IDLE");
+    .toContain("lookup-operation");
+  expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
   await page.waitForTimeout(1600);
-  await expect(popup).toHaveCount(0);
+  await expect(popup).toHaveCount(1);
+  const afterRemoval = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events;
+  expect(afterRemoval).toEqual(expect.arrayContaining([
+    expect.objectContaining({ event: "popup-detached", requestId }),
+    expect.objectContaining({ event: "popup-remounted", requestId })
+  ]));
+  expect(new Set(
+    afterRemoval.filter((event) => event.event === "request-started").map((event) => event.requestId)
+  )).toEqual(new Set([requestId]));
   await page.close();
 });
 
@@ -910,6 +1508,58 @@ test("web page script cannot activate caption lookup with an untrusted click", a
   expect(after.youtubeCaptions.metrics.pauseIntentSampleCount).toBe(
     before.youtubeCaptions.metrics.pauseIntentSampleCount
   );
+  await page.close();
+});
+
+test("a page-dispatched window blur cannot cancel an armed caption lookup", async () => {
+  const page = await openYouTubeFixture();
+  const video = page.locator("#fixture-video");
+  await video.evaluate((element) => {
+    (element as HTMLVideoElement).pause();
+  });
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+
+  await page.getByRole("button", { name: "Look up resilient", exact: true }).click();
+  await page.evaluate(() => {
+    document.addEventListener("pointerdown", (event) => {
+      if (!event.composedPath().some(
+        (node) => node instanceof Element && node.hasAttribute("data-owh-lookup-trigger")
+      )) {
+        return;
+      }
+      window.dispatchEvent(new FocusEvent("blur"));
+    }, { capture: true, once: true });
+  });
+  await page.locator("[data-owh-lookup-trigger]").click();
+
+  await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+  expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+  const events = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events;
+  expect(events).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      event: "input-window-blur",
+      reasonCode: "armed-lookup-preserved",
+      isTrusted: false
+    }),
+    expect.objectContaining({ event: "request-started" })
+  ]));
+  expect(events.some((event) => event.event === "cancel")).toBe(false);
+  await page.close();
+});
+
+test("lookup remains available when the user paused media before selecting a caption", async () => {
+  const page = await openYouTubeFixture();
+  const video = page.locator("#fixture-video");
+  await video.evaluate((element) => {
+    (element as HTMLVideoElement).pause();
+  });
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+
+  await page.getByRole("button", { name: "Look up resilient", exact: true }).click();
+  await page.locator("[data-owh-lookup-trigger]").click();
+
+  await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+  expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
   await page.close();
 });
 

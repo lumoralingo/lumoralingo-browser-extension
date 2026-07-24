@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { access, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +18,7 @@ export type ExtensionBuildMode = ExtensionConfigMode;
 
 export interface ExtensionBuildConfig {
   mode: ExtensionBuildMode;
+  buildId: string;
   diagnosticsEnabledDefault: boolean;
   enableLocalhostByDefaultDefault: boolean;
   authTokenDefault: string;
@@ -50,7 +52,8 @@ export async function buildExtension(mode = readBuildMode()): Promise<void> {
     await bundleTextSourceTestBridge(mode);
   }
   await bundleContentScript(mode);
-  await writeBuildConfig(mode);
+  const buildId = await computeDistBuildId(mode);
+  await writeBuildConfig(mode, buildId);
   await writeDistManifest(mode);
   await validateJavaScriptSyntax();
 }
@@ -66,10 +69,11 @@ export function readBuildMode(
   throw new Error(`Unsupported extension build mode: ${explicitMode}`);
 }
 
-export function buildConfigForMode(mode: ExtensionBuildMode): ExtensionBuildConfig {
+export function buildConfigForMode(mode: ExtensionBuildMode, buildId = `${mode}-source`): ExtensionBuildConfig {
   const configDefaults = extensionConfigDefaultsForMode(mode);
   return {
     mode,
+    buildId,
     diagnosticsEnabledDefault: mode === "test",
     enableLocalhostByDefaultDefault: configDefaults.enableLocalhostByDefault,
     authTokenDefault: mode === "prod" ? "" : "test-token",
@@ -129,12 +133,39 @@ export function createDistManifest(sourceManifest: unknown, mode: ExtensionBuild
   };
 }
 
-async function writeBuildConfig(mode: ExtensionBuildMode): Promise<void> {
+async function writeBuildConfig(mode: ExtensionBuildMode, buildId: string): Promise<void> {
   await writeFile(
     `${extensionDistDir}/build-config.js`,
-    `globalThis.__OWH_BUILD_CONFIG__ = ${JSON.stringify(buildConfigForMode(mode), null, 2)};\n`,
+    `globalThis.__OWH_BUILD_CONFIG__ = ${JSON.stringify(buildConfigForMode(mode, buildId), null, 2)};\n`,
     "utf8"
   );
+}
+
+async function computeDistBuildId(mode: ExtensionBuildMode): Promise<string> {
+  const hash = createHash("sha256");
+  hash.update(`lumoralingo-extension:${mode}:lookup-trace-v1\0`);
+  const files = await collectFiles(extensionDistDir);
+  for (const relativePath of files.filter((file) => file !== "build-config.js").sort()) {
+    hash.update(relativePath);
+    hash.update("\0");
+    hash.update(await readFile(resolve(extensionDistDir, relativePath)));
+    hash.update("\0");
+  }
+  return `${mode}-${hash.digest("hex").slice(0, 16)}`;
+}
+
+async function collectFiles(root: string, prefix = ""): Promise<string[]> {
+  const entries = await readdir(resolve(root, prefix), { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      files.push(...await collectFiles(root, relativePath));
+    } else if (entry.isFile()) {
+      files.push(relativePath);
+    }
+  }
+  return files;
 }
 
 async function bundleExtensionConfig(mode: ExtensionBuildMode): Promise<void> {

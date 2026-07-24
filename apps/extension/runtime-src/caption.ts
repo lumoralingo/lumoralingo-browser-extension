@@ -104,6 +104,8 @@ export class UnsupportedCaptionGeometryError extends Error {
 const CAPTION_HITBOX_HORIZONTAL_PADDING_PX = 8;
 const CAPTION_HITBOX_VERTICAL_PADDING_PX = 5;
 
+let captionPortalOrdinal = 0;
+
 export interface CaptionUiPortalOptions {
   readonly document: Document;
   readonly player: HTMLElement;
@@ -111,6 +113,7 @@ export interface CaptionUiPortalOptions {
 }
 
 export class LightDomCaptionUiPortal implements CaptionUiPortal {
+  readonly id: string;
   readonly mode: "document" | "fullscreen";
   readonly host: HTMLElement;
   readonly root: HTMLElement;
@@ -120,6 +123,7 @@ export class LightDomCaptionUiPortal implements CaptionUiPortal {
 
   constructor(options: CaptionUiPortalOptions) {
     this.document = options.document;
+    this.id = `caption-portal:${++captionPortalOrdinal}`;
     const fullscreenElement = options.document.fullscreenElement;
     if (fullscreenElement) {
       const host = options.locator.findFullscreenPortalHost(fullscreenElement, options.player);
@@ -138,6 +142,7 @@ export class LightDomCaptionUiPortal implements CaptionUiPortal {
     }
     const root = options.document.createElement("div");
     root.setAttribute("data-owh-caption-portal", this.mode);
+    root.setAttribute("data-owh-portal-id", this.id);
     root.style.all = "initial";
     root.style.display = "block";
     root.style.position = this.mode === "document" ? "fixed" : "absolute";

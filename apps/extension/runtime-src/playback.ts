@@ -11,7 +11,8 @@ export type InteractionHoldReason =
   | "popup-open"
   | "popup-pointer"
   | "popup-focus"
-  | "portal-remount";
+  | "portal-remount"
+  | "lookup-operation";
 
 export interface MediaLeaseProvenance {
   readonly sourceSessionId: string;
@@ -212,6 +213,14 @@ export class PlaybackLeaseController {
     if (!this.acceptOwner(owner)) {
       return false;
     }
+    const lookupOwner = this.lookupOperationOwner();
+    if (lookupOwner) {
+      this.setHold("highlight-pointer", owner);
+      if (this.stateValue === "RELEASE_PENDING") {
+        this.restoreHeldStateIfPending();
+      }
+      return true;
+    }
     this.prepareInteraction(owner);
     this.setHold("highlight-pointer", owner);
     if (this.stateValue === "RESUMING") {
@@ -253,6 +262,16 @@ export class PlaybackLeaseController {
     if (!this.acceptOwner(owner)) {
       return false;
     }
+    const lookupOwner = this.lookupOperationOwner();
+    if (lookupOwner && reason !== "lookup-operation") {
+      this.setHold(reason, owner);
+      if (this.stateValue === "RESUMING") {
+        this.queuedReacquire = lookupOwner;
+      } else if (this.stateValue === "RELEASE_PENDING") {
+        this.restoreHeldStateIfPending();
+      }
+      return true;
+    }
     this.prepareInteraction(owner);
     this.setHold(reason, owner);
     if (this.stateValue === "RESUMING") {
@@ -277,6 +296,13 @@ export class PlaybackLeaseController {
     }
     this.holds.delete(reason);
     if (this.holds.size > 0) {
+      if (reason === "lookup-operation") {
+        const nextOwner = Array.from(this.holds.values()).at(-1) ?? null;
+        this.armOwner = nextOwner;
+        if (this.lease && nextOwner) {
+          this.lease.activeInteractionId = nextOwner.interactionId;
+        }
+      }
       this.notify();
       return;
     }
@@ -542,6 +568,10 @@ export class PlaybackLeaseController {
 
   private acceptOwner(owner: HoldOwner): boolean {
     return !this.disposed && sameProvenance(owner, this.provenance);
+  }
+
+  private lookupOperationOwner(): HoldOwner | null {
+    return this.holds.get("lookup-operation") ?? null;
   }
 
   private prepareInteraction(owner: HoldOwner): void {

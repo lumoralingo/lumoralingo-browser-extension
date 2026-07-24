@@ -255,6 +255,7 @@ describe("RangeCaptionOverlayRenderer", () => {
     let calibrationValid = true;
     const recalibrate = vi.fn(() => calibrationValid);
     const portal: CaptionUiPortal = {
+      id: "caption-portal:test-1",
       mode: "document",
       host: portalRoot as unknown as HTMLElement,
       root: portalRoot as unknown as HTMLElement,
@@ -436,6 +437,7 @@ describe("RangeCaptionOverlayRenderer", () => {
     } as unknown as Document;
     const portalRoot = new FakeElement();
     const portal: CaptionUiPortal = {
+      id: "caption-portal:test-2",
       mode: "document",
       host: portalRoot as unknown as HTMLElement,
       root: portalRoot as unknown as HTMLElement,

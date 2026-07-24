@@ -70,6 +70,66 @@ export type YouTubePageSessionState =
 export const PLAYER_LOSS_GRACE_MS = 250;
 export const VIDEO_LOSS_GRACE_MS = 150;
 
+export type InvalidationClass =
+  | "visual"
+  | "infrastructure-pending"
+  | "infrastructure-recovered"
+  | "media-boundary"
+  | "terminal";
+
+export interface RuntimeInvalidationDetail {
+  readonly classification: InvalidationClass;
+}
+
+export function classifyYouTubeInvalidation(reason: string): InvalidationClass {
+  if ([
+    "pagehide",
+    "page-hidden",
+    "document-hidden",
+    "freeze",
+    "page-dispose",
+    "site-disabled",
+    "feature-disabled",
+    "media-error",
+    "ended"
+  ].includes(reason)) {
+    return "terminal";
+  }
+  if ([
+    "route-change",
+    "route-key-changed",
+    "yt-navigate-start",
+    "popstate",
+    "ad-start",
+    "pip-start",
+    "media-epoch-changed"
+  ].includes(reason)) {
+    return "media-boundary";
+  }
+  if (
+    reason === "player-loss-pending" ||
+    reason === "video-loss-pending" ||
+    reason === "player-replaced" ||
+    reason === "video-replaced" ||
+    reason === "player-lost-after-grace" ||
+    reason === "video-lost-after-grace" ||
+    reason === "coordinator-disposed" ||
+    reason.startsWith("source-")
+  ) {
+    return "infrastructure-pending";
+  }
+  if (reason === "binding-recovered" || reason.endsWith("-recovered")) {
+    return "infrastructure-recovered";
+  }
+  return "visual";
+}
+
+function emitRuntimeInvalidation(ui: YouTubeRuntimeUiHooks, reason: string): void {
+  ui.onInvalidate?.(reason, Object.freeze({
+    classification: classifyYouTubeInvalidation(reason)
+  }));
+}
+
 export interface YouTubeRuntimeUiHooks {
   readonly onPortalChange?: (portal: CaptionUiPortal | null) => void;
   readonly onFrame?: (frame: CaptionFrameSnapshot | null, result?: RendererUpdateResult) => void;
@@ -79,7 +139,7 @@ export interface YouTubeRuntimeUiHooks {
     reasons: readonly string[]
   ) => void;
   readonly onBoundaryChange?: (previousState: BoundaryState, currentState: BoundaryState) => void;
-  readonly onInvalidate?: (reason: string) => void;
+  readonly onInvalidate?: (reason: string, detail?: RuntimeInvalidationDetail) => void;
   readonly onHealth?: (health: CaptionSourceHealth) => void;
   readonly onPlaybackChange?: (snapshot: PlaybackLeaseSnapshot) => void;
   readonly onSessionStateChange?: (state: YouTubePageSessionState) => void;
@@ -115,6 +175,28 @@ export interface TextSourceRuntimeTestBridge {
   createLocator(document: Document): YouTubeLocator;
 }
 
+export interface StableMediaKey {
+  readonly site: "youtube" | "synthetic-youtube";
+  readonly routeMediaKey: string;
+  readonly contentEpoch: number;
+  readonly key: string;
+}
+
+export interface InfrastructureIdentity {
+  readonly pageGeneration: number;
+  readonly playerGeneration: number;
+  readonly videoGeneration: number;
+  readonly sourceGeneration: number;
+  readonly portalId: string | null;
+  readonly surfaceEpoch: number | null;
+}
+
+export interface LookupPlaybackIntentSnapshot {
+  readonly intentId: string;
+  readonly stableMediaKey: StableMediaKey;
+  readonly state: "HELD" | "HANDOFF_PENDING" | "OVERRIDDEN";
+}
+
 export interface YouTubeRuntimeSnapshot {
   readonly started: boolean;
   readonly routeEligible: boolean;
@@ -124,6 +206,9 @@ export interface YouTubeRuntimeSnapshot {
   readonly videoGeneration: number;
   readonly mediaEpoch: number;
   readonly sourceGeneration: number;
+  readonly stableMediaKey: StableMediaKey;
+  readonly infrastructureIdentity: InfrastructureIdentity;
+  readonly lookupPlaybackIntent: LookupPlaybackIntentSnapshot | null;
   readonly playerReserved: boolean;
   readonly claimedRootCount: number;
   readonly lastAcceptedSequence: number;
@@ -322,6 +407,7 @@ export class YouTubeRuntimeController {
   private pageGeneration = 1;
   private videoGeneration = 0;
   private sourceGeneration = 0;
+  private lookupPlaybackIntent: LookupPlaybackIntentSnapshot | null = null;
   private toolbarNode: HTMLElement | null = null;
   private popupNode: HTMLElement | null = null;
   private unregisterToolbarUi: (() => void) | null = null;
@@ -364,6 +450,7 @@ export class YouTubeRuntimeController {
     const decision = this.supportDecision(this.createPageContext());
     const video = this.pageSession?.videoSession ?? null;
     const frame = video?.coordinator?.activeFrame ?? null;
+    const stableMediaKey = this.currentStableMediaKey();
     const sessionResources = this.pageSession?.resourceDiagnostics ?? emptyResourceDiagnostics();
     const sourceDiagnostics = video?.sourceDiagnostics;
     const resources: RuntimeResourceDiagnostics = Object.freeze({
@@ -387,6 +474,16 @@ export class YouTubeRuntimeController {
       videoGeneration: video?.binding.videoGeneration ?? this.videoGeneration,
       mediaEpoch: video?.binding.mediaEpoch ?? 0,
       sourceGeneration: video?.sourceToken?.sourceGeneration ?? this.sourceGeneration,
+      stableMediaKey,
+      infrastructureIdentity: Object.freeze({
+        pageGeneration: this.pageGeneration,
+        playerGeneration: this.scanGuard.playerGeneration,
+        videoGeneration: video?.binding.videoGeneration ?? this.videoGeneration,
+        sourceGeneration: video?.sourceToken?.sourceGeneration ?? this.sourceGeneration,
+        portalId: video?.portal?.id ?? null,
+        surfaceEpoch: frame?.surfaceEpoch ?? null
+      }),
+      lookupPlaybackIntent: this.lookupPlaybackIntent,
       playerReserved: this.scanGuard.player !== null,
       claimedRootCount: this.claims.claimedRootCount,
       lastAcceptedSequence: video?.coordinator?.lastAcceptedSequence ?? 0,
@@ -514,6 +611,38 @@ export class YouTubeRuntimeController {
     }
   }
 
+  acquireLookupPlaybackIntent(intentId: string, expectedMediaKey: StableMediaKey): boolean {
+    const currentMediaKey = this.currentStableMediaKey();
+    if (!intentId || expectedMediaKey?.key !== currentMediaKey.key) {
+      return false;
+    }
+    const accepted = this.pageSession?.videoSession?.acquireLookupPlaybackIntent(intentId) ?? false;
+    this.lookupPlaybackIntent = Object.freeze({
+      intentId,
+      stableMediaKey: currentMediaKey,
+      state: accepted ? "HELD" : "HANDOFF_PENDING"
+    });
+    return true;
+  }
+
+  releaseLookupPlaybackIntent(
+    intentId: string,
+    expectedMediaKey: StableMediaKey,
+    reason = "lookup-intent-released"
+  ): boolean {
+    const intent = this.lookupPlaybackIntent;
+    if (
+      !intent ||
+      intent.intentId !== intentId ||
+      intent.stableMediaKey.key !== expectedMediaKey?.key
+    ) {
+      return false;
+    }
+    this.pageSession?.videoSession?.releaseLookupPlaybackIntent(intentId, reason);
+    this.lookupPlaybackIntent = null;
+    return true;
+  }
+
   releasePlaybackInteractionImmediately(
     interactionId: string,
     reason = "interaction-dismissed"
@@ -547,6 +676,7 @@ export class YouTubeRuntimeController {
     this.pageAbort.abort(reason);
     this.scanGuard.dispose();
     this.targets.clear(reason);
+    this.lookupPlaybackIntent = null;
     this.unregisterToolbarUi?.();
     this.unregisterPopupUi?.();
     this.window.removeEventListener("pagehide", this.handlePageHide, true);
@@ -585,6 +715,17 @@ export class YouTubeRuntimeController {
     }
   };
 
+  private currentStableMediaKey(): StableMediaKey {
+    const routeMediaKey = this.scanGuard.route.routeKey;
+    const site = this.syntheticPage ? "synthetic-youtube" : "youtube";
+    return Object.freeze({
+      site,
+      routeMediaKey,
+      contentEpoch: this.pageGeneration,
+      key: `${site}:${this.pageGeneration}:${routeMediaKey}`
+    });
+  }
+
   private createPageContext(): PageContext {
     const synthetic = this.syntheticPage;
     return Object.freeze({
@@ -605,6 +746,10 @@ export class YouTubeRuntimeController {
       return;
     }
     this.scanGuard.refreshSynchronously();
+    const stableMediaKey = this.currentStableMediaKey();
+    if (this.lookupPlaybackIntent?.stableMediaKey.key !== stableMediaKey.key) {
+      this.lookupPlaybackIntent = null;
+    }
     const page = this.createPageContext();
     const support = this.supportDecision(page);
     if (!support.supported) {
@@ -613,6 +758,7 @@ export class YouTubeRuntimeController {
         this.pageSession.dispose(support.reason, conditional ? "conditional" : "abandon");
         this.pageSession = null;
       }
+      this.lookupPlaybackIntent = null;
       this.ui.onSessionStateChange?.("ELIGIBLE_DISABLED");
       return;
     }
@@ -638,6 +784,31 @@ export class YouTubeRuntimeController {
       allocateVideoGeneration: () => ++this.videoGeneration,
       allocateSourceGeneration: () => ++this.sourceGeneration,
       sourceFactory: this.options.sourceFactory,
+      getLookupPlaybackIntent: () => this.lookupPlaybackIntent,
+      onLookupPlaybackIntentBound: (intentId) => {
+        if (this.lookupPlaybackIntent?.intentId === intentId) {
+          this.lookupPlaybackIntent = Object.freeze({
+            ...this.lookupPlaybackIntent,
+            state: "HELD"
+          });
+        }
+      },
+      onLookupPlaybackHandoffPending: (intentId, _reason) => {
+        if (this.lookupPlaybackIntent?.intentId === intentId) {
+          this.lookupPlaybackIntent = Object.freeze({
+            ...this.lookupPlaybackIntent,
+            state: "HANDOFF_PENDING"
+          });
+        }
+      },
+      onLookupPlaybackOverride: (intentId, _reason) => {
+        if (this.lookupPlaybackIntent?.intentId === intentId) {
+          this.lookupPlaybackIntent = Object.freeze({
+            ...this.lookupPlaybackIntent,
+            state: "OVERRIDDEN"
+          });
+        }
+      },
       onInvalidated: (invalidateReason) => {
         if (this.pageSession) {
           this.pageSession.dispose(invalidateReason, "abandon");
@@ -713,6 +884,10 @@ interface YouTubePageSessionOptions {
   readonly allocateVideoGeneration: () => number;
   readonly allocateSourceGeneration: () => number;
   readonly sourceFactory?: CreateTextSourceRuntimeOptions["sourceFactory"];
+  readonly getLookupPlaybackIntent?: () => LookupPlaybackIntentSnapshot | null;
+  readonly onLookupPlaybackIntentBound?: (intentId: string) => void;
+  readonly onLookupPlaybackHandoffPending?: (intentId: string, reason: string) => void;
+  readonly onLookupPlaybackOverride?: (intentId: string, reason: string) => void;
   readonly onInvalidated: (reason: string) => void;
   readonly onPortal: (portal: CaptionUiPortal | null) => void;
 }
@@ -1253,6 +1428,26 @@ export class YouTubeVideoSession {
     });
   }
 
+  acquireLookupPlaybackIntent(intentId: string): boolean {
+    const accepted = this.playback?.addHold(
+      "lookup-operation",
+      this.holdOwner(intentId),
+      true
+    ) ?? false;
+    if (accepted) {
+      this.options.onLookupPlaybackIntentBound?.(intentId);
+    }
+    return accepted;
+  }
+
+  releaseLookupPlaybackIntent(intentId: string, reason: string): void {
+    const playback = this.playback;
+    if (!playback || playback.snapshot.activeInteractionId !== intentId) {
+      return;
+    }
+    playback.release(reason, false);
+  }
+
   invalidateGeometry(reason: string): void {
     this.geometry?.invalidate(reason);
   }
@@ -1264,8 +1459,13 @@ export class YouTubeVideoSession {
 
   detachSurface(reason: string): void {
     this.suspendSurface(reason);
-    this.playback?.abandon(reason);
-    this.options.ui.onInvalidate?.(reason);
+    const lookupIntent = this.options.getLookupPlaybackIntent?.() ?? null;
+    if (lookupIntent) {
+      this.options.onLookupPlaybackHandoffPending?.(lookupIntent.intentId, reason);
+    } else {
+      this.playback?.abandon(reason);
+    }
+    emitRuntimeInvalidation(this.options.ui, reason);
   }
 
   restoreSurface(reason: string): void {
@@ -1275,6 +1475,11 @@ export class YouTubeVideoSession {
     this.renderer?.resumeSurface(reason);
     this.sourceSession?.requestReconcile?.();
     this.geometry?.invalidate(reason);
+    const lookupIntent = this.options.getLookupPlaybackIntent?.() ?? null;
+    if (lookupIntent) {
+      this.acquireLookupPlaybackIntent(lookupIntent.intentId);
+    }
+    emitRuntimeInvalidation(this.options.ui, reason);
     this.updateGeometryTracking();
   }
 
@@ -1551,7 +1756,7 @@ export class YouTubeVideoSession {
       getActionPolicy: (canonical) =>
         this.options.matcher.current?.learningState.policyFor(canonical, "youtube-caption") ?? DENY_MUTATION_POLICY,
       onInvalidSurface: (reason) => {
-        this.options.ui.onInvalidate?.(reason);
+        emitRuntimeInvalidation(this.options.ui, reason);
         this.sourceSession?.requestReconcile?.();
       }
     });
@@ -1571,8 +1776,18 @@ export class YouTubeVideoSession {
           ? { media: playbackMedia, provenance: playbackProvenance }
           : null,
       onStateChange: this.options.ui.onPlaybackChange,
-      onOverride: (reason) => this.options.ui.onInvalidate?.(reason)
+      onOverride: (reason) => {
+        const intent = this.options.getLookupPlaybackIntent?.() ?? null;
+        if (intent) {
+          this.options.onLookupPlaybackOverride?.(intent.intentId, reason);
+        }
+        emitRuntimeInvalidation(this.options.ui, reason);
+      }
     });
+    const lookupPlaybackIntent = this.options.getLookupPlaybackIntent?.() ?? null;
+    if (lookupPlaybackIntent) {
+      this.acquireLookupPlaybackIntent(lookupPlaybackIntent.intentId);
+    }
     const coordinator = new SegmentCoordinatorImpl({
       session: token,
       core: this.options.core,
@@ -1662,6 +1877,10 @@ export class YouTubeVideoSession {
     const geometry = this.geometry;
     const playback = this.playback;
     const portal = this.portal;
+    const lookupPlaybackIntent = this.options.getLookupPlaybackIntent?.() ?? null;
+    if (lookupPlaybackIntent && playback) {
+      this.options.onLookupPlaybackHandoffPending?.(lookupPlaybackIntent.intentId, reason);
+    }
     const hadGeneration = Boolean(
       this.sourceToken || sourceSession || scheduler || coordinator || renderer || geometry || playback || portal
     );
@@ -1750,7 +1969,11 @@ export class YouTubeVideoSession {
   }
 
   private handleCoordinatorInvalidation(reason: string): void {
-    if (
+    const invalidationClass = classifyYouTubeInvalidation(reason);
+    const lookupIntent = this.options.getLookupPlaybackIntent?.() ?? null;
+    if (invalidationClass === "infrastructure-pending" && lookupIntent) {
+      this.options.onLookupPlaybackHandoffPending?.(lookupIntent.intentId, reason);
+    } else if (
       [
         "route-change",
         "ad-start",
@@ -1764,12 +1987,15 @@ export class YouTubeVideoSession {
     ) {
       this.playback?.abandon(reason);
     } else {
-      const transientCaptionSurface = reason === "caption-mutation" ||
-        reason === "caption-revision-changed" ||
-        reason.startsWith("rebind-");
-      this.playback?.release(reason, !transientCaptionSurface);
+      const lookupOperationHeld = this.playback?.snapshot?.holdReasons?.includes("lookup-operation") === true;
+      if (!lookupOperationHeld) {
+        const transientCaptionSurface = reason === "caption-mutation" ||
+          reason === "caption-revision-changed" ||
+          reason.startsWith("rebind-");
+        this.playback?.release(reason, !transientCaptionSurface);
+      }
     }
-    this.options.ui.onInvalidate?.(reason);
+    emitRuntimeInvalidation(this.options.ui, reason);
   }
 
   private updateGeometryTracking(): void {

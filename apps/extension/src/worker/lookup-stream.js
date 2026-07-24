@@ -122,6 +122,9 @@ function isValidLookupToken(value) {
       isNonNegativeSafeInteger(target.selectionSurfaceEpoch)
     );
   }
+  if (target.source === "youtube-caption-operation") {
+    return nonEmptyString(target.operationId) && nonEmptyString(target.mediaKeyHash);
+  }
   return false;
 }
 
@@ -149,6 +152,10 @@ function lookupTokensEqual(left, right) {
       leftTarget.playerGeneration === rightTarget.playerGeneration &&
       leftTarget.selectionSurfaceEpoch === rightTarget.selectionSurfaceEpoch
     );
+  }
+  if (leftTarget.source === "youtube-caption-operation") {
+    return leftTarget.operationId === rightTarget.operationId &&
+      leftTarget.mediaKeyHash === rightTarget.mediaKeyHash;
   }
   return true;
 }

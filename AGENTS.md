@@ -24,6 +24,7 @@ Run `pnpm test:e2e` and `pnpm bench` sequentially because both rebuild `apps/ext
 Automation playbooks:
 
 - `docs/playbook/mv3-playwright-automation-pitfalls.md`: MV3 extension and Playwright automation pitfalls observed in this repo, including startup storage races, service worker storage setup, `worker.evaluate` serialization issues, selection trigger flakiness, DeepLX error classification, and the boundary between the internal mock backend and user-facing providers.
+- `docs/playbook/real-page-interaction-incident-diagnostics.md`: SOP for diagnosing intermittent real-page interaction and lifecycle failures with correlated redacted traces, caller-specific cancellation reasons, success/failure divergence analysis, and evidence-guided fixes when fixtures cannot prove product behavior.
 
 Planned workspace layout:
 

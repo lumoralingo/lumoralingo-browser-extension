@@ -208,6 +208,9 @@ export function targetTokensEqual(a: TargetToken, b: TargetToken): boolean {
   if (a.source === "reserved-player-selection" && b.source === "reserved-player-selection") {
     return a.playerGeneration === b.playerGeneration && a.selectionSurfaceEpoch === b.selectionSurfaceEpoch;
   }
+  if (a.source === "youtube-caption-operation" && b.source === "youtube-caption-operation") {
+    return a.operationId === b.operationId && a.mediaKeyHash === b.mediaKeyHash;
+  }
   return true;
 }
 

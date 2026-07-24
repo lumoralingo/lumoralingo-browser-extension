@@ -3,6 +3,7 @@ import {
   TEXT_SOURCE_RUNTIME_VERSION,
   YouTubePageSession,
   YouTubeVideoSession,
+  classifyYouTubeInvalidation,
   createTextSourceRuntime,
   textSourceRuntimeApi
 } from "../../apps/extension/runtime-src/index.js";
@@ -290,6 +291,14 @@ describe("text source runtime API", () => {
     expect(globalThis.__OWH_TEXT_SOURCE_RUNTIME__).toBe(textSourceRuntimeApi);
   });
 
+  test("classifies visual, recoverable infrastructure, media and terminal invalidations", () => {
+    expect(classifyYouTubeInvalidation("caption-revision-changed")).toBe("visual");
+    expect(classifyYouTubeInvalidation("video-loss-pending")).toBe("infrastructure-pending");
+    expect(classifyYouTubeInvalidation("binding-recovered")).toBe("infrastructure-recovered");
+    expect(classifyYouTubeInvalidation("route-key-changed")).toBe("media-boundary");
+    expect(classifyYouTubeInvalidation("page-dispose")).toBe("terminal");
+  });
+
   test("starts from injected document/config/core/UI dependencies without a content-script import", () => {
     const environment = runtimeEnvironment();
     const onSessionStateChange = vi.fn();
@@ -327,6 +336,27 @@ describe("text source runtime API", () => {
       disposedSessionCount: 0,
       maxPendingRafPerScheduler: 0
     });
+    expect(activeSnapshot.stableMediaKey).toMatchObject({
+      site: "youtube",
+      routeMediaKey: "https://www.youtube.com/watch?v=fixture",
+      contentEpoch: 1
+    });
+    expect(activeSnapshot.infrastructureIdentity).toMatchObject({
+      pageGeneration: 1,
+      playerGeneration: expect.any(Number),
+      portalId: null
+    });
+    expect(runtime.acquireLookupPlaybackIntent("lookup-intent-1", activeSnapshot.stableMediaKey)).toBe(true);
+    expect(runtime.snapshot.lookupPlaybackIntent).toMatchObject({
+      intentId: "lookup-intent-1",
+      state: "HANDOFF_PENDING"
+    });
+    expect(runtime.releaseLookupPlaybackIntent(
+      "lookup-intent-1",
+      activeSnapshot.stableMediaKey,
+      "test-release"
+    )).toBe(true);
+    expect(runtime.snapshot.lookupPlaybackIntent).toBeNull();
     expect(runtime.scanGuard.shouldSkip({} as Node).reason).toBe("watch-boundary-pending");
 
     runtime.updateConfig({ siteEnabled: true, youtubeCaptionsEnabled: false, buildMode: "test" });
@@ -662,7 +692,73 @@ describe("text source runtime API", () => {
     expect(suspendSurface).toHaveBeenCalledWith("video-loss-pending");
     expect(setTracking).toHaveBeenCalledWith(false);
     expect(abandon).toHaveBeenCalledWith("video-loss-pending");
-    expect(onInvalidate).toHaveBeenCalledWith("video-loss-pending");
+    expect(onInvalidate).toHaveBeenCalledWith("video-loss-pending", {
+      classification: "infrastructure-pending"
+    });
+  });
+
+  test("pending video loss preserves a lookup pause pin and rebinds it on recovery", () => {
+    const environment = runtimeEnvironment();
+    const onInvalidate = vi.fn();
+    const onHandoffPending = vi.fn();
+    const onBound = vi.fn();
+    const abandon = vi.fn();
+    const addHold = vi.fn(() => true);
+    const resumeSurface = vi.fn();
+    const requestReconcile = vi.fn();
+    const invalidate = vi.fn();
+    const videoSession = new YouTubeVideoSession({
+      video: { paused: true, ended: false, error: null, currentSrc: "fixture" },
+      player: {},
+      videoGeneration: 1,
+      routeKey: "fixture-route",
+      page: { window: environment.window, document: environment.document },
+      frames: { request: () => 1, cancel() {} },
+      getLookupPlaybackIntent: () => ({
+        intentId: "lookup-intent-1",
+        stableMediaKey: {
+          site: "youtube",
+          routeMediaKey: "fixture-route",
+          contentEpoch: 1,
+          key: "youtube:1:fixture-route"
+        },
+        state: "HELD"
+      }),
+      onLookupPlaybackHandoffPending: onHandoffPending,
+      onLookupPlaybackIntentBound: onBound,
+      ui: { onInvalidate },
+      onPortal() {}
+    } as never);
+    const internals = videoSession as unknown as {
+      renderer: { suspendSurface(reason: string): void; resumeSurface(reason: string): void };
+      geometry: { setTracking(active: boolean): void; invalidate(reason: string): void };
+      sourceSession: { requestReconcile(): void };
+      playback: { abandon(reason: string): void; addHold: typeof addHold };
+    };
+    internals.renderer = { suspendSurface: vi.fn(), resumeSurface };
+    internals.geometry = { setTracking: vi.fn(), invalidate };
+    internals.sourceSession = { requestReconcile };
+    internals.playback = { abandon, addHold };
+
+    videoSession.detachSurface("video-loss-pending");
+    expect(abandon).not.toHaveBeenCalled();
+    expect(onHandoffPending).toHaveBeenCalledWith("lookup-intent-1", "video-loss-pending");
+    expect(onInvalidate).toHaveBeenCalledWith("video-loss-pending", {
+      classification: "infrastructure-pending"
+    });
+
+    videoSession.restoreSurface("binding-recovered");
+    expect(resumeSurface).toHaveBeenCalledWith("binding-recovered");
+    expect(requestReconcile).toHaveBeenCalled();
+    expect(addHold).toHaveBeenCalledWith(
+      "lookup-operation",
+      expect.objectContaining({ interactionId: "lookup-intent-1" }),
+      true
+    );
+    expect(onBound).toHaveBeenCalledWith("lookup-intent-1");
+    expect(onInvalidate).toHaveBeenLastCalledWith("binding-recovered", {
+      classification: "infrastructure-recovered"
+    });
   });
 
   test("coordinator invalidation cancels arming even without an active lease", () => {
@@ -688,10 +784,67 @@ describe("text source runtime API", () => {
 
     internals.handleCoordinatorInvalidation("active-matcher-target-removed");
     expect(release).toHaveBeenCalledWith("active-matcher-target-removed", true);
-    expect(onInvalidate).toHaveBeenCalledWith("active-matcher-target-removed");
+    expect(onInvalidate).toHaveBeenCalledWith("active-matcher-target-removed", {
+      classification: "visual"
+    });
 
     internals.handleCoordinatorInvalidation("caption-mutation");
     expect(release).toHaveBeenCalledWith("caption-mutation", false);
+
+    internals.handleCoordinatorInvalidation("route-change");
+    expect(abandon).toHaveBeenCalledWith("route-change");
+  });
+
+  test("coordinator invalidation preserves a lookup-operation hold until a hard boundary", () => {
+    const environment = runtimeEnvironment();
+    const release = vi.fn();
+    const abandon = vi.fn();
+    const onInvalidate = vi.fn();
+    const onHandoffPending = vi.fn();
+    const videoSession = new YouTubeVideoSession({
+      video: { paused: true, ended: false, error: null, currentSrc: "fixture" },
+      player: {},
+      videoGeneration: 1,
+      routeKey: "fixture-route",
+      page: { window: environment.window, document: environment.document },
+      frames: { request: () => 1, cancel() {} },
+      getLookupPlaybackIntent: () => ({
+        intentId: "lookup-intent-1",
+        stableMediaKey: {
+          site: "youtube",
+          routeMediaKey: "fixture-route",
+          contentEpoch: 1,
+          key: "youtube:1:fixture-route"
+        },
+        state: "HELD"
+      }),
+      onLookupPlaybackHandoffPending: onHandoffPending,
+      ui: { onInvalidate },
+      onPortal() {}
+    } as never);
+    const internals = videoSession as unknown as {
+      playback: {
+        snapshot: { holdReasons: string[] };
+        release(reason: string, immediate: boolean): void;
+        abandon(reason: string): void;
+      };
+      handleCoordinatorInvalidation(reason: string): void;
+    };
+    internals.playback = {
+      snapshot: { holdReasons: ["lookup-operation"] },
+      release,
+      abandon
+    };
+
+    internals.handleCoordinatorInvalidation("caption-mutation");
+    internals.handleCoordinatorInvalidation("caption-revision-changed");
+    internals.handleCoordinatorInvalidation("active-matcher-target-removed");
+    expect(release).not.toHaveBeenCalled();
+    expect(onInvalidate).toHaveBeenCalledTimes(3);
+
+    internals.handleCoordinatorInvalidation("video-loss-pending");
+    expect(onHandoffPending).toHaveBeenCalledWith("lookup-intent-1", "video-loss-pending");
+    expect(abandon).not.toHaveBeenCalled();
 
     internals.handleCoordinatorInvalidation("route-change");
     expect(abandon).toHaveBeenCalledWith("route-change");
@@ -716,6 +869,47 @@ describe("text source runtime API", () => {
       harness.runtime.dispose();
       vi.useRealTimers();
     }
+  });
+
+  test("same-media source generation restart rebinds a lookup pin without calling play", () => {
+    const harness = generationHarness();
+    const onBound = vi.fn();
+    const onHandoffPending = vi.fn();
+    const intent = {
+      intentId: "lookup-intent-source-restart",
+      stableMediaKey: {
+        site: "youtube" as const,
+        routeMediaKey: "fixture-route",
+        contentEpoch: 1,
+        key: "youtube:1:fixture-route"
+      },
+      state: "HELD" as const
+    };
+    const internals = harness.session as unknown as {
+      options: {
+        getLookupPlaybackIntent?: () => typeof intent;
+        onLookupPlaybackIntentBound?: (intentId: string) => void;
+        onLookupPlaybackHandoffPending?: (intentId: string, reason: string) => void;
+      };
+      stopGeneration(reason: string, mode: "conditional" | "abandon"): void;
+      startGeneration(): void;
+    };
+    internals.options.getLookupPlaybackIntent = () => intent;
+    internals.options.onLookupPlaybackIntentBound = onBound;
+    internals.options.onLookupPlaybackHandoffPending = onHandoffPending;
+
+    expect(harness.session.acquireLookupPlaybackIntent(intent.intentId)).toBe(true);
+    expect(harness.video.pauseCalls).toBe(1);
+    internals.stopGeneration("source-restart", "abandon");
+    expect(onHandoffPending).toHaveBeenCalledWith(intent.intentId, "source-restart");
+    expect(harness.video.playCalls).toBe(0);
+
+    internals.startGeneration();
+    expect(harness.sourceStartCount()).toBe(2);
+    expect(onBound).toHaveBeenLastCalledWith(intent.intentId);
+    expect(harness.video.playCalls).toBe(0);
+    harness.session.dispose("test-complete", "abandon");
+    harness.runtime.dispose();
   });
 
   test("conditional page disposal settles an asynchronous pause with one resume and no residue", async () => {

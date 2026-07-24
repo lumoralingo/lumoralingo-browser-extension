@@ -310,6 +310,39 @@ describe("PlaybackLeaseController", () => {
     expect(lease.state).toBe("HELD_OWNED");
   });
 
+  test("keeps lookup-operation ownership across visual hover and popup holds", () => {
+    const clock = new FakeClock();
+    const media = new FakeMedia(false);
+    const lease = controller(media, clock);
+    const visual = owner("caption-visual");
+    const operation = owner("lookup-operation-1");
+
+    lease.addHold("toolbar-focus", visual);
+    lease.addHold("lookup-operation", operation);
+    expect(lease.snapshot).toMatchObject({
+      state: "HELD_OWNED",
+      activeInteractionId: "lookup-operation-1",
+      holdReasons: ["lookup-operation"]
+    });
+
+    lease.pointerEnter(visual, { x: 10, y: 10 });
+    lease.addHold("popup-pointer", visual);
+    expect(lease.snapshot.activeInteractionId).toBe("lookup-operation-1");
+    expect(lease.snapshot.holdReasons).toEqual([
+      "highlight-pointer",
+      "lookup-operation",
+      "popup-pointer"
+    ]);
+
+    lease.removeHold("popup-pointer", visual);
+    lease.pointerLeave(visual);
+    expect(lease.snapshot.holdReasons).toEqual(["lookup-operation"]);
+    lease.removeHold("lookup-operation", operation);
+    clock.advance(220);
+    expect(media.playCalls).toBe(1);
+    expect(lease.state).toBe("IDLE");
+  });
+
   test("does not transfer a popup-open hold to a different interaction", () => {
     const clock = new FakeClock();
     const media = new FakeMedia(false);

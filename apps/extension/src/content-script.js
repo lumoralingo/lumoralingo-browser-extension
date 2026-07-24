@@ -1,8 +1,13 @@
 import { captionSpanContinuationKind } from "./content/caption-selection-continuity.js";
+import {
+  captionLookupActivationTolerance,
+  captionLookupPointerupRejection
+} from "./content/caption-lookup-gesture.js";
 import { createLookupView } from "./content/lookup-view.js";
 import { createLookupSurface } from "./content/lookup-surface.js";
 import { createDomHighlighter } from "./content/dom-highlighter.js";
 import { createLookupTransport, lookupTokensEqual, sendMessage, targetTokensEqual } from "./content/lookup-transport.js";
+import { createLookupTimeline, hashDiagnosticIdentity } from "./content/lookup-timeline.js";
 import {
   createEmptyYouTubeCaptionDiagnostics,
   createRuntimeDiagnostics,
@@ -14,6 +19,10 @@ import {
   const BUILD_MODE = ["prod", "dev", "test"].includes(globalThis.__OWH_BUILD_CONFIG__?.mode)
     ? globalThis.__OWH_BUILD_CONFIG__.mode
     : "prod";
+  const BUILD_ID = String(globalThis.__OWH_BUILD_CONFIG__?.buildId ?? `${BUILD_MODE}-unknown`);
+  const EXTENSION_VERSION = String(chrome.runtime.getManifest?.().version ?? "unknown");
+  const CONTENT_SCRIPT_INSTANCE_ID = globalThis.crypto?.randomUUID?.() ??
+    `content-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   const pendingRuntimeUiEvents = [];
   let runtimeUiReady = false;
   const textSourceTestBridge =
@@ -40,7 +49,7 @@ import {
       onGeometry: (sample, detail) => enqueueRuntimeUiEvent("geometry", sample, detail),
       onBoundaryChange: (previousState, currentState) =>
         enqueueRuntimeUiEvent("boundary", previousState, currentState),
-      onInvalidate: (reason) => enqueueRuntimeUiEvent("invalidate", reason),
+      onInvalidate: (reason, detail) => enqueueRuntimeUiEvent("invalidate", reason, detail),
       onHealth: (health) => enqueueRuntimeUiEvent("health", health),
       onPlaybackChange: (snapshot) => enqueueRuntimeUiEvent("playback", snapshot),
       onSessionStateChange: (state) => enqueueRuntimeUiEvent("session", state),
@@ -71,6 +80,11 @@ import {
   const SELECTION_LOOKUP_DEBOUNCE_MS = 80;
   const CAPTION_HOVER_INTENT_MS = 150;
   const CAPTION_CLICK_DRAG_THRESHOLD_PX = 4;
+  const CAPTION_LOOKUP_POINTER_TOLERANCE_PX = 8;
+  const CAPTION_LOOKUP_TOUCH_SLOP_PX = 24;
+  const CAPTION_LOOKUP_GESTURE_DEADMAN_MS = 10_000;
+  const CAPTION_LOOKUP_RETARGETED_CLICK_WINDOW_MS = 250;
+  const LOOKUP_TIMELINE_EVENT_LIMIT = 256;
   const HIGHLIGHT_ACTIONS_CLOSE_DELAY_MS = 140;
   const MAX_SELECTION_LOOKUP_CHARS = 500;
   const WRAP_CHUNK_TEXT_NODE_COUNT = 100;
@@ -167,6 +181,14 @@ import {
   let pendingCaptionHoverContinuation = null;
   let pendingCaptionSelectionRebindHandle = null;
   let pendingCaptionSelectionMigration = null;
+  let activeLookupSelectionSnapshot = null;
+  let activeCaptionLookupOperation = null;
+  let suppressedCaptionLookupClick = null;
+  let committedCaptionLookupClickSuppression = null;
+  let captionLookupSelectionIndex = 0;
+  let captionLookupOperationIndex = 0;
+  let captionLookupAttemptIndex = 0;
+  let captionLookupButtonIndex = 0;
   let blockedCaptionHoverPoint = null;
   let lastPointerMotionAt = 0;
   let captionClickSelectionHandle = null;
@@ -189,6 +211,9 @@ import {
   const legacyHandleByElement = new WeakMap();
   const popupInteractionHoldRoots = new WeakSet();
   const popupLearningContexts = new WeakMap();
+  const captionLookupSnapshotByHandle = new WeakMap();
+  const lookupButtonMetadata = new WeakMap();
+  const lookupAttemptByPointerId = new Map();
   const trustedOperationCapabilities = new WeakSet();
   const consumedTrustedOperationCapabilities = new WeakSet();
 
@@ -275,6 +300,17 @@ import {
   };
 
   let domHighlighter;
+  const lookupTimeline = createLookupTimeline({
+    diagnostics,
+    buildId: BUILD_ID,
+    extensionVersion: EXTENSION_VERSION,
+    contentScriptInstanceId: CONTENT_SCRIPT_INSTANCE_ID,
+    eventLimit: LOOKUP_TIMELINE_EVENT_LIMIT,
+    getContext: getLookupTimelineContext,
+    writeDiagnostics: () => domHighlighter?.writeDiagnostics?.()
+  });
+  const recordLookupTimeline = lookupTimeline.record;
+  const freezeLookupIncident = lookupTimeline.freezeIncident;
   const runtimeDiagnosticsState = Object.freeze({
     get captionActualHighlights() { return captionActualHighlights; },
     set captionActualHighlights(value) { captionActualHighlights = value; },
@@ -288,6 +324,7 @@ import {
       if (value) {
         queueMicrotask(() => {
           if (currentCaptionFrame === value) {
+            ensureCaptionLookupOperationPlaybackHold("frame");
             restorePendingCaptionSelectionInteraction();
           }
         });
@@ -297,11 +334,15 @@ import {
     set currentCaptionHandles(value) {
       currentCaptionHandles = value;
       syncCaptionLearningVisual();
+      ensureCaptionLookupOperationPlaybackHold("handles");
       restorePendingCaptionSelectionInteraction();
       syncCaptionTargetVisual();
     },
     get currentCaptionPortal() { return currentCaptionPortal; },
-    set currentCaptionPortal(value) { currentCaptionPortal = value; },
+    set currentCaptionPortal(value) {
+      currentCaptionPortal = value;
+      handleCaptionLookupPortalChange(value);
+    },
     get diagnosticsEnabled() { return diagnosticsEnabled; },
     get highlightMatcher() { return highlightMatcher; }
   });
@@ -316,6 +357,7 @@ import {
     invalidateCaptionInteractions,
     normalize,
     percentile,
+    recordLookupTimeline,
     recordRuntimeMetric,
     refreshDiagnostics: (...args) => domHighlighter.refreshDiagnostics(...args),
     repositionActiveInteractionUi,
@@ -363,6 +405,7 @@ import {
     mutationDebounceMs: MUTATION_DEBOUNCE_MS,
     nodeInsideReservedPlayer,
     normalize,
+    onPopupDetached: handlePopupViewDetached,
     percentile,
     registerLegacyHighlightTarget,
     scanGuard,
@@ -391,13 +434,15 @@ import {
     diagnostics,
     getLatestPopupRequestId: () => latestPopupRequestId,
     interactionHandleIsCurrent,
+    onTransportEvent: handleLookupTransportEvent,
     writeDiagnostics
   });
   const {
     cancelActiveLookup,
     dropStaleLookupMessage,
     lookupEnvelopeIsCurrent,
-    lookupMessage
+    lookupMessage,
+    startLookup
   } = lookupTransport;
 
   runtimeUiReady = true;
@@ -442,7 +487,28 @@ import {
   for (const eventName of ["yt-navigate-start", "yt-navigate-finish", "popstate", "pagehide"]) {
     window.addEventListener(eventName, () => invalidateCaptionInteractions(eventName), true);
   }
-  window.addEventListener("blur", cancelCaptionPointerInteraction, true);
+  window.addEventListener("blur", (event) => {
+    const operation = activeCaptionLookupOperation;
+    const preserveArmedLookup = operation?.status === "ARMED_POINTER";
+    recordLookupTimeline("input-window-blur", {
+      reasonCode: preserveArmedLookup
+        ? "armed-lookup-preserved"
+        : event.isTrusted
+          ? "window-blur-pointer-cleared"
+          : "window-blur-untrusted-ignored",
+      attemptId: operation?.attemptId ?? null,
+      operationId: operation?.id ?? null,
+      pointerId: operation?.pointerId ?? null,
+      pointerType: operation?.pointerType ?? null,
+      isTrusted: event.isTrusted
+    });
+    if (!event.isTrusted) {
+      return;
+    }
+    cancelCaptionPointerInteraction({
+      preserveLookupTrigger: preserveArmedLookup
+    });
+  }, true);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       invalidateCaptionInteractions("document-hidden");
@@ -1038,6 +1104,90 @@ import {
     handleRuntimeUiEvent(type, ...args);
   }
 
+  function getLookupTimelineContext() {
+    const snapshot = textSourceRuntime?.snapshot ?? null;
+    const operation = activeCaptionLookupOperation;
+    const stableMediaKey = snapshot?.stableMediaKey?.key ??
+      textSourceRuntime?.scanGuard?.route?.routeKey ?? "";
+    const operationMediaKey = operation?.stableMediaKey?.key ??
+      operation?.mediaIdentity?.routeKey ?? "";
+    const playback = snapshot?.playback ?? null;
+    let videoPaused = null;
+    try {
+      const video = scanGuard.player?.querySelector?.("video");
+      videoPaused = video instanceof HTMLVideoElement ? video.paused : null;
+    } catch {
+      videoPaused = null;
+    }
+    return {
+      attemptId: operation?.attemptId ?? null,
+      operationId: operation?.id ?? null,
+      requestId: operation?.requestId ?? null,
+      viewId: operation?.viewId ?? null,
+      operationMediaKeyHash: operationMediaKey ? hashDiagnosticIdentity(operationMediaKey) : null,
+      currentMediaKeyHash: stableMediaKey ? hashDiagnosticIdentity(stableMediaKey) : null,
+      pageGeneration: snapshot?.pageGeneration ?? null,
+      playerGeneration: snapshot?.infrastructureIdentity?.playerGeneration ??
+        scanGuard.playerGeneration ?? null,
+      videoGeneration: snapshot?.videoGeneration ?? null,
+      mediaEpoch: snapshot?.mediaEpoch ?? null,
+      sourceGeneration: snapshot?.sourceGeneration ?? null,
+      portalId: currentCaptionPortal?.id ??
+        currentCaptionPortal?.root?.dataset?.owhPortalId ?? null,
+      portalConnected: currentCaptionPortal?.root?.isConnected ?? false,
+      popupConnected: activePopupElement?.isConnected ?? false,
+      toolbarConnected: activeLookupTrigger?.isConnected ?? false,
+      intentState: operation?.intentState ?? operation?.status ?? "IDLE",
+      requestState: operation?.requestState ?? "NOT_STARTED",
+      viewState: operation?.viewState ?? (activePopupElement?.isConnected ? "VISIBLE" : "ABSENT"),
+      visualState: operation?.visualState ?? (operation?.visualHandle ? "ANCHORED" : "DETACHED"),
+      playbackIntentState: snapshot?.lookupPlaybackIntent?.state ??
+        (playback?.holdReasons?.includes?.("lookup-operation") ? "HELD" : "RELEASED"),
+      playbackState: playback?.state ?? null,
+      playbackOwned: playback?.owned ?? null,
+      holdReasons: Array.from(playback?.holdReasons ?? []),
+      videoPaused
+    };
+  }
+
+  function handleLookupTransportEvent(event, detail = {}) {
+    const identity = detail.identity ?? null;
+    const operationId = identity?.lookupToken?.target?.source === "youtube-caption-operation"
+      ? identity.lookupToken.target.operationId
+      : activeCaptionLookupOperation?.id ?? null;
+    recordLookupTimeline(event, {
+      reasonCode: detail.reason ?? detail.response?.status ?? null,
+      attemptId: activeCaptionLookupOperation?.id === operationId
+        ? activeCaptionLookupOperation.attemptId
+        : null,
+      operationId,
+      requestId: identity?.transportRequestId ?? null,
+      viewId: activeCaptionLookupOperation?.id === operationId
+        ? activeCaptionLookupOperation.viewId
+        : null
+    });
+  }
+
+  function handleCaptionLookupPortalChange(portal) {
+    const operation = activeCaptionLookupOperation;
+    if (!operation?.popup || !captionLookupOperationIsActive(operation)) {
+      return;
+    }
+    recordLookupTimeline(portal ? "portal-available" : "portal-unavailable", {
+      attemptId: operation.attemptId,
+      operationId: operation.id,
+      requestId: operation.requestId,
+      viewId: operation.viewId,
+      targetConnected: operation.popup.isConnected
+    });
+    if (portal || !operation.popup.isConnected) {
+      void remountCaptionLookupOperationView(
+        operation,
+        portal ? "portal-generation-changed" : "portal-unavailable"
+      );
+    }
+  }
+
   function issueTrustedOperationCapability(event, operation) {
     if (event?.isTrusted !== true) {
       return null;
@@ -1066,6 +1216,745 @@ import {
     }
     consumedTrustedOperationCapabilities.add(capability);
     return true;
+  }
+
+  function frozenRect(rect) {
+    if (!rect) {
+      return null;
+    }
+    const left = Number(rect.left);
+    const top = Number(rect.top);
+    const right = Number(rect.right);
+    const bottom = Number(rect.bottom);
+    if (![left, top, right, bottom].every(Number.isFinite)) {
+      return null;
+    }
+    return Object.freeze({
+      x: Number.isFinite(Number(rect.x)) ? Number(rect.x) : left,
+      y: Number.isFinite(Number(rect.y)) ? Number(rect.y) : top,
+      left,
+      top,
+      right,
+      bottom,
+      width: Number.isFinite(Number(rect.width)) ? Number(rect.width) : Math.max(0, right - left),
+      height: Number.isFinite(Number(rect.height)) ? Number(rect.height) : Math.max(0, bottom - top)
+    });
+  }
+
+  function pointInsideFrozenRect(point, rect, tolerance = 0) {
+    return Boolean(
+      isFinitePoint(point) &&
+      rect &&
+      point.x >= rect.left - tolerance &&
+      point.x <= rect.right + tolerance &&
+      point.y >= rect.top - tolerance &&
+      point.y <= rect.bottom + tolerance
+    );
+  }
+
+  function captureCaptionLookupMediaIdentity() {
+    if (
+      typeof __OWH_TEST_BUILD__ !== "undefined" &&
+      __OWH_TEST_BUILD__ &&
+      isExactTextSourceTestFixture(textSourceTestBridge) &&
+      document.documentElement.getAttribute("data-owh-test-caption-snapshot-failure") === "true"
+    ) {
+      return null;
+    }
+    const snapshot = textSourceRuntime?.snapshot;
+    const routeKey = String(
+      snapshot?.stableMediaKey?.routeMediaKey ??
+      textSourceRuntime?.scanGuard?.route?.routeKey ??
+      ""
+    );
+    if (!snapshot || !routeKey) {
+      return null;
+    }
+    const pageGeneration = Number(snapshot.pageGeneration ?? 0);
+    return Object.freeze({
+      routeKey,
+      pageGeneration,
+      videoGeneration: Number(snapshot.videoGeneration ?? 0),
+      mediaEpoch: Number(snapshot.mediaEpoch ?? 0),
+      stableMediaKey: Object.freeze({
+        site: String(snapshot.stableMediaKey?.site ?? "youtube"),
+        routeMediaKey: routeKey,
+        contentEpoch: Number(snapshot.stableMediaKey?.contentEpoch ?? pageGeneration),
+        key: String(snapshot.stableMediaKey?.key ?? `youtube:${pageGeneration}:${routeKey}`)
+      })
+    });
+  }
+
+  function captionLookupMediaIdentityIsCurrent(identity) {
+    const snapshot = textSourceRuntime?.snapshot;
+    const currentKey = String(
+      snapshot?.stableMediaKey?.key ??
+      (snapshot
+        ? `youtube:${Number(snapshot.pageGeneration ?? 0)}:${String(
+            textSourceRuntime?.scanGuard?.route?.routeKey ?? ""
+          )}`
+        : "")
+    );
+    const expectedKey = String(
+      identity?.stableMediaKey?.key ??
+      (identity
+        ? `youtube:${Number(identity.pageGeneration ?? 0)}:${String(identity.routeKey ?? "")}`
+        : "")
+    );
+    return Boolean(identity && snapshot && currentKey && currentKey === expectedKey);
+  }
+
+  function createCaptionLookupSelectionSnapshot(handle, rect) {
+    if (!isCaptionHandle(handle)) {
+      return null;
+    }
+    const mediaIdentity = captureCaptionLookupMediaIdentity();
+    const anchorRect = frozenRect(rect);
+    if (!mediaIdentity || !anchorRect) {
+      return null;
+    }
+    const selection = {
+      id: `caption-selection-snapshot:${++captionLookupSelectionIndex}`,
+      mediaIdentity,
+      stableMediaKey: mediaIdentity.stableMediaKey,
+      payload: Object.freeze({
+        wordId: handle.wordId ?? "",
+        canonical: normalize(handle.canonical),
+        matchedText: String(handle.matchedText ?? ""),
+        matchKind: handle.matchKind ?? "word",
+        contextText: String(handle.contextText ?? "").slice(0, 280)
+      }),
+      anchorRect,
+      visualHandle: handle
+    };
+    captionLookupSnapshotByHandle.set(handle, selection);
+    return selection;
+  }
+
+  function currentCaptionLookupVisualHandle(operation) {
+    const handle = operation?.visualHandle ?? null;
+    return handle && interactionHandleIsCurrent(handle) ? handle : null;
+  }
+
+  function createCaptionLookupOperation(selection, inputType, gesture = {}) {
+    if (!selection || !captionLookupMediaIdentityIsCurrent(selection.mediaIdentity)) {
+      return null;
+    }
+    const ordinal = ++captionLookupOperationIndex;
+    const id = `caption-lookup-operation:${ordinal}`;
+    const mediaKeyHash = hashDiagnosticIdentity(selection.stableMediaKey?.key ?? selection.mediaIdentity.routeKey);
+    const operation = {
+      id,
+      attemptId: gesture.attemptId ?? null,
+      selection,
+      stableMediaKey: selection.stableMediaKey,
+      mediaIdentity: selection.mediaIdentity,
+      payload: selection.payload,
+      status: inputType === "pointer" ? "ARMED_POINTER" : "ARMED_ACTIVATION",
+      intentState: "ARMED",
+      requestState: "NOT_STARTED",
+      viewState: "ABSENT",
+      visualState: selection.visualHandle ? "ANCHORED" : "DETACHED",
+      playbackIntentState: "ACQUIRING",
+      pointerId: gesture.pointerId ?? null,
+      pointerType: gesture.pointerType ?? null,
+      pointerStart: gesture.pointerStart ?? null,
+      buttonRect: gesture.buttonRect ?? null,
+      maxMovement: 0,
+      commitCount: 0,
+      timer: 0,
+      visualHandle: selection.visualHandle,
+      visualInteractionIds: new Set([
+        selection.visualHandle?.token?.interactionId,
+        ...Array.from(
+          selection.visualHandle?.selectedHandles ?? [],
+          (handle) => handle?.token?.interactionId
+        )
+      ].filter(Boolean)),
+      visualRanges: Object.freeze(captionTextHighlightRanges(
+        Array.from(selection.visualHandle?.selectedHandles ?? [selection.visualHandle]),
+        true
+      )),
+      anchorRect: selection.anchorRect,
+      viewId: `caption-lookup-view:${ordinal}`,
+      popup: null,
+      requestId: null,
+      requestIdentity: null,
+      requestController: null,
+      remountPromise: null,
+      requestToken: Object.freeze({
+        source: "youtube-caption-operation",
+        interactionId: id,
+        matchId: `lookup-operation:${ordinal}`,
+        operationId: id,
+        mediaKeyHash
+      }),
+      actionSubject: null
+    };
+    const actionSubject = {
+      lookupOrigin: "youtube-caption",
+      wordId: operation.payload.wordId || undefined,
+      canonical: operation.payload.canonical,
+      matchedText: operation.payload.matchedText,
+      matchKind: operation.payload.matchKind,
+      contextText: operation.payload.contextText,
+      getActionPolicy() {
+        return currentActionPolicy(actionSubject);
+      }
+    };
+    operation.actionSubject = actionSubject;
+    return operation;
+  }
+
+  function captionLookupOperationPreferredRect(operation, pointer) {
+    const visual = currentCaptionLookupVisualHandle(operation);
+    if (visual) {
+      try {
+        return visual.anchor?.getPreferredRect?.(pointer) ?? operation.anchorRect;
+      } catch {
+        // Fall through to the immutable selection rectangle.
+      }
+    }
+    return operation?.anchorRect ?? null;
+  }
+
+  function recordCaptionLookupOperationEvent(event, operation, detail = {}) {
+    recordLookupTimeline(event === "arm" ? "arm-success" : event, {
+      reasonCode: detail.reason ?? null,
+      attemptId: operation?.attemptId ?? null,
+      operationId: operation?.id ?? null,
+      requestId: operation?.requestId ?? null,
+      viewId: operation?.viewId ?? null,
+      selectionId: operation?.selection?.id ?? null,
+      pointerId: operation?.pointerId ?? null,
+      pointerType: operation?.pointerType ?? null,
+      targetConnected: detail.targetConnected ?? null,
+      operationMediaKeyHash: operation?.stableMediaKey?.key
+        ? hashDiagnosticIdentity(operation.stableMediaKey.key)
+        : null
+    });
+  }
+
+  function captionLookupOperationMatchesSelection(operation, selection) {
+    return Boolean(operation && selection && operation.selection.id === selection.id);
+  }
+
+  function lookupButtonMetadataFromEvent(event) {
+    for (const node of event.composedPath?.() ?? [event.target].filter(Boolean)) {
+      const metadata = lookupButtonMetadata.get(node);
+      if (metadata) {
+        return metadata;
+      }
+    }
+    return null;
+  }
+
+  function beginCaptionLookupAttempt(event, metadata) {
+    const attempt = {
+      id: `caption-lookup-attempt:${++captionLookupAttemptIndex}`,
+      buttonId: metadata?.buttonId ?? null,
+      selectionId: metadata?.selectionSnapshot?.id ?? null,
+      pointerId: event.pointerId,
+      pointerType: String(event.pointerType ?? "unknown"),
+      startedAt: performance.now(),
+      metadata
+    };
+    lookupAttemptByPointerId.set(event.pointerId, attempt);
+    recordLookupTimeline("input-pointerdown-window-capture", {
+      attemptId: attempt.id,
+      selectionId: attempt.selectionId,
+      buttonId: attempt.buttonId,
+      pointerId: event.pointerId,
+      pointerType: attempt.pointerType,
+      button: event.button,
+      isPrimary: event.isPrimary,
+      isTrusted: event.isTrusted,
+      snapshotAvailable: Boolean(metadata?.selectionSnapshot),
+      targetConnected: metadata?.button?.isConnected ?? null
+    });
+    return attempt;
+  }
+
+  function captionLookupAttemptForEvent(event) {
+    return lookupAttemptByPointerId.get(event.pointerId) ?? null;
+  }
+
+  function recordCaptionLookupInputEvent(name, event, detail = {}) {
+    const attempt = captionLookupAttemptForEvent(event);
+    const metadata = lookupButtonMetadataFromEvent(event) ?? attempt?.metadata ?? null;
+    recordLookupTimeline(name, {
+      attemptId: attempt?.id ?? null,
+      selectionId: metadata?.selectionSnapshot?.id ?? attempt?.selectionId ?? null,
+      buttonId: metadata?.buttonId ?? attempt?.buttonId ?? null,
+      operationId: activeCaptionLookupOperation?.attemptId === attempt?.id
+        ? activeCaptionLookupOperation.id
+        : null,
+      pointerId: event.pointerId,
+      pointerType: String(event.pointerType ?? attempt?.pointerType ?? "unknown"),
+      button: event.button,
+      isPrimary: event.isPrimary,
+      isTrusted: event.isTrusted,
+      snapshotAvailable: Boolean(metadata?.selectionSnapshot),
+      targetConnected: metadata?.button?.isConnected ?? null,
+      ...detail
+    });
+  }
+
+  function finishCaptionLookupAttempt(event) {
+    const attempt = captionLookupAttemptForEvent(event);
+    if (!attempt) {
+      return;
+    }
+    try {
+      if (document.documentElement.hasPointerCapture?.(event.pointerId)) {
+        document.documentElement.releasePointerCapture?.(event.pointerId);
+      }
+    } catch {
+      // The browser already released capture while the toolbar was rebuilding.
+    }
+    window.setTimeout(() => {
+      if (lookupAttemptByPointerId.get(event.pointerId) === attempt) {
+        lookupAttemptByPointerId.delete(event.pointerId);
+      }
+    }, 0);
+  }
+
+  function acquireCaptionLookupPlaybackIntent(operation, reason = "arm") {
+    const acquired = Boolean(textSourceRuntime?.acquireLookupPlaybackIntent?.(
+      operation.id,
+      operation.stableMediaKey
+    ));
+    operation.playbackIntentState = acquired ? "HELD" : "REJECTED";
+    recordLookupTimeline(acquired ? "playback-pin-acquired" : "playback-pin-rejected", {
+      reasonCode: reason,
+      attemptId: operation.attemptId,
+      operationId: operation.id,
+      playbackIntentState: operation.playbackIntentState,
+      operationMediaKeyHash: hashDiagnosticIdentity(operation.stableMediaKey?.key ?? "")
+    });
+    return acquired;
+  }
+
+  function releaseCaptionLookupPlaybackIntent(operation, reason) {
+    if (!operation || operation.playbackIntentState === "RELEASED") {
+      return;
+    }
+    textSourceRuntime?.releaseLookupPlaybackIntent?.(
+      operation.id,
+      operation.stableMediaKey,
+      reason
+    );
+    operation.playbackIntentState = "RELEASED";
+    recordLookupTimeline("playback-pin-release", {
+      reasonCode: reason,
+      attemptId: operation.attemptId,
+      operationId: operation.id,
+      requestId: operation.requestId,
+      viewId: operation.viewId,
+      playbackIntentState: "RELEASED"
+    });
+  }
+
+  function armCaptionLookupPointerOperation(event, selection, actions, button) {
+    if (
+      !event.isTrusted ||
+      event.button !== 0 ||
+      event.isPrimary === false ||
+      activeLookupTrigger !== actions ||
+      activeLookupSelectionSnapshot !== selection
+    ) {
+      return false;
+    }
+    if (suppressedCaptionLookupClick?.selectionId === selection.id) {
+      suppressedCaptionLookupClick = null;
+    }
+    if (activeCaptionLookupOperation) {
+      cancelCaptionLookupOperation(activeCaptionLookupOperation, "superseded-by-pointerdown");
+    }
+    const buttonRect = frozenRect(button.getBoundingClientRect());
+    const attempt = captionLookupAttemptForEvent(event);
+    recordLookupTimeline("arm-attempt", {
+      attemptId: attempt?.id ?? null,
+      selectionId: selection.id,
+      buttonId: attempt?.buttonId ?? null,
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
+      button: event.button,
+      isPrimary: event.isPrimary,
+      isTrusted: event.isTrusted,
+      snapshotAvailable: true,
+      targetConnected: button.isConnected
+    });
+    const operation = createCaptionLookupOperation(selection, "pointer", {
+      attemptId: attempt?.id ?? null,
+      pointerId: event.pointerId,
+      pointerType: String(event.pointerType ?? "unknown"),
+      pointerStart: Object.freeze({ x: event.clientX, y: event.clientY }),
+      buttonRect
+    });
+    if (!operation || !buttonRect) {
+      return false;
+    }
+    activeCaptionLookupOperation = operation;
+    if (!acquireCaptionLookupPlaybackIntent(operation, "pointer-arm")) {
+      cancelCaptionLookupOperation(operation, "playback-pin-rejected", { restoreToolbarHold: false });
+      return false;
+    }
+    operation.timer = window.setTimeout(() => {
+      if (activeCaptionLookupOperation === operation && operation.status === "ARMED_POINTER") {
+        suppressCaptionLookupClick(operation.selection.id, false, operation.pointerId);
+        cancelCaptionLookupOperation(operation, "pointer-gesture-timeout");
+      }
+    }, CAPTION_LOOKUP_GESTURE_DEADMAN_MS);
+    recordCaptionLookupOperationEvent("arm", operation, {
+      targetConnected: button.isConnected
+    });
+    return true;
+  }
+
+  function trackCaptionLookupPointerMotion(event) {
+    const operation = activeCaptionLookupOperation;
+    if (
+      !operation ||
+      operation.status !== "ARMED_POINTER" ||
+      operation.pointerId !== event.pointerId ||
+      !operation.pointerStart
+    ) {
+      return;
+    }
+    const movementDistance = Math.hypot(
+      event.clientX - operation.pointerStart.x,
+      event.clientY - operation.pointerStart.y
+    );
+    operation.maxMovement = Math.max(operation.maxMovement, movementDistance);
+  }
+
+  function suppressCaptionLookupClick(selectionId, clearAfterCurrentTask = true, pointerId = null) {
+    const marker = { selectionId, pointerId };
+    suppressedCaptionLookupClick = marker;
+    if (!clearAfterCurrentTask) {
+      return;
+    }
+    window.setTimeout(() => {
+      if (suppressedCaptionLookupClick === marker) {
+        suppressedCaptionLookupClick = null;
+      }
+    }, 0);
+  }
+
+  function settleSuppressedCaptionLookupClickAfterPointer(event) {
+    const marker = suppressedCaptionLookupClick;
+    if (!marker || marker.pointerId !== event.pointerId) {
+      return;
+    }
+    window.setTimeout(() => {
+      if (suppressedCaptionLookupClick === marker) {
+        suppressedCaptionLookupClick = null;
+      }
+    }, 0);
+  }
+
+  function suppressRetargetedCaptionLookupClick(event, operation) {
+    const marker = {
+      attemptId: operation.attemptId,
+      point: { x: event.clientX, y: event.clientY },
+      expiresAt: performance.now() + CAPTION_LOOKUP_RETARGETED_CLICK_WINDOW_MS
+    };
+    committedCaptionLookupClickSuppression = marker;
+    // YouTube can delay the trusted activation click into a later task after rebuilding
+    // captions. Keep the one-shot correlation alive for its full bounded window.
+    window.setTimeout(() => {
+      if (committedCaptionLookupClickSuppression === marker) {
+        committedCaptionLookupClickSuppression = null;
+      }
+    }, CAPTION_LOOKUP_RETARGETED_CLICK_WINDOW_MS);
+  }
+
+  function consumeRetargetedCaptionLookupClick(event) {
+    const marker = committedCaptionLookupClickSuppression;
+    if (
+      !marker ||
+      performance.now() > marker.expiresAt ||
+      Math.hypot(event.clientX - marker.point.x, event.clientY - marker.point.y) > 2
+    ) {
+      return false;
+    }
+    committedCaptionLookupClickSuppression = null;
+    recordLookupTimeline("input-click-retargeted-suppressed", {
+      reasonCode: "committed-pointer-activation",
+      attemptId: marker.attemptId,
+      isTrusted: event.isTrusted
+    });
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return true;
+  }
+
+  function completeCaptionLookupPointerOperation(event) {
+    const operation = activeCaptionLookupOperation;
+    if (
+      !operation ||
+      operation.status !== "ARMED_POINTER" ||
+      operation.pointerId !== event.pointerId
+    ) {
+      return false;
+    }
+    trackCaptionLookupPointerMotion(event);
+    const point = { x: event.clientX, y: event.clientY };
+    const insideFrozenRect = pointInsideFrozenRect(
+      point,
+      operation.buttonRect,
+      captionLookupActivationTolerance(
+        operation.pointerType,
+        CAPTION_LOOKUP_POINTER_TOLERANCE_PX,
+        CAPTION_LOOKUP_TOUCH_SLOP_PX
+      )
+    );
+    const rejectionReason = captionLookupPointerupRejection({
+      isTrusted: event.isTrusted,
+      button: event.button,
+      pointerType: operation.pointerType,
+      movementDistance: operation.maxMovement,
+      touchPenSlop: CAPTION_LOOKUP_TOUCH_SLOP_PX,
+      insideFrozenRect,
+      mediaCurrent: captionLookupMediaIdentityIsCurrent(operation.mediaIdentity)
+    });
+    if (rejectionReason) {
+      recordLookupTimeline("commit-rejected", {
+        reasonCode: rejectionReason,
+        attemptId: operation.attemptId,
+        operationId: operation.id,
+        pointerId: event.pointerId,
+        pointerType: operation.pointerType,
+        button: event.button,
+        isPrimary: event.isPrimary,
+        isTrusted: event.isTrusted,
+        movementDistance: operation.maxMovement,
+        insideFrozenRect
+      });
+      suppressCaptionLookupClick(operation.selection.id);
+      cancelCaptionLookupOperation(operation, rejectionReason);
+      return true;
+    }
+    const capability = issueTrustedOperationCapability(event, "lookup");
+    if (!capability) {
+      suppressCaptionLookupClick(operation.selection.id);
+      cancelCaptionLookupOperation(operation, "pointerup-unauthorized");
+      return true;
+    }
+    suppressRetargetedCaptionLookupClick(event, operation);
+    commitCaptionLookupOperation(operation, capability, "pointerup");
+    return true;
+  }
+
+  function activateCaptionLookupFromClick(event, selection) {
+    if (!event.isTrusted || !selection) {
+      return false;
+    }
+    if (suppressedCaptionLookupClick?.selectionId === selection.id) {
+      suppressedCaptionLookupClick = null;
+      return true;
+    }
+    const current = activeCaptionLookupOperation;
+    if (captionLookupOperationMatchesSelection(current, selection)) {
+      if (current.intentState === "COMMITTED") {
+        return true;
+      }
+      if (current.status === "ARMED_POINTER") {
+        const capability = issueTrustedOperationCapability(event, "lookup");
+        if (!capability) {
+          cancelCaptionLookupOperation(current, "click-unauthorized");
+          return true;
+        }
+        commitCaptionLookupOperation(current, capability, "click-fallback");
+        return true;
+      }
+    } else if (current) {
+      cancelCaptionLookupOperation(current, "superseded-by-click");
+    }
+    const capability = issueTrustedOperationCapability(event, "lookup");
+    if (!capability) {
+      return false;
+    }
+    const attemptId = `caption-lookup-attempt:${++captionLookupAttemptIndex}`;
+    recordLookupTimeline("input-click-activation", {
+      attemptId,
+      selectionId: selection.id,
+      isTrusted: event.isTrusted,
+      snapshotAvailable: true,
+      targetConnected: event.currentTarget?.isConnected ?? null
+    });
+    const operation = createCaptionLookupOperation(
+      selection,
+      event.detail === 0 ? "keyboard-or-accessibility" : "click-fallback",
+      { attemptId }
+    );
+    if (!operation) {
+      return false;
+    }
+    activeCaptionLookupOperation = operation;
+    if (!acquireCaptionLookupPlaybackIntent(operation, "activation-arm")) {
+      cancelCaptionLookupOperation(operation, "playback-pin-rejected", { restoreToolbarHold: false });
+      return false;
+    }
+    recordCaptionLookupOperationEvent("arm", operation, {
+      targetConnected: event.currentTarget?.isConnected ?? null
+    });
+    commitCaptionLookupOperation(operation, capability, "click");
+    return true;
+  }
+
+  function commitCaptionLookupOperation(operation, capability, reason) {
+    const rejectionReason = activeCaptionLookupOperation !== operation
+      ? "operation-not-active"
+      : !["ARMED_POINTER", "ARMED_ACTIVATION"].includes(operation.status)
+        ? "intent-not-armed"
+        : operation.commitCount !== 0
+          ? "already-committed"
+          : !isTrustedOperationCapability(capability, "lookup")
+            ? "activation-proof-invalid"
+            : !captionLookupMediaIdentityIsCurrent(operation.mediaIdentity)
+              ? "stable-media-key-changed"
+              : null;
+    if (rejectionReason) {
+      recordLookupTimeline("commit-rejected", {
+        reasonCode: rejectionReason,
+        attemptId: operation?.attemptId ?? null,
+        operationId: operation?.id ?? null
+      });
+      cancelCaptionLookupOperation(operation, `commit-rejected:${rejectionReason}`);
+      return false;
+    }
+    if (!consumeTrustedOperationCapability(capability, "lookup")) {
+      cancelCaptionLookupOperation(operation, "commit-rejected:activation-proof-consume-failed");
+      return false;
+    }
+    if (operation.timer) {
+      window.clearTimeout(operation.timer);
+      operation.timer = 0;
+    }
+    operation.status = "COMMITTED";
+    operation.intentState = "COMMITTED";
+    operation.commitCount = 1;
+    recordCaptionLookupOperationEvent("commit", operation, { reason });
+    void startCaptionLookupOperation(operation);
+    return true;
+  }
+
+  function cancelCaptionLookupOperation(operation, reason, options = {}) {
+    if (!operation || ["CANCELLED", "CLOSED"].includes(operation.status)) {
+      return;
+    }
+    if (operation.timer) {
+      window.clearTimeout(operation.timer);
+      operation.timer = 0;
+    }
+    operation.status = options.closed === true ? "CLOSED" : "CANCELLED";
+    operation.intentState = "TERMINAL";
+    if (operation.requestController && operation.requestState === "IN_FLIGHT") {
+      operation.requestController.cancel(reason);
+      operation.requestState = "ABORTED";
+    }
+    operation.viewState = options.closed === true ? "USER_CLOSED" : operation.viewState;
+    for (const interactionId of operation.visualInteractionIds ?? []) {
+      releaseCaptionInteractionReasons(interactionId, ALL_CAPTION_HOLD_REASONS, true);
+    }
+    releaseCaptionLookupPlaybackIntent(operation, reason);
+    if (activeCaptionLookupOperation === operation) {
+      activeCaptionLookupOperation = null;
+    }
+    recordCaptionLookupOperationEvent(options.closed === true ? "close" : "cancel", operation, {
+      reason
+    });
+    if (
+      options.restoreToolbarHold !== false &&
+      activeLookupTrigger?.isConnected &&
+      interactionHandleIsCurrent(activeLookupHandle)
+    ) {
+      holdCaptionInteraction(activeLookupHandle, "toolbar-focus", true);
+    }
+  }
+
+  function cancelArmedCaptionLookupOperation(reason) {
+    const operation = activeCaptionLookupOperation;
+    if (operation?.status === "ARMED_POINTER" || operation?.status === "ARMED_ACTIVATION") {
+      cancelCaptionLookupOperation(operation, reason);
+    }
+  }
+
+  function ensureCaptionLookupOperationPlaybackHold(reason) {
+    const operation = activeCaptionLookupOperation;
+    if (
+      !operation ||
+      operation.intentState === "TERMINAL" ||
+      !captionLookupMediaIdentityIsCurrent(operation.mediaIdentity)
+    ) {
+      return false;
+    }
+    const intent = textSourceRuntime?.snapshot?.lookupPlaybackIntent;
+    if (intent?.intentId === operation.id && ["HELD", "HANDOFF_PENDING", "OVERRIDDEN"].includes(intent.state)) {
+      operation.playbackIntentState = intent.state;
+      return true;
+    }
+    const held = acquireCaptionLookupPlaybackIntent(operation, reason);
+    if (held) {
+      recordCaptionLookupOperationEvent("playback-hold-reacquired", operation, { reason });
+    }
+    return held;
+  }
+
+  function captionLookupOperationUsesVisualHandle(handle) {
+    return Boolean(
+      activeCaptionLookupOperation &&
+      activeCaptionLookupOperation.status === "ARMED_POINTER" &&
+      activeCaptionLookupOperation.visualHandle === handle &&
+      captionLookupMediaIdentityIsCurrent(activeCaptionLookupOperation.mediaIdentity)
+    );
+  }
+
+  function reanchorCaptionLookupOperation(previousHandle, nextHandle) {
+    const operation = activeCaptionLookupOperation;
+    if (!operation || operation.visualHandle !== previousHandle) {
+      return;
+    }
+    operation.visualHandle = nextHandle;
+    operation.visualState = nextHandle ? "ANCHORED" : "DETACHED";
+    if (nextHandle) {
+      operation.visualInteractionIds.add(nextHandle.token?.interactionId);
+      for (const selectedHandle of nextHandle.selectedHandles ?? []) {
+        operation.visualInteractionIds.add(selectedHandle?.token?.interactionId);
+      }
+    }
+    if (nextHandle) {
+      const ranges = captionTextHighlightRanges(
+        Array.from(nextHandle.selectedHandles ?? [nextHandle]),
+        true
+      );
+      if (ranges.length > 0) {
+        operation.visualRanges = Object.freeze(ranges);
+      }
+    }
+    const rect = preferredTargetRect(nextHandle);
+    if (rect) {
+      operation.anchorRect = frozenRect(rect) ?? operation.anchorRect;
+    }
+    recordCaptionLookupOperationEvent("reanchor", operation);
+  }
+
+  function finishCaptionLookupOperation(operation, reason) {
+    if (!operation || operation.intentState === "TERMINAL") {
+      return;
+    }
+    const visualHandle = operation.visualHandle;
+    if (captionClickSelectionHandle === visualHandle) {
+      captionClickSelectionHandle = null;
+      selectedCaptionHandles = [];
+    }
+    cancelCaptionLookupOperation(operation, reason, {
+      closed: true,
+      restoreToolbarHold: false
+    });
+    disposeEphemeralHandle(visualHandle, reason);
   }
 
   function registerLegacyHighlightTarget(element) {
@@ -1134,7 +2023,88 @@ import {
       return;
     }
     highlightLookupHandlersInstalled = true;
+    window.addEventListener("pointerdown", (event) => {
+      const metadata = lookupButtonMetadataFromEvent(event);
+      if (!metadata) {
+        return;
+      }
+      const attempt = beginCaptionLookupAttempt(event, metadata);
+      if (
+        !event.isTrusted ||
+        event.button !== 0 ||
+        event.isPrimary === false ||
+        !metadata.selectionSnapshot
+      ) {
+        recordLookupTimeline("arm-rejected", {
+          reasonCode: !event.isTrusted
+            ? "untrusted-pointerdown"
+            : event.button !== 0
+              ? "non-primary-button"
+              : event.isPrimary === false
+                ? "non-primary-pointer"
+                : "snapshot-missing",
+          attemptId: attempt.id,
+          selectionId: attempt.selectionId,
+          buttonId: attempt.buttonId,
+          pointerId: event.pointerId,
+          pointerType: event.pointerType,
+          button: event.button,
+          isPrimary: event.isPrimary,
+          isTrusted: event.isTrusted,
+          snapshotAvailable: Boolean(metadata.selectionSnapshot),
+          targetConnected: metadata.button?.isConnected ?? null
+        });
+        return;
+      }
+      activeLookupPointerPress = {
+        actions: metadata.actions,
+        pointerId: event.pointerId
+      };
+      if (!armCaptionLookupPointerOperation(
+        event,
+        metadata.selectionSnapshot,
+        metadata.actions,
+        metadata.button
+      )) {
+        recordLookupTimeline("arm-rejected", {
+          reasonCode: "arm-precondition-rejected",
+          attemptId: attempt.id,
+          selectionId: attempt.selectionId,
+          buttonId: attempt.buttonId,
+          pointerId: event.pointerId,
+          pointerType: event.pointerType,
+          snapshotAvailable: true,
+          targetConnected: metadata.button?.isConnected ?? null
+        });
+        return;
+      }
+      try {
+        document.documentElement.setPointerCapture?.(event.pointerId);
+        recordLookupTimeline("pointer-capture-acquired", {
+          attemptId: attempt.id,
+          operationId: activeCaptionLookupOperation?.id ?? null,
+          pointerId: event.pointerId,
+          pointerType: event.pointerType
+        });
+      } catch {
+        recordLookupTimeline("pointer-capture-unavailable", {
+          reasonCode: "stable-root-pointer-capture-failed",
+          attemptId: attempt.id,
+          operationId: activeCaptionLookupOperation?.id ?? null,
+          pointerId: event.pointerId,
+          pointerType: event.pointerType
+        });
+      }
+    }, true);
+    window.addEventListener("pointermove", (event) => {
+      if (activeCaptionLookupOperation?.pointerId === event.pointerId) {
+        trackCaptionLookupPointerMotion(event);
+      }
+    }, true);
     document.addEventListener("pointerdown", (event) => {
+      if (lookupButtonMetadataFromEvent(event) || captionLookupAttemptForEvent(event)) {
+        recordCaptionLookupInputEvent("input-pointerdown-document-capture", event);
+      }
       if (!event.isTrusted) {
         return;
       }
@@ -1231,6 +2201,7 @@ import {
         lastPointerMotionAt = performance.now();
       }
       lastTrustedPointer = { x: event.clientX, y: event.clientY };
+      trackCaptionLookupPointerMotion(event);
       if (event.buttons & 1) {
         if (
           captionPointerGesture &&
@@ -1343,7 +2314,16 @@ import {
         scheduleHighlightActionsClose();
       }
     }, true);
-    document.addEventListener("pointerup", (event) => {
+    window.addEventListener("pointerup", (event) => {
+      if (captionLookupAttemptForEvent(event)) {
+        recordCaptionLookupInputEvent("input-pointerup-window-capture", event);
+      }
+      const lookupGestureHandled = event.isTrusted
+        ? completeCaptionLookupPointerOperation(event)
+        : false;
+      if (event.isTrusted) {
+        settleSuppressedCaptionLookupClickAfterPointer(event);
+      }
       if (
         event.isTrusted &&
         activeLookupPointerPress?.pointerId === event.pointerId
@@ -1356,9 +2336,24 @@ import {
           }
         }, 0);
       }
+      if (lookupGestureHandled) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      finishCaptionLookupAttempt(event);
     }, true);
-    document.addEventListener("pointercancel", (event) => {
+    window.addEventListener("pointercancel", (event) => {
+      if (captionLookupAttemptForEvent(event)) {
+        recordCaptionLookupInputEvent("input-pointercancel-window-capture", event);
+      }
       if (event.isTrusted) {
+        if (
+          activeCaptionLookupOperation?.status === "ARMED_POINTER" &&
+          activeCaptionLookupOperation.pointerId === event.pointerId
+        ) {
+          suppressCaptionLookupClick(activeCaptionLookupOperation.selection.id);
+          cancelCaptionLookupOperation(activeCaptionLookupOperation, "pointercancel");
+        }
         if (activeLookupPointerPress?.pointerId === event.pointerId) {
           activeLookupPointerPress = null;
           repositionActiveInteractionUi();
@@ -1366,9 +2361,11 @@ import {
         captionPointerGesture = null;
         cancelCaptionPointerInteraction();
       }
+      finishCaptionLookupAttempt(event);
     }, true);
     document.documentElement.addEventListener("pointerleave", (event) => {
       if (event.isTrusted && event.target === document.documentElement) {
+        cancelArmedCaptionLookupOperation("pointer-left-document");
         cancelCaptionPointerInteraction();
       }
     }, true);
@@ -1415,7 +2412,10 @@ import {
       releaseCaptionInteraction(handle, "highlight-focus");
     }, true);
     document.addEventListener("click", (event) => {
-      if (!event.isTrusted || isLookupUiEvent(event)) {
+      if (!event.isTrusted) {
+        return;
+      }
+      if (consumeRetargetedCaptionLookupClick(event) || isLookupUiEvent(event)) {
         return;
       }
       const draggedCaptionGesture = captionPointerGesture?.dragged === true;
@@ -1810,8 +2810,9 @@ import {
         }
         if (event.key === "Escape") {
           window.clearTimeout(selectionLookupTimer);
-          closeLookupTrigger();
-          closePopup();
+          cancelArmedCaptionLookupOperation("user-escape");
+          closeLookupTrigger({ reason: "user-escape" });
+          closePopup({ reason: "user-escape", terminateOperation: true });
         }
       },
       true
@@ -1864,7 +2865,7 @@ import {
         const lookupActionsTarget = target.closest?.("[data-owh-quick-actions]");
         if (!lookupActionsTarget) {
           window.clearTimeout(selectionLookupTimer);
-          closeLookupTrigger();
+          closeLookupTrigger({ reason: "outside-pointerdown" });
         }
         if (!popup) {
           return;
@@ -1877,7 +2878,10 @@ import {
           return;
         }
         const extensionOwnsPause = Boolean(
-          isCaptionHandle(activePopupHandle) &&
+          (
+            isCaptionHandle(activePopupHandle) ||
+            activeCaptionLookupOperation?.popup === popup
+          ) &&
           textSourceRuntime?.snapshot?.playback?.owned
         );
         const consumePlayerToggle = extensionOwnsPause && isPlayerPlaybackToggleSurface(target);
@@ -1889,7 +2893,11 @@ import {
           event.preventDefault();
           event.stopImmediatePropagation();
         }
-        closePopup({ resumePlaybackImmediately: resumeImmediately });
+        closePopup({
+          resumePlaybackImmediately: resumeImmediately,
+          reason: "user-outside-dismiss",
+          terminateOperation: true
+        });
       },
       true
     );
@@ -2373,7 +3381,7 @@ import {
       masteredEntries,
       normalizedWordbookSource(wordbookSource)
     );
-    return handle?.matchKind === "selection" && !isCaptionScopedHandle(handle)
+    return handle?.matchKind === "selection" && interactionOriginForHandle(handle) !== "youtube-caption"
       ? Object.freeze({ ...policy, allowAddLearning: false })
       : policy;
   }
@@ -2395,7 +3403,7 @@ import {
   }
 
   function interactionOriginForHandle(handle) {
-    return handle?.token?.source ?? "manual-page";
+    return handle?.lookupOrigin ?? handle?.token?.source ?? "manual-page";
   }
 
   function sameInteractionHandle(left, right) {
@@ -2420,8 +3428,12 @@ import {
     if (!isCaptionHandle(handle) || !interactionHandleIsCurrent(handle)) {
       return;
     }
-    if (activePopupHandle) {
-      closePopup({ restorePointerHold: false });
+    if (activePopupHandle || activeCaptionLookupOperation?.popup?.isConnected) {
+      closePopup({
+        restorePointerHold: false,
+        reason: "superseded-by-caption-selection",
+        terminateOperation: true
+      });
     }
     const previousSelection = captionClickSelectionHandle;
     if (previousSelection && sameInteractionHandle(activeLookupHandle, previousSelection)) {
@@ -2458,6 +3470,21 @@ import {
       return;
     }
     captionClickSelectionHandle = selectionHandle;
+    const selectionRect = preferredTargetRect(selectionHandle, pointer);
+    const selectionSnapshot = createCaptionLookupSelectionSnapshot(selectionHandle, selectionRect);
+    recordLookupTimeline(
+      selectionSnapshot ? "snapshot-created" : "snapshot-failed",
+      {
+        reasonCode: selectionSnapshot ? null : "selection-snapshot-unavailable",
+        selectionId: selectionSnapshot?.id ?? null,
+        snapshotAvailable: Boolean(selectionSnapshot),
+        targetConnected: selectionHandle.isValid?.() ?? false
+      }
+    );
+    if (!selectionSnapshot) {
+      syncCaptionTargetVisual();
+      return;
+    }
     showLookupTrigger(selectionHandle, pointer);
   }
 
@@ -2818,14 +3845,18 @@ import {
   function cancelCaptionInteractionState(handles = [], options = {}) {
     pointerCaptionHandle = null;
     stationaryCaptionExit = null;
+    const preservedInteractionIds = new Set(options.preserveInteractionIds ?? []);
     const interactionIds = new Set();
     for (const handle of handles) {
-      if (isCaptionHandle(handle)) {
+      if (
+        isCaptionHandle(handle) &&
+        !preservedInteractionIds.has(handle.token.interactionId)
+      ) {
         interactionIds.add(handle.token.interactionId);
       }
     }
     const activeInteractionId = textSourceRuntime?.snapshot?.playback?.activeInteractionId;
-    if (activeInteractionId) {
+    if (activeInteractionId && !preservedInteractionIds.has(activeInteractionId)) {
       interactionIds.add(activeInteractionId);
     }
     for (const interactionId of interactionIds) {
@@ -2840,7 +3871,7 @@ import {
     captionResumeStartedAt = 0;
   }
 
-  function cancelCaptionPointerInteraction() {
+  function cancelCaptionPointerInteraction(options = {}) {
     const handle = pointerCaptionHandle;
     pointerCaptionHandle = null;
     stationaryCaptionExit = null;
@@ -2850,7 +3881,11 @@ import {
     if (isCaptionHandle(handle)) {
       textSourceRuntime?.pointerLeaveInteraction(handle.token.interactionId);
     }
-    if (isCaptionScopedHandle(activeLookupHandle) && !activePopupElement) {
+    if (
+      options.preserveLookupTrigger !== true &&
+      isCaptionScopedHandle(activeLookupHandle) &&
+      !activePopupElement
+    ) {
       closeLookupTrigger();
     }
     syncCaptionTargetVisual();
@@ -3012,28 +4047,130 @@ import {
     }
   }
 
-  function invalidateCaptionInteractions(reason) {
+  function captionInvalidationClass(reason, detail = {}) {
+    if (detail?.classification) {
+      return detail.classification;
+    }
+    if ([
+      "pagehide",
+      "page-hidden",
+      "document-hidden",
+      "freeze",
+      "ended",
+      "media-error",
+      "page-dispose",
+      "site-disabled",
+      "feature-disabled"
+    ].includes(String(reason))) {
+      return "terminal";
+    }
+    if ([
+      "yt-navigate-start",
+      "popstate",
+      "route-change",
+      "route-key-changed",
+      "ad-start",
+      "pip-start"
+    ].includes(String(reason))) {
+      return "media-boundary";
+    }
+    if (
+      String(reason).includes("loss-pending") ||
+      String(reason).includes("lost-after-grace") ||
+      ["player-replaced", "video-replaced", "coordinator-disposed"].includes(String(reason))
+    ) {
+      return "infrastructure-pending";
+    }
+    if (String(reason).includes("recovered")) {
+      return "infrastructure-recovered";
+    }
+    return "visual";
+  }
+
+  function captionLookupOperationSurvivesInvalidation(operation, reason, detail = {}) {
+    if (!operation || !captionLookupMediaIdentityIsCurrent(operation.mediaIdentity)) {
+      return false;
+    }
+    const classification = captionInvalidationClass(reason, detail);
+    if (classification === "terminal") {
+      return false;
+    }
+    if (classification === "media-boundary") {
+      return ![
+        "yt-navigate-start",
+        "popstate",
+        "route-change",
+        "route-key-changed",
+        "ad-start",
+        "pip-start"
+      ].includes(String(reason));
+    }
+    return true;
+  }
+
+  function invalidateCaptionInteractions(reason, detail = {}) {
     if (!canContinueCaptionHoverAfterInvalidation(reason)) {
       blockedCaptionHoverPoint = null;
     }
+    const operation = activeCaptionLookupOperation;
+    const invalidationClass = captionInvalidationClass(reason, detail);
+    const preserveOperation = captionLookupOperationSurvivesInvalidation(operation, reason, detail);
+    if (operation && !preserveOperation) {
+      if (activePopupElement && operation.popup === activePopupElement) {
+        closePopup({
+          restorePointerHold: false,
+          reason: `invalidation:${reason}`,
+          terminateOperation: true
+        });
+      } else {
+        cancelCaptionLookupOperation(operation, `invalidation:${reason}`, {
+          restoreToolbarHold: false
+        });
+      }
+    } else if (operation && preserveOperation) {
+      if (invalidationClass === "infrastructure-pending") {
+        operation.playbackIntentState = "HANDOFF_PENDING";
+        recordLookupTimeline("playback-handoff-start", {
+          reasonCode: reason,
+          invalidationClass,
+          attemptId: operation.attemptId,
+          operationId: operation.id,
+          requestId: operation.requestId,
+          viewId: operation.viewId,
+          playbackIntentState: "HANDOFF_PENDING"
+        });
+      } else if (invalidationClass === "infrastructure-recovered") {
+        ensureCaptionLookupOperationPlaybackHold(`recovered:${reason}`);
+        if (operation.popup && !operation.popup.isConnected) {
+          void remountCaptionLookupOperationView(operation, `recovered:${reason}`);
+        }
+        recordLookupTimeline("playback-handoff-complete", {
+          reasonCode: reason,
+          invalidationClass,
+          attemptId: operation.attemptId,
+          operationId: operation.id,
+          requestId: operation.requestId,
+          viewId: operation.viewId,
+          playbackIntentState: operation.playbackIntentState
+        });
+      }
+      recordCaptionLookupOperationEvent("soft-invalidation", operation, { reason });
+    }
+
     const hoverContinuation = captureCaptionHoverContinuation(reason);
     const activeSelectionHandle = captionSelectionCanRebindSurface(activeLookupHandle) &&
       activeLookupTrigger?.isConnected
       ? activeLookupHandle
       : null;
-    const revisionMigrationPending = reason === "caption-revision-changed" &&
-      pendingCaptionSelectionMigration?.handle === activeSelectionHandle;
-    const selectionHandleToRebind = reason === "caption-mutation"
-      ? activeSelectionHandle
-      : revisionMigrationPending
-        ? activeSelectionHandle
-        : null;
-    if (reason === "caption-mutation" && activeSelectionHandle?.captionClickSelection === true) {
+    const transientCaptionSurface = reason === "caption-mutation" ||
+      reason === "caption-revision-changed";
+    const selectionHandleToRebind = transientCaptionSurface ? activeSelectionHandle : null;
+    if (transientCaptionSurface && activeSelectionHandle?.captionClickSelection === true) {
       pendingCaptionSelectionMigration =
         pendingCaptionSelectionMigration?.handle === activeSelectionHandle
           ? pendingCaptionSelectionMigration
           : captionSelectionMigrationForHandle(activeSelectionHandle);
-    } else if (!revisionMigrationPending) {
+    } else if (!selectionHandleToRebind) {
       pendingCaptionSelectionMigration = null;
     }
     pendingCaptionSelectionRebindHandle = selectionHandleToRebind;
@@ -3042,7 +4179,8 @@ import {
       activePopupHandle,
       ...currentCaptionHandles
     ], {
-      preserveCaptionClickSelection: selectionHandleToRebind?.captionClickSelection === true
+      preserveCaptionClickSelection: selectionHandleToRebind?.captionClickSelection === true,
+      preserveInteractionIds: []
     });
     pendingCaptionHoverContinuation = hoverContinuation;
     if (
@@ -3051,7 +4189,10 @@ import {
     ) {
       closeLookupTrigger();
     }
-    if (isCaptionScopedHandle(activePopupHandle)) {
+    if (
+      isCaptionScopedHandle(activePopupHandle) &&
+      !(preserveOperation && operation?.popup === activePopupElement)
+    ) {
       closePopup({ restorePointerHold: false });
     }
     currentCaptionHandles = currentCaptionHandles.filter((handle) => handle?.isValid?.());
@@ -3069,9 +4210,18 @@ import {
     const sameHandle = activeLookupHandle === handle;
     const triggerConnected = Boolean(activeLookupTrigger?.isConnected);
     if (sameHandle && triggerConnected && interactionHandleIsCurrent(handle)) {
+      const operationOwnsHandle = captionLookupOperationUsesVisualHandle(handle);
       pendingCaptionSelectionRebindHandle = null;
       pendingCaptionSelectionMigration = null;
-      holdCaptionInteraction(handle, "toolbar-focus", true);
+      if (!operationOwnsHandle) {
+        holdCaptionInteraction(handle, "toolbar-focus", true);
+      }
+      if (activeLookupSelectionSnapshot?.visualHandle === handle) {
+        const rect = preferredTargetRect(handle);
+        activeLookupSelectionSnapshot.anchorRect = frozenRect(rect) ??
+          activeLookupSelectionSnapshot.anchorRect;
+      }
+      reanchorCaptionLookupOperation(handle, handle);
       syncCaptionTargetVisual();
       repositionActiveInteractionUi();
       return;
@@ -3089,12 +4239,33 @@ import {
     pendingCaptionSelectionRebindHandle = null;
     pendingCaptionSelectionMigration = null;
     if (!migratedSelection) {
+      if (sameHandle && triggerConnected && captionLookupOperationUsesVisualHandle(handle)) {
+        activeCaptionLookupOperation.visualHandle = null;
+        activeCaptionLookupOperation.visualState = "DETACHED";
+        if (activeLookupSelectionSnapshot?.visualHandle === handle) {
+          activeLookupSelectionSnapshot.visualHandle = null;
+        }
+        recordCaptionLookupOperationEvent("visual-detached", activeCaptionLookupOperation, {
+          reason: "selection-migration-failed"
+        });
+        syncCaptionTargetVisual();
+        return;
+      }
       if (activeLookupHandle === handle) {
         closeLookupTrigger();
       }
       return;
     }
 
+    const operationOwnsHandle = captionLookupOperationUsesVisualHandle(handle);
+    reanchorCaptionLookupOperation(handle, migratedSelection);
+    if (activeLookupSelectionSnapshot?.visualHandle === handle) {
+      activeLookupSelectionSnapshot.visualHandle = migratedSelection;
+      const rect = preferredTargetRect(migratedSelection);
+      activeLookupSelectionSnapshot.anchorRect = frozenRect(rect) ??
+        activeLookupSelectionSnapshot.anchorRect;
+      captionLookupSnapshotByHandle.set(migratedSelection, activeLookupSelectionSnapshot);
+    }
     captionClickSelectionHandle = migratedSelection;
     activeLookupHandle = migratedSelection;
     activeLookupTriggerSignature = "";
@@ -3111,7 +4282,9 @@ import {
       handle.token.interactionId,
       "caption-click-selection-migrated"
     );
-    holdCaptionInteraction(migratedSelection, "toolbar-focus", true);
+    if (!operationOwnsHandle) {
+      holdCaptionInteraction(migratedSelection, "toolbar-focus", true);
+    }
     syncCaptionTargetVisual();
     repositionActiveInteractionUi();
   }
@@ -3129,7 +4302,9 @@ import {
       positionLookupTrigger(activeLookupTrigger, toolbarRect);
     }
     const popup = document.querySelector("[data-owh-popup]");
-    const popupRect = preferredTargetRect(activePopupHandle);
+    const popupRect = activeCaptionLookupOperation?.popup === popup
+      ? captionLookupOperationPreferredRect(activeCaptionLookupOperation)
+      : preferredTargetRect(activePopupHandle);
     if (popup && popupRect) {
       positionPopup(popup, popupRect);
     }
@@ -3150,7 +4325,10 @@ import {
       quickMarkButton.remove();
     }
     const popup = document.querySelector("[data-owh-popup]");
-    if (!popup || !activePopupHandle) {
+    const popupSubject = activeCaptionLookupOperation?.popup === popup
+      ? activeCaptionLookupOperation.actionSubject
+      : activePopupHandle;
+    if (!popup || !popupSubject) {
       return;
     }
     const context = popupLearningContexts.get(popup);
@@ -3170,7 +4348,10 @@ import {
         result: context.result,
         context: learningContextForHandle(context.handle),
         button,
-        handle: context.handle,
+        handle: context.lookupOperation
+          ? currentCaptionLookupVisualHandle(context.lookupOperation)
+          : context.handle,
+        lookupOperation: context.lookupOperation ?? null,
         interactionOrigin: interactionOriginForHandle(context.handle),
         capability
       })
@@ -3201,7 +4382,29 @@ import {
       return;
     }
 
+    const captionTarget = isCaptionHandle(handle);
+    const existingCaptionSnapshot = captionTarget
+      ? captionLookupSnapshotByHandle.get(handle) ?? null
+      : null;
+    const captionSelectionSnapshot = captionTarget
+      ? existingCaptionSnapshot ?? createCaptionLookupSelectionSnapshot(handle, rect)
+      : null;
+    if (captionTarget && !existingCaptionSnapshot) {
+      recordLookupTimeline(
+        captionSelectionSnapshot ? "snapshot-created" : "snapshot-failed",
+        {
+          reasonCode: captionSelectionSnapshot ? null : "selection-snapshot-unavailable",
+          selectionId: captionSelectionSnapshot?.id ?? null,
+          snapshotAvailable: Boolean(captionSelectionSnapshot),
+          targetConnected: true
+        }
+      );
+    }
     closeLookupTrigger();
+    if (captionTarget && !captionSelectionSnapshot) {
+      syncCaptionTargetVisual();
+      return;
+    }
     if (isCaptionHandle(handle) && handle.targetKind === "range") {
       holdCaptionInteraction(handle, "toolbar-focus", true);
     }
@@ -3216,6 +4419,9 @@ import {
     actions.dataset.owhMarkKnownLabel = showMarkKnown
       ? showMarkKnownLabel ? "expanded" : "compact"
       : "none";
+    if (captionSelectionSnapshot) {
+      actions.dataset.owhSelectionId = captionSelectionSnapshot.id;
+    }
     applyLookupActionsStyle(actions, glassTone, glassFilterId, glassWidth);
     actions.append(lookupTriggerSheen(glassTone));
     const resolveToolbarHandle = () =>
@@ -3230,37 +4436,86 @@ import {
     button.setAttribute("aria-label", label);
     button.title = label;
     applyLookupTriggerStyle(button);
+    const lookupButtonRecord = isCaptionHandle(handle)
+      ? {
+          button,
+          actions,
+          buttonId: `caption-lookup-button:${++captionLookupButtonIndex}`,
+          selectionSnapshot: captionSelectionSnapshot
+        }
+      : null;
+    if (lookupButtonRecord) {
+      lookupButtonMetadata.set(button, lookupButtonRecord);
+    }
     button.addEventListener("pointerdown", (event) => {
+      if (lookupButtonRecord) {
+        recordCaptionLookupInputEvent("input-pointerdown-button-target", event);
+      }
       if (!event.isTrusted || event.button !== 0) {
         return;
       }
-      activeLookupPointerPress = {
-        actions,
-        pointerId: event.pointerId
-      };
+      if (!activeLookupPointerPress || activeLookupPointerPress.pointerId !== event.pointerId) {
+        activeLookupPointerPress = {
+          actions,
+          pointerId: event.pointerId
+        };
+      }
     });
     button.addEventListener("click", (event) => {
+      if (lookupButtonRecord) {
+        recordLookupTimeline("input-click-button-target", {
+          attemptId: activeCaptionLookupOperation?.attemptId ?? null,
+          operationId: activeCaptionLookupOperation?.id ?? null,
+          selectionId: captionSelectionSnapshot?.id ?? null,
+          buttonId: lookupButtonRecord.buttonId,
+          button: event.button,
+          isTrusted: event.isTrusted,
+          snapshotAvailable: Boolean(captionSelectionSnapshot),
+          targetConnected: button.isConnected
+        });
+      }
       if (activeLookupPointerPress?.actions === actions) {
         activeLookupPointerPress = null;
       }
       if (event.detail > 1) {
         return;
       }
-      const capability = issueTrustedOperationCapability(event, "lookup");
-      if (!capability) {
-        return;
-      }
       event.preventDefault();
       event.stopPropagation();
       window.clearTimeout(selectionLookupTimer);
       suppressHoverLookupUntil = performance.now() + 400;
+      if (captionTarget) {
+        if (!captionSelectionSnapshot) {
+          recordLookupTimeline("arm-rejected", {
+            reasonCode: "caption-snapshot-missing-at-click",
+            selectionId: null,
+            buttonId: lookupButtonRecord?.buttonId ?? null,
+            isTrusted: event.isTrusted,
+            snapshotAvailable: false,
+            targetConnected: button.isConnected
+          });
+          return;
+        }
+        if (!activateCaptionLookupFromClick(event, captionSelectionSnapshot)) {
+          recordLookupTimeline("commit-rejected", {
+            reasonCode: "caption-click-activation-rejected",
+            selectionId: captionSelectionSnapshot.id,
+            buttonId: lookupButtonRecord?.buttonId ?? null,
+            isTrusted: event.isTrusted,
+            snapshotAvailable: true,
+            targetConnected: button.isConnected
+          });
+        }
+        return;
+      }
+      const capability = issueTrustedOperationCapability(event, "lookup");
+      if (!capability) {
+        return;
+      }
       const lookupHandle = resolveToolbarHandle();
       if (!validateTargetAction(lookupHandle, "lookup")) {
         closeLookupTrigger();
         return;
-      }
-      if (isCaptionHandle(lookupHandle)) {
-        holdCaptionInteraction(lookupHandle, "popup-open", true);
       }
       void showPopup(lookupHandle, capability);
       closeLookupTrigger({ preserveHandle: lookupHandle });
@@ -3313,6 +4568,7 @@ import {
     activeLookupTrigger = actions;
     activeLookupTriggerSignature = signature;
     activeLookupHandle = handle;
+    activeLookupSelectionSnapshot = captionSelectionSnapshot;
     syncCaptionTargetVisual();
     positionLookupTrigger(actions, rect);
   }
@@ -3322,14 +4578,27 @@ import {
     registry?.delete?.(CAPTION_HOVER_HIGHLIGHT_NAME);
     registry?.delete?.(CAPTION_SELECTION_HIGHLIGHT_NAME);
 
-    const selectedHandle = [activePopupHandle, activeLookupHandle, captionClickSelectionHandle]
-      .find(isCaptionScopedHandle) ?? null;
+    const operationVisualHandle = activeCaptionLookupOperation?.intentState !== "TERMINAL"
+      ? currentCaptionLookupVisualHandle(activeCaptionLookupOperation)
+      : null;
+    const selectedHandle = [
+      activePopupHandle,
+      activeLookupHandle,
+      operationVisualHandle,
+      captionClickSelectionHandle
+    ].find(isCaptionScopedHandle) ?? null;
     const selectedHandles = Array.from(selectedHandle?.selectedHandles ?? []);
     const visualSelection = selectedHandle
       ? selectedHandles.length > 0 ? selectedHandles : [selectedHandle]
       : [];
     if (visualSelection.length > 0) {
       setCaptionTextHighlight(registry, CAPTION_SELECTION_HIGHLIGHT_NAME, visualSelection);
+    } else if (activeCaptionLookupOperation && activeCaptionLookupOperation.intentState !== "TERMINAL") {
+      setCaptionRangesHighlight(
+        registry,
+        CAPTION_SELECTION_HIGHLIGHT_NAME,
+        activeCaptionLookupOperation.visualRanges
+      );
     }
     if (
       isCaptionHandle(pointerCaptionHandle) &&
@@ -3543,11 +4812,17 @@ import {
   }
 
   function setCaptionTextHighlight(registry, name, handles) {
+    setCaptionRangesHighlight(registry, name, captionTextHighlightRanges(handles));
+  }
+
+  function setCaptionRangesHighlight(registry, name, inputRanges) {
     const HighlightConstructor = globalThis.Highlight;
     if (!registry || typeof HighlightConstructor !== "function") {
       return;
     }
-    const ranges = captionTextHighlightRanges(handles);
+    const ranges = Array.from(inputRanges ?? []).filter((range) =>
+      range?.startContainer?.isConnected !== false && range?.endContainer?.isConnected !== false
+    );
     if (ranges.length === 0) {
       return;
     }
@@ -3610,6 +4885,463 @@ import {
       }
       closeLookupTrigger();
     }, HIGHLIGHT_ACTIONS_CLOSE_DELAY_MS);
+  }
+
+  function captionLookupOperationIsActive(operation) {
+    return Boolean(
+      operation &&
+      activeCaptionLookupOperation === operation &&
+      operation.intentState === "COMMITTED" &&
+      captionLookupMediaIdentityIsCurrent(operation.mediaIdentity)
+    );
+  }
+
+  function captionLookupOperationRequestIsCurrent(operation, identity) {
+    return Boolean(
+      captionLookupOperationIsActive(operation) &&
+      operation.requestIdentity &&
+      operation.requestIdentity.transportRequestId === identity?.transportRequestId &&
+      lookupTokensEqual(operation.requestIdentity.lookupToken, identity?.lookupToken)
+    );
+  }
+
+  function mountCaptionLookupOperationPopup(operation, popup, reason = "initial") {
+    activePopupUnmount?.();
+    activePopupUnmount = null;
+    activePopupElement = popup;
+    operation.popup = popup;
+    operation.viewState = reason === "initial" ? "MOUNTING" : "REMOUNTING";
+    popup.dataset.owhLookupOperationId = operation.id;
+    popup.dataset.owhLookupViewId = operation.viewId;
+    let mountedToRuntimePortal = false;
+    try {
+      activePopupUnmount = textSourceRuntime?.mountPopup(popup) ?? null;
+      mountedToRuntimePortal = popup.isConnected;
+    } catch (error) {
+      recordLookupTimeline("popup-mount-error", {
+        reasonCode: error instanceof Error ? error.name : "portal-mount-error",
+        attemptId: operation.attemptId,
+        operationId: operation.id,
+        requestId: operation.requestId,
+        viewId: operation.viewId,
+        targetConnected: popup.isConnected
+      });
+    }
+    if (!popup.isConnected && document.documentElement?.isConnected) {
+      popup.removeAttribute("data-owh-caption-portal-child");
+      document.documentElement.append(popup);
+      mountedToRuntimePortal = false;
+      recordLookupTimeline("popup-fallback-mounted", {
+        reasonCode: reason,
+        attemptId: operation.attemptId,
+        operationId: operation.id,
+        requestId: operation.requestId,
+        viewId: operation.viewId,
+        targetConnected: true
+      });
+    }
+    recordLookupTimeline(reason === "initial" ? "popup-mounted" : "popup-remounted", {
+      reasonCode: mountedToRuntimePortal ? "caption-portal" : "document-fallback",
+      attemptId: operation.attemptId,
+      operationId: operation.id,
+      requestId: operation.requestId,
+      viewId: operation.viewId,
+      targetConnected: popup.isConnected
+    });
+    return popup.isConnected;
+  }
+
+  function ensureCaptionLookupOperationPopup(operation, reason = "initial") {
+    if (!captionLookupOperationIsActive(operation)) {
+      return null;
+    }
+    let popup = operation.popup;
+    if (!(popup instanceof HTMLElement)) {
+      const rect = captionLookupOperationPreferredRect(operation);
+      if (!rect) {
+        return null;
+      }
+      if (activePopupElement && activePopupElement !== popup) {
+        closePopup({
+          restorePointerHold: false,
+          reason: "superseded-by-caption-operation",
+          terminateOperation: true
+        });
+      }
+      popup = getPopup(operation.actionSubject, rect);
+      operation.popup = popup;
+    }
+    mountCaptionLookupOperationPopup(operation, popup, reason);
+    const rect = captionLookupOperationPreferredRect(operation);
+    if (rect) {
+      popup.dataset.owhPlacement = "above";
+      positionPopup(popup, rect);
+    }
+    return popup;
+  }
+
+  function nextAnimationFrame() {
+    return new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
+  }
+
+  async function remountCaptionLookupOperationView(operation, reason) {
+    if (!captionLookupOperationIsActive(operation)) {
+      return null;
+    }
+    if (operation.remountPromise) {
+      return operation.remountPromise;
+    }
+    const remount = (async () => {
+      operation.viewState = "REMOUNTING";
+      const popup = ensureCaptionLookupOperationPopup(operation, reason);
+      if (!popup) {
+        operation.viewState = "DETACHED";
+        return null;
+      }
+      await nextAnimationFrame();
+      if (!captionLookupOperationIsActive(operation) || !popup.isConnected) {
+        operation.viewState = "DETACHED";
+        return null;
+      }
+      operation.viewState = "VISIBLE";
+      recordLookupTimeline("popup-visible", {
+        reasonCode: reason,
+        attemptId: operation.attemptId,
+        operationId: operation.id,
+        requestId: operation.requestId,
+        viewId: operation.viewId,
+        targetConnected: true
+      });
+      return popup;
+    })();
+    operation.remountPromise = remount;
+    try {
+      return await remount;
+    } finally {
+      if (operation.remountPromise === remount) {
+        operation.remountPromise = null;
+      }
+    }
+  }
+
+  async function makeCaptionLookupOperationViewVisible(operation) {
+    const popup = ensureCaptionLookupOperationPopup(operation, "initial");
+    if (!popup) {
+      operation.viewState = "MOUNT_FAILED";
+      recordLookupTimeline("popup-mount-error", {
+        reasonCode: "no-popup-shell",
+        attemptId: operation.attemptId,
+        operationId: operation.id,
+        viewId: operation.viewId
+      });
+      return null;
+    }
+    await nextAnimationFrame();
+    if (!captionLookupOperationIsActive(operation)) {
+      return null;
+    }
+    if (!popup.isConnected) {
+      mountCaptionLookupOperationPopup(operation, popup, "detached-before-visible");
+      await nextAnimationFrame();
+    }
+    if (!popup.isConnected) {
+      operation.viewState = "MOUNT_FAILED";
+      recordLookupTimeline("popup-mount-error", {
+        reasonCode: "popup-not-connected-after-fallback",
+        attemptId: operation.attemptId,
+        operationId: operation.id,
+        viewId: operation.viewId,
+        targetConnected: false
+      });
+      return null;
+    }
+    operation.viewState = "VISIBLE";
+    recordLookupTimeline("popup-visible", {
+      attemptId: operation.attemptId,
+      operationId: operation.id,
+      requestId: operation.requestId,
+      viewId: operation.viewId,
+      targetConnected: true
+    });
+    closeLookupTrigger({
+      preserveCaptionSelection: true,
+      preserveHandle: operation.visualHandle,
+      reason: "popup-visible"
+    });
+    return popup;
+  }
+
+  function captionLookupLearningActionOptions(operation, popup) {
+    const subject = operation.actionSubject;
+    const learningContext = {
+      handle: subject,
+      lookupOperation: operation,
+      surface: subject.matchedText,
+      canonical: normalize(subject.canonical ?? subject.matchedText),
+      result: { word: subject.matchedText }
+    };
+    popupLearningContexts.set(popup, learningContext);
+    return {
+      popup,
+      learningActions: learningActionsFor(subject),
+      onLearningAction: async (action, button, learningCapability) => {
+        await runLearningAction(action, {
+          surface: learningContext.surface,
+          canonical: learningContext.canonical,
+          result: learningContext.result,
+          context: subject.getActionPolicy?.().allowCaptionContextForLearning
+            ? String(operation.payload.contextText ?? "").slice(0, 280)
+            : "",
+          button,
+          handle: currentCaptionLookupVisualHandle(operation),
+          lookupOperation: operation,
+          interactionOrigin: "youtube-caption",
+          capability: learningCapability
+        });
+      }
+    };
+  }
+
+  function initializeCaptionLookupOperationPopup(operation, popup) {
+    popup.dataset.state = "loading";
+    popup.dataset.providerState = "loading";
+    popup.dataset.contextState = "loading";
+    popup.dataset.streamUpdates = "0";
+    const learningActionOptions = captionLookupLearningActionOptions(operation, popup);
+    const progressRoot = lookupProgressNode();
+    popup.replaceChildren(progressRoot);
+    if (learningActionOptions.learningActions.some((action) => isPopupWordbookAction(action.action))) {
+      appendLearningActionButtons(progressRoot, learningActionOptions);
+    }
+    return learningActionOptions;
+  }
+
+  function handleCaptionLookupOperationProgress(operation, identity, update) {
+    if (
+      !captionLookupOperationRequestIsCurrent(operation, identity) ||
+      !lookupEnvelopeIsCurrent(
+        update.envelope,
+        identity,
+        () => captionLookupOperationRequestIsCurrent(operation, identity)
+      )
+    ) {
+      dropStaleLookupMessage();
+      recordLookupTimeline("response-dropped", {
+        reasonCode: "operation-progress-stale",
+        attemptId: operation.attemptId,
+        operationId: operation.id,
+        requestId: identity.transportRequestId,
+        viewId: operation.viewId
+      });
+      return;
+    }
+    const popup = operation.popup;
+    if (!(popup instanceof HTMLElement)) {
+      return;
+    }
+    if (!popup.isConnected) {
+      operation.viewState = "DETACHED";
+      void remountCaptionLookupOperationView(operation, "progress-while-detached");
+    }
+    if (update.kind === "start") {
+      applyLookupPlan(popup, update.plan);
+    } else if (update.kind === "provider") {
+      renderProviderLookupResult(popup, update.providerResult);
+    } else if (update.kind === "context-result") {
+      renderContextLookupResult(identity.transportRequestId, popup, update.response);
+    } else if (update.kind === "context-progress") {
+      renderCaptionLookupOperationContextProgress(operation, update.contextExplanation);
+    }
+    const rect = captionLookupOperationPreferredRect(operation);
+    if (rect) {
+      positionPopup(popup, rect);
+    }
+  }
+
+  function renderCaptionLookupOperationContextProgress(operation, contextExplanation) {
+    const popup = operation.popup;
+    const slot = popup?.querySelector?.("[data-owh-lookup-slot='context']");
+    const body = slot?.querySelector?.("[data-owh-slot-body]");
+    if (!popup || !slot || !body) {
+      return;
+    }
+    body.replaceChildren(contextExplanationNode(contextExplanation, {
+      streaming: true,
+      showTitle: false,
+      expandedStageIds: expandedContextStageIds(body)
+    }));
+    slot.dataset.state = "streaming";
+    popup.dataset.contextState = "streaming";
+    popup.dataset.streamUpdates = String(Number(popup.dataset.streamUpdates ?? 0) + 1);
+    updatePopupProgressState(popup);
+  }
+
+  function renderCaptionLookupOperationResponse(operation, response, learningActionOptions) {
+    const popup = operation.popup;
+    if (!(popup instanceof HTMLElement)) {
+      return;
+    }
+    popup.dataset.cacheHit = String(Boolean(response?.cacheHit));
+    if (!response?.ok) {
+      popup.dataset.state = String(response?.status ?? "error");
+      const wordbookToggle = popup.querySelector("[data-owh-popup-wordbook-toggle]");
+      popup.replaceChildren(errorNode(response ?? {
+        ok: false,
+        status: "runtime-error",
+        error: "Lookup failed before a response was available."
+      }, (retryCapability) => {
+        void retryCaptionLookupOperation(operation, retryCapability);
+      }));
+      if (wordbookToggle) {
+        placePopupWordbookToggle(popup, wordbookToggle);
+      }
+      return;
+    }
+    popup.dataset.state = "success";
+    const learningContext = popupLearningContexts.get(popup);
+    if (learningContext) {
+      learningContext.result = response.result;
+    }
+    completeLookupPopup(popup, response.result, learningActionOptions);
+  }
+
+  function shouldForceCaptionLookupTransportStartFailure() {
+    if (typeof __OWH_TEST_BUILD__ !== "undefined" && __OWH_TEST_BUILD__) {
+      return isExactTextSourceTestFixture(textSourceTestBridge) &&
+        document.documentElement.getAttribute("data-owh-test-lookup-start-failure") === "true";
+    }
+    return false;
+  }
+
+  async function startCaptionLookupOperationRequest(operation, popup, learningActionOptions) {
+    if (!captionLookupOperationIsActive(operation) || !popup?.isConnected) {
+      return false;
+    }
+    operation.requestState = "STARTING";
+    const popupGeneration = ++latestPopupRequestId;
+    const identity = Object.freeze({
+      transportRequestId: `lookup-${Date.now().toString(36)}-${(++transportRequestIndex).toString(36)}`,
+      lookupToken: Object.freeze({
+        popupGeneration,
+        target: operation.requestToken
+      })
+    });
+    operation.requestIdentity = identity;
+    operation.requestId = identity.transportRequestId;
+    const request = shouldForceCaptionLookupTransportStartFailure()
+      ? Object.freeze({
+          requestId: identity.transportRequestId,
+          started: false,
+          response: Promise.resolve({
+            ok: false,
+            status: "runtime-error",
+            error: "Forced lookup transport start failure."
+          }),
+          cancel() {}
+        })
+      : startLookup({
+          word: operation.payload.matchedText,
+          canonical: operation.payload.canonical,
+          context: runtimeConfigState.sendContext ? operation.payload.contextText : "",
+          lookupKind: operation.payload.matchKind ?? "word"
+        }, identity, () => captionLookupOperationRequestIsCurrent(operation, identity), (update) => {
+          handleCaptionLookupOperationProgress(operation, identity, update);
+        });
+    operation.requestController = request;
+    if (!request.started) {
+      operation.requestState = "FAILED";
+      recordLookupTimeline("request-start-failed", {
+        reasonCode: "transport-not-started",
+        attemptId: operation.attemptId,
+        operationId: operation.id,
+        requestId: operation.requestId,
+        viewId: operation.viewId
+      });
+    } else {
+      operation.requestState = "IN_FLIGHT";
+      recordCaptionLookupOperationEvent("request-started", operation, {
+        reason: "transport-started"
+      });
+    }
+    const lookupStartedAt = performance.now();
+    const response = await request.response;
+    hoverLookupDurations.push(performance.now() - lookupStartedAt);
+    diagnostics.timing.hoverLookupP95Ms = percentile(hoverLookupDurations, 95);
+    if (!captionLookupOperationRequestIsCurrent(operation, identity)) {
+      dropStaleLookupMessage();
+      recordLookupTimeline("response-dropped", {
+        reasonCode: "operation-response-stale",
+        attemptId: operation.attemptId,
+        operationId: operation.id,
+        requestId: identity.transportRequestId,
+        viewId: operation.viewId
+      });
+      return false;
+    }
+    operation.requestState = response?.ok ? "SUCCEEDED" : "FAILED";
+    if (!operation.popup?.isConnected) {
+      await remountCaptionLookupOperationView(operation, "response-while-detached");
+    }
+    renderCaptionLookupOperationResponse(operation, response, learningActionOptions);
+    const rect = captionLookupOperationPreferredRect(operation);
+    if (rect && operation.popup?.isConnected) {
+      positionPopup(operation.popup, rect);
+    }
+    refreshDiagnostics();
+    writeDiagnostics();
+    return true;
+  }
+
+  async function retryCaptionLookupOperation(operation, capability) {
+    if (
+      !captionLookupOperationIsActive(operation) ||
+      !consumeTrustedOperationCapability(capability, "lookup")
+    ) {
+      return false;
+    }
+    operation.requestController?.cancel?.("retry");
+    operation.requestController = null;
+    operation.requestIdentity = null;
+    operation.requestId = null;
+    operation.requestState = "NOT_STARTED";
+    const popup = operation.popup?.isConnected
+      ? operation.popup
+      : await remountCaptionLookupOperationView(operation, "retry");
+    if (!popup) {
+      return false;
+    }
+    const learningActionOptions = initializeCaptionLookupOperationPopup(operation, popup);
+    return startCaptionLookupOperationRequest(operation, popup, learningActionOptions);
+  }
+
+  async function startCaptionLookupOperation(operation) {
+    if (!captionLookupOperationIsActive(operation)) {
+      return false;
+    }
+    const popup = ensureCaptionLookupOperationPopup(operation, "initial");
+    if (!popup) {
+      operation.viewState = "MOUNT_FAILED";
+      recordLookupTimeline("request-start-failed", {
+        reasonCode: "popup-shell-unavailable",
+        attemptId: operation.attemptId,
+        operationId: operation.id,
+        viewId: operation.viewId
+      });
+      return false;
+    }
+    const learningActionOptions = initializeCaptionLookupOperationPopup(operation, popup);
+    const visiblePopup = await makeCaptionLookupOperationViewVisible(operation);
+    if (!visiblePopup) {
+      operation.requestState = "FAILED";
+      recordLookupTimeline("request-start-failed", {
+        reasonCode: "popup-not-visible",
+        attemptId: operation.attemptId,
+        operationId: operation.id,
+        viewId: operation.viewId
+      });
+      return false;
+    }
+    return startCaptionLookupOperationRequest(operation, visiblePopup, learningActionOptions);
   }
 
   async function showManualLookupPopup(handle, capability) {
@@ -3677,6 +5409,16 @@ import {
       appendLearningActionButtons(progressRoot, learningActionOptions);
     }
     positionPopup(popup, initialRect);
+    window.requestAnimationFrame(() => {
+      if (popup.isConnected) {
+        recordLookupTimeline("popup-visible", {
+          operationId: activeCaptionLookupOperation?.id ?? null,
+          requestId: activeCaptionLookupOperation?.requestId ?? null,
+          viewId: activeCaptionLookupOperation?.viewId ?? null,
+          targetConnected: true
+        });
+      }
+    });
 
     const lookupStartedAt = performance.now();
     const identity = Object.freeze({
@@ -3686,7 +5428,7 @@ import {
         target: handle.token
       })
     });
-    const response = await lookupMessage({
+    const responsePromise = lookupMessage({
       word: handle.matchedText,
       canonical,
       context: lookupContextForHandle(handle),
@@ -3700,6 +5442,18 @@ import {
         update,
         rect: () => preferredTargetRect(handle)
       });
+    });
+    recordLookupTimeline("transport-start", {
+      operationId: activeCaptionLookupOperation?.id ?? null,
+      requestId: identity.transportRequestId,
+      viewId: activeCaptionLookupOperation?.viewId ?? null
+    });
+    const response = await responsePromise;
+    recordLookupTimeline(response?.ok ? "transport-response" : "transport-error", {
+      reasonCode: response?.ok ? null : response?.status ?? "lookup-failed",
+      operationId: activeCaptionLookupOperation?.id ?? null,
+      requestId: identity.transportRequestId,
+      viewId: activeCaptionLookupOperation?.viewId ?? null
     });
     cancelScheduledContextProgress(requestId);
     hoverLookupDurations.push(performance.now() - lookupStartedAt);
@@ -4348,6 +6102,11 @@ import {
       popup.setAttribute("data-owh-popup", "");
       popup.className = "owh-popup";
       document.documentElement.append(popup);
+      recordLookupTimeline("popup-create", {
+        operationId: activeCaptionLookupOperation?.id ?? null,
+        viewId: activeCaptionLookupOperation?.viewId ?? null,
+        targetConnected: popup.isConnected
+      });
     }
     installPopupInteractionHolds(popup);
     const tone = handle ? lookupSurfaceTone(handle, rect) : "light";
@@ -4397,12 +6156,54 @@ import {
     activePopupElement = popup;
     if (isCaptionScopedHandle(handle)) {
       activePopupUnmount = textSourceRuntime?.mountPopup(popup) ?? null;
+      recordLookupTimeline("popup-mounted", {
+        operationId: activeCaptionLookupOperation?.id ?? null,
+        viewId: activeCaptionLookupOperation?.viewId ?? null,
+        targetConnected: popup.isConnected
+      });
       return;
     }
     popup.removeAttribute("data-owh-caption-portal-child");
     if (popup.parentNode !== document.documentElement) {
       document.documentElement.append(popup);
     }
+    recordLookupTimeline("popup-mounted", {
+      targetConnected: popup.isConnected
+    });
+  }
+
+  function handlePopupViewDetached(popup, detail = {}) {
+    const operation = activeCaptionLookupOperation?.popup === popup
+      ? activeCaptionLookupOperation
+      : null;
+    recordLookupTimeline("popup-detached", {
+      reasonCode: detail.reason ?? "popup-detached",
+      attemptId: operation?.attemptId ?? null,
+      operationId: operation?.id ?? null,
+      requestId: operation?.requestId ?? null,
+      viewId: operation?.viewId ?? null,
+      targetConnected: popup?.isConnected ?? false
+    });
+    if (operation && captionLookupOperationIsActive(operation)) {
+      operation.viewState = "DETACHED";
+      void remountCaptionLookupOperationView(
+        operation,
+        detail.reason ?? "popup-detached"
+      ).then((remountedPopup) => {
+        if (!remountedPopup && captionLookupOperationIsActive(operation)) {
+          freezeLookupIncident("popup-remount-failed", {
+            attemptId: operation.attemptId,
+            operationId: operation.id,
+            requestId: operation.requestId
+          });
+        }
+      });
+      return;
+    }
+    closePopup({
+      restorePointerHold: false,
+      reason: detail.reason ?? "popup-detached"
+    });
   }
 
   function closePopupIfTargetDetached() {
@@ -4417,22 +6218,37 @@ import {
   function closePopup(options = {}) {
     const handle = activePopupHandle;
     const popup = activePopupElement ?? document.querySelector("[data-owh-popup]");
+    const lookupOperation = activeCaptionLookupOperation?.popup === popup
+      ? activeCaptionLookupOperation
+      : null;
+    const pointerRestoreHandle = lookupOperation ? null : handle;
+    recordLookupTimeline("popup-close", {
+      reasonCode: options.reason ?? "popup-close-unspecified",
+      operationId: lookupOperation?.id ?? null,
+      requestId: lookupOperation?.requestId ?? null,
+      viewId: lookupOperation?.viewId ?? null,
+      targetConnected: popup?.isConnected ?? false
+    });
     latestPopupRequestId += 1;
-    cancelActiveLookup();
+    cancelActiveLookup(options.reason ?? "popup-closed");
     if (options.resumePlaybackImmediately === true && isCaptionHandle(handle)) {
       textSourceRuntime?.releasePlaybackInteractionImmediately?.(
         handle.token.interactionId,
         "popup-outside-dismiss"
       );
     }
-    if (options.restorePointerHold !== false && pointerIsInsideCaptionHandle(handle)) {
-      holdCaptionInteraction(handle, "highlight-pointer", false);
+    if (
+      options.restorePointerHold !== false &&
+      pointerIsInsideCaptionHandle(pointerRestoreHandle)
+    ) {
+      holdCaptionInteraction(pointerRestoreHandle, "highlight-pointer", false);
     }
     releasePopupCaptionInteractionHolds(handle);
     activePopupHandle = null;
     activePopupElement = null;
+    const selectedVisualHandle = lookupOperation?.visualHandle ?? handle;
     if (
-      handle === captionClickSelectionHandle &&
+      selectedVisualHandle === captionClickSelectionHandle &&
       options.preserveCaptionSelection !== true
     ) {
       captionClickSelectionHandle = null;
@@ -4449,7 +6265,13 @@ import {
       popupLearningContexts.delete(popup);
       popup.remove();
     }
-    disposeEphemeralHandle(handle, "popup-closed");
+    if (lookupOperation && options.terminateOperation !== false) {
+      finishCaptionLookupOperation(
+        lookupOperation,
+        options.reason ?? "popup-closed-unspecified"
+      );
+    }
+    disposeEphemeralHandle(handle, options.reason ?? "popup-closed");
   }
 
   function pointerIsInsideCaptionHandle(handle) {
@@ -4467,6 +6289,15 @@ import {
 
   function closeLookupTrigger(options = {}) {
     const handle = activeLookupHandle;
+    if (activeLookupTrigger || handle) {
+      recordLookupTimeline("toolbar-close", {
+        reasonCode: options.reason ?? "toolbar-close-unspecified",
+        operationId: activeCaptionLookupOperation?.id ?? null,
+        requestId: activeCaptionLookupOperation?.requestId ?? null,
+        viewId: activeCaptionLookupOperation?.viewId ?? null,
+        targetConnected: activeLookupTrigger?.isConnected ?? false
+      });
+    }
     if (pendingCaptionSelectionRebindHandle === handle) {
       pendingCaptionSelectionRebindHandle = null;
     }
@@ -4488,6 +6319,7 @@ import {
     activeLookupTrigger = null;
     activeLookupTriggerSignature = "";
     activeLookupHandle = null;
+    activeLookupSelectionSnapshot = null;
     if (handle === captionClickSelectionHandle && !preserveCaptionSelection) {
       captionClickSelectionHandle = null;
       selectedCaptionHandles = [];
@@ -4512,6 +6344,7 @@ import {
       force: true
     });
     domHighlighter.resetPendingScan();
+    cancelArmedCaptionLookupOperation("highlighting-disabled");
     closeLookupTrigger();
     closePopup();
     unwrapHighlights();
@@ -4546,9 +6379,23 @@ import {
       return false;
     }
     const handle = input.handle;
-    const expectedToken = handle?.token;
-    if (!validateTargetAction(handle, action, expectedToken)) {
-      return false;
+    const lookupOperation = input.lookupOperation ?? null;
+    if (lookupOperation) {
+      const policy = lookupOperation.actionSubject?.getActionPolicy?.() ?? {};
+      const allowed = captionLookupOperationIsActive(lookupOperation) && (
+        (action === "lookup" && policy.allowLookup !== false) ||
+        (action === "mark-known" && policy.allowMarkKnown === true) ||
+        (action === "mark-learning" && policy.allowMarkLearning === true) ||
+        (action === "add-learning" && policy.allowAddLearning === true)
+      );
+      if (!allowed) {
+        return false;
+      }
+    } else {
+      const expectedToken = handle?.token;
+      if (!validateTargetAction(handle, action, expectedToken)) {
+        return false;
+      }
     }
     const interactionOrigin = input.interactionOrigin ?? interactionOriginForHandle(handle);
     if (action === "add-learning") {
