@@ -1351,7 +1351,7 @@ import {
       releaseCaptionInteraction(handle, "highlight-focus");
     }, true);
     document.addEventListener("click", (event) => {
-      if (!event.isTrusted) {
+      if (!event.isTrusted || isLookupUiEvent(event)) {
         return;
       }
       if (
@@ -2718,10 +2718,7 @@ import {
     }
 
     closeLookupTrigger();
-    if (
-      isCaptionHandle(handle) &&
-      (handle.matchKind === "selection" || handle.captionClickSelection)
-    ) {
+    if (isCaptionHandle(handle) && handle.targetKind === "range") {
       holdCaptionInteraction(handle, "toolbar-focus", true);
     }
     const glassWidth = showMarkKnown ? showMarkKnownLabel ? 149 : 69 : 36;

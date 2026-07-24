@@ -138,6 +138,41 @@ test("caption hover pauses but lookup appears only after the word is selected", 
   await page.close();
 });
 
+test("native single-word caption selection holds playback through its first lookup", async () => {
+  const page = await openYouTubeFixture();
+  const video = page.locator("#fixture-video");
+  await ensurePlaying(page);
+
+  await selectNativeCaptionText(page, "[data-caption-segment-id='seg-1-a']", "resilient");
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(trigger).toHaveAttribute("aria-label", "Look up resilient");
+  await expect.poll(() =>
+    video.evaluate((element) => (element as HTMLVideoElement).paused)
+  ).toBe(true);
+
+  expect(lookupRequestCount()).toBe(0);
+  await trigger.click();
+  const popup = page.locator("[data-owh-popup]");
+  await expect(popup).toHaveAttribute("data-state", "success");
+  await expect(trigger).toHaveCount(0);
+  await page.close();
+});
+
+test("native multiword caption selection does not swallow the first lookup click", async () => {
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+
+  await selectNativeCaptionText(page, "[data-caption-segment-id='seg-1-a']", "The resilient");
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(trigger).toHaveAttribute("aria-label", "Translate selection");
+
+  expect(lookupRequestCount()).toBe(0);
+  await trigger.click();
+  await expect(page.locator("[data-owh-popup]")).toBeVisible();
+  await expect(trigger).toHaveCount(0);
+  await page.close();
+});
+
 test("adding a selected caption word keeps the lookup popup and selection-style highlight", async () => {
   const page = await openYouTubeFixture();
   const extensionId = await getExtensionId(context);
@@ -299,7 +334,7 @@ test("a learned phrase spanning visual lines is matched and stays highlighted af
       popup.locator(":scope > [data-owh-popup-wordbook-toggle] [data-owh-wordbook-icon='added']")
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Look up Off rip", exact: true })
+      page.getByRole("button", { name: "Look up Off rip", exact: true }).first()
     ).toHaveAttribute("data-owh-interaction-target", "caption-highlight");
     await expect(page.locator("[data-owh-caption-visual='off rip']")).toHaveCount(2);
     await page.locator("#fixture-playback-target").click();
@@ -747,6 +782,33 @@ test("user seek overrides an owned caption pause without an extension resume", a
   )).toBe(0);
   await page.close();
 });
+
+async function selectNativeCaptionText(
+  page: Page,
+  selector: string,
+  selectedText: string
+): Promise<void> {
+  await page.mouse.move(1, 1);
+  await page.mouse.down();
+  await page.evaluate(({ targetSelector, text }) => {
+    const target = document.querySelector(targetSelector);
+    const textNode = target?.firstChild;
+    if (!(textNode instanceof Text)) {
+      throw new Error(`Caption text node is unavailable: ${targetSelector}`);
+    }
+    const start = textNode.data.indexOf(text);
+    if (start < 0) {
+      throw new Error(`Caption text is unavailable: ${text}`);
+    }
+    const range = document.createRange();
+    range.setStart(textNode, start);
+    range.setEnd(textNode, start + text.length);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }, { targetSelector: selector, text: selectedText });
+  await page.mouse.up();
+}
 
 async function openYouTubeFixture(): Promise<Page> {
   const page = await context.newPage();
