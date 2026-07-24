@@ -608,7 +608,7 @@ export function createRangeForRawMatch(
 }
 
 export interface YouTubeCaptionSourceOptions {
-  readonly onSurfaceMutation?: (kind?: "content" | "geometry") => void;
+  readonly onSurfaceMutation?: (kind?: "content" | "geometry") => boolean | void;
   readonly hiddenGraceMs?: number;
 }
 
@@ -688,8 +688,12 @@ class BrowserYouTubeCaptionSource implements YouTubeCaptionSource {
         }
         relevantMutationBatchCount += 1;
         const kind = captionMutationKind(records, captionRoots, player, context.locator);
-        this.options.onSurfaceMutation?.(kind);
+        const reconcileImmediately = this.options.onSurfaceMutation?.(kind) === true;
         if (kind === "geometry") {
+          return;
+        }
+        if (reconcileImmediately) {
+          reconcile(context.allocateTicket());
           return;
         }
         queueReconcile();

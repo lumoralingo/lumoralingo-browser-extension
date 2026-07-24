@@ -87,7 +87,7 @@ export interface YouTubeRuntimeUiHooks {
 }
 
 export interface CaptionSourceCreationHooks {
-  readonly onSurfaceMutation: (kind?: "content" | "geometry") => void;
+  readonly onSurfaceMutation: (kind?: "content" | "geometry") => boolean | void;
 }
 
 export interface CreateTextSourceRuntimeOptions {
@@ -1632,12 +1632,14 @@ export class YouTubeVideoSession {
       onSurfaceMutation: (kind = "content") => {
         if (kind === "geometry") {
           this.geometry?.invalidate("caption-geometry-mutation");
-          return;
+          return false;
         }
+        const interactionActive = Boolean(this.playback?.snapshot.activeInteractionId);
         renderer.suspendForContentMutation("caption-mutation");
         this.handleCoordinatorInvalidation("caption-mutation");
         this.geometry?.setTracking(false);
         this.geometry?.invalidate("caption-mutation");
+        return interactionActive;
       }
     };
     const source =

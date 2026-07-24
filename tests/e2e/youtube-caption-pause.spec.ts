@@ -93,7 +93,7 @@ test("caption hover pauses after intent without lookup and popup-open holds unti
   await page.close();
 });
 
-test("caption hover pauses but lookup appears only after the word is selected", async () => {
+test("caption hover paints a stable highlight through a same-text rebuild", async () => {
   const page = await openYouTubeFixture();
   const video = page.locator("#fixture-video");
   const ordinaryWord = page.locator(
@@ -111,21 +111,56 @@ test("caption hover pauses but lookup appears only after the word is selected", 
   await expect(ordinaryWord).toHaveCSS("cursor", "pointer");
   await expect(page.locator("[data-owh-quick-actions]")).toHaveCount(0);
   expect(await page.evaluate(() => {
-    const highlight = CSS.highlights?.get("owh-caption-hover");
     const style = getComputedStyle(document.documentElement, "::highlight(owh-caption-hover)");
     return {
-      rangeCount: highlight?.size ?? 0,
+      hoverCount: CSS.highlights?.get("owh-caption-hover")?.size ?? 0,
+      selectionCount: CSS.highlights?.get("owh-caption-selection")?.size ?? 0,
       textShadow: style.textShadow
     };
   })).toMatchObject({
-    rangeCount: 1,
+    hoverCount: 1,
+    selectionCount: 0,
     textShadow: expect.stringContaining("0.35px")
   });
+  const surfaceEpoch = Number(
+    (await readDiagnostics(page)).youtubeCaptions.frame.surfaceEpoch ?? 0
+  );
+  await page.evaluate(() => {
+    const targetWindow = window as Window & { __owhCaptionHoverContinuity?: number[] };
+    targetWindow.__owhCaptionHoverContinuity = [];
+    let remainingFrames = 8;
+    const sample = () => {
+      const ranges = Array.from(CSS.highlights?.get("owh-caption-hover") ?? []);
+      targetWindow.__owhCaptionHoverContinuity!.push(
+        ranges.filter((range) => range.startContainer.isConnected && range.endContainer.isConnected).length
+      );
+      remainingFrames -= 1;
+      if (remainingFrames > 0) {
+        requestAnimationFrame(sample);
+      }
+    };
+    requestAnimationFrame(sample);
+    const current = document.querySelector<HTMLElement>(".caption-window");
+    if (!current?.parentNode) {
+      throw new Error("The caption window is unavailable.");
+    }
+    current.parentNode.replaceChild(current.cloneNode(true), current);
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.surfaceEpoch)
+    .toBeGreaterThan(surfaceEpoch);
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(
+    () => (window as Window & { __owhCaptionHoverContinuity?: number[] })
+      .__owhCaptionHoverContinuity ?? []
+  )).not.toContain(0);
 
   await ordinaryWord.click();
   await expect(
     page.locator("[data-owh-quick-actions]").getByRole("button", { name: "Look up The", exact: true })
   ).toBeVisible();
+  await expect.poll(() => page.evaluate(
+    () => CSS.highlights?.get("owh-caption-selection")?.size ?? 0
+  )).toBe(1);
   expect(lookupRequestCount()).toBe(0);
   await page.locator("[data-owh-lookup-trigger]").click();
   await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
@@ -138,38 +173,207 @@ test("caption hover pauses but lookup appears only after the word is selected", 
   await page.close();
 });
 
-test("native single-word caption selection holds playback through its first lookup", async () => {
+test("caption pointerdown uses click selection and blocks native selection", async () => {
   const page = await openYouTubeFixture();
   const video = page.locator("#fixture-video");
   await ensurePlaying(page);
+  const nativeSegment = page.locator("[data-caption-segment-id='seg-1-a']");
+  await expect(nativeSegment).toHaveCSS("cursor", "pointer");
+  await expect(nativeSegment).toHaveCSS("user-select", "none");
+  const point = await page.evaluate(() => {
+    const segment = document.querySelector("[data-caption-segment-id='seg-1-a']");
+    const textNode = segment?.firstChild;
+    if (!(textNode instanceof Text)) {
+      throw new Error("The initial caption text is unavailable.");
+    }
+    const start = textNode.data.indexOf("resilient");
+    const range = document.createRange();
+    range.setStart(textNode, start);
+    range.setEnd(textNode, start + "resilient".length);
+    const rect = range.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
 
-  await selectNativeCaptionText(page, "[data-caption-segment-id='seg-1-a']", "resilient");
-  const trigger = page.locator("[data-owh-lookup-trigger]");
-  await expect(trigger).toHaveAttribute("aria-label", "Look up resilient");
-  await expect.poll(() =>
-    video.evaluate((element) => (element as HTMLVideoElement).paused)
-  ).toBe(true);
-
-  expect(lookupRequestCount()).toBe(0);
-  await trigger.click();
-  const popup = page.locator("[data-owh-popup]");
-  await expect(popup).toHaveAttribute("data-state", "success");
-  await expect(trigger).toHaveCount(0);
+  await page.mouse.move(1, 1);
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
+  await expect(page.locator("[data-owh-lookup-trigger]")).toHaveAttribute(
+    "aria-label",
+    "Look up resilient"
+  );
   await page.close();
 });
 
-test("native multiword caption selection does not swallow the first lookup click", async () => {
+test("dragging across caption text does not select or activate a word", async () => {
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+  const box = await page.locator("[data-caption-segment-id='seg-1-a']").boundingBox();
+  expect(box).not.toBeNull();
+
+  await page.mouse.move(box!.x + 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + box!.width - 2, box!.y + box!.height / 2, { steps: 6 });
+  await page.mouse.up();
+
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
+  await expect(page.locator("[data-owh-quick-actions]")).toHaveCount(0);
+  await page.close();
+});
+
+test("caption words support click-only multi-selection", async () => {
   const page = await openYouTubeFixture();
   await ensurePlaying(page);
 
-  await selectNativeCaptionText(page, "[data-caption-segment-id='seg-1-a']", "The resilient");
+  await page.getByRole("button", { name: "Look up The", exact: true }).click();
+  await page.getByRole("button", { name: "Look up resilient", exact: true }).click();
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
   const trigger = page.locator("[data-owh-lookup-trigger]");
   await expect(trigger).toHaveAttribute("aria-label", "Translate selection");
+  await expect.poll(() => page.evaluate(
+    () => CSS.highlights?.get("owh-caption-selection")?.size ?? 0
+  )).toBe(2);
 
-  expect(lookupRequestCount()).toBe(0);
   await trigger.click();
   await expect(page.locator("[data-owh-popup]")).toBeVisible();
+  await page.close();
+});
+
+test("click-selected caption word survives a same-text surface rebuild", async () => {
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+  await page.getByRole("button", { name: "Look up resilient", exact: true }).click();
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(trigger).toHaveAttribute("aria-label", "Look up resilient");
+  const surfaceEpoch = Number(
+    (await readDiagnostics(page)).youtubeCaptions.frame.surfaceEpoch ?? 0
+  );
+  await page.evaluate(() => {
+    const targetWindow = window as Window & { __owhCaptionSelectionContinuity?: number[] };
+    targetWindow.__owhCaptionSelectionContinuity = [];
+    let remainingFrames = 8;
+    const sample = () => {
+      const ranges = Array.from(CSS.highlights?.get("owh-caption-selection") ?? []);
+      targetWindow.__owhCaptionSelectionContinuity!.push(
+        ranges.filter((range) => range.startContainer.isConnected && range.endContainer.isConnected).length
+      );
+      remainingFrames -= 1;
+      if (remainingFrames > 0) {
+        requestAnimationFrame(sample);
+      }
+    };
+    requestAnimationFrame(sample);
+  });
+
+  await page.evaluate(() => {
+    const current = document.querySelector<HTMLElement>(".caption-window");
+    if (!current?.parentNode) {
+      throw new Error("The caption window is unavailable.");
+    }
+    current.parentNode.replaceChild(current.cloneNode(true), current);
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.surfaceEpoch)
+    .toBeGreaterThan(surfaceEpoch);
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(
+    () => (window as Window & { __owhCaptionSelectionContinuity?: number[] })
+      .__owhCaptionSelectionContinuity ?? []
+  )).not.toContain(0);
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+
+  await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+  await page.close();
+});
+
+test("a second-line word completes its first lookup across a pending caption rollup", async () => {
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const captions = document.querySelector<HTMLElement>(".caption-window .captions-text");
+    if (!captions) {
+      throw new Error("The caption text fixture is unavailable.");
+    }
+    captions.innerHTML = `
+      <span class="caption-visual-line"><span class="ytp-caption-segment">Earlier words remain above.</span></span>
+      <span class="caption-visual-line"><span class="ytp-caption-segment">The resilient answer stays visible.</span></span>`;
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(initialRevision);
+
+  await page.getByRole("button", { name: "Look up resilient", exact: true }).click();
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(trigger).toHaveAttribute("aria-label", "Look up resilient");
+  const selectedRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+
+  await page.evaluate(() => {
+    const lookupTrigger = document.querySelector<HTMLElement>("[data-owh-lookup-trigger]");
+    if (!lookupTrigger) {
+      throw new Error("The lookup trigger is unavailable.");
+    }
+    lookupTrigger.addEventListener("pointerdown", () => {
+      const captions = document.querySelector<HTMLElement>(".caption-window .captions-text");
+      if (!captions) {
+        throw new Error("The caption text fixture is unavailable.");
+      }
+      captions.innerHTML = `
+        <span class="caption-visual-line"><span class="ytp-caption-segment">The resilient answer stays visible.</span></span>
+        <span class="caption-visual-line"><span class="ytp-caption-segment">A later line arrives below.</span></span>`;
+    }, { once: true });
+  });
+  const triggerBox = await trigger.boundingBox();
+  expect(triggerBox).not.toBeNull();
+  await page.mouse.click(
+    triggerBox!.x + triggerBox!.width / 2,
+    triggerBox!.y + triggerBox!.height / 2
+  );
+
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(selectedRevision);
+  await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+  expect(lookupRequestCount()).toBe(1);
+  await page.close();
+});
+
+test("a click selection expires when the same word only appears in unrelated new captions", async () => {
+  const page = await openYouTubeFixture();
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const captions = document.querySelector<HTMLElement>(".caption-window .captions-text");
+    if (!captions) {
+      throw new Error("The caption text fixture is unavailable.");
+    }
+    captions.innerHTML = `
+      <span class="caption-visual-line"><span class="ytp-caption-segment">Select resilient in this old line.</span></span>
+      <span class="caption-visual-line"><span class="ytp-caption-segment">The retained line has no target.</span></span>`;
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(initialRevision);
+
+  await page.getByRole("button", { name: "Look up resilient", exact: true }).click();
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(trigger).toBeVisible();
+  const selectedRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const captions = document.querySelector<HTMLElement>(".caption-window .captions-text");
+    if (!captions) {
+      throw new Error("The caption text fixture is unavailable.");
+    }
+    captions.innerHTML = `
+      <span class="caption-visual-line"><span class="ytp-caption-segment">The retained line has no target.</span></span>
+      <span class="caption-visual-line"><span class="ytp-caption-segment">A different speaker says resilient elsewhere.</span></span>`;
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(selectedRevision);
+
   await expect(trigger).toHaveCount(0);
+  await expect.poll(() => page.evaluate(
+    () => CSS.highlights?.get("owh-caption-selection")?.size ?? 0
+  )).toBe(0);
+  expect(lookupRequestCount()).toBe(0);
   await page.close();
 });
 
@@ -782,33 +986,6 @@ test("user seek overrides an owned caption pause without an extension resume", a
   )).toBe(0);
   await page.close();
 });
-
-async function selectNativeCaptionText(
-  page: Page,
-  selector: string,
-  selectedText: string
-): Promise<void> {
-  await page.mouse.move(1, 1);
-  await page.mouse.down();
-  await page.evaluate(({ targetSelector, text }) => {
-    const target = document.querySelector(targetSelector);
-    const textNode = target?.firstChild;
-    if (!(textNode instanceof Text)) {
-      throw new Error(`Caption text node is unavailable: ${targetSelector}`);
-    }
-    const start = textNode.data.indexOf(text);
-    if (start < 0) {
-      throw new Error(`Caption text is unavailable: ${text}`);
-    }
-    const range = document.createRange();
-    range.setStart(textNode, start);
-    range.setEnd(textNode, start + text.length);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-  }, { targetSelector: selector, text: selectedText });
-  await page.mouse.up();
-}
 
 async function openYouTubeFixture(): Promise<Page> {
   const page = await context.newPage();
