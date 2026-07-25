@@ -376,6 +376,54 @@ describe("text source runtime API", () => {
     });
   });
 
+  test("reconciles the page session when the route boundary hands off to the active SPA player", async () => {
+    const environment = runtimeEnvironment();
+    const retainedPlayer = {
+      isConnected: true,
+      querySelectorAll: () => []
+    } as unknown as HTMLElement;
+    const activePlayer = {
+      isConnected: true,
+      querySelectorAll: () => []
+    } as unknown as HTMLElement;
+    const activeVideo = { paused: false, ended: false } as HTMLVideoElement;
+    let locatedPlayer = retainedPlayer;
+    let exposeActiveVideo = false;
+    const locator: YouTubeLocator = {
+      findPrimaryPlayer: () => locatedPlayer,
+      findPrimaryVideo: (player) =>
+        player === activePlayer && exposeActiveVideo ? activeVideo : null,
+      findVisibleCaptionWindows: () => [],
+      findVisualLines: () => [],
+      isAdShowing: () => false,
+      findFullscreenPortalHost: () => null
+    };
+    const runtime = createTextSourceRuntime({
+      ...environment,
+      config: { siteEnabled: true, youtubeCaptionsEnabled: true, buildMode: "test" },
+      core: { findTextMatches: () => [] },
+      locator,
+      isTopFrame: true
+    });
+    runtime.start();
+    await Promise.resolve();
+    const reconcileCount = runtime.snapshot.counters.pageReconcileCount;
+    const pageSessionBefore = (runtime as unknown as { pageSession: unknown }).pageSession;
+
+    locatedPlayer = activePlayer;
+    exposeActiveVideo = true;
+    runtime.scanGuard.refreshSynchronously();
+    exposeActiveVideo = false;
+    locatedPlayer = retainedPlayer;
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(runtime.scanGuard.player).toBe(activePlayer);
+    expect((runtime as unknown as { pageSession: unknown }).pageSession).not.toBe(pageSessionBefore);
+    expect(runtime.snapshot.counters.pageReconcileCount).toBeGreaterThan(reconcileCount);
+    runtime.dispose();
+  });
+
   test("does not publish transient PLAYER_BOUND states on active reconciles", () => {
     const environment = runtimeEnvironment();
     const player = {
@@ -430,6 +478,58 @@ describe("text source runtime API", () => {
 
     expect(pageSession.state).toBe("VIDEO_ACTIVE");
     expect(states).toEqual(["VIDEO_ACTIVE"]);
+  });
+
+  test("hands a passive stale video binding to the newly playing primary video", () => {
+    const environment = runtimeEnvironment();
+    const player = { isConnected: true } as HTMLElement;
+    const retainedVideo = {
+      isConnected: true,
+      paused: true,
+      ended: false
+    } as HTMLVideoElement;
+    const activeVideo = {
+      isConnected: true,
+      paused: false,
+      ended: false
+    } as HTMLVideoElement;
+    const pageSession = new YouTubePageSession({
+      page: {
+        window: environment.window,
+        document: environment.document,
+        signal: new AbortController().signal
+      },
+      routeKey: "fixture-route",
+      locator: {
+        findPrimaryPlayer: () => player,
+        findPrimaryVideo: () => activeVideo,
+        findVisibleCaptionWindows: () => [],
+        findVisualLines: () => [],
+        isAdShowing: () => false,
+        findFullscreenPortalHost: () => null
+      },
+      boundary: { route: { routeKey: "fixture-route" }, reservePlayer() {} },
+      ui: {},
+      onInvalidated() {},
+      onPortal() {}
+    } as never);
+    const selectPrimaryVideo = (
+      pageSession as unknown as {
+        selectPrimaryVideo(player: HTMLElement, forceDiscovery: boolean): HTMLVideoElement | null;
+      }
+    ).selectPrimaryVideo.bind(pageSession);
+    pageSession.videoSession = {
+      video: retainedVideo,
+      playback: { snapshot: { state: "HELD_PASSIVE", owned: false } }
+    } as unknown as typeof pageSession.videoSession;
+
+    expect(selectPrimaryVideo(player, false)).toBe(activeVideo);
+
+    pageSession.videoSession = {
+      video: retainedVideo,
+      playback: { snapshot: { state: "HELD_OWNED", owned: true } }
+    } as unknown as typeof pageSession.videoSession;
+    expect(selectPrimaryVideo(player, false)).toBe(retainedVideo);
   });
 
   test("page mutations dirty paused geometry without making safety reconciles dirty", async () => {

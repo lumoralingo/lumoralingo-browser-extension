@@ -102,14 +102,15 @@ class FakeTakeoverPlayer extends FakeCaptionElement {
 class MutableLocator implements YouTubeLocator {
   player: HTMLElement | null = null;
   playerLookupCount = 0;
+  readonly videos = new Map<HTMLElement, HTMLVideoElement>();
 
   findPrimaryPlayer(): HTMLElement | null {
     this.playerLookupCount += 1;
     return this.player;
   }
 
-  findPrimaryVideo(): HTMLVideoElement | null {
-    return null;
+  findPrimaryVideo(player: HTMLElement): HTMLVideoElement | null {
+    return this.videos.get(player) ?? null;
   }
 
   findVisibleCaptionWindows(): readonly HTMLElement[] {
@@ -230,6 +231,41 @@ describe("YouTubeRouteBoundaryController", () => {
     });
 
     expect(boundary.shouldSkip(child as unknown as Node).reason).toBe("reserved-player");
+  });
+
+  test("publishes one active-player handoff and does not oscillate back to a paused retained player", () => {
+    const locator = new MutableLocator();
+    const retainedPlayer = new FakeYouTubePlayer() as unknown as HTMLElement;
+    const activePlayer = new FakeYouTubePlayer() as unknown as HTMLElement;
+    locator.player = retainedPlayer;
+    locator.videos.set(retainedPlayer, { paused: true, ended: false } as HTMLVideoElement);
+    locator.videos.set(activePlayer, { paused: false, ended: false } as HTMLVideoElement);
+    const window = fakeWindow();
+    const changes: Array<readonly [HTMLElement | null, HTMLElement | null]> = [];
+    const boundary = new YouTubeRouteBoundaryController({
+      document: { defaultView: window, documentElement: {} } as unknown as Document,
+      window,
+      locator,
+      isTopFrame: true,
+      getLocation: () => ({
+        protocol: "https:",
+        hostname: "www.youtube.com",
+        pathname: "/watch",
+        search: "?v=one"
+      }),
+      onPlayerChange: (previous, current) => changes.push([previous, current])
+    });
+    changes.length = 0;
+
+    locator.player = activePlayer;
+    boundary.refreshSynchronously();
+    expect(boundary.player).toBe(activePlayer);
+    expect(changes).toEqual([[retainedPlayer, activePlayer]]);
+
+    locator.player = retainedPlayer;
+    boundary.refreshSynchronously();
+    expect(boundary.player).toBe(activePlayer);
+    expect(changes).toHaveLength(1);
   });
 
   test("publishes pending-to-reserved boundary transitions", () => {

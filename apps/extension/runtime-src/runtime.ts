@@ -441,7 +441,8 @@ export class YouTubeRuntimeController {
       syntheticBoundaryEligible: this.syntheticPage !== null,
       onChange: () => queueMicrotask(() => this.refreshSession("route-change")),
       onBoundaryChange: (previousState, currentState) =>
-        this.ui.onBoundaryChange?.(previousState, currentState)
+        this.ui.onBoundaryChange?.(previousState, currentState),
+      onPlayerChange: () => queueMicrotask(() => this.refreshSession("primary-player-change"))
     });
   }
 
@@ -983,9 +984,12 @@ export class YouTubePageSession {
       this.options.onInvalidated("route-key-changed");
       return;
     }
+    const boundaryPlayer = this.options.boundary.player;
     const player = !forceDiscovery && this.player && this.player.isConnected !== false
       ? this.player
-      : this.options.locator.findPrimaryPlayer(this.options.page.document);
+      : boundaryPlayer && boundaryPlayer !== this.player && boundaryPlayer.isConnected !== false
+        ? boundaryPlayer
+        : this.options.locator.findPrimaryPlayer(this.options.page.document);
     if (!player || player.isConnected === false) {
       if (this.player || this.videoSession) {
         this.beginPlayerLossGrace();
@@ -1010,9 +1014,7 @@ export class YouTubePageSession {
       return;
     }
     const currentVideo = this.videoSession?.video ?? null;
-    const video = !forceDiscovery && currentVideo && currentVideo.isConnected !== false
-      ? currentVideo
-      : this.options.locator.findPrimaryVideo(player);
+    const video = this.selectPrimaryVideo(player, forceDiscovery);
     if (!video || video.isConnected === false) {
       if (this.videoSession) {
         this.beginVideoLossGrace();
@@ -1180,6 +1182,24 @@ export class YouTubePageSession {
     return true;
   }
 
+  private selectPrimaryVideo(player: HTMLElement, forceDiscovery: boolean): HTMLVideoElement | null {
+    const currentVideo = this.videoSession?.video ?? null;
+    if (forceDiscovery || !currentVideo || currentVideo.isConnected === false) {
+      return this.options.locator.findPrimaryVideo(player);
+    }
+    const candidate = this.options.locator.findPrimaryVideo(player);
+    if (
+      candidate &&
+      candidate !== currentVideo &&
+      mediaIsActivelyPlaying(candidate) &&
+      !mediaIsActivelyPlaying(currentVideo) &&
+      !playbackPinsBoundMedia(this.videoSession?.playback?.snapshot ?? null)
+    ) {
+      return candidate;
+    }
+    return currentVideo;
+  }
+
   private pictureInPictureVideo(): Element | null {
     return (this.options.page.document as Document & { pictureInPictureElement?: Element | null }).pictureInPictureElement ?? null;
   }
@@ -1205,6 +1225,18 @@ export class YouTubePageSession {
       activeLease: 0
     };
   }
+}
+
+function mediaIsActivelyPlaying(video: HTMLVideoElement): boolean {
+  try {
+    return video.paused === false && video.ended !== true;
+  } catch {
+    return false;
+  }
+}
+
+function playbackPinsBoundMedia(snapshot: PlaybackLeaseSnapshot | null): boolean {
+  return snapshot?.owned === true || snapshot?.state === "ACQUIRING_PAUSE";
 }
 
 function mutationCanAffectPageSession(

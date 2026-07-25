@@ -123,6 +123,7 @@ export interface YouTubeRouteBoundaryControllerOptions {
   };
   readonly onChange?: (route: YouTubeRouteClassification) => void;
   readonly onBoundaryChange?: (previousState: BoundaryState, currentState: BoundaryState) => void;
+  readonly onPlayerChange?: (previousPlayer: HTMLElement | null, currentPlayer: HTMLElement | null) => void;
   readonly syntheticBoundaryEligible?: boolean;
 }
 
@@ -140,6 +141,7 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
   };
   private readonly onChange?: YouTubeRouteBoundaryControllerOptions["onChange"];
   private readonly onBoundaryChange?: YouTubeRouteBoundaryControllerOptions["onBoundaryChange"];
+  private readonly onPlayerChange?: YouTubeRouteBoundaryControllerOptions["onPlayerChange"];
   private readonly syntheticBoundaryEligible: boolean;
   private readonly reservedPlayers = new Set<HTMLElement>();
   private currentPlayer: HTMLElement | null = null;
@@ -167,6 +169,7 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
     this.getLocation = options.getLocation ?? (() => this.document.location);
     this.onChange = options.onChange;
     this.onBoundaryChange = options.onBoundaryChange;
+    this.onPlayerChange = options.onPlayerChange;
     this.syntheticBoundaryEligible = options.syntheticBoundaryEligible === true;
     this.refreshSynchronously();
   }
@@ -288,10 +291,7 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
     if (this.disposed) {
       return;
     }
-    if (this.currentPlayer !== player) {
-      this.currentPlayer = player;
-      this._playerGeneration += 1;
-    }
+    this.setCurrentPlayer(player);
     this.protectPlayerRoot(player);
   }
 
@@ -335,6 +335,18 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
     this.publishBoundaryState();
   }
 
+  private setCurrentPlayer(player: HTMLElement | null): void {
+    if (this.currentPlayer === player) {
+      return;
+    }
+    const previousPlayer = this.currentPlayer;
+    this.currentPlayer = player;
+    if (player) {
+      this._playerGeneration += 1;
+    }
+    this.onPlayerChange?.(previousPlayer, player);
+  }
+
   private refreshPlayer(route: YouTubeRouteClassification, forceDiscovery = true): void {
     for (const reserved of this.reservedPlayers) {
       if (reserved.isConnected === false) {
@@ -342,7 +354,7 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
       }
     }
     if (this.disposed || (!route.isWwwYouTube && !this.syntheticBoundaryEligible)) {
-      this.currentPlayer = null;
+      this.setCurrentPlayer(null);
       this.publishBoundaryState();
       return;
     }
@@ -351,11 +363,24 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
     }
     const player = this.locator.findPrimaryPlayer(this.document);
     if (player) {
+      const routeChanged = route.routeKey !== this.lastRouteKey;
+      if (
+        this.currentPlayer &&
+        this.currentPlayer.isConnected !== false &&
+        this.currentPlayer !== player &&
+        !routeChanged &&
+        !playerHasActiveMedia(this.locator, player)
+      ) {
+        return;
+      }
       this.reservePlayer(player);
       return;
     }
-    if (this.currentPlayer && !this.currentPlayer.isConnected) {
-      this.currentPlayer = null;
+    if (
+      this.currentPlayer &&
+      (this.currentPlayer.isConnected === false || route.routeKey !== this.lastRouteKey)
+    ) {
+      this.setCurrentPlayer(null);
     }
     this.publishBoundaryState();
   }
@@ -392,6 +417,15 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
 
 const CAPTION_SELECTION_SURFACE_SELECTOR =
   ".caption-window, .caption-visual-line, .ytp-caption-segment";
+
+function playerHasActiveMedia(locator: YouTubeLocator, player: HTMLElement): boolean {
+  try {
+    const video = locator.findPrimaryVideo(player);
+    return Boolean(video && video.paused === false && video.ended !== true);
+  } catch {
+    return false;
+  }
+}
 
 function touchesCaptionSelectionSurface(node: Node, includeDescendants = false): boolean {
   const element = node.nodeType === 1 ? node as Element : node.parentElement;

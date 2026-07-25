@@ -8,6 +8,8 @@ class FakeDomElement {
   parent: FakeDomElement | null = null;
   tagName = "DIV";
   isConnected = true;
+  paused = true;
+  ended = false;
 
   constructor(
     readonly name: string,
@@ -82,6 +84,22 @@ describe("ProductionYouTubeLocator", () => {
     const player = locator.findPrimaryPlayer(document);
     expect(player).toBe(preferredPlayer);
     expect(locator.findPrimaryVideo(player!)).toBe(mainVideo);
+  });
+
+  test("prefers an actively playing video over a larger paused preload after SPA navigation", () => {
+    const locator = new ProductionYouTubeLocator();
+    const player = new FakeDomElement("player", 640, 360);
+    const pausedPreload = new FakeDomElement("paused-preload", 800, 450);
+    const activeVideo = new FakeDomElement("active-video", 640, 360);
+    pausedPreload.tagName = "VIDEO";
+    activeVideo.tagName = "VIDEO";
+    activeVideo.paused = false;
+    pausedPreload.parent = player;
+    activeVideo.parent = player;
+    player.selectors.set("video", [pausedPreload, activeVideo]);
+    player.selectors.set("video.html5-main-video", [pausedPreload, activeVideo]);
+
+    expect(locator.findPrimaryVideo(player as unknown as HTMLElement)).toBe(activeVideo);
   });
 
   test("falls back to the caption window container and rejects replaced fullscreen hosts", () => {

@@ -120,6 +120,17 @@ function pickLargestVisible<T extends Element>(elements: readonly T[]): T | null
   return selected;
 }
 
+function isActivelyPlaying(video: HTMLVideoElement | null): boolean {
+  if (!video) {
+    return false;
+  }
+  try {
+    return video.paused === false && video.ended !== true;
+  } catch {
+    return false;
+  }
+}
+
 export class ProductionYouTubeLocator implements YouTubeLocator {
   findPrimaryPlayer(document: Document): HTMLElement | null {
     const preferred = queryElements<HTMLElement>(document, "#movie_player");
@@ -147,7 +158,10 @@ export class ProductionYouTubeLocator implements YouTubeLocator {
   findPrimaryVideo(player: HTMLElement): HTMLVideoElement | null {
     const preferred = queryElements<HTMLVideoElement>(player, "video.html5-main-video");
     const fallback = queryElements<HTMLVideoElement>(player, "video").filter((video) => !preferred.includes(video));
-    return pickLargestVisible(preferred) ?? pickLargestVisible(fallback);
+    return pickLargestVisible(preferred.filter(isActivelyPlaying)) ??
+      pickLargestVisible(fallback.filter(isActivelyPlaying)) ??
+      pickLargestVisible(preferred) ??
+      pickLargestVisible(fallback);
   }
 
   findVisibleCaptionWindows(player: HTMLElement): readonly HTMLElement[] {
