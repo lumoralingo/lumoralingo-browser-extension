@@ -8,8 +8,13 @@ import type { YouTubeLocator } from "../../packages/text-source-adapters/src/ind
 
 class FakeNode {
   readonly children: FakeNode[] = [];
+  readonly nodeType: number = 1;
   parent: FakeNode | null = null;
   isConnected = true;
+
+  get parentElement(): FakeNode | null {
+    return this.parent?.nodeType === 1 ? this.parent : null;
+  }
 
   append(child: FakeNode): this {
     child.parent = this;
@@ -27,10 +32,31 @@ class FakeNode {
     }
     return false;
   }
+
+  matches(_selector: string): boolean {
+    return false;
+  }
+
+  closest(selector: string): FakeNode | null {
+    let current: FakeNode | null = this;
+    while (current) {
+      if (current.matches(selector)) {
+        return current;
+      }
+      current = current.parentElement;
+    }
+    return null;
+  }
+}
+
+class FakeYouTubePlayer extends FakeNode {
+  matches(selector: string): boolean {
+    return selector === "#movie_player, .html5-video-player";
+  }
 }
 
 class FakeCaptionText extends FakeNode {
-  readonly nodeType = 3;
+  readonly nodeType: number = 3;
   readonly childNodes: FakeNode[] = [];
 
   constructor(public data: string) {
@@ -152,6 +178,34 @@ describe("YouTubeRouteBoundaryController", () => {
     boundary.shouldSkip(outside as unknown as Node);
     boundary.shouldSkip(caption as unknown as Node);
     expect(locator.playerLookupCount).toBe(lookupCountAfterReservation);
+    expect(boundary.boundaryState).toBe("reserved");
+  });
+
+  test("protects a hidden player subtree during the pre-watch SPA transition", () => {
+    const locator = new MutableLocator();
+    const player = new FakeYouTubePlayer();
+    const caption = new FakeCaptionText("transition caption");
+    player.append(caption);
+    const window = fakeWindow();
+    const boundary = new YouTubeRouteBoundaryController({
+      document: { defaultView: window, documentElement: {} } as unknown as Document,
+      window,
+      locator,
+      isTopFrame: true,
+      getLocation: () => ({
+        protocol: "https:",
+        hostname: "www.youtube.com",
+        pathname: "/",
+        search: ""
+      })
+    });
+
+    expect(boundary.player).toBeNull();
+    expect(boundary.shouldSkip(caption as unknown as Node)).toEqual({
+      skip: true,
+      reason: "reserved-player"
+    });
+    expect(boundary.player).toBeNull();
     expect(boundary.boundaryState).toBe("reserved");
   });
 

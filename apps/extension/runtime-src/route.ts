@@ -16,6 +16,22 @@ interface ClaimRecord {
   count: number;
 }
 
+const YOUTUBE_PLAYER_ROOT_SELECTOR = "#movie_player, .html5-video-player";
+
+function enclosingYouTubePlayer(node: Node): HTMLElement | null {
+  const element = node.nodeType === 1 ? node as Element : node.parentElement;
+  if (!element) {
+    return null;
+  }
+  try {
+    return (element.matches(YOUTUBE_PLAYER_ROOT_SELECTOR)
+      ? element
+      : element.closest(YOUTUBE_PLAYER_ROOT_SELECTOR)) as HTMLElement | null;
+  } catch {
+    return null;
+  }
+}
+
 function sameOwner(a: ClaimOwner, b: ClaimOwner): boolean {
   return a.sourceId === b.sourceId && a.sourceSessionId === b.sourceSessionId;
 }
@@ -240,6 +256,13 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
     if (!route.isWwwYouTube && !this.syntheticBoundaryEligible) {
       return { skip: false };
     }
+    const enclosingPlayer = enclosingYouTubePlayer(node);
+    if (enclosingPlayer) {
+      if (!this.reservedPlayers.has(enclosingPlayer)) {
+        this.protectPlayerRoot(enclosingPlayer);
+      }
+      return { skip: true, reason: "reserved-player" };
+    }
     this.refreshPlayer(route, false);
     for (const player of this.reservedPlayers) {
       if (contains(player, node)) {
@@ -269,8 +292,7 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
       this.currentPlayer = player;
       this._playerGeneration += 1;
     }
-    this.reservedPlayers.add(player);
-    this.publishBoundaryState();
+    this.protectPlayerRoot(player);
   }
 
   refreshSynchronously(): YouTubeRouteClassification {
@@ -307,6 +329,11 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
   private readonly handleRouteSignal = (): void => {
     this.refreshSynchronously();
   };
+
+  private protectPlayerRoot(player: HTMLElement): void {
+    this.reservedPlayers.add(player);
+    this.publishBoundaryState();
+  }
 
   private refreshPlayer(route: YouTubeRouteClassification, forceDiscovery = true): void {
     for (const reserved of this.reservedPlayers) {
