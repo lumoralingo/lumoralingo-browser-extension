@@ -215,6 +215,35 @@ export function createLearningService(options) {
     }
   }
 
+  async function listLumoraHistory(message = {}) {
+    const auth = await withValidLumoraClient();
+    if (!auth.ok) {
+      return auth;
+    }
+    const limit = Math.min(500, Math.max(1, Math.trunc(Number(message.limit) || 100)));
+    const offset = Math.max(0, Math.trunc(Number(message.offset) || 0));
+    try {
+      const { value: items } = await runLumoraAuthenticated(auth.session, (session) =>
+        auth.client.listVocabularyLogs(session.accessToken, { limit, offset })
+      );
+      return {
+        ok: true,
+        opaqueWordbookKey: auth.opaqueWordbookKey,
+        items,
+        limit,
+        offset,
+        hasMore: items.length === limit
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        opaqueWordbookKey: auth.opaqueWordbookKey,
+        category: error instanceof LumoraApiError ? error.category : "network",
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
+  }
+
   async function importLumoraWordbook(message) {
     const auth = await withValidLumoraClient();
     if (!auth.ok) {
@@ -401,6 +430,7 @@ export function createLearningService(options) {
     addUnknownWord,
     deleteLumoraWordbook,
     importLumoraWordbook,
+    listLumoraHistory,
     listLumoraWordbooks,
     markLumoraProficiency,
     setLumoraWordbookActive,

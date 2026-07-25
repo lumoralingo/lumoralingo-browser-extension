@@ -1,0 +1,260 @@
+const HISTORY_TIME_BUCKETS = Object.freeze([
+  { id: "today", label: "Today" },
+  { id: "yesterday", label: "Yesterday" },
+  { id: "last-7-days", label: "Last 7 days" },
+  { id: "last-30-days", label: "Last 30 days" },
+  { id: "earlier", label: "Earlier" }
+]);
+
+const STRUCTURED_CONTENT_TYPES = new Set([
+  "audiobook",
+  "epub",
+  "plain_text",
+  "podcast",
+  "reading"
+]);
+
+const TRACKING_QUERY_KEYS = new Set([
+  "fbclid",
+  "gclid",
+  "mc_cid",
+  "mc_eid",
+  "ref",
+  "ref_src"
+]);
+
+const SOURCE_TYPE_LABELS = Object.freeze({
+  audiobook: "Audiobook",
+  browser_extension: "Web page",
+  epub: "Book",
+  plain_text: "Reading",
+  podcast: "Podcast",
+  reading: "Reading",
+  rss: "Article",
+  sentence_study: "Sentence study",
+  youtube: "YouTube"
+});
+
+export function groupHistoryItems(items, options = {}) {
+  const now = validDate(options.now) ?? new Date();
+  const buckets = new Map(
+    HISTORY_TIME_BUCKETS.map((definition) => [definition.id, {
+      ...definition,
+      count: 0,
+      groups: [],
+      groupMap: new Map()
+    }])
+  );
+  const sortedItems = (Array.isArray(items) ? items : [])
+    .filter((item) => validDate(item?.createdAt))
+    .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
+
+  for (const item of sortedItems) {
+    const bucketId = historyTimeBucketId(item.createdAt, now);
+    const bucket = buckets.get(bucketId);
+    const content = historyContentDescriptor(item);
+    let group = bucket.groupMap.get(content.key);
+    if (!group) {
+      group = {
+        ...content,
+        latestAt: item.createdAt,
+        count: 0,
+        items: []
+      };
+      bucket.groupMap.set(content.key, group);
+      bucket.groups.push(group);
+    }
+    group.items.push(item);
+    group.count += 1;
+    bucket.count += 1;
+  }
+
+  return HISTORY_TIME_BUCKETS
+    .map(({ id }) => buckets.get(id))
+    .filter((bucket) => bucket.count > 0)
+    .map(({ groupMap: _groupMap, ...bucket }) => ({
+      ...bucket,
+      groups: bucket.groups.sort(
+        (left, right) => Date.parse(right.latestAt) - Date.parse(left.latestAt)
+      )
+    }));
+}
+
+export function historyTimeBucketId(value, nowValue = new Date()) {
+  const date = validDate(value);
+  const now = validDate(nowValue) ?? new Date();
+  if (!date) {
+    return "earlier";
+  }
+
+  const today = startOfLocalDay(now);
+  const yesterday = addLocalDays(today, -1);
+  const sevenDaysAgo = addLocalDays(today, -7);
+  const thirtyDaysAgo = addLocalDays(today, -30);
+  const timestamp = date.getTime();
+
+  if (timestamp >= today.getTime()) {
+    return "today";
+  }
+  if (timestamp >= yesterday.getTime()) {
+    return "yesterday";
+  }
+  if (timestamp >= sevenDaysAgo.getTime()) {
+    return "last-7-days";
+  }
+  if (timestamp >= thirtyDaysAgo.getTime()) {
+    return "last-30-days";
+  }
+  return "earlier";
+}
+
+export function canonicalHistoryContentKey(item) {
+  const sourceType = normalizedText(item?.sourceType).toLowerCase() || "unknown";
+  const sourceId = normalizedText(item?.sourceId);
+  const structuredKey = canonicalStructuredContentKey(sourceType, sourceId);
+  if (structuredKey) {
+    return structuredKey;
+  }
+  if (sourceType === "browser_extension" || looksLikeHttpUrl(sourceId)) {
+    const normalizedUrl = canonicalWebContentUrl(sourceId);
+    if (normalizedUrl) {
+      return `web:${normalizedUrl}`;
+    }
+  }
+  if (sourceId) {
+    return `${sourceType}:${sourceId}`;
+  }
+  const title = normalizedText(item?.sourceTitle || item?.sourceLabel || item?.chapterTitle)
+    .toLocaleLowerCase();
+  return `${sourceType}:title:${title || "unknown"}`;
+}
+
+export function historySourceTypeLabel(sourceType) {
+  const normalized = normalizedText(sourceType).toLowerCase();
+  if (SOURCE_TYPE_LABELS[normalized]) {
+    return SOURCE_TYPE_LABELS[normalized];
+  }
+  if (!normalized || normalized === "unknown") {
+    return "Other";
+  }
+  return normalized
+    .split(/[_-]+/u)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function historyContentDescriptor(item) {
+  const sourceType = normalizedText(item?.sourceType).toLowerCase() || "unknown";
+  const sourceId = normalizedText(item?.sourceId);
+  const sourceTitle = normalizedText(item?.sourceTitle);
+  const sourceLabel = normalizedText(item?.sourceLabel);
+  const chapterTitle = normalizedText(item?.chapterTitle);
+  const typeLabel = historySourceTypeLabel(sourceType);
+  const webLabel = readableWebContentLabel(sourceId);
+  const title = sourceTitle || sourceLabel || webLabel || chapterTitle || sourceId || typeLabel;
+  const sourceHint = webLabel && title !== webLabel
+    ? webLabel
+    : chapterTitle && chapterTitle !== title
+      ? chapterTitle
+      : "";
+
+  return {
+    key: canonicalHistoryContentKey(item),
+    title,
+    sourceType,
+    typeLabel,
+    sourceHint
+  };
+}
+
+function canonicalStructuredContentKey(sourceType, sourceId) {
+  if (!sourceId || !STRUCTURED_CONTENT_TYPES.has(sourceType)) {
+    return "";
+  }
+  const match = /^([a-z_]+):([^:]+?)(?:@u[1-9]\d*)?:(?:0|[1-9]\d*)$/iu.exec(sourceId);
+  if (!match || match[1].toLowerCase() !== sourceType) {
+    return "";
+  }
+  return `${sourceType}:${match[2]}`;
+}
+
+function canonicalWebContentUrl(value) {
+  if (!looksLikeHttpUrl(value)) {
+    return "";
+  }
+  try {
+    const url = new URL(value);
+    const youtubeId = youtubeVideoId(url);
+    if (youtubeId) {
+      return `youtube:${youtubeId}`;
+    }
+    url.hash = "";
+    for (const key of [...url.searchParams.keys()]) {
+      if (key.toLowerCase().startsWith("utm_") || TRACKING_QUERY_KEYS.has(key.toLowerCase())) {
+        url.searchParams.delete(key);
+      }
+    }
+    url.searchParams.sort();
+    if (url.pathname.length > 1) {
+      url.pathname = url.pathname.replace(/\/+$/u, "");
+    }
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+function youtubeVideoId(url) {
+  const hostname = url.hostname.toLowerCase().replace(/^www\./u, "").replace(/^m\./u, "");
+  if (hostname === "youtu.be") {
+    return normalizedText(url.pathname.split("/").filter(Boolean)[0]);
+  }
+  if (hostname !== "youtube.com" && !hostname.endsWith(".youtube.com")) {
+    return "";
+  }
+  const pathParts = url.pathname.split("/").filter(Boolean);
+  if (url.pathname === "/watch") {
+    return normalizedText(url.searchParams.get("v"));
+  }
+  if (["embed", "live", "shorts"].includes(pathParts[0])) {
+    return normalizedText(pathParts[1]);
+  }
+  return "";
+}
+
+function readableWebContentLabel(value) {
+  if (!looksLikeHttpUrl(value)) {
+    return "";
+  }
+  try {
+    const url = new URL(value);
+    const pathname = decodeURIComponent(url.pathname).replace(/\/+$/u, "");
+    return `${url.hostname}${pathname && pathname !== "/" ? pathname : ""}`;
+  } catch {
+    return "";
+  }
+}
+
+function looksLikeHttpUrl(value) {
+  return /^https?:\/\//iu.test(normalizedText(value));
+}
+
+function normalizedText(value) {
+  return typeof value === "string" ? value.trim().replace(/\s+/gu, " ") : "";
+}
+
+function validDate(value) {
+  const date = value instanceof Date ? new Date(value.getTime()) : new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+function startOfLocalDay(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function addLocalDays(date, days) {
+  const result = new Date(date.getTime());
+  result.setDate(result.getDate() + days);
+  return result;
+}

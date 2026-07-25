@@ -32,6 +32,7 @@ const OPTIONS_ONLY_MESSAGE_TYPES = new Set([
   "OWH_GET_LUMORA_HIGHLIGHT_STATE",
   "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE"
 ]);
+const HISTORY_ONLY_MESSAGE_TYPES = new Set(["OWH_GET_LUMORA_HISTORY"]);
 
 function logLearningEvent(event, details = {}) {
   console.info(`[LumoraLingo][learning-worker] ${event}`, details);
@@ -135,6 +136,7 @@ const {
   addUnknownWord,
   deleteLumoraWordbook,
   importLumoraWordbook,
+  listLumoraHistory,
   listLumoraWordbooks,
   markLumoraProficiency,
   setLumoraWordbookActive,
@@ -231,6 +233,13 @@ async function handleMessage(message, sender) {
       error: `${message.type} is only accepted from an extension options context.`
     };
   }
+  if (HISTORY_ONLY_MESSAGE_TYPES.has(message?.type) && !isHistoryPageSender(sender)) {
+    return {
+      ok: false,
+      status: "sender-not-allowed",
+      error: `${message.type} is only accepted from the extension history page.`
+    };
+  }
   if (message?.type === "OWH_ADD_UNKNOWN_WORD") {
     const rejection = validateAddUnknownWordInteractionOrigin(message);
     if (rejection) {
@@ -262,6 +271,8 @@ async function handleMessage(message, sender) {
       return markLumoraProficiency(message, "learning");
     case "OWH_LIST_LUMORA_WORDBOOKS":
       return listLumoraWordbooks();
+    case "OWH_GET_LUMORA_HISTORY":
+      return listLumoraHistory(message);
     case "OWH_IMPORT_LUMORA_WORDBOOK":
       return importLumoraWordbook(message);
     case "OWH_SET_LUMORA_WORDBOOK_ACTIVE":
@@ -299,6 +310,11 @@ async function handleMessage(message, sender) {
 function isOptionsPageSender(sender) {
   const optionsPageUrl = chrome.runtime.getURL("options.html");
   return sender?.url === optionsPageUrl && (!sender.tab || sender.tab.url === optionsPageUrl);
+}
+
+function isHistoryPageSender(sender) {
+  const historyPageUrl = chrome.runtime.getURL("history.html");
+  return sender?.url === historyPageUrl && (!sender.tab || sender.tab.url === historyPageUrl);
 }
 
 function httpPageUrlForSender(sender) {

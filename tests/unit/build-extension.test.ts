@@ -86,15 +86,19 @@ describe("extension build modes", () => {
     const sourceText = await readFile(sourceManifestPath, "utf8");
     const sourceManifest = JSON.parse(sourceText) as {
       version: string;
+      action: { default_popup?: string };
       content_scripts: Array<{ js: string[] }>;
     };
     const generated = createDistManifest(sourceManifest, "test") as {
       version: string;
+      action: { default_popup?: string };
       content_scripts: Array<{ js: string[] }>;
     };
 
     expect(sourceManifest.version).toBe("0.2.1");
     expect(generated.version).toBe("0.2.1");
+    expect(sourceManifest.action.default_popup).toBe("popup.html");
+    expect(generated.action.default_popup).toBe("popup.html");
     expect(generated.content_scripts[0]?.js).toEqual(contentScriptFilesForMode("test"));
     expect(sourceManifest.content_scripts[0]?.js).toEqual([
       "build-config.js",
@@ -120,6 +124,11 @@ describe("extension build modes", () => {
       ) as { content_scripts: Array<{ js: string[] }> };
       const testBuildConfig = await readFile(resolve(extensionDistDir, "build-config.js"), "utf8");
       await expect(access(resolve(extensionDistDir, "text-source-test-bridge.js"))).resolves.toBeUndefined();
+      await Promise.all(
+        ["popup.html", "popup.css", "popup.js", "history.html", "history.css", "history.js", "history-model.js"].map(
+          (fileName) => expect(access(resolve(extensionDistDir, fileName))).resolves.toBeUndefined()
+        )
+      );
       expect(testContentScript).not.toBe(sourceContentScript);
       expect(testContentScript.trimStart()).toMatch(/^\(\(\) => \{/);
       expect(containsDedicatedToken(testContentScript, TEST_BRIDGE_GLOBAL)).toBe(true);

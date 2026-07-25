@@ -1,0 +1,162 @@
+:root {
+  color-scheme: light;
+  font: 14px/1.45 "Avenir Next", "Segoe UI", "Noto Sans", sans-serif;
+  --page: #f4f5f7;
+  --surface: #ffffff;
+  --surface-hover: #f7f8fa;
+  --ink: #1b1f24;
+  --ink-soft: #4b5563;
+  --ink-faint: #6b7280;
+  --line: #e1e5ea;
+  --focus: #2563eb;
+  --danger: #b42318;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 350px;
+  min-height: 250px;
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  color: inherit;
+  font: inherit;
+}
+
+.popup-shell {
+  padding: 18px;
+}
+
+.popup-header {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 1px 2px 15px;
+}
+
+.brand-mark {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+}
+
+.eyebrow {
+  margin: 0 0 1px;
+  color: var(--ink-faint);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0;
+  font-family: "DM Serif Display", "Iowan Old Style", Georgia, serif;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.menu-list {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 7px 24px rgba(27, 31, 36, 0.06);
+}
+
+.menu-item {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  cursor: pointer;
+  padding: 14px;
+  text-align: left;
+  transition: background 120ms ease;
+}
+
+.menu-item:last-child {
+  border-bottom: 0;
+}
+
+.menu-item:hover {
+  background: var(--surface-hover);
+}
+
+.menu-item:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.menu-item:disabled {
+  cursor: wait;
+  opacity: 0.58;
+}
+
+.menu-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 9px;
+  background: #eef1f5;
+}
+
+.menu-icon svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.menu-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.menu-copy strong {
+  font-size: 13px;
+  font-weight: 680;
+}
+
+.menu-copy span {
+  color: var(--ink-faint);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.menu-arrow {
+  color: var(--ink-faint);
+  font-size: 21px;
+  line-height: 1;
+}
+
+.popup-status {
+  margin: 12px 2px 0;
+  color: var(--danger);
+  font-size: 11px;
+}

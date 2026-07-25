@@ -13,6 +13,7 @@ import {
   parseHighlightStateResponse,
   parseTokenResponse,
   parseUserResponse,
+  parseVocabularyLogsResponse,
   publicHighlightCache,
   sessionIdentity,
   shouldRefreshAccessToken,
@@ -294,6 +295,53 @@ describe("LumoraAuthClient", () => {
       isActive: false
     });
     await expect(client.deleteWordbook("access-1", 3)).resolves.toBeUndefined();
+  });
+
+  test("lists paginated vocabulary history with content metadata", async () => {
+    const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
+      expect(String(input)).toBe("https://app.example.com/api/vocabulary/logs?limit=25&offset=50");
+      expect(init?.method).toBe("GET");
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer access-1");
+      return jsonResponse([
+        {
+          id: 31,
+          word: "resilient",
+          source_type: "epub",
+          source_id: "epub:0123456789abcdef@u4:2",
+          source_title: "The Resilient Reader",
+          chapter_title: "Chapter Two",
+          source_label: "Chapter Two",
+          context_sentence: "A resilient system can recover.",
+          created_at: "2026-07-20T10:15:00Z",
+          is_mastered: true
+        }
+      ]);
+    });
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl
+    });
+
+    await expect(client.listVocabularyLogs("access-1", { limit: 25, offset: 50 })).resolves.toEqual([
+      {
+        id: 31,
+        word: "resilient",
+        sourceType: "epub",
+        sourceId: "epub:0123456789abcdef@u4:2",
+        sourceTitle: "The Resilient Reader",
+        chapterTitle: "Chapter Two",
+        sourceLabel: "Chapter Two",
+        contextSentence: "A resilient system can recover.",
+        createdAt: "2026-07-20T10:15:00Z",
+        isMastered: true
+      }
+    ]);
+  });
+
+  test("rejects malformed vocabulary history", () => {
+    expect(() => parseVocabularyLogsResponse({ items: [] })).toThrow(/malformed/);
+    expect(() => parseVocabularyLogsResponse([{ id: 1, word: "missing date", source_type: "epub" }]))
+      .toThrow(/required fields/);
   });
 
   test("logs vocabulary and updates proficiency", async () => {

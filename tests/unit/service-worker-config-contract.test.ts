@@ -214,6 +214,28 @@ describe("service worker v2 config and protocol contracts", () => {
     expect(senderCheck).toContain("!sender.tab || sender.tab.url === optionsPageUrl");
   });
 
+  test("allows history reads only from the exact extension history page", () => {
+    const allowlist = section(
+      serviceWorkerSource,
+      "const HISTORY_ONLY_MESSAGE_TYPES",
+      "function logLearningEvent"
+    );
+    expect(allowlist).toContain('"OWH_GET_LUMORA_HISTORY"');
+
+    const messages = section(serviceWorkerSource, "async function handleMessage(message, sender)", "function isOptionsPageSender");
+    const gate = messages.indexOf("HISTORY_ONLY_MESSAGE_TYPES.has(message?.type) && !isHistoryPageSender(sender)");
+    expect(gate).toBeGreaterThanOrEqual(0);
+    expect(messages.slice(gate, gate + 260)).toContain('status: "sender-not-allowed"');
+    expect(gate).toBeLessThan(messages.indexOf("await ensureConfigReady()"));
+    expect(messages).toContain('case "OWH_GET_LUMORA_HISTORY":');
+    expect(messages).toContain("return listLumoraHistory(message)");
+
+    const senderCheck = section(serviceWorkerSource, "function isHistoryPageSender(sender)", "function httpPageUrlForSender(sender)");
+    expect(senderCheck).toContain('chrome.runtime.getURL("history.html")');
+    expect(senderCheck).toContain("sender?.url === historyPageUrl");
+    expect(senderCheck).toContain("!sender.tab || sender.tab.url === historyPageUrl");
+  });
+
   test("keeps highlight broadcasts on an explicit non-secret payload", () => {
     const broadcaster = section(
       lumoraSessionSource,

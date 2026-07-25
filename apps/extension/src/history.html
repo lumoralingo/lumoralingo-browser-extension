@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Learning history · LumoraLingo</title>
+    <link rel="stylesheet" href="history.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#history-content">Skip to history</a>
+    <div class="page-shell">
+      <header class="page-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <img src="icons/lumoralingo-extension-icon.svg" alt="">
+          </span>
+          <div>
+            <p class="eyebrow">LumoraLingo extension</p>
+            <h1>Learning history</h1>
+            <p class="page-subtitle">Your lookups, organized first by time and then by the content you studied.</p>
+          </div>
+        </div>
+        <button class="button secondary" id="open-settings" type="button">Settings</button>
+      </header>
+
+      <main id="history-content">
+        <section class="history-summary" aria-label="History summary">
+          <div>
+            <p class="summary-label">Activity</p>
+            <p class="summary-value" id="history-count">—</p>
+          </div>
+          <p class="summary-note" id="history-summary-note">Loading your learning activity…</p>
+          <button class="button secondary compact" id="refresh-history" type="button">Refresh</button>
+        </section>
+
+        <div class="state-card" id="history-state" role="status" aria-live="polite">
+          <span class="state-spinner" aria-hidden="true"></span>
+          <div>
+            <h2>Loading history</h2>
+            <p>Connecting to your LumoraLingo account.</p>
+          </div>
+        </div>
+
+        <div class="history-timeline" id="history-timeline" hidden></div>
+
+        <div class="load-more-row" id="load-more-row" hidden>
+          <button class="button secondary" id="load-more" type="button">Load more</button>
+        </div>
+      </main>
+    </div>
+
+    <script type="module" src="history.js"></script>
+  </body>
+</html>

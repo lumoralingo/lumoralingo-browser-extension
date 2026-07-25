@@ -116,6 +116,24 @@ export interface WordbookImportResult {
   totalCount: number;
 }
 
+export interface VocabularyLogItem {
+  id: number;
+  word: string;
+  sourceType: string;
+  sourceId?: string | null;
+  sourceTitle?: string | null;
+  chapterTitle?: string | null;
+  sourceLabel?: string | null;
+  contextSentence?: string | null;
+  createdAt: string;
+  isMastered: boolean;
+}
+
+export interface VocabularyLogListOptions {
+  limit?: number;
+  offset?: number;
+}
+
 export interface LumoraDictionaryDefinition {
   pos?: string;
   meaning: string;
@@ -448,6 +466,37 @@ export function countHighlightSnapshot(
     masteredPhrases: snapshot.mastered.phrases.length,
     effectiveHighlights: effective.effectiveWords.length + effective.effectivePhrases.length
   };
+}
+
+export function parseVocabularyLogsResponse(body: unknown): VocabularyLogItem[] {
+  if (!Array.isArray(body)) {
+    throw new LumoraApiError("protocol", "Vocabulary history response is malformed.");
+  }
+
+  return body.map((value) => {
+    if (!isRecord(value)) {
+      throw new LumoraApiError("protocol", "Vocabulary history item is malformed.");
+    }
+    const id = numberField(value, "id");
+    const word = stringField(value, "word");
+    const sourceType = stringField(value, "source_type") ?? stringField(value, "sourceType");
+    const createdAt = stringField(value, "created_at") ?? stringField(value, "createdAt");
+    if (id == null || !word || !sourceType || !createdAt || !Number.isFinite(Date.parse(createdAt))) {
+      throw new LumoraApiError("protocol", "Vocabulary history item is missing required fields.");
+    }
+    return {
+      id,
+      word,
+      sourceType,
+      sourceId: nullableStringField(value, "source_id", "sourceId"),
+      sourceTitle: nullableStringField(value, "source_title", "sourceTitle"),
+      chapterTitle: nullableStringField(value, "chapter_title", "chapterTitle"),
+      sourceLabel: nullableStringField(value, "source_label", "sourceLabel"),
+      contextSentence: nullableStringField(value, "context_sentence", "contextSentence"),
+      createdAt,
+      isMastered: Boolean(value.is_mastered ?? value.isMastered)
+    };
+  });
 }
 
 export function parseDictionaryLookupResponse(
@@ -864,6 +913,25 @@ export class LumoraAuthClient {
     return parseDictionarySelectionResponses(preferencesBody, sourcesBody);
   }
 
+  async listVocabularyLogs(
+    accessToken: string,
+    options: VocabularyLogListOptions = {}
+  ): Promise<VocabularyLogItem[]> {
+    const limit = Math.min(500, Math.max(1, Math.trunc(Number(options.limit) || 100)));
+    const offset = Math.max(0, Math.trunc(Number(options.offset) || 0));
+    const params = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset)
+    });
+    const response = await this.request(`/api/vocabulary/logs?${params}`, {
+      method: "GET",
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    });
+    return parseVocabularyLogsResponse(await readJson(response));
+  }
+
   async logVocabulary(
     accessToken: string,
     input: {
@@ -1167,6 +1235,15 @@ function numberField(record: Record<string, unknown>, key: string): number | und
     return Number.isFinite(parsed) ? parsed : undefined;
   }
   return undefined;
+}
+
+function nullableStringField(
+  record: Record<string, unknown>,
+  snakeCaseKey: string,
+  camelCaseKey: string
+): string | null {
+  const value = record[snakeCaseKey] ?? record[camelCaseKey];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

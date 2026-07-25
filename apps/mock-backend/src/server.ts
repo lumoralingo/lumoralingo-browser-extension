@@ -23,6 +23,19 @@ export interface StartMockBackendOptions {
   token?: string;
 }
 
+interface MockVocabularyLog {
+  id: number;
+  word: string;
+  source_type: string;
+  source_id: string | null;
+  source_title: string | null;
+  chapter_title: string | null;
+  source_label: string;
+  context_sentence: string | null;
+  created_at: string;
+  is_mastered: boolean;
+}
+
 const DEFAULT_TOKEN = "test-token";
 const LUMORA_ACCESS_TOKEN = "lumora-access-token";
 const LUMORA_REFRESH_TOKEN = "lumora-refresh-token";
@@ -102,6 +115,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
   let lumoraRefreshCount = 0;
   let lumoraHighlightVersion = 1;
   let lumoraHighlightState = createLumoraHighlightState(lumoraHighlightVersion);
+  let lumoraVocabularyLogs = createLumoraVocabularyLogs();
   let failLumoraHighlightState = false;
 
   const server = createServer(async (request, response) => {
@@ -135,6 +149,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       lumoraRefreshCount = 0;
       lumoraHighlightVersion = 1;
       lumoraHighlightState = createLumoraHighlightState(lumoraHighlightVersion);
+      lumoraVocabularyLogs = createLumoraVocabularyLogs();
       failLumoraHighlightState = false;
       writeJson(response, 200, { ok: true });
       return;
@@ -281,12 +296,30 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       return;
     }
 
+    if (requestUrl.pathname === "/api/vocabulary/logs" && request.method === "GET") {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      const limit = boundedInteger(requestUrl.searchParams.get("limit"), 100, 1, 500);
+      const offset = boundedInteger(requestUrl.searchParams.get("offset"), 0, 0, Number.MAX_SAFE_INTEGER);
+      writeJson(response, 200, lumoraVocabularyLogs.slice(offset, offset + limit));
+      return;
+    }
+
     if (requestUrl.pathname === "/api/vocabulary/log" && request.method === "POST") {
       if (!isLumoraAuthorized(request, lumoraAccessToken)) {
         writeJson(response, 401, { detail: "Not authenticated" });
         return;
       }
-      const mutationBody = body as { word?: string };
+      const mutationBody = body as {
+        word?: string;
+        source_type?: string;
+        source_id?: string | null;
+        source_title?: string | null;
+        chapter_title?: string | null;
+        context_sentence?: string | null;
+      };
       const canonical = canonicalizeLumoraEntry(mutationBody.word);
       if (!canonical) {
         writeJson(response, 422, { detail: "Word is required" });
@@ -301,9 +334,24 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         lumoraHighlightVersion += 1;
         updateLumoraHighlightRevision(lumoraHighlightState, lumoraHighlightVersion);
       }
+      const historyId = 1000 + lumoraHighlightVersion;
+      if (!lumoraVocabularyLogs.some((item) => item.id === historyId)) {
+        lumoraVocabularyLogs.unshift({
+          id: historyId,
+          word: canonical,
+          source_type: mutationBody.source_type ?? "browser_extension",
+          source_id: mutationBody.source_id ?? null,
+          source_title: mutationBody.source_title ?? null,
+          chapter_title: mutationBody.chapter_title ?? null,
+          source_label: mutationBody.chapter_title ?? mutationBody.source_title ?? mutationBody.source_id ?? "Web page",
+          context_sentence: mutationBody.context_sentence ?? null,
+          created_at: new Date().toISOString(),
+          is_mastered: false
+        });
+      }
       writeJson(response, 200, {
         status: wasUnfamiliar && !wasMastered ? "duplicate_skipped" : "logged",
-        id: 1000 + lumoraHighlightVersion,
+        id: historyId,
         canonical
       });
       return;
@@ -879,6 +927,71 @@ function selectLumoraDictionaryResults(
     found: results.some((result) => result.found === true),
     results
   };
+}
+
+function createLumoraVocabularyLogs(now = new Date()): MockVocabularyLog[] {
+  const timestamp = (dayOffset: number, hour: number, minute = 0) => {
+    const value = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset, hour, minute);
+    return value.toISOString();
+  };
+  return [
+    {
+      id: 103,
+      word: "resilient",
+      source_type: "epub",
+      source_id: "epub:0123456789abcdef@u4:2",
+      source_title: "The Resilient Reader",
+      chapter_title: "Chapter 3 · Recovering",
+      source_label: "Chapter 3 · Recovering",
+      context_sentence: "A resilient system can recover after a difficult event.",
+      created_at: timestamp(0, 10, 15),
+      is_mastered: false
+    },
+    {
+      id: 102,
+      word: "context",
+      source_type: "podcast",
+      source_id: "podcast:42:0",
+      source_title: "The Language Lab · Episode 42",
+      chapter_title: null,
+      source_label: "The Language Lab · Episode 42",
+      context_sentence: "Context helps listeners choose the intended meaning.",
+      created_at: timestamp(0, 9, 30),
+      is_mastered: true
+    },
+    {
+      id: 101,
+      word: "recover",
+      source_type: "epub",
+      source_id: "epub:0123456789abcdef@u3:1",
+      source_title: "The Resilient Reader",
+      chapter_title: "Chapter 2 · Pressure",
+      source_label: "Chapter 2 · Pressure",
+      context_sentence: "They recover quickly when the pressure is removed.",
+      created_at: timestamp(0, 8, 45),
+      is_mastered: false
+    },
+    {
+      id: 100,
+      word: "study",
+      source_type: "browser_extension",
+      source_id: "https://example.com/learning/article?utm_source=fixture",
+      source_title: "A practical guide to studying",
+      chapter_title: null,
+      source_label: "A practical guide to studying",
+      context_sentence: "A short daily study session is easier to maintain.",
+      created_at: timestamp(-1, 18, 0),
+      is_mastered: false
+    }
+  ];
+}
+
+function boundedInteger(value: string | null, fallback: number, minimum: number, maximum: number): number {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) {
+    return fallback;
+  }
+  return Math.min(maximum, Math.max(minimum, parsed));
 }
 
 function writeJson(
