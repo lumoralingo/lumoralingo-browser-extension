@@ -210,7 +210,7 @@ test("synthetic YouTube captions use range overlays and close a stale popup afte
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toBeVisible();
   await expect(popup).toHaveAttribute("data-state", "success");
-  await expect(popup).toHaveAttribute("data-owh-glass-tone", "dark");
+  await expect(popup).toHaveAttribute("data-owh-glass-tone", "light");
   await expect(popup.getByRole("button", { name: "Close" })).toHaveCount(0);
 
   await page.locator("#next-caption").click();
@@ -295,6 +295,33 @@ test("highlight hover shows a lookup trigger and its click reuses cache", async 
   const lookupRequests = log.requests.filter((request) => request.path === "/v1/lookup");
   expect(lookupRequests).toHaveLength(1);
   expect(lookupRequests[0].headers.authorization).toBe("Bearer test-token");
+});
+
+test("lookup popup appearance can switch between light and dark without changing the adaptive toolbar", async () => {
+  const page = await context.newPage();
+  try {
+    await saveOptions({ lookupPopupTheme: "dark" });
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+
+    const resilient = page.locator("[data-owh-canonical='resilient']").first();
+    await resilient.hover();
+    const actions = page.locator("[data-owh-quick-actions]");
+    await expect(actions).toHaveAttribute("data-owh-glass-tone", "light");
+    await page.locator("[data-owh-lookup-trigger]").click();
+
+    const popup = page.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    await expect(popup).toHaveAttribute("data-owh-glass-tone", "dark");
+    await expect(popup).toHaveCSS("background-color", "rgba(18, 21, 24, 0.76)");
+
+    await saveOptions({ lookupPopupTheme: "light" });
+    await expect(popup).toHaveAttribute("data-owh-glass-tone", "light");
+    await expect(popup).toHaveCSS("background-color", "rgba(236, 238, 240, 0.76)");
+  } finally {
+    await page.close();
+    await saveOptions({ lookupPopupTheme: "light" });
+  }
 });
 
 test("lookup cache invalidates automatically when lookup configuration changes", async () => {
@@ -584,6 +611,7 @@ test("options page automatically saves backend configuration", async () => {
   await page.locator("#enableLocalhostByDefault").setChecked(false);
   await page.locator("#youtubeCaptionsEnabled").setChecked(true);
   await page.locator("#sendContext").setChecked(false);
+  await page.locator("#lookupPopupTheme").selectOption("dark");
   await page.locator("#lookupTimeoutMs").fill("6200");
 
   await expect(page.locator("#lookupTimeoutMs")).toBeFocused();
@@ -613,6 +641,7 @@ test("options page automatically saves backend configuration", async () => {
           "siteAllowlist",
           "lookupTimeoutMs",
           "sendContext",
+          "lookupPopupTheme",
           "enableLocalhostByDefault",
           "youtubeCaptionsEnabled",
           "globalAccessNeedsReconfirmation"
@@ -627,12 +656,19 @@ test("options page automatically saves backend configuration", async () => {
     siteAllowlist: ["example.com", "learning.test"],
     lookupTimeoutMs: 6200,
     sendContext: false,
+    lookupPopupTheme: "dark",
     enableLocalhostByDefault: false,
     youtubeCaptionsEnabled: true,
     globalAccessNeedsReconfirmation: false
   });
   await page.close();
-  await saveOptions({ providerId: "backend", enableLocalhostByDefault: true, sendContext: true, lookupTimeoutMs: 5000 });
+  await saveOptions({
+    providerId: "backend",
+    enableLocalhostByDefault: true,
+    sendContext: true,
+    lookupPopupTheme: "light",
+    lookupTimeoutMs: 5000
+  });
 });
 
 test("options signs in through the MV3 worker and revalidates highlight state", async () => {
@@ -1159,9 +1195,11 @@ test("new installations keep site and YouTube activation off until explicitly en
     await page.goto(`chrome-extension://${extensionId}/options.html`);
     const allSitesToggle = page.locator("#enableAllSites");
     const youtubeToggle = page.locator("#youtubeCaptionsEnabled");
+    const popupThemeSelect = page.locator("#lookupPopupTheme");
     const reconfirmation = page.locator("#global-access-reconfirmation");
     await expect(allSitesToggle).not.toBeChecked();
     await expect(youtubeToggle).not.toBeChecked();
+    await expect(popupThemeSelect).toHaveValue("light");
     await expect(reconfirmation).toBeHidden();
     await expect.poll(() => readStoredBoolean(page, "enableAllSites")).toBe(false);
     await expect.poll(() => readStoredBoolean(page, "youtubeCaptionsEnabled")).toBe(false);
@@ -2140,6 +2178,7 @@ async function saveOptions(overrides: {
   targetLanguage?: string;
   customHttpProviderConfig?: string;
   sendContext?: boolean;
+  lookupPopupTheme?: "light" | "dark";
   siteAllowlist?: string[];
   siteBlocklist?: string[];
   enableAllSites?: boolean;
@@ -2194,7 +2233,8 @@ async function saveOptions(overrides: {
     ...(overrides.userConfirmedEnableAllSitesAt === undefined
       ? {}
       : { userConfirmedEnableAllSitesAt: overrides.userConfirmedEnableAllSitesAt }),
-    sendContext: overrides.sendContext ?? true
+    sendContext: overrides.sendContext ?? true,
+    lookupPopupTheme: overrides.lookupPopupTheme ?? "light"
   });
 }
 

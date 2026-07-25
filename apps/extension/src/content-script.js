@@ -1,3 +1,4 @@
+import { createCaptionHistoryWindow } from "./content/caption-history.js";
 import { captionSpanContinuationKind } from "./content/caption-selection-continuity.js";
 import {
   captureClientRectAnchor,
@@ -116,6 +117,7 @@ import {
     "siteBlocklist",
     "youtubeCaptionsEnabled",
     "sendContext",
+    "lookupPopupTheme",
     "diagnosticsEnabled",
     "lumoraSession",
     "importedWordList",
@@ -152,6 +154,7 @@ import {
     siteEnabled: false,
     youtubeCaptionsEnabled: false,
     sendContext: true,
+    lookupPopupTheme: "light",
     diagnosticsEnabled: false,
     opaqueWordbookKey: ""
   };
@@ -220,6 +223,15 @@ import {
   const lookupAttemptByPointerId = new Map();
   const trustedOperationCapabilities = new WeakSet();
   const consumedTrustedOperationCapabilities = new WeakSet();
+  const captionHistoryHandles = new Set();
+  const captionHistory = createCaptionHistoryWindow({
+    document,
+    window,
+    contextLimit: 280,
+    resolveMatches: resolveCaptionHistoryMatches,
+    createWordHandle: createCaptionHistoryWordHandle,
+    onContextChange: refreshCaptionLookupContexts
+  });
 
   const {
     applyButtonStyle,
@@ -324,6 +336,11 @@ import {
     set captionResumeStartedAt(value) { captionResumeStartedAt = value; },
     get currentCaptionFrame() { return currentCaptionFrame; },
     set currentCaptionFrame(value) {
+      if (value) {
+        acceptCaptionHistoryFrame(value);
+      } else {
+        captionHistory.markFrameUnavailable(captionHistoryGeometry(currentCaptionFrame));
+      }
       currentCaptionFrame = value;
       if (value) {
         queueMicrotask(() => {
@@ -337,6 +354,7 @@ import {
     get currentCaptionHandles() { return currentCaptionHandles; },
     set currentCaptionHandles(value) {
       currentCaptionHandles = value;
+      refreshCaptionLookupContexts();
       syncCaptionLearningVisual();
       ensureCaptionLookupOperationPlaybackHold("handles");
       restorePendingCaptionSelectionInteraction();
@@ -345,6 +363,7 @@ import {
     get currentCaptionPortal() { return currentCaptionPortal; },
     set currentCaptionPortal(value) {
       currentCaptionPortal = value;
+      captionHistory.setPortal(value);
       handleCaptionLookupPortalChange(value);
     },
     get diagnosticsEnabled() { return diagnosticsEnabled; },
@@ -674,6 +693,11 @@ import {
         runtimeConfigState.youtubeCaptionsEnabled
       ) ?? false,
       sendContext: firstBoolean(payload?.sendContext, config.sendContext, runtimeConfigState.sendContext) ?? true,
+      lookupPopupTheme: firstLookupPopupTheme(
+        payload?.lookupPopupTheme,
+        config.lookupPopupTheme,
+        runtimeConfigState.lookupPopupTheme
+      ),
       diagnosticsEnabled: firstBoolean(
         payload?.diagnosticsEnabled,
         config.diagnosticsEnabled,
@@ -717,10 +741,12 @@ import {
       next.siteEnabled !== previous.siteEnabled ||
       next.youtubeCaptionsEnabled !== previous.youtubeCaptionsEnabled ||
       next.sendContext !== previous.sendContext ||
+      next.lookupPopupTheme !== previous.lookupPopupTheme ||
       next.diagnosticsEnabled !== previous.diagnosticsEnabled ||
       next.opaqueWordbookKey !== previous.opaqueWordbookKey;
     const siteChanged = next.siteEnabled !== previous.siteEnabled;
     const featureChanged = next.youtubeCaptionsEnabled !== previous.youtubeCaptionsEnabled;
+    const popupThemeChanged = next.lookupPopupTheme !== previous.lookupPopupTheme;
     const scopeChanged = Boolean(
       next.opaqueWordbookKey &&
       previous.opaqueWordbookKey &&
@@ -728,6 +754,9 @@ import {
     );
     Object.assign(runtimeConfigState, next, { initialized: true });
     diagnosticsEnabled = next.diagnosticsEnabled;
+    if (popupThemeChanged) {
+      refreshActiveLookupPopupTheme();
+    }
 
     if (changed) {
       configGeneration += 1;
@@ -752,6 +781,10 @@ import {
 
   function firstBoolean(...values) {
     return values.find((value) => typeof value === "boolean");
+  }
+
+  function firstLookupPopupTheme(...values) {
+    return values.find((value) => value === "light" || value === "dark") ?? "light";
   }
 
   async function loadAndApplyWordbook(totalStartedAt = performance.now(), options = {}) {
@@ -1368,6 +1401,7 @@ import {
       commitCount: 0,
       timer: 0,
       visualHandle: selection.visualHandle,
+      retainedCaptionOrigin: isCaptionHistoryHandle(selection.visualHandle),
       visualInteractionIds: new Set([
         selection.visualHandle?.token?.interactionId,
         ...Array.from(
@@ -1840,6 +1874,12 @@ import {
     operation.status = "COMMITTED";
     operation.intentState = "COMMITTED";
     operation.commitCount = 1;
+    if (operation.retainedCaptionOrigin) {
+      // Keep the source sentence visible for as long as its lookup popup owns the pause.
+      captionHistory.show();
+    } else {
+      captionHistory.hide();
+    }
     recordCaptionLookupOperationEvent("commit", operation, { reason });
     void startCaptionLookupOperation(operation);
     return true;
@@ -2118,6 +2158,7 @@ import {
       const handle = highlightTargetFromEvent(event);
       captionPointerGesture = null;
       if (isCaptionHandle(handle)) {
+        showCaptionHistoryWindow();
         captionPointerGesture = {
           pointerId: event.pointerId,
           start: { x: event.clientX, y: event.clientY },
@@ -2166,11 +2207,20 @@ import {
       }
       lastTrustedPointer = { x: event.clientX, y: event.clientY };
       const handle = highlightTargetFromEvent(event);
-      if (!handle || sameInteractionHandle(handle, resolveRelatedInteractionTarget(event.relatedTarget))) {
+      if (!handle) {
+        if (captionHistory.canRevealAt(lastTrustedPointer)) {
+          showCaptionHistoryWindow();
+        } else {
+          scheduleCaptionHistoryWindowHide();
+        }
+        return;
+      }
+      if (sameInteractionHandle(handle, resolveRelatedInteractionTarget(event.relatedTarget))) {
         return;
       }
       cancelHighlightActionsClose();
       if (isCaptionHandle(handle)) {
+        showCaptionHistoryWindow();
         if (captionClickSelectionHandle?.isValid?.()) {
           pointerCaptionHandle = handle;
           syncCaptionTargetVisual();
@@ -2220,6 +2270,11 @@ import {
         return;
       }
       const handle = highlightTargetFromEvent(event);
+      if (isCaptionHandle(handle) || captionHistory.canRevealAt(lastTrustedPointer)) {
+        showCaptionHistoryWindow();
+      } else {
+        scheduleCaptionHistoryWindowHide();
+      }
       if (stationaryCaptionExit && pointerMovedFromStationaryExit(event)) {
         const retainedHandle = stationaryCaptionExit.handle;
         stationaryCaptionExit = null;
@@ -2317,6 +2372,11 @@ import {
       if (isActiveUiHandle && related !== "ui") {
         scheduleHighlightActionsClose();
       }
+      if (related === "ui" || isCaptionHandle(related)) {
+        captionHistory.cancelScheduledHide();
+      } else {
+        scheduleCaptionHistoryWindowHide();
+      }
     }, true);
     window.addEventListener("pointerup", (event) => {
       if (captionLookupAttemptForEvent(event)) {
@@ -2383,6 +2443,7 @@ import {
       }
       cancelHighlightActionsClose();
       if (isCaptionHandle(handle) && lastInputModality === "keyboard") {
+        showCaptionHistoryWindow();
         if (activePopupHandle && !sameInteractionHandle(activePopupHandle, handle)) {
           closePopup({ restorePointerHold: false });
         }
@@ -2592,6 +2653,249 @@ import {
       element.style.getPropertyValue("visibility") !== "hidden";
   }
 
+  function acceptCaptionHistoryFrame(frame) {
+    const mediaIdentity = captureCaptionLookupMediaIdentity();
+    const token = captionHistoryTokenForFrame(frame);
+    if (!mediaIdentity?.stableMediaKey?.key || !token) {
+      return;
+    }
+    captionHistory.acceptFrame({
+      text: frame.contextText,
+      mediaKey: mediaIdentity.stableMediaKey.key,
+      token,
+      ...captionHistoryGeometry(frame)
+    });
+    refreshCaptionLookupContexts();
+  }
+
+  function captionHistoryTokenForFrame(frame) {
+    const snapshot = textSourceRuntime?.snapshot;
+    const session = activeCaptionSessionForFrame(frame);
+    const sourceGeneration = Number(session?.sourceGeneration ?? snapshot?.sourceGeneration ?? 0);
+    const sourceSessionId = String(
+      session?.sourceSessionId ??
+      snapshot?.sourceSessionId ??
+      `youtube:${snapshot?.pageGeneration ?? 0}:${snapshot?.videoGeneration ?? 0}:${snapshot?.mediaEpoch ?? 0}:${sourceGeneration}`
+    );
+    if (!frame || !sourceSessionId || sourceGeneration <= 0) {
+      return null;
+    }
+    return Object.freeze({
+      sourceSessionId,
+      sourceGeneration,
+      segmentId: frame.segmentId,
+      segmentRevision: frame.revision
+    });
+  }
+
+  function captionHistoryGeometry(frame = currentCaptionFrame) {
+    if (!frame) {
+      return {};
+    }
+    const anchorRect = unionCaptionRects(frame.surface?.captionRoots ?? []);
+    let playerRect = null;
+    try {
+      playerRect = frozenRect(frame.surface?.playerRoot?.getBoundingClientRect?.());
+    } catch {
+      playerRect = null;
+    }
+    return { anchorRect, playerRect };
+  }
+
+  function unionCaptionRects(elements) {
+    const rects = [];
+    for (const element of Array.from(elements ?? [])) {
+      try {
+        const rect = frozenRect(element.getBoundingClientRect());
+        if (rect && rect.width > 0 && rect.height > 0) {
+          rects.push(rect);
+        }
+      } catch {
+        // Preserve the last measured caption geometry while YouTube rebuilds its surface.
+      }
+    }
+    if (rects.length === 0) {
+      return null;
+    }
+    return frozenRect({
+      left: Math.min(...rects.map((rect) => rect.left)),
+      top: Math.min(...rects.map((rect) => rect.top)),
+      right: Math.max(...rects.map((rect) => rect.right)),
+      bottom: Math.max(...rects.map((rect) => rect.bottom))
+    });
+  }
+
+  function updateCaptionHistoryGeometry() {
+    if (currentCaptionFrame) {
+      captionHistory.updateGeometry(captionHistoryGeometry(currentCaptionFrame));
+    }
+  }
+
+  function captionLookupContextText(fallback = "") {
+    return String(captionHistory.contextText() || fallback).slice(0, 280);
+  }
+
+  function refreshCaptionLookupContexts(context = captionLookupContextText(currentCaptionFrame?.contextText)) {
+    for (const handle of [
+      ...currentCaptionHandles,
+      ...captionHistoryHandles,
+      nativeCaptionHoverHandle,
+      captionClickSelectionHandle
+    ]) {
+      if (isCaptionHandle(handle) && typeof handle.contextText === "string") {
+        handle.contextText = context;
+      }
+    }
+  }
+
+  function showCaptionHistoryWindow() {
+    captionHistory.show();
+  }
+
+  function scheduleCaptionHistoryWindowHide() {
+    captionHistory.scheduleHide(captionHistoryWindowShouldStayVisible);
+  }
+
+  function captionHistoryWindowShouldStayVisible() {
+    return Boolean(
+      captionHistory.containsNode(document.activeElement) ||
+      [pointerCaptionHandle, activeLookupHandle, activePopupHandle, captionClickSelectionHandle]
+        .some((handle) => isCaptionHistoryHandle(handle)) ||
+      (
+        activeCaptionLookupOperation?.retainedCaptionOrigin === true &&
+        activeCaptionLookupOperation.intentState !== "TERMINAL"
+      ) ||
+      isCaptionHandle(pointerCaptionHandle) ||
+      captionHistory.canRevealAt(lastTrustedPointer)
+    );
+  }
+
+  function isCaptionHistoryHandle(handle) {
+    return isCaptionHandle(handle) && handle.captionHistory === true;
+  }
+
+  function resolveCaptionHistoryMatches(text) {
+    try {
+      return CORE?.findTextMatches
+        ? CORE.findTextMatches(text, highlightMatcher)
+        : fallbackFindTextMatches(text, highlightMatcher);
+    } catch {
+      return [];
+    }
+  }
+
+  function createCaptionHistoryWordHandle(descriptor) {
+    const {
+      button,
+      word,
+      wordIndex,
+      highlighted,
+      match,
+      entry,
+      contextText,
+      renderGeneration,
+      isActive
+    } = descriptor;
+    const interactionId = `${entry.token.sourceSessionId}:${entry.token.segmentId}:${entry.token.segmentRevision}:caption-history:${entry.id}:${renderGeneration}:${wordIndex}`;
+    let disposed = false;
+    let highlightRange = null;
+    const anchor = elementAnchor(button);
+    const handle = {
+      targetKind: "element",
+      token: Object.freeze({
+        source: "youtube-caption",
+        interactionId,
+        matchId: `caption-history:${entry.id}:${wordIndex}`,
+        sourceSessionId: entry.token.sourceSessionId,
+        sourceGeneration: entry.token.sourceGeneration,
+        segmentId: entry.token.segmentId,
+        segmentRevision: entry.token.segmentRevision
+      }),
+      wordId: match.wordId,
+      canonical: normalize(match.canonical ?? word),
+      matchedText: word,
+      matchKind: match.kind === "phrase" ? "phrase" : "word",
+      contextText,
+      lookupOrigin: "youtube-caption",
+      captionHistory: true,
+      captionHistoryHighlighted: highlighted === true,
+      captionHistoryEntryId: entry.id,
+      anchor,
+      primaryElement: button,
+      hitboxElements: [button],
+      get highlightRanges() {
+        if (disposed || !button.isConnected) {
+          return [];
+        }
+        if (!highlightRange) {
+          const textNode = button.firstChild;
+          if (!(textNode instanceof Text)) {
+            return [];
+          }
+          try {
+            highlightRange = document.createRange();
+            highlightRange.selectNodeContents(textNode);
+          } catch {
+            highlightRange = null;
+          }
+        }
+        return highlightRange ? [highlightRange] : [];
+      },
+      getActionPolicy() {
+        return currentActionPolicy(handle);
+      },
+      isValid() {
+        return !disposed &&
+          isActive() &&
+          captionHistoryEntryMediaIsCurrent(entry) &&
+          anchor.isValid();
+      },
+      dispose() {
+        if (disposed) {
+          return;
+        }
+        disposed = true;
+        captionHistoryHandles.delete(handle);
+        releaseCaptionHistoryHandleInteraction(handle);
+        try {
+          highlightRange?.detach?.();
+        } catch {
+          // Range.detach is optional.
+        }
+        highlightRange = null;
+      }
+    };
+    captionHistoryHandles.add(handle);
+    const unregister = textSourceRuntime?.targets?.register?.(handle) ?? null;
+    return () => {
+      captionHistoryHandles.delete(handle);
+      unregister?.();
+      handle.dispose();
+    };
+  }
+
+  function releaseCaptionHistoryHandleInteraction(handle) {
+    const wasPointerTarget = sameInteractionHandle(pointerCaptionHandle, handle);
+    if (wasPointerTarget) {
+      pointerCaptionHandle = null;
+      stationaryCaptionExit = null;
+    }
+    textSourceRuntime?.pointerLeaveInteraction(handle.token.interactionId);
+    releaseAllCaptionInteractionHolds(handle);
+    if (wasPointerTarget) {
+      syncCaptionTargetVisual();
+    }
+  }
+
+  function captionHistoryEntryMediaIsCurrent(entry) {
+    const snapshot = textSourceRuntime?.snapshot;
+    return Boolean(
+      snapshot?.effectiveSourceDesired &&
+      entry?.mediaKey &&
+      snapshot.stableMediaKey?.key === entry.mediaKey
+    );
+  }
+
   function nativeCaptionTargetFromEvent(event, path) {
     if (!textSourceRuntime?.snapshot?.effectiveSourceDesired || !currentCaptionFrame) {
       return null;
@@ -2654,7 +2958,9 @@ import {
     const previous = nativeCaptionHoverHandle;
     const handle = createRangeLookupTarget(range, token.text, "word", {
       anchorPoint: point,
-      contextText: currentCaptionFrame?.contextText ?? captionWindow.textContent ?? token.text
+      contextText: captionLookupContextText(
+        currentCaptionFrame?.contextText ?? captionWindow.textContent ?? token.text
+      )
     });
     if (!handle) {
       return null;
@@ -3117,7 +3423,7 @@ import {
       matchedText: normalizedText,
       matchKind,
       contextText: captionSession
-        ? String(currentCaptionFrame?.contextText ?? normalizedText).slice(0, 280)
+        ? captionLookupContextText(currentCaptionFrame?.contextText ?? normalizedText)
         : reserved
           ? normalizedText
           : String(options.contextText ?? "").slice(0, 280),
@@ -3563,13 +3869,14 @@ import {
       canonical: normalize(text),
       matchedText: text,
       matchKind,
-      contextText: String(currentCaptionFrame?.contextText ?? text).slice(0, 280),
+      contextText: captionLookupContextText(currentCaptionFrame?.contextText ?? text),
       anchor,
       primaryElement: null,
       hitboxElements: [],
       selectedHandles: Object.freeze(orderedHandles),
       selectionLocators: Object.freeze(selectionLocators.filter(Boolean)),
       captionClickSelection: true,
+      captionHistory: orderedHandles.some(isCaptionHistoryHandle),
       get preferredRectAnchor() {
         return preferredRectAnchor;
       },
@@ -4121,6 +4428,9 @@ import {
     }
     const operation = activeCaptionLookupOperation;
     const invalidationClass = captionInvalidationClass(reason, detail);
+    if (invalidationClass === "terminal" || invalidationClass === "media-boundary") {
+      captionHistory.reset();
+    }
     const preserveOperation = captionLookupOperationSurvivesInvalidation(operation, reason, detail);
     if (operation && !preserveOperation) {
       if (activePopupElement && operation.popup === activePopupElement) {
@@ -4299,6 +4609,7 @@ import {
   }
 
   function repositionActiveInteractionUi() {
+    updateCaptionHistoryGeometry();
     if (!activeLookupTrigger && !activePopupElement) {
       return;
     }
@@ -6118,10 +6429,22 @@ import {
       });
     }
     installPopupInteractionHolds(popup);
-    const tone = handle ? lookupSurfaceTone(handle, rect) : "light";
+    applyConfiguredLookupPopupTheme(popup);
+    return popup;
+  }
+
+  function applyConfiguredLookupPopupTheme(popup) {
+    // Result popups follow the explicit preference. Sampling elementFromPoint here can
+    // accidentally treat our own dark retained-caption window as the page background.
+    const tone = runtimeConfigState.lookupPopupTheme === "dark" ? "dark" : "light";
     popup.dataset.owhGlassTone = tone;
     applyPopupStyle(popup, tone);
-    return popup;
+  }
+
+  function refreshActiveLookupPopupTheme() {
+    if (activePopupElement?.isConnected) {
+      applyConfiguredLookupPopupTheme(activePopupElement);
+    }
   }
 
   function installPopupInteractionHolds(popup) {
@@ -6252,6 +6575,12 @@ import {
     ) {
       holdCaptionInteraction(pointerRestoreHandle, "highlight-pointer", false);
     }
+    if (lookupOperation && isFinitePoint(lastTrustedPointer)) {
+      // Removing an operation popup can expose a rebuilt caption under an unmoved
+      // pointer. Do not treat that DOM retarget as fresh hover intent.
+      cancelCaptionPointerInteraction({ preserveLookupTrigger: true });
+      blockedCaptionHoverPoint = { ...lastTrustedPointer };
+    }
     releasePopupCaptionInteractionHolds(handle);
     activePopupHandle = null;
     activePopupElement = null;
@@ -6281,6 +6610,7 @@ import {
       );
     }
     disposeEphemeralHandle(handle, options.reason ?? "popup-closed");
+    scheduleCaptionHistoryWindowHide();
   }
 
   function pointerIsInsideCaptionHandle(handle) {
@@ -6335,6 +6665,7 @@ import {
     }
     syncCaptionTargetVisual();
     disposeEphemeralHandle(handle, "toolbar-closed", options.preserveHandle ?? null);
+    scheduleCaptionHistoryWindowHide();
   }
 
   function disableHighlightingForCurrentPage(options = {}) {
@@ -6356,6 +6687,7 @@ import {
     cancelArmedCaptionLookupOperation("highlighting-disabled");
     closeLookupTrigger();
     closePopup();
+    captionHistory.reset();
     unwrapHighlights();
     if (!diagnosticsEnabled) {
       document.getElementById(DIAGNOSTICS_ID)?.remove();

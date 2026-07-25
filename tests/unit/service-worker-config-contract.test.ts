@@ -41,6 +41,7 @@ describe("service worker v2 config and protocol contracts", () => {
   test("uses the shared mode defaults and applies migration phases before app defaults", () => {
     expect(configSource).toContain('from "../extension-config.js"');
     expect(configSource).toContain("extensionConfigDefaultsForMode(CONFIG_MODE)");
+    expect(configSource).toContain('lookupPopupTheme: "light"');
 
     const migration = section(
       configSource,
@@ -83,6 +84,7 @@ describe("service worker v2 config and protocol contracts", () => {
     for (const field of [
       "configSchemaVersion",
       "youtubeCaptionsEnabled",
+      "lookupPopupTheme",
       "globalAccessNeedsReconfirmation",
       "userConfirmedEnableAllSitesAt"
     ]) {

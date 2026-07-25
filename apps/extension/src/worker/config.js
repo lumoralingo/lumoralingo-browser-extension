@@ -43,6 +43,7 @@ const DEFAULT_CONFIG = {
   llmProfiles: [],
   activeLlmProfileId: "",
   sendContext: true,
+  lookupPopupTheme: "light",
   ...SHARED_CONFIG_DEFAULTS,
   diagnosticsEnabled: Boolean(BUILD_CONFIG.diagnosticsEnabledDefault),
   lookupTimeoutMs: 5000
@@ -117,6 +118,7 @@ export function publicConfig(config) {
     llmModel: activeLlmProfile.model,
     lookupTimeoutMs: Number(config.lookupTimeoutMs),
     sendContext: Boolean(config.sendContext),
+    lookupPopupTheme: config.lookupPopupTheme === "dark" ? "dark" : "light",
     diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
     youtubeCaptionsEnabled: Boolean(config.youtubeCaptionsEnabled),
     globalAccessNeedsReconfirmation: Boolean(config.globalAccessNeedsReconfirmation),

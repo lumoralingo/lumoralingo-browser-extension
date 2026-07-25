@@ -93,6 +93,138 @@ test("caption hover pauses after intent without lookup and popup-open holds unti
   await page.close();
 });
 
+test("caption hover reveals one dimmed previous sentence and sends it as lookup context", async () => {
+  const page = await openYouTubeFixture();
+  const video = page.locator("#fixture-video");
+  await ensurePlaying(page);
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+
+  await page.locator("#next-caption").click();
+  await expect.poll(async () => Number(
+    (await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0
+  )).toBeGreaterThan(initialRevision);
+
+  const currentWord = page.locator(
+    "button[data-owh-interaction-target='caption-highlight'][aria-label='Look up studies']"
+  );
+  await currentWord.hover();
+
+  const historyWindow = page.locator("[data-owh-caption-history-window]");
+  await expect(historyWindow).toBeVisible();
+  await expect(historyWindow).toHaveAttribute("data-owh-caption-history-state", "previous");
+  await expect(historyWindow).toContainText("The resilient context starts here.");
+  await expect(historyWindow.locator("[data-owh-caption-history-line]")).toHaveCSS(
+    "color",
+    "rgba(255, 255, 255, 0.68)"
+  );
+
+  const previousWord = historyWindow.getByRole("button", {
+    name: "Look up resilient from previous caption",
+    exact: true
+  });
+  await expect(previousWord).toHaveAttribute("data-owh-caption-history-highlighted", "true");
+  await expect(previousWord).toHaveAttribute(
+    "data-owh-interaction-target",
+    "caption-history-highlight"
+  );
+  await expect(previousWord).toHaveCSS("color", "rgba(253, 224, 71, 0.78)");
+  await expect(historyWindow.getByRole("button", {
+    name: "Look up The from previous caption",
+    exact: true
+  })).toHaveAttribute("data-owh-caption-history-highlighted", "false");
+  await previousWord.click();
+  const lookupTrigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(lookupTrigger).toHaveAttribute("aria-label", "Look up resilient");
+  await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+
+  const previousWordBox = await previousWord.boundingBox();
+  const lookupTriggerBox = await lookupTrigger.boundingBox();
+  expect(previousWordBox).not.toBeNull();
+  expect(lookupTriggerBox).not.toBeNull();
+  expect(lookupTriggerBox!.y).toBeLessThan(previousWordBox!.y);
+  await page.mouse.move(
+    lookupTriggerBox!.x + lookupTriggerBox!.width / 2,
+    lookupTriggerBox!.y + lookupTriggerBox!.height / 2,
+    { steps: 8 }
+  );
+  await page.waitForTimeout(250);
+  await expect(historyWindow).toBeVisible();
+  await expect(historyWindow).toContainText("The resilient context starts here.");
+
+  await lookupTrigger.click();
+  const popup = page.locator("[data-owh-popup]");
+  await expect(popup).toHaveAttribute("data-state", "success");
+  await expect(popup).toHaveAttribute("data-owh-glass-tone", "light");
+  await expect(popup).toHaveCSS("background-color", "rgba(236, 238, 240, 0.76)");
+  await page.mouse.move(1, 1);
+  await page.waitForTimeout(250);
+  await expect(historyWindow).toBeVisible();
+  await expect(historyWindow).toContainText("The resilient context starts here.");
+  expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+  expect(lookupRequestCount()).toBe(1);
+  expect(
+    mockBackend.requests.find((request) => request.path === "/v1/lookup")?.body
+  ).toMatchObject({
+    word: "resilient",
+    sentence: "The resilient context starts here.\nThe next caption studies art\nand ran context."
+  });
+
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+  await expect(historyWindow).toBeHidden();
+  await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+  await page.close();
+});
+
+test("the last flashed caption can be recovered by hovering its former screen area", async () => {
+  const page = await openYouTubeFixture();
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const segments = Array.from(document.querySelectorAll<HTMLElement>("[data-caption-segment-id]"));
+    if (segments.length < 2) {
+      throw new Error("The initial caption fixture is unavailable.");
+    }
+    segments[0].textContent = "The flashbackproof ";
+    segments[1].textContent = "context starts here.";
+  });
+  await expect.poll(async () => Number(
+    (await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0
+  )).toBeGreaterThan(initialRevision);
+  const captionRect = await page.locator(".caption-window").boundingBox();
+  expect(captionRect).not.toBeNull();
+
+  await page.locator("#hide-caption").click();
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.segmentId).toBeNull();
+  await page.mouse.move(1, 1);
+  await page.mouse.move(
+    captionRect!.x + captionRect!.width / 2,
+    captionRect!.y + captionRect!.height / 2
+  );
+
+  const historyWindow = page.locator("[data-owh-caption-history-window]");
+  await expect(historyWindow).toBeVisible();
+  await expect(historyWindow).toHaveAttribute("data-owh-caption-history-state", "retained");
+  await expect(historyWindow).toContainText("The flashbackproof context starts here.");
+
+  await historyWindow.getByRole("button", {
+    name: "Look up flashbackproof from previous caption",
+    exact: true
+  }).click();
+  await expect(page.locator("[data-owh-lookup-trigger]")).toHaveAttribute(
+    "aria-label",
+    "Look up flashbackproof"
+  );
+  await page.locator("[data-owh-lookup-trigger]").click();
+  await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+  expect(
+    mockBackend.requests.find((request) => request.path === "/v1/lookup")?.body
+  ).toMatchObject({
+    word: "flashbackproof",
+    sentence: "The resilient context starts here.\nThe flashbackproof context starts here."
+  });
+  await page.close();
+});
+
 test("caption hover paints a stable highlight through a same-text rebuild", async () => {
   const page = await openYouTubeFixture();
   const video = page.locator("#fixture-video");
@@ -447,7 +579,7 @@ test("a first-line lookup commits across a revision that removes the pressed too
     mockBackend.requests.find((request) => request.path === "/v1/lookup")?.body
   ).toMatchObject({
     word: "raceproof",
-    sentence: "The raceproof context starts here."
+    sentence: "The resilient context starts here.\nThe raceproof context starts here."
   });
   expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
   await expect.poll(async () =>
@@ -707,7 +839,7 @@ test("an armed first-line lookup keeps its original payload after the word disap
     mockBackend.requests.find((request) => request.path === "/v1/lookup")?.body
   ).toMatchObject({
     word: "vanishproof",
-    sentence: "The vanishproof context starts here."
+    sentence: "The resilient context starts here.\nThe vanishproof context starts here."
   });
   expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
   await page.close();

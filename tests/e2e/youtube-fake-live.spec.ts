@@ -134,7 +134,9 @@ test("fake-live captions preserve native DOM across overlay interaction and reco
     textLength: 0
   });
   await expect(page.locator("body")).toHaveAttribute("data-owh-youtube-fixture-state", "hidden");
-  await expect(page.locator("[data-owh-caption-visual], [data-owh-interaction-target^='caption-']")).toHaveCount(0);
+  await expect(page.locator(
+    "[data-owh-caption-visual], [data-owh-interaction-target='caption-highlight'], [data-owh-interaction-target='caption-word']"
+  )).toHaveCount(0);
 
   await clickFixtureAction(page, "#dispose-caption");
   await expect(page.locator("body")).toHaveAttribute("data-owh-youtube-fixture-state", "disposed");
@@ -145,7 +147,9 @@ test("fake-live captions preserve native DOM across overlay interaction and reco
     overlayNodes: 0,
     activeLease: 0
   });
-  await expect(page.locator("[data-owh-caption-portal], [data-owh-caption-overlay]")).toHaveCount(0);
+  await expect(page.locator(
+    "[data-owh-caption-portal], [data-owh-caption-overlay], [data-owh-caption-history-window]"
+  )).toHaveCount(0);
   await expect(page.locator("#movie_player")).toHaveCount(0);
   await page.close();
 });

@@ -47,6 +47,7 @@ const DEFAULTS = {
   activeLlmProfileId: "",
   lookupTimeoutMs: 5000,
   sendContext: true,
+  lookupPopupTheme: "light",
   diagnosticsEnabled: true,
   ...EXTENSION_CONFIG_DEFAULTS,
   userConfirmedEnableAllSitesAt: undefined
@@ -297,6 +298,7 @@ async function loadOptions() {
   setValue("deepLXBaseUrl", values.deepLXBaseUrl);
   setValue("deepLXApiKey", values.deepLXApiKey);
   setValue("lookupTimeoutMs", values.lookupTimeoutMs);
+  setValue("lookupPopupTheme", values.lookupPopupTheme === "dark" ? "dark" : "light");
   setValue("siteAllowlist", Array.isArray(values.siteAllowlist) ? values.siteAllowlist.join("\n") : "");
   setValue("siteBlocklist", Array.isArray(values.siteBlocklist) ? values.siteBlocklist.join("\n") : "");
   setChecked("diagnosticsEnabled", values.diagnosticsEnabled);
@@ -377,6 +379,7 @@ function readForm() {
     activeLlmProfileId,
     ...legacyFields,
     lookupTimeoutMs: Number(byId("lookupTimeoutMs").value) || 5000,
+    lookupPopupTheme: byId("lookupPopupTheme").value === "dark" ? "dark" : "light",
     siteAllowlist: linesFrom("siteAllowlist"),
     siteBlocklist: linesFrom("siteBlocklist"),
     diagnosticsEnabled: byId("diagnosticsEnabled").checked,
