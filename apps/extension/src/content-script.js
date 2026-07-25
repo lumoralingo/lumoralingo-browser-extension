@@ -2662,10 +2662,21 @@ import {
     captionHistory.acceptFrame({
       text: frame.contextText,
       mediaKey: mediaIdentity.stableMediaKey.key,
+      rollup: captionFrameUsesRollupHistory(frame),
       token,
       ...captionHistoryGeometry(frame)
     });
     refreshCaptionLookupContexts();
+  }
+
+  function captionFrameUsesRollupHistory(frame) {
+    return Array.from(frame?.surface?.captionRoots ?? []).some((root) => {
+      try {
+        return root.matches?.(".ytp-caption-window-rollup, .ytp-rollup-mode") === true;
+      } catch {
+        return false;
+      }
+    });
   }
 
   function captionHistoryTokenForFrame(frame) {

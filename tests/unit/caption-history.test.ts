@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import {
   buildCaptionHistoryInteractions,
   mergeCaptionHistoryContext,
-  normalizeCaptionHistoryText
+  normalizeCaptionHistoryText,
+  resolveCaptionHistoryTransition
 } from "../../apps/extension/src/content/caption-history.js";
 
 describe("YouTube caption history context", () => {
@@ -32,6 +33,51 @@ describe("YouTube caption history context", () => {
     const result = mergeCaptionHistoryContext(["a".repeat(200), "b".repeat(200)], 280);
     expect(Array.from(result)).toHaveLength(280);
     expect(result.startsWith("a".repeat(200))).toBe(true);
+  });
+
+  test("keeps incremental rollup words in the current caption instead of echoing them as previous", () => {
+    const current = [
+      "An earlier line stays visible",
+      "The current automatic caption"
+    ].join("\n");
+    const growing = [
+      "An earlier line stays visible",
+      "The current automatic caption keeps growing"
+    ].join("\n");
+    const withPendingLine = `${growing}\nword`;
+
+    expect(resolveCaptionHistoryTransition(current, growing, { rollup: true })).toEqual({
+      kind: "continued",
+      retiredText: ""
+    });
+    expect(resolveCaptionHistoryTransition(growing, withPendingLine, { rollup: true })).toEqual({
+      kind: "continued",
+      retiredText: ""
+    });
+  });
+
+  test("retires only the line that rolls out of an automatic caption window", () => {
+    const current = [
+      "An earlier line stays visible",
+      "The current automatic caption keeps growing",
+      "word"
+    ].join("\n");
+    const rolled = [
+      "The current automatic caption keeps growing",
+      "word by word"
+    ].join("\n");
+
+    expect(resolveCaptionHistoryTransition(current, rolled, { rollup: true })).toEqual({
+      kind: "advanced",
+      retiredText: "An earlier line stays visible"
+    });
+  });
+
+  test("keeps atomic non-rollup replacement behavior", () => {
+    expect(resolveCaptionHistoryTransition("Earlier cue", "Current cue")).toEqual({
+      kind: "advanced",
+      retiredText: "Earlier cue"
+    });
   });
 
   test("preserves wordbook match metadata while keeping other words clickable", () => {

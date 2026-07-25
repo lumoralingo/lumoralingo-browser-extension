@@ -11,6 +11,38 @@ export function normalizeCaptionHistoryText(value, maximumCodePoints = 500) {
   return Array.from(normalized).slice(0, maximumCodePoints).join("");
 }
 
+export function resolveCaptionHistoryTransition(currentValue, nextValue, options = {}) {
+  const currentText = normalizeCaptionHistoryText(currentValue);
+  const nextText = normalizeCaptionHistoryText(nextValue);
+  if (!currentText || !nextText || currentText === nextText) {
+    return Object.freeze({ kind: "unchanged", retiredText: "" });
+  }
+  if (options.rollup !== true) {
+    return Object.freeze({ kind: "advanced", retiredText: currentText });
+  }
+
+  const currentSurface = flattenCaptionHistoryText(currentText);
+  const nextSurface = flattenCaptionHistoryText(nextText);
+  if (
+    currentSurface === nextSurface ||
+    captionTextContinues(currentSurface, nextSurface) ||
+    captionTextContinues(nextSurface, currentSurface)
+  ) {
+    return Object.freeze({ kind: "continued", retiredText: "" });
+  }
+
+  const currentLines = currentText.split("\n");
+  const nextLines = nextText.split("\n");
+  const overlap = captionRollupLineOverlap(currentLines, nextLines);
+  if (overlap > 0) {
+    const retiredText = currentLines.slice(0, currentLines.length - overlap).join("\n");
+    return retiredText
+      ? Object.freeze({ kind: "advanced", retiredText })
+      : Object.freeze({ kind: "continued", retiredText: "" });
+  }
+  return Object.freeze({ kind: "advanced", retiredText: currentText });
+}
+
 export function mergeCaptionHistoryContext(values, maximumCodePoints = DEFAULT_CONTEXT_LIMIT) {
   const parts = Array.from(values ?? [], (value) => normalizeCaptionHistoryText(value))
     .filter(Boolean);
@@ -164,19 +196,36 @@ export function createCaptionHistoryWindow(options) {
     if (geometry.playerRect) {
       playerRect = geometry.playerRect;
     }
-    if (current?.text === text) {
+    const rollup = input?.rollup === true;
+    const transition = current
+      ? resolveCaptionHistoryTransition(current.text, text, {
+          rollup: current.rollup || rollup
+        })
+      : null;
+    if (current && transition?.kind !== "advanced") {
       current = Object.freeze({
         ...current,
+        text,
+        rollup: current.rollup || rollup,
         token: Object.freeze({ ...input.token }),
         anchorRect: geometry.anchorRect ?? current.anchorRect,
         playerRect: geometry.playerRect ?? current.playerRect
       });
     } else {
-      previous = current;
+      if (current && transition?.retiredText) {
+        previous = transition.retiredText === current.text
+          ? current
+          : Object.freeze({
+              ...current,
+              id: `caption-history-entry:${++entryOrdinal}`,
+              text: transition.retiredText
+            });
+      }
       current = Object.freeze({
         id: `caption-history-entry:${++entryOrdinal}`,
         text,
         mediaKey,
+        rollup,
         token: Object.freeze({ ...input.token }),
         anchorRect: geometry.anchorRect,
         playerRect: geometry.playerRect
@@ -709,6 +758,28 @@ function applyHistoryWordStyle(button, active, focused = false, highlighted = fa
     opacity: "1",
     visibility: "visible"
   });
+}
+
+function flattenCaptionHistoryText(value) {
+  return String(value ?? "").replace(/\s+/gu, " ").trim();
+}
+
+function captionTextContinues(prefix, value) {
+  return Boolean(prefix && value && value.startsWith(prefix));
+}
+
+function captionRollupLineOverlap(currentLines, nextLines) {
+  for (let size = Math.min(currentLines.length, nextLines.length); size > 0; size -= 1) {
+    const currentStart = currentLines.length - size;
+    const matches = nextLines.slice(0, size).every((nextLine, index) => {
+      const currentLine = currentLines[currentStart + index];
+      return captionTextContinues(currentLine, nextLine) || captionTextContinues(nextLine, currentLine);
+    });
+    if (matches) {
+      return size;
+    }
+  }
+  return 0;
 }
 
 function normalizeHistoryCanonical(value) {

@@ -176,6 +176,74 @@ test("caption hover reveals one dimmed previous sentence and sends it as lookup 
   await page.close();
 });
 
+test("automatic rollup history retires a completed line instead of echoing the growing frame", async () => {
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+
+  const setRollupCaption = async (lines: string[]) => {
+    const previousRevision = Number(
+      (await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0
+    );
+    await page.evaluate((captionLines) => {
+      const layer = document.getElementById("caption-layer");
+      if (!layer) {
+        throw new Error("The caption layer fixture is unavailable.");
+      }
+      const captionWindow = document.createElement("div");
+      captionWindow.id = "caption-window-rollup-history";
+      captionWindow.className =
+        "caption-window ytp-caption-window-bottom ytp-caption-window-rollup";
+      const captions = document.createElement("span");
+      captions.className = "captions-text";
+      for (const text of captionLines) {
+        const visualLine = document.createElement("span");
+        visualLine.className = "caption-visual-line";
+        const segment = document.createElement("span");
+        segment.className = "ytp-caption-segment";
+        segment.textContent = text;
+        visualLine.append(segment);
+        captions.append(visualLine);
+      }
+      captionWindow.append(captions);
+      layer.replaceChildren(captionWindow);
+    }, lines);
+    await expect.poll(async () => Number(
+      (await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0
+    )).toBeGreaterThan(previousRevision);
+  };
+
+  await setRollupCaption([
+    "An earlier completed line.",
+    "The current automatic caption"
+  ]);
+  await setRollupCaption([
+    "An earlier completed line.",
+    "The current automatic caption",
+    "keeps"
+  ]);
+  await setRollupCaption([
+    "The current automatic caption",
+    "keeps growing now"
+  ]);
+
+  await page.getByRole("button", { name: "Look up now", exact: true }).hover();
+  const historyWindow = page.locator("[data-owh-caption-history-window]");
+  await expect(historyWindow).toBeVisible();
+  await expect(historyWindow.locator("[data-owh-caption-history-line]")).toHaveText(
+    "An earlier completed line."
+  );
+  await expect(historyWindow).not.toContainText("The current automatic caption");
+
+  await page.mouse.move(1, 1);
+  await expect(historyWindow).toBeHidden();
+  await expect.poll(() => page.locator("#fixture-video").evaluate(
+    (element) => (element as HTMLVideoElement).paused
+  )).toBe(false);
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.playback.leaseState)
+    .toBe("IDLE");
+  await page.close();
+});
+
 test("the last flashed caption can be recovered by hovering its former screen area", async () => {
   const page = await openYouTubeFixture();
   const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);

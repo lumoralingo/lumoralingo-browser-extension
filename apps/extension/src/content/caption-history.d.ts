@@ -18,9 +18,15 @@ export interface CaptionHistoryEntry {
   readonly id: string;
   readonly text: string;
   readonly mediaKey: string;
+  readonly rollup: boolean;
   readonly token: CaptionHistoryToken;
   readonly anchorRect: CaptionHistoryRect | null;
   readonly playerRect: CaptionHistoryRect | null;
+}
+
+export interface CaptionHistoryTransition {
+  readonly kind: "unchanged" | "continued" | "advanced";
+  readonly retiredText: string;
 }
 
 export interface CaptionHistoryTextMatch {
@@ -72,6 +78,7 @@ export interface CaptionHistoryWindow {
   acceptFrame(input: {
     readonly text: string;
     readonly mediaKey: string;
+    readonly rollup?: boolean;
     readonly token: CaptionHistoryToken;
     readonly anchorRect?: CaptionHistoryRect | null;
     readonly playerRect?: CaptionHistoryRect | null;
@@ -103,6 +110,12 @@ export interface CaptionHistoryWindow {
 }
 
 export function normalizeCaptionHistoryText(value: unknown, maximumCodePoints?: number): string;
+
+export function resolveCaptionHistoryTransition(
+  currentValue: unknown,
+  nextValue: unknown,
+  options?: { readonly rollup?: boolean }
+): CaptionHistoryTransition;
 
 export function mergeCaptionHistoryContext(
   values: readonly unknown[],
