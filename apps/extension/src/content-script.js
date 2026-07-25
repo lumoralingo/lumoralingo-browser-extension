@@ -1,5 +1,9 @@
 import { captionSpanContinuationKind } from "./content/caption-selection-continuity.js";
 import {
+  captureClientRectAnchor,
+  resolveClientRectAnchor
+} from "./content/selection-anchor.js";
+import {
   captionLookupActivationTolerance,
   captionLookupPointerupRejection
 } from "./content/caption-lookup-gesture.js";
@@ -3044,6 +3048,7 @@ import {
       ? captureCaptionRangeLocator(ownedRange, currentCaptionFrame)
       : null;
     let disposed = false;
+    let preferredRectAnchor = null;
 
     function ensureOwnedRangeCurrent() {
       if (disposed) {
@@ -3091,15 +3096,15 @@ import {
           return [];
         }
       },
-      getPreferredRect(pointer = options.anchorPoint) {
+      getPreferredRect(pointer) {
         const rects = this.getClientRects();
-        if (pointer) {
-          const pointed = rects.find((rect) => pointInsideRect(pointer, rect));
-          if (pointed) {
-            return pointed;
-          }
-        }
-        return rects[rects.length - 1] ?? null;
+        preferredRectAnchor ??= captureClientRectAnchor(
+          rects,
+          pointer ?? options.anchorPoint
+        );
+        return resolveClientRectAnchor(rects, preferredRectAnchor) ??
+          rects[rects.length - 1] ??
+          null;
       },
       isValid() {
         return !disposed && this.getClientRects().length > 0;
@@ -3488,7 +3493,7 @@ import {
     showLookupTrigger(selectionHandle, pointer);
   }
 
-  function createCaptionClickSelectionHandle(handles, pointer) {
+  function createCaptionClickSelectionHandle(handles, pointer, options = {}) {
     const orderedHandles = handles
       .map((handle) => ({ handle, rect: preferredTargetRect(handle, pointer) }))
       .filter((item) => item.rect)
@@ -3514,6 +3519,7 @@ import {
     const ordinal = ++interactionIndex;
     const matchKind = orderedHandles.length === 1 ? reference.matchKind : "selection";
     let disposed = false;
+    let preferredRectAnchor = options.preferredRectAnchor ?? null;
     const anchor = {
       getClientRects() {
         if (disposed) {
@@ -3527,15 +3533,12 @@ import {
           }
         });
       },
-      getPreferredRect(anchorPoint = pointer) {
+      getPreferredRect(anchorPoint) {
         const rects = this.getClientRects();
-        if (isFinitePoint(anchorPoint)) {
-          const pointed = rects.find((rect) => pointInsideRect(anchorPoint, rect));
-          if (pointed) {
-            return pointed;
-          }
-        }
-        return rects[rects.length - 1] ?? null;
+        preferredRectAnchor ??= captureClientRectAnchor(rects, anchorPoint ?? pointer);
+        return resolveClientRectAnchor(rects, preferredRectAnchor) ??
+          rects[rects.length - 1] ??
+          null;
       },
       isValid() {
         return !disposed && this.getClientRects().length > 0;
@@ -3567,6 +3570,9 @@ import {
       selectedHandles: Object.freeze(orderedHandles),
       selectionLocators: Object.freeze(selectionLocators.filter(Boolean)),
       captionClickSelection: true,
+      get preferredRectAnchor() {
+        return preferredRectAnchor;
+      },
       getActionPolicy() {
         return currentActionPolicy(selectionHandle);
       },
@@ -3670,7 +3676,8 @@ import {
       segmentId: handle.token.segmentId,
       segmentRevision: handle.token.segmentRevision,
       locators: Object.freeze(locators),
-      pointer: isFinitePoint(lastTrustedPointer) ? Object.freeze({ ...lastTrustedPointer }) : null
+      pointer: isFinitePoint(lastTrustedPointer) ? Object.freeze({ ...lastTrustedPointer }) : null,
+      preferredRectAnchor: handle.preferredRectAnchor ?? null
     });
   }
 
@@ -4234,7 +4241,9 @@ import {
       ? findMigratedCaptionSelectionHandles(migration, currentCaptionFrame)
       : [];
     const migratedSelection = migratedHandles.length > 0
-      ? createCaptionClickSelectionHandle(migratedHandles, migration?.pointer)
+      ? createCaptionClickSelectionHandle(migratedHandles, migration?.pointer, {
+          preferredRectAnchor: migration?.preferredRectAnchor
+        })
       : null;
     pendingCaptionSelectionRebindHandle = null;
     pendingCaptionSelectionMigration = null;

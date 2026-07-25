@@ -241,6 +241,61 @@ test("caption words support click-only multi-selection", async () => {
   await page.close();
 });
 
+test("multiline caption popup keeps the clicked word anchor when controls move captions", async () => {
+  const page = await openYouTubeFixture();
+  await ensurePlaying(page);
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+  await page.evaluate(() => {
+    const captions = document.querySelector<HTMLElement>(".caption-window .captions-text");
+    if (!captions) {
+      throw new Error("The caption text fixture is unavailable.");
+    }
+    captions.innerHTML = `
+      <span class="caption-visual-line"><span class="ytp-caption-segment">One two three four anchor</span></span>
+      <span class="caption-visual-line"><span class="ytp-caption-segment">fallback five six seven eight</span></span>`;
+  });
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.revision)
+    .toBeGreaterThan(initialRevision);
+
+  const fallbackWord = page.getByRole("button", { name: "Look up fallback", exact: true });
+  const anchorWord = page.getByRole("button", { name: "Look up anchor", exact: true });
+  await fallbackWord.click();
+  await anchorWord.click();
+  const trigger = page.getByRole("button", { name: "Translate selection", exact: true });
+  await trigger.click();
+
+  const popup = page.locator("[data-owh-popup]");
+  await expect(popup).toBeVisible();
+  const initialPopupBox = await popup.boundingBox();
+  const initialAnchorBox = await anchorWord.boundingBox();
+  expect(initialPopupBox).not.toBeNull();
+  expect(initialAnchorBox).not.toBeNull();
+  const initialGeometrySamples = (await readDiagnostics(page))
+    .youtubeCaptions.metrics.geometrySampleCount;
+
+  await page.evaluate(() => {
+    const layer = document.getElementById("caption-layer");
+    if (!layer) {
+      throw new Error("The caption layer fixture is unavailable.");
+    }
+    layer.style.bottom = "34%";
+    window.dispatchEvent(new Event("resize"));
+  });
+  await expect.poll(async () => (await readDiagnostics(page))
+    .youtubeCaptions.metrics.geometrySampleCount).toBeGreaterThan(initialGeometrySamples);
+
+  const shiftedPopupBox = await popup.boundingBox();
+  const shiftedAnchorBox = await anchorWord.boundingBox();
+  expect(shiftedPopupBox).not.toBeNull();
+  expect(shiftedAnchorBox).not.toBeNull();
+  expect(Math.abs(shiftedPopupBox!.x - initialPopupBox!.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(
+    (shiftedPopupBox!.x - shiftedAnchorBox!.x) -
+    (initialPopupBox!.x - initialAnchorBox!.x)
+  )).toBeLessThanOrEqual(1);
+  await page.close();
+});
+
 test("click-selected caption word survives a same-text surface rebuild", async () => {
   const page = await openYouTubeFixture();
   await ensurePlaying(page);
