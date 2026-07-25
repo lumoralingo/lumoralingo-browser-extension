@@ -132,6 +132,8 @@ export interface VocabularyLogItem {
 export interface VocabularyLogListOptions {
   limit?: number;
   offset?: number;
+  beforeCreatedAt?: string;
+  beforeId?: number;
 }
 
 export interface LumoraDictionaryDefinition {
@@ -919,10 +921,33 @@ export class LumoraAuthClient {
   ): Promise<VocabularyLogItem[]> {
     const limit = Math.min(500, Math.max(1, Math.trunc(Number(options.limit) || 100)));
     const offset = Math.max(0, Math.trunc(Number(options.offset) || 0));
-    const params = new URLSearchParams({
-      limit: String(limit),
-      offset: String(offset)
-    });
+    const beforeCreatedAt = String(options.beforeCreatedAt ?? "").trim();
+    const beforeId = Number(options.beforeId);
+    const hasCursorTime = beforeCreatedAt.length > 0;
+    const hasCursorId = options.beforeId !== undefined && options.beforeId !== null;
+    if (hasCursorTime !== hasCursorId) {
+      throw new LumoraApiError(
+        "protocol",
+        "History cursor requires both beforeCreatedAt and beforeId."
+      );
+    }
+    if (
+      hasCursorTime &&
+      (!Number.isFinite(Date.parse(beforeCreatedAt)) || !Number.isSafeInteger(beforeId) || beforeId < 1)
+    ) {
+      throw new LumoraApiError("protocol", "History cursor is malformed.");
+    }
+    if (hasCursorTime && offset > 0) {
+      throw new LumoraApiError("protocol", "History cursor cannot be combined with offset.");
+    }
+
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (hasCursorTime) {
+      params.set("before_created_at", beforeCreatedAt);
+      params.set("before_id", String(beforeId));
+    } else {
+      params.set("offset", String(offset));
+    }
     const response = await this.request(`/api/vocabulary/logs?${params}`, {
       method: "GET",
       headers: {

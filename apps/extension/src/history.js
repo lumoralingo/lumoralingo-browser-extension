@@ -11,6 +11,8 @@ const loadMoreRow = byId("load-more-row");
 
 let historyItems = [];
 let nextOffset = 0;
+let nextCursor = null;
+let paginationMode = "cursor";
 let loading = false;
 let hasMore = false;
 
@@ -29,6 +31,8 @@ async function loadHistory(options = {}) {
   if (options.reset) {
     historyItems = [];
     nextOffset = 0;
+    nextCursor = null;
+    paginationMode = "cursor";
     hasMore = false;
     timelineNode.hidden = true;
     loadMoreRow.hidden = true;
@@ -38,11 +42,16 @@ async function loadHistory(options = {}) {
   }
 
   try {
-    const response = await chrome.runtime.sendMessage({
+    const request = {
       type: "OWH_GET_LUMORA_HISTORY",
       limit: PAGE_SIZE,
       offset: nextOffset
-    });
+    };
+    if (paginationMode === "cursor" && nextCursor) {
+      request.beforeCreatedAt = nextCursor.beforeCreatedAt;
+      request.beforeId = nextCursor.beforeId;
+    }
+    const response = await chrome.runtime.sendMessage(request);
     if (!response?.ok) {
       renderLoadError(response);
       return;
@@ -55,7 +64,15 @@ async function loadHistory(options = {}) {
     }
     historyItems = [...byId.values()];
     nextOffset += pageItems.length;
-    hasMore = response.hasMore === true;
+    if (response.paginationMode === "offset") {
+      paginationMode = "offset";
+      nextCursor = null;
+    } else {
+      nextCursor = normalizeHistoryCursor(response.nextCursor);
+    }
+    hasMore = response.hasMore === true && (
+      paginationMode === "offset" || nextCursor !== null
+    );
     renderHistory();
   } catch (error) {
     renderLoadError({
@@ -285,6 +302,15 @@ function contentInitial(label) {
 
 function cleanText(value) {
   return typeof value === "string" ? value.trim().replace(/\s+/gu, " ") : "";
+}
+
+function normalizeHistoryCursor(value) {
+  const beforeCreatedAt = cleanText(value?.beforeCreatedAt);
+  const beforeId = Number(value?.beforeId);
+  if (!Number.isFinite(Date.parse(beforeCreatedAt)) || !Number.isSafeInteger(beforeId) || beforeId < 1) {
+    return null;
+  }
+  return { beforeCreatedAt, beforeId };
 }
 
 function byId(id) {

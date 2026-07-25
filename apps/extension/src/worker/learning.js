@@ -6,6 +6,7 @@ import {
   LumoraApiError,
   LumoraAuthClient
 } from "../lumoralingo-api.js";
+import { loadVocabularyHistoryPage } from "./history-pagination.js";
 import { LOCAL_OPAQUE_WORDBOOK_KEY } from "./local-wordbook.js";
 import { hashString } from "./values.js";
 
@@ -222,17 +223,34 @@ export function createLearningService(options) {
     }
     const limit = Math.min(500, Math.max(1, Math.trunc(Number(message.limit) || 100)));
     const offset = Math.max(0, Math.trunc(Number(message.offset) || 0));
-    try {
-      const { value: items } = await runLumoraAuthenticated(auth.session, (session) =>
-        auth.client.listVocabularyLogs(session.accessToken, { limit, offset })
+    const hasCursorInput = message.beforeCreatedAt !== undefined || message.beforeId !== undefined;
+    const cursor = hasCursorInput
+      ? {
+          beforeCreatedAt: String(message.beforeCreatedAt ?? "").trim(),
+          beforeId: Number(message.beforeId)
+        }
+      : null;
+    let requestSession = auth.session;
+    const requestPage = async (requestOptions) => {
+      const request = await runLumoraAuthenticated(requestSession, (session) =>
+        auth.client.listVocabularyLogs(session.accessToken, requestOptions)
       );
+      requestSession = request.session;
+      return request.value;
+    };
+    try {
+      const page = await loadVocabularyHistoryPage({
+        limit,
+        offset,
+        cursor,
+        requestPage
+      });
       return {
         ok: true,
         opaqueWordbookKey: auth.opaqueWordbookKey,
-        items,
         limit,
         offset,
-        hasMore: items.length === limit
+        ...page
       };
     } catch (error) {
       return {

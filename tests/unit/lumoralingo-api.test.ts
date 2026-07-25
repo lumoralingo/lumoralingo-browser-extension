@@ -338,6 +338,44 @@ describe("LumoraAuthClient", () => {
     ]);
   });
 
+  test("uses a stable timestamp/id cursor for vocabulary history", async () => {
+    const fetchImpl = vi.fn(async (input: string) => {
+      expect(String(input)).toBe(
+        "https://app.example.com/api/vocabulary/logs?limit=25&before_created_at=2026-07-20T10%3A15%3A00.000Z&before_id=31"
+      );
+      return jsonResponse([]);
+    });
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl
+    });
+
+    await expect(client.listVocabularyLogs("access-1", {
+      limit: 25,
+      offset: 0,
+      beforeCreatedAt: "2026-07-20T10:15:00.000Z",
+      beforeId: 31
+    })).resolves.toEqual([]);
+  });
+
+  test("rejects malformed vocabulary history cursors before fetching", async () => {
+    const fetchImpl = vi.fn();
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl
+    });
+
+    await expect(client.listVocabularyLogs("access-1", {
+      beforeCreatedAt: "2026-07-20T10:15:00.000Z"
+    })).rejects.toMatchObject({ category: "protocol" });
+    await expect(client.listVocabularyLogs("access-1", {
+      offset: 10,
+      beforeCreatedAt: "2026-07-20T10:15:00.000Z",
+      beforeId: 31
+    })).rejects.toMatchObject({ category: "protocol" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   test("rejects malformed vocabulary history", () => {
     expect(() => parseVocabularyLogsResponse({ items: [] })).toThrow(/malformed/);
     expect(() => parseVocabularyLogsResponse([{ id: 1, word: "missing date", source_type: "epub" }]))

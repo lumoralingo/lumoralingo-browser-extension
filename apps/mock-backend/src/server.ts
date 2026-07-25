@@ -303,7 +303,26 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       }
       const limit = boundedInteger(requestUrl.searchParams.get("limit"), 100, 1, 500);
       const offset = boundedInteger(requestUrl.searchParams.get("offset"), 0, 0, Number.MAX_SAFE_INTEGER);
-      writeJson(response, 200, lumoraVocabularyLogs.slice(offset, offset + limit));
+      const beforeCreatedAt = requestUrl.searchParams.get("before_created_at");
+      const beforeIdRaw = requestUrl.searchParams.get("before_id");
+      if ((beforeCreatedAt === null) !== (beforeIdRaw === null)) {
+        writeJson(response, 422, { detail: "History cursor pair is incomplete" });
+        return;
+      }
+      let pageSource = lumoraVocabularyLogs;
+      if (beforeCreatedAt !== null && beforeIdRaw !== null) {
+        const beforeTime = Date.parse(beforeCreatedAt);
+        const beforeId = Number(beforeIdRaw);
+        if (!Number.isFinite(beforeTime) || !Number.isSafeInteger(beforeId) || beforeId < 1 || offset > 0) {
+          writeJson(response, 422, { detail: "History cursor is malformed" });
+          return;
+        }
+        pageSource = lumoraVocabularyLogs.filter((item) => {
+          const itemTime = Date.parse(item.created_at);
+          return itemTime < beforeTime || (itemTime === beforeTime && item.id < beforeId);
+        });
+      }
+      writeJson(response, 200, pageSource.slice(offset, offset + limit));
       return;
     }
 
