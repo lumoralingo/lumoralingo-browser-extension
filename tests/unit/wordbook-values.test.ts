@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 // @ts-expect-error Extension content helpers are shipped as browser-native JS modules.
-import { createWordbookValueTools } from "../../apps/extension/src/content/wordbook-values.js";
+import { createWordbookValueTools } from "../../apps/extension/src/content/wordbook/wordbook-values.js";
 
 const normalize = (value: unknown) => String(value ?? "").trim().toLowerCase();
 

@@ -19,13 +19,13 @@ beforeAll(async () => {
     lumoraSessionSource,
     siteAccessSource
   ] = await Promise.all([
-    "../../apps/extension/src/service-worker.js",
-    "../../apps/extension/src/worker/config.js",
-    "../../apps/extension/src/worker/learning.js",
-    "../../apps/extension/src/worker/local-wordbook.js",
-    "../../apps/extension/src/worker/lookup-stream.js",
-    "../../apps/extension/src/worker/lumora-session.js",
-    "../../apps/extension/src/worker/site-access.js"
+    "../../apps/extension/src/entries/service-worker.js",
+    "../../apps/extension/src/background/config.js",
+    "../../apps/extension/src/background/wordbook/learning.js",
+    "../../apps/extension/src/background/wordbook/local-wordbook.js",
+    "../../apps/extension/src/background/lookup/lookup-stream.js",
+    "../../apps/extension/src/background/session/lumora-session.js",
+    "../../apps/extension/src/background/site/site-access.js"
   ].map((path) => readFile(new URL(path, import.meta.url), "utf8")));
 });
 

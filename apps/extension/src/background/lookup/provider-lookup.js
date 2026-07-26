@@ -11,23 +11,23 @@ import {
   createOpenAICompatibleContextProvider,
   ProviderHttpError,
   ProviderTimeoutError
-} from "../provider-sdk.js";
+} from "../../provider-sdk.js";
 import {
   isLlmProfileReady,
   parseLlmCustomHeaders,
   resolveActiveLlmProfile,
   validateLlmProfile
-} from "../llm-provider-config.js";
+} from "../../llm-provider-config.js";
 import {
   LumoraApiError,
   sessionIdentity
-} from "../lumoralingo-api.js";
+} from "../../lumoralingo-api.js";
 import {
   isLookupCacheEntryFresh,
   LOOKUP_CACHE_TTL_MS,
   normalizeWord
-} from "../local-wordbook.js";
-import { arrayOfStrings, trimTrailingSlash, safeJson, uniqueStrings } from "./values.js";
+} from "../../local-wordbook.js";
+import { arrayOfStrings, trimTrailingSlash, safeJson, uniqueStrings } from "../values.js";
 
 const LUMORA_DICTIONARY_PROVIDER_ID = "lumoralingo";
 const BUILTIN_DICTIONARY_PROVIDER_IDS = new Set(["free-dictionary-api", "datamuse"]);

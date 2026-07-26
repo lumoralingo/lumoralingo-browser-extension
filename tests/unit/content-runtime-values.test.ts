@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 // @ts-expect-error Extension content helpers are shipped as browser-native JS modules.
-import { isTopFrame, normalizeContentValue, percentile, recordRuntimeMetric } from "../../apps/extension/src/content/runtime-values.js";
+import { isTopFrame, normalizeContentValue, percentile, recordRuntimeMetric } from "../../apps/extension/src/content/state/runtime-values.js";
 
 describe("content runtime values", () => {
   test("normalizes without the shared core fallback", () => {

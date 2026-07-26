@@ -9,36 +9,36 @@ async function source(relativePath: string): Promise<string> {
 
 describe("content-script architecture", () => {
   test("keeps the manifest entry as a minimal application bootstrap", async () => {
-    const entry = await source("content-script.js");
+    const entry = await source("entries/content-script.js");
     expect(entry.trim().split(/\r?\n/)).toEqual([
-      'import { startContentApplication } from "./content/application.js";',
+      'import { startContentApplication } from "../content/application.js";',
       "",
       "startContentApplication();"
     ]);
   });
 
   test("keeps view composition separate from markdown, results, and styles", async () => {
-    const view = await source("content/lookup-view.js");
+    const view = await source("content/lookup/lookup-view.js");
     expect(view.split(/\r?\n/).length).toBeLessThan(50);
     expect(view).toContain('from "./lookup-markdown.js"');
     expect(view).toContain('from "./lookup-result-view.js"');
     expect(view).toContain('from "./lookup-view-styles.js"');
   });
 
-  test("composes focused content controllers", async () => {
+  test("composes controllers from feature directories", async () => {
     const application = await source("content/application.js");
-    for (const moduleName of [
-      "caption-interaction-controller",
-      "caption-lookup-controller",
-      "configuration-controller",
-      "highlight-state-controller",
-      "interaction-target-controller",
-      "learning-controller",
-      "lookup-popup-controller",
-      "lookup-toolbar-controller",
-      "wordbook-controller"
+    for (const modulePath of [
+      "captions/caption-interaction-controller",
+      "captions/caption-lookup-controller",
+      "state/configuration-controller",
+      "highlighting/highlight-state-controller",
+      "interaction/interaction-target-controller",
+      "wordbook/learning-controller",
+      "lookup/lookup-popup-controller",
+      "lookup/lookup-toolbar-controller",
+      "wordbook/wordbook-controller"
     ]) {
-      expect(application).toContain(`./${moduleName}.js`);
+      expect(application).toContain(`./${modulePath}.js`);
     }
   });
 });

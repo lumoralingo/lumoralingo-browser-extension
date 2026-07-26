@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { access, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { resolve, sep } from "node:path";
+import { basename, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { build as esbuild } from "esbuild";
+import { build as esbuild, type Plugin } from "esbuild";
 import ts from "typescript";
 import {
   extensionConfigDefaultsForMode,
@@ -28,8 +28,31 @@ export interface ExtensionBuildConfig {
 const textSourceRuntimeEntry = resolve(workspaceRoot, "apps/extension/runtime-src/index.ts");
 const textSourceTestBridgeEntry = resolve(workspaceRoot, "tests/fixtures/extension/youtube-test-bridge-entry.ts");
 const extensionConfigEntry = resolve(workspaceRoot, "packages/extension-config/src/index.ts");
-const contentScriptEntry = resolve(extensionSourceDir, "content-script.js");
-const contentModuleDir = resolve(extensionSourceDir, "content");
+const contentScriptEntry = resolve(extensionSourceDir, "entries/content-script.js");
+const serviceWorkerEntry = resolve(extensionSourceDir, "entries/service-worker.js");
+const sourceOnlyDirectories = ["background", "content", "entries", "pages"]
+  .map((directory) => resolve(extensionSourceDir, directory));
+const flattenedStaticSources = [
+  ["content/styles/content-style.css", "content-style.css"],
+  ["pages/history/history-model.js", "history-model.js"],
+  ["pages/history/history.css", "history.css"],
+  ["pages/history/history.html", "history.html"],
+  ["pages/history/history.js", "history.js"],
+  ["pages/options/options.css", "options.css"],
+  ["pages/options/options.html", "options.html"],
+  ["pages/options/options.js", "options.js"],
+  ["pages/popup/popup.css", "popup.css"],
+  ["pages/popup/popup.html", "popup.html"],
+  ["pages/popup/popup.js", "popup.js"]
+] as const;
+const generatedRuntimeModuleNames = new Set([
+  "build-config.js",
+  "extension-config.js",
+  "llm-provider-config.js",
+  "local-wordbook.js",
+  "lumoralingo-api.js",
+  "provider-sdk.js"
+]);
 
 export async function buildExtension(mode = readBuildMode()): Promise<void> {
   await validateBuildEntryPoints(mode);
@@ -39,6 +62,7 @@ export async function buildExtension(mode = readBuildMode()): Promise<void> {
     recursive: true,
     filter: (source) => shouldCopyStaticExtensionSource(source)
   });
+  await copyFlattenedStaticSources();
   await writeRuntimeModule("packages/local-wordbook/src/index.ts", "local-wordbook.js");
   await writeRuntimeModule("packages/provider-sdk/src/index.ts", "provider-sdk.js");
   await writeRuntimeModule("packages/llm-provider-config/src/index.ts", "llm-provider-config.js");
@@ -52,6 +76,7 @@ export async function buildExtension(mode = readBuildMode()): Promise<void> {
     await bundleTextSourceTestBridge(mode);
   }
   await bundleContentScript(mode);
+  await bundleServiceWorker(mode);
   const buildId = await computeDistBuildId(mode);
   await writeBuildConfig(mode, buildId);
   await writeDistManifest(mode);
@@ -89,9 +114,9 @@ export function compileTimeDefinesForMode(mode: ExtensionBuildMode): Record<"__O
 
 export function shouldCopyStaticExtensionSource(sourcePath: string): boolean {
   const resolvedSource = resolve(sourcePath);
-  return resolvedSource !== contentScriptEntry &&
-    resolvedSource !== contentModuleDir &&
-    !resolvedSource.startsWith(`${contentModuleDir}${sep}`);
+  return !sourceOnlyDirectories.some(
+    (directory) => resolvedSource === directory || resolvedSource.startsWith(`${directory}${sep}`)
+  );
 }
 
 export function contentScriptFilesForMode(mode: ExtensionBuildMode): string[] {
@@ -131,6 +156,14 @@ export function createDistManifest(sourceManifest: unknown, mode: ExtensionBuild
     ...sourceManifest,
     content_scripts: contentScripts
   };
+}
+
+async function copyFlattenedStaticSources(): Promise<void> {
+  await Promise.all(
+    flattenedStaticSources.map(([sourcePath, outputPath]) =>
+      cp(resolve(extensionSourceDir, sourcePath), resolve(extensionDistDir, outputPath))
+    )
+  );
 }
 
 async function writeBuildConfig(mode: ExtensionBuildMode, buildId: string): Promise<void> {
@@ -184,11 +217,18 @@ async function bundleContentScript(mode: ExtensionBuildMode): Promise<void> {
   await bundleBrowserEntry(contentScriptEntry, "content-script.js", "iife", mode);
 }
 
+async function bundleServiceWorker(mode: ExtensionBuildMode): Promise<void> {
+  await bundleBrowserEntry(serviceWorkerEntry, "service-worker.js", "esm", mode, {
+    plugins: [externalGeneratedRuntimeModules()]
+  });
+}
+
 async function bundleBrowserEntry(
   entryPoint: string,
   outputFileName: string,
   format: "esm" | "iife",
-  mode: ExtensionBuildMode
+  mode: ExtensionBuildMode,
+  options: { plugins?: Plugin[] } = {}
 ): Promise<void> {
   await esbuild({
     entryPoints: [entryPoint],
@@ -199,9 +239,32 @@ async function bundleBrowserEntry(
     legalComments: "none",
     minifySyntax: true,
     platform: "browser",
+    plugins: options.plugins,
     target: "es2022",
     treeShaking: true
   });
+}
+
+function externalGeneratedRuntimeModules(): Plugin {
+  return {
+    name: "external-generated-extension-runtime-modules",
+    setup(build) {
+      build.onResolve({ filter: /\.js$/ }, (args) => {
+        const moduleName = basename(args.path);
+        if (!generatedRuntimeModuleNames.has(moduleName)) {
+          return undefined;
+        }
+        const expectedSourcePath = resolve(extensionSourceDir, moduleName);
+        if (resolve(args.resolveDir, args.path) !== expectedSourcePath) {
+          return undefined;
+        }
+        return {
+          external: true,
+          path: `./${moduleName}`
+        };
+      });
+    }
+  };
 }
 
 async function writeDistManifest(mode: ExtensionBuildMode): Promise<void> {
@@ -237,8 +300,12 @@ async function writeRuntimeModule(
 async function validateBuildEntryPoints(mode: ExtensionBuildMode): Promise<void> {
   const entries: ReadonlyArray<readonly [string, string]> = [
     [contentScriptEntry, "content script"],
+    [serviceWorkerEntry, "service worker"],
     [textSourceRuntimeEntry, "text source runtime"],
     [extensionConfigEntry, "extension config"],
+    ...flattenedStaticSources.map(
+      ([sourcePath]) => [resolve(extensionSourceDir, sourcePath), `static extension source ${sourcePath}`] as const
+    ),
     ...(mode === "test" ? ([[textSourceTestBridgeEntry, "text source test bridge"]] as const) : [])
   ];
   for (const [entryPoint, label] of entries) {

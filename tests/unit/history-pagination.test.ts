@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 
 // @ts-expect-error Extension worker helpers are shipped as browser-native JS modules.
-const pagination = await import("../../apps/extension/src/worker/history-pagination.js");
+const pagination = await import("../../apps/extension/src/background/wordbook/history-pagination.js");
 const {
   isVocabularyHistoryPageBeforeCursor,
   loadVocabularyHistoryPage,

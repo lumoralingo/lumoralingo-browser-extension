@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import {
   createLookupTimeline,
   hashDiagnosticIdentity
-} from "../../apps/extension/src/content/lookup-timeline.js";
+} from "../../apps/extension/src/content/lookup/lookup-timeline.js";
 
 describe("lookup timeline", () => {
   test("records build identity and bounded structured context", () => {

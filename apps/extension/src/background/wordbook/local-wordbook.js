@@ -4,8 +4,8 @@ import {
   exportUnknownWordsTxt,
   mergeWordbooks,
   parseWordListText
-} from "../local-wordbook.js";
-import { hashString, trimTrailingSlash } from "./values.js";
+} from "../../local-wordbook.js";
+import { hashString, trimTrailingSlash } from "../values.js";
 
 export const LOCAL_OPAQUE_WORDBOOK_KEY = "local";
 const LOCAL_WORDLIST_STORAGE_KEYS = ["importedWordList", "unknownWordList", "wordbookRevision"];

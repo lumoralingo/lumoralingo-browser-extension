@@ -1,5 +1,5 @@
 import { captionSpanContinuationKind } from "./caption-selection-continuity.js";
-import { captureClientRectAnchor, resolveClientRectAnchor } from "./selection-anchor.js";
+import { captureClientRectAnchor, resolveClientRectAnchor } from "../interaction/selection-anchor.js";
 
 export function createCaptionInteractionController(options) {
   const state = options.state;

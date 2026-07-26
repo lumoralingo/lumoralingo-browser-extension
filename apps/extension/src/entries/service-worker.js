@@ -1,16 +1,16 @@
-import "./build-config.js";
-import { CONFIG_SCHEMA_VERSION, ensureConfigReady, getConfig, publicConfig } from "./worker/config.js";
-import { handleLookupStreamPort } from "./worker/lookup-stream.js";
+import "../build-config.js";
+import { CONFIG_SCHEMA_VERSION, ensureConfigReady, getConfig, publicConfig } from "../background/config.js";
+import { handleLookupStreamPort } from "../background/lookup/lookup-stream.js";
 import {
   CONTEXT_MENU_DISABLE_SITE_ID,
   createSiteAccessService
-} from "./worker/site-access.js";
-import { createLookupCacheService } from "./worker/lookup-cache.js";
-import { createProviderLookupService } from "./worker/provider-lookup.js";
-import { createLumoraSessionService } from "./worker/lumora-session.js";
-import { createLearningService } from "./worker/learning.js";
-import { LOCAL_OPAQUE_WORDBOOK_KEY, createLocalWordbookService } from "./worker/local-wordbook.js";
-import { safeJson, trimTrailingSlash } from "./worker/values.js";
+} from "../background/site/site-access.js";
+import { createLookupCacheService } from "../background/lookup/lookup-cache.js";
+import { createProviderLookupService } from "../background/lookup/provider-lookup.js";
+import { createLumoraSessionService } from "../background/session/lumora-session.js";
+import { createLearningService } from "../background/wordbook/learning.js";
+import { LOCAL_OPAQUE_WORDBOOK_KEY, createLocalWordbookService } from "../background/wordbook/local-wordbook.js";
+import { safeJson, trimTrailingSlash } from "../background/values.js";
 
 const LOOKUP_STREAM_PORT_NAME = "owh-lookup-stream";
 const OPTIONS_ONLY_MESSAGE_TYPES = new Set([

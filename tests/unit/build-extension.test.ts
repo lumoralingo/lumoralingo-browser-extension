@@ -59,9 +59,12 @@ describe("extension build modes", () => {
     expect(compileTimeDefinesForMode("prod")).toEqual({ __OWH_TEST_BUILD__: "false" });
   });
 
-  test("does not copy the shared content script as a static file", () => {
-    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "content-script.js"))).toBe(false);
-    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "content/runtime-diagnostics.js"))).toBe(false);
+  test("copies only packaged root assets directly", () => {
+    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "entries/content-script.js"))).toBe(false);
+    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "entries/service-worker.js"))).toBe(false);
+    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "content/state/runtime-diagnostics.js"))).toBe(false);
+    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "background/config.js"))).toBe(false);
+    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "pages/popup/popup.html"))).toBe(false);
     expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "manifest.json"))).toBe(true);
   });
 
@@ -111,10 +114,12 @@ describe("extension build modes", () => {
   test(
     "bundles a classic content-script IIFE with test bridge code only in test mode",
     async () => {
-      const sourceContentScript = await readFile(resolve(extensionSourceDir, "content-script.js"), "utf8");
+      const sourceContentScript = await readFile(resolve(extensionSourceDir, "entries/content-script.js"), "utf8");
+      const sourceServiceWorker = await readFile(resolve(extensionSourceDir, "entries/service-worker.js"), "utf8");
 
       await buildExtension("test");
       const testContentScript = await readFile(resolve(extensionDistDir, "content-script.js"), "utf8");
+      const testServiceWorker = await readFile(resolve(extensionDistDir, "service-worker.js"), "utf8");
       const testBridgeScript = await readFile(
         resolve(extensionDistDir, "text-source-test-bridge.js"),
         "utf8"
@@ -130,7 +135,10 @@ describe("extension build modes", () => {
         )
       );
       expect(testContentScript).not.toBe(sourceContentScript);
+      expect(testServiceWorker).not.toBe(sourceServiceWorker);
       expect(testContentScript.trimStart()).toMatch(/^\(\(\) => \{/);
+      expect(testServiceWorker).toContain('from "./extension-config.js"');
+      expect(testServiceWorker).toContain('from "./local-wordbook.js"');
       expect(containsDedicatedToken(testContentScript, TEST_BRIDGE_GLOBAL)).toBe(true);
       expect(containsDedicatedToken(testBridgeScript, TEST_BRIDGE_GLOBAL)).toBe(true);
       expect(containsDedicatedToken(testBridgeScript, YOUTUBE_FIXTURE_MARKER)).toBe(true);

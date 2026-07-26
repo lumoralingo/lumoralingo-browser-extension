@@ -3,7 +3,7 @@ import {
   LOOKUP_CACHE_MAX_ENTRIES,
   normalizeLookupCacheStore,
   putLookupCacheEntry
-} from "../local-wordbook.js";
+} from "../../local-wordbook.js";
 
 const MAX_CACHED_DICTIONARY_SOURCES = 12;
 const MAX_CACHED_DICTIONARY_ENTRIES_PER_SOURCE = 4;

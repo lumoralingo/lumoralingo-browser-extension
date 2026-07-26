@@ -1,37 +1,37 @@
-import { createCaptionHistoryWindow } from "./caption-history.js";
-import { createCaptionInteractionController } from "./caption-interaction-controller.js";
-import { createCaptionLookupController } from "./caption-lookup-controller.js";
-import { createConfigurationController } from "./configuration-controller.js";
-import { createLookupView } from "./lookup-view.js";
-import { createLookupPopupController } from "./lookup-popup-controller.js";
-import { createLookupSurface } from "./lookup-surface.js";
-import { createLookupToolbarController } from "./lookup-toolbar-controller.js";
-import { createDomHighlighter } from "./dom-highlighter.js";
-import { createHighlightStateController } from "./highlight-state-controller.js";
-import { createInteractionEventRouter } from "./interaction-events.js";
-import { createInteractionGeometry } from "./interaction-geometry.js";
-import { createInteractionTargetController } from "./interaction-target-controller.js";
-import { createLearningController, logLearningEvent } from "./learning-controller.js";
-import { createLookupTransport, sendMessage } from "./lookup-transport.js";
-import { createLookupTimeline, hashDiagnosticIdentity } from "./lookup-timeline.js";
+import { createCaptionHistoryWindow } from "./captions/caption-history.js";
+import { createCaptionInteractionController } from "./captions/caption-interaction-controller.js";
+import { createCaptionLookupController } from "./captions/caption-lookup-controller.js";
+import { createConfigurationController } from "./state/configuration-controller.js";
+import { createLookupView } from "./lookup/lookup-view.js";
+import { createLookupPopupController } from "./lookup/lookup-popup-controller.js";
+import { createLookupSurface } from "./lookup/lookup-surface.js";
+import { createLookupToolbarController } from "./lookup/lookup-toolbar-controller.js";
+import { createDomHighlighter } from "./highlighting/dom-highlighter.js";
+import { createHighlightStateController } from "./highlighting/highlight-state-controller.js";
+import { createInteractionEventRouter } from "./interaction/interaction-events.js";
+import { createInteractionGeometry } from "./interaction/interaction-geometry.js";
+import { createInteractionTargetController } from "./interaction/interaction-target-controller.js";
+import { createLearningController, logLearningEvent } from "./wordbook/learning-controller.js";
+import { createLookupTransport, sendMessage } from "./lookup/lookup-transport.js";
+import { createLookupTimeline, hashDiagnosticIdentity } from "./lookup/lookup-timeline.js";
 import {
   createEmptyYouTubeCaptionDiagnostics,
   createRuntimeDiagnostics,
   isExactTextSourceTestFixture
-} from "./runtime-diagnostics.js";
+} from "./state/runtime-diagnostics.js";
 import {
   isTopFrame,
   normalizeContentValue,
   percentile,
   recordRuntimeMetric
-} from "./runtime-values.js";
-import { createTrustedOperationAuthority } from "./trusted-operation-authority.js";
-import { createWordbookController } from "./wordbook-controller.js";
+} from "./state/runtime-values.js";
+import { createTrustedOperationAuthority } from "./interaction/trusted-operation-authority.js";
+import { createWordbookController } from "./wordbook/wordbook-controller.js";
 import {
   createWordbookValueTools,
   firstBoolean,
   firstLookupPopupTheme
-} from "./wordbook-values.js";
+} from "./wordbook/wordbook-values.js";
 
 export function startContentApplication() {
   const CORE = globalThis.__OWH_CORE_HIGHLIGHTER__ ?? null;

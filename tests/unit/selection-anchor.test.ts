@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   captureClientRectAnchor,
   resolveClientRectAnchor
-} from "../../apps/extension/src/content/selection-anchor.js";
+} from "../../apps/extension/src/content/interaction/selection-anchor.js";
 
 function rect(left: number, top: number, width = 80, height = 24) {
   return {

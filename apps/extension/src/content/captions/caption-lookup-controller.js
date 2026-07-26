@@ -2,8 +2,8 @@ import {
   captionLookupActivationTolerance,
   captionLookupPointerupRejection
 } from "./caption-lookup-gesture.js";
-import { hashDiagnosticIdentity } from "./lookup-timeline.js";
-import { isExactTextSourceTestFixture } from "./runtime-diagnostics.js";
+import { hashDiagnosticIdentity } from "../lookup/lookup-timeline.js";
+import { isExactTextSourceTestFixture } from "../state/runtime-diagnostics.js";
 
 export function createCaptionLookupController(options) {
   const {

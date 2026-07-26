@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 // @ts-expect-error Extension content helpers are shipped as browser-native JS modules.
-import { createTrustedOperationAuthority } from "../../apps/extension/src/content/trusted-operation-authority.js";
+import { createTrustedOperationAuthority } from "../../apps/extension/src/content/interaction/trusted-operation-authority.js";
 
 describe("trusted operation authority", () => {
   test("issues one-shot capabilities only for trusted input", () => {

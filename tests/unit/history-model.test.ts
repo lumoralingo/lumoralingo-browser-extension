@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 // @ts-expect-error The extension page model is intentionally shipped as a browser-native JS module.
-const historyModel = await import("../../apps/extension/src/history-model.js");
+const historyModel = await import("../../apps/extension/src/pages/history/history-model.js");
 const {
   canonicalHistoryContentKey,
   groupHistoryItems,

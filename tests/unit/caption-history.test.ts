@@ -4,7 +4,7 @@ import {
   mergeCaptionHistoryContext,
   normalizeCaptionHistoryText,
   resolveCaptionHistoryTransition
-} from "../../apps/extension/src/content/caption-history.js";
+} from "../../apps/extension/src/content/captions/caption-history.js";
 
 describe("YouTube caption history context", () => {
   test("normalizes caption lines without flattening their order", () => {

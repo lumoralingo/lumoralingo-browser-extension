@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { captionSpanContinuationKind } from "../../apps/extension/src/content/caption-selection-continuity.js";
+import { captionSpanContinuationKind } from "../../apps/extension/src/content/captions/caption-selection-continuity.js";
 
 function span(rawText: string, selectedText: string, occurrence = 0) {
   let start = -1;

@@ -117,7 +117,9 @@ pnpm build:extension -- --mode=prod
 
 The default `test` build enables diagnostics for explicitly configured fixtures. The `prod` build defaults diagnostics, all-sites behavior, localhost auto-enable, and YouTube captions off.
 
-`apps/extension/src/content-script.js` is not copied verbatim into `dist`. Every mode compiles it with esbuild as a classic IIFE. The compile-time `__OWH_TEST_BUILD__` value retains the test-bridge read in test mode and dead-code eliminates it in dev/prod mode; the manifest load order remains build config, core highlighter, text-source runtime, optional test bridge, then content script.
+Extension source is organized by runtime and feature under `apps/extension/src`: manifest bootstraps live in `entries/`, content modules in `content/`, service-worker modules in `background/`, and extension UI in `pages/`. The build keeps the manifest-facing files at their established `dist` paths.
+
+`apps/extension/src/entries/content-script.js` is not copied verbatim into `dist`. Every mode compiles it with esbuild as a classic IIFE, while `entries/service-worker.js` is bundled as an ES module. The compile-time `__OWH_TEST_BUILD__` value retains the test-bridge read in test mode and dead-code eliminates it in dev/prod mode; the manifest load order remains build config, core highlighter, text-source runtime, optional test bridge, then content script.
 
 ## Reports
 

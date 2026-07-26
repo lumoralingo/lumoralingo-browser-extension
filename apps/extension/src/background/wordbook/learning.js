@@ -1,14 +1,14 @@
 import {
   addUnknownWordToList,
   normalizeWord
-} from "../local-wordbook.js";
+} from "../../local-wordbook.js";
 import {
   LumoraApiError,
   LumoraAuthClient
-} from "../lumoralingo-api.js";
+} from "../../lumoralingo-api.js";
 import { loadVocabularyHistoryPage } from "./history-pagination.js";
 import { LOCAL_OPAQUE_WORDBOOK_KEY } from "./local-wordbook.js";
-import { hashString } from "./values.js";
+import { hashString } from "../values.js";
 
 const REJECTED_OPAQUE_WORDBOOK_KEY = "rejected";
 const ALLOWED_ADD_INTERACTION_ORIGINS = new Set([

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   captionLookupActivationTolerance,
   captionLookupPointerupRejection
-} from "../../apps/extension/src/content/caption-lookup-gesture.js";
+} from "../../apps/extension/src/content/captions/caption-lookup-gesture.js";
 
 describe("caption lookup gesture", () => {
   const accepted = {

@@ -1,5 +1,5 @@
 import { lookupTokensEqual } from "./lookup-transport.js";
-import { isExactTextSourceTestFixture } from "./runtime-diagnostics.js";
+import { isExactTextSourceTestFixture } from "../state/runtime-diagnostics.js";
 
 export function createLookupPopupController(options) {
   const state = options.state;

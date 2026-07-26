@@ -1,5 +1,5 @@
 import { captureClientRectAnchor, resolveClientRectAnchor } from "./selection-anchor.js";
-import { targetTokensEqual } from "./lookup-transport.js";
+import { targetTokensEqual } from "../lookup/lookup-transport.js";
 
 export function createInteractionTargetController(options) {
   const state = options.state;

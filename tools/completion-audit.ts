@@ -228,10 +228,10 @@ function addScriptChecks(): void {
 function addWorkspaceChecks(): void {
   const requiredPaths = [
     "apps/extension/src/manifest.json",
-    "apps/extension/src/service-worker.js",
-    "apps/extension/src/content-script.js",
-    "apps/extension/src/options.html",
-    "apps/extension/src/options.js",
+    "apps/extension/src/entries/service-worker.js",
+    "apps/extension/src/entries/content-script.js",
+    "apps/extension/src/pages/options/options.html",
+    "apps/extension/src/pages/options/options.js",
     "apps/extension/src/build-config.js",
     "apps/mock-backend/src/server.ts",
     "apps/bench-site/src/server.ts",
@@ -369,25 +369,21 @@ function addBuildModeChecks(): void {
 
 function addOfflineWordbookChecks(): void {
   const manifestText = readTextSync(join(workspaceRoot, "apps/extension/src/manifest.json"));
-  const workerModuleDir = join(workspaceRoot, "apps/extension/src/worker");
+  const backgroundModuleDir = join(workspaceRoot, "apps/extension/src/background");
   const contentModuleDir = join(workspaceRoot, "apps/extension/src/content");
   const serviceWorkerPaths = [
-    join(workspaceRoot, "apps/extension/src/service-worker.js"),
-    ...readdirSync(workerModuleDir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".js"))
-      .map((entry) => join(workerModuleDir, entry.name))
+    join(workspaceRoot, "apps/extension/src/entries/service-worker.js"),
+    ...collectJavaScriptPathsSync(backgroundModuleDir)
   ];
   const contentScriptPaths = [
-    join(workspaceRoot, "apps/extension/src/content-script.js"),
-    ...readdirSync(contentModuleDir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".js"))
-      .map((entry) => join(contentModuleDir, entry.name))
+    join(workspaceRoot, "apps/extension/src/entries/content-script.js"),
+    ...collectJavaScriptPathsSync(contentModuleDir)
   ];
   const serviceWorkerEvidence = serviceWorkerPaths.map((path) => relative(workspaceRoot, path).replaceAll("\\", "/"));
   const contentScriptEvidence = contentScriptPaths.map((path) => relative(workspaceRoot, path).replaceAll("\\", "/"));
   const serviceWorkerText = serviceWorkerPaths.map(readTextSync).join("\n");
   const contentScriptText = contentScriptPaths.map(readTextSync).join("\n");
-  const optionsText = readTextSync(join(workspaceRoot, "apps/extension/src/options.html"));
+  const optionsText = readTextSync(join(workspaceRoot, "apps/extension/src/pages/options/options.html"));
   const e2eText = readTextSync(join(workspaceRoot, "tests/e2e/highlighter.spec.ts"));
   const offlineE2eText = readTextSync(join(workspaceRoot, "tests/e2e/offline-wordbook.spec.ts"));
   const benchText = readTextSync(join(workspaceRoot, "tools/bench.ts"));
@@ -434,7 +430,7 @@ function addOfflineWordbookChecks(): void {
         ? "pass"
         : "fail",
     requirement: "Options UI exposes word-list import and unknown-word TXT/JSON export controls.",
-    evidence: ["apps/extension/src/options.html"]
+    evidence: ["apps/extension/src/pages/options/options.html"]
   });
 
   add({
@@ -1143,6 +1139,16 @@ async function readOptionalJson<T>(path: string): Promise<T | undefined> {
   } catch {
     return undefined;
   }
+}
+
+function collectJavaScriptPathsSync(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      return collectJavaScriptPathsSync(path);
+    }
+    return entry.isFile() && entry.name.endsWith(".js") ? [path] : [];
+  });
 }
 
 function readTextSync(path: string): string {

@@ -9,10 +9,10 @@ import {
   sessionIdentity,
   shouldRefreshAccessToken,
   toPublicSession
-} from "../lumoralingo-api.js";
-import { normalizeWord } from "../local-wordbook.js";
-import { LOCAL_OPAQUE_WORDBOOK_KEY } from "./local-wordbook.js";
-import { arrayOfStrings, hashString, uniqueStrings } from "./values.js";
+} from "../../lumoralingo-api.js";
+import { normalizeWord } from "../../local-wordbook.js";
+import { LOCAL_OPAQUE_WORDBOOK_KEY } from "../wordbook/local-wordbook.js";
+import { arrayOfStrings, hashString, uniqueStrings } from "../values.js";
 
 const LUMORA_SESSION_STORAGE_KEY = "lumoraSession";
 const LUMORA_ACCESS_TOKEN_SESSION_KEY = "lumoraAccessToken";

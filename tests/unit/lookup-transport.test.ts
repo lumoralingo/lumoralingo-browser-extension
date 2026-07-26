@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   createLookupTransport,
   targetTokensEqual
-} from "../../apps/extension/src/content/lookup-transport.js";
+} from "../../apps/extension/src/content/lookup/lookup-transport.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
