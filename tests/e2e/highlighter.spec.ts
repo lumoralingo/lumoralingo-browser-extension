@@ -2056,6 +2056,91 @@ test("csv import replaces the existing imported word list", async () => {
   }
 });
 
+test("lookup wordbook toggle lets the user choose the queried or dictionary-normalized word", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await saveOptions({ providerId: "backend", sendContext: false });
+  const extensionId = await getExtensionId(context);
+  const optionsPage = await context.newPage();
+  const page = await context.newPage();
+  let signedIn = false;
+
+  try {
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
+    await optionsPage.locator("#lumoraPassword").fill("secret");
+    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    signedIn = true;
+
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await page.evaluate(() => {
+      const fixture = document.createElement("p");
+      fixture.dataset.testid = "normalized-word-choice";
+      fixture.textContent = "The scheduler can preempt an older request.";
+      document.body.append(fixture);
+    });
+
+    await doubleClickWord(page, "preempt");
+    await page.locator("[data-owh-lookup-trigger]").click();
+    let popup = page.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    let originalButton = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
+    const choiceMenu = popup.locator("[data-owh-wordbook-choice-menu]");
+    const dictionaryButton = choiceMenu.locator("[data-owh-wordbook-choice='dictionary']");
+    await expect(originalButton).toHaveAttribute("data-owh-wordbook-choice", "original");
+    await expect(choiceMenu).toBeHidden();
+    const collapsedBox = await originalButton.boundingBox();
+
+    await originalButton.hover();
+    await expect(originalButton).toHaveAttribute("aria-expanded", "true");
+    await expect(originalButton.locator("[data-owh-wordbook-choice-label]")).toHaveText("preempt");
+    await expect(dictionaryButton).toBeVisible();
+    await expect(dictionaryButton.locator("[data-owh-wordbook-choice-label]")).toHaveText("pre-empt");
+    await expect(dictionaryButton.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
+    await expect(dictionaryButton).toHaveAccessibleName("Add “pre-empt” to wordbook");
+    const expandedBox = await originalButton.boundingBox();
+    expect(collapsedBox).not.toBeNull();
+    expect(expandedBox).not.toBeNull();
+    expect(expandedBox!.width).toBeGreaterThan(collapsedBox!.width);
+    expect(Math.abs(expandedBox!.x + expandedBox!.width - (collapsedBox!.x + collapsedBox!.width)))
+      .toBeLessThan(2);
+
+    await page.mouse.move(1, 1);
+    await expect(choiceMenu).toBeHidden();
+    await originalButton.focus();
+    await expect(dictionaryButton).toBeVisible();
+    await dictionaryButton.click();
+    await expect(dictionaryButton.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+    await expect.poll(() => mockBackend.requests
+      .filter((request) => request.path === "/api/vocabulary/log")
+      .map((request) => (request.body as { word?: string }).word)
+    ).toEqual(["pre-empt"]);
+
+    await page.keyboard.press("Escape");
+    await expect(popup).toHaveCount(0);
+
+    await doubleClickWord(page, "preempt");
+    await page.locator("[data-owh-lookup-trigger]").click();
+    popup = page.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    originalButton = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
+    await originalButton.hover();
+    await expect(originalButton).toHaveAccessibleName("Add “preempt” to wordbook");
+    await originalButton.click();
+    await expect.poll(() => mockBackend.requests
+      .filter((request) => request.path === "/api/vocabulary/log")
+      .map((request) => (request.body as { word?: string }).word)
+    ).toEqual(["pre-empt", "preempt"]);
+  } finally {
+    await page.close();
+    if (signedIn) {
+      await optionsPage.locator("#lumora-logout").click().catch(() => undefined);
+    }
+    await optionsPage.close();
+  }
+});
+
 test("double-click lookup can add a word to unknown list and highlight it immediately", async () => {
   await resetLocalWordbook();
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });

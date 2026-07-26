@@ -1,4 +1,5 @@
 import { lookupTokensEqual } from "./lookup-transport.js";
+import { resolveDictionaryWordChoice } from "./lookup-word-choice.js";
 import { isExactTextSourceTestFixture } from "../state/runtime-diagnostics.js";
 
 export function createLookupPopupController(options) {
@@ -16,6 +17,9 @@ export function createLookupPopupController(options) {
   const popupRenderDurations = [];
   const popupInteractionHoldRoots = new WeakSet();
   const popupLearningContexts = new WeakMap();
+  const popupWordbookChoiceGroups = new WeakMap();
+  const popupWordbookChoiceTargets = new WeakMap();
+  const popupWordbookChoiceGroupByButton = new WeakMap();
   const lookupTransport = options.transport;
   const {
     cancelActiveLookup,
@@ -48,6 +52,9 @@ export function createLookupPopupController(options) {
     applyPopupContentStyle,
     applyPopupSectionStyle,
     applyPopupStyle,
+    applyPopupWordbookChoiceButtonStyle,
+    applyPopupWordbookChoiceLabelStyle,
+    applyPopupWordbookChoiceMenuStyle,
     applyPopupWordbookToggleIconStyle,
     applyPopupWordbookToggleStyle,
     contextExplanationNode,
@@ -79,6 +86,7 @@ export function createLookupPopupController(options) {
     scheduleCaptionHistoryWindowHide,
     syncCaptionTargetVisual,
     validateTargetAction,
+    wordbookActionPolicy,
     writeDiagnostics
   } = options.actions;
   function captionLookupOperationIsActive(operation) {
@@ -275,14 +283,16 @@ export function createLookupPopupController(options) {
       result: { word: subject.matchedText }
     };
     popupLearningContexts.set(popup, learningContext);
-    return {
+    const learningActionOptions = {
       popup,
       learningActions: learningActionsFor(subject),
-      onLearningAction: async (action, button, learningCapability) => {
+      onLearningAction: async (action, button, learningCapability, wordChoice) => {
+        const target = learningTargetForChoice(learningContext, wordChoice);
         await runLearningAction(action, {
-          surface: learningContext.surface,
-          canonical: learningContext.canonical,
-          result: learningContext.result,
+          surface: target.surface,
+          canonical: target.canonical,
+          result: target.result,
+          learningTarget: target.learningTarget,
           context: subject.getActionPolicy?.().allowCaptionContextForLearning
             ? String(operation.payload.contextText ?? "").slice(0, 280)
             : "",
@@ -294,6 +304,8 @@ export function createLookupPopupController(options) {
         });
       }
     };
+    learningContext.learningActionOptions = learningActionOptions;
+    return learningActionOptions;
   }
 
   function initializeCaptionLookupOperationPopup(operation, popup) {
@@ -378,6 +390,7 @@ export function createLookupPopupController(options) {
     popup.dataset.cacheHit = String(Boolean(response?.cacheHit));
     if (!response?.ok) {
       popup.dataset.state = String(response?.status ?? "error");
+      removePopupWordbookChoices(popup);
       const wordbookToggle = popup.querySelector("[data-owh-popup-wordbook-toggle]");
       popup.replaceChildren(errorNode(response ?? {
         ok: false,
@@ -584,11 +597,13 @@ export function createLookupPopupController(options) {
     const learningActionOptions = {
       popup,
       learningActions: learningActionsFor(handle),
-      onLearningAction: async (action, button, learningCapability) => {
+      onLearningAction: async (action, button, learningCapability, wordChoice) => {
+        const target = learningTargetForChoice(learningContext, wordChoice);
         await runLearningAction(action, {
-          surface,
-          canonical,
-          result: learningContext.result,
+          surface: target.surface,
+          canonical: target.canonical,
+          result: target.result,
+          learningTarget: target.learningTarget,
           context: learningContextForHandle(handle),
           button,
           handle,
@@ -597,6 +612,7 @@ export function createLookupPopupController(options) {
         });
       }
     };
+    learningContext.learningActionOptions = learningActionOptions;
     const progressRoot = lookupProgressNode();
     popup.replaceChildren(progressRoot);
     if (learningActionOptions.learningActions.some((action) => isPopupWordbookAction(action.action))) {
@@ -662,6 +678,7 @@ export function createLookupPopupController(options) {
     popup.dataset.cacheHit = String(Boolean(response.cacheHit));
     if (!response.ok) {
       popup.dataset.state = String(response.status ?? "error");
+      removePopupWordbookChoices(popup);
       const wordbookToggle = popup.querySelector("[data-owh-popup-wordbook-toggle]");
       popup.replaceChildren(errorNode(response, (retryCapability) => {
         if (validateTargetAction(handle, "lookup", identity.lookupToken.target)) {
@@ -696,7 +713,10 @@ export function createLookupPopupController(options) {
   }
 
   function learningActionsFor(handle) {
-    const policy = handle?.getActionPolicy?.() ?? {};
+    return learningActionsForPolicy(handle?.getActionPolicy?.() ?? {});
+  }
+
+  function learningActionsForPolicy(policy) {
     if (policy.allowMarkLearning) {
       return [{ action: "mark-learning", label: "Mark Learning" }];
     }
@@ -710,6 +730,34 @@ export function createLookupPopupController(options) {
       }];
     }
     return [];
+  }
+
+  function learningActionForCanonical(handle, canonical) {
+    const policy = wordbookActionPolicy(canonical, interactionOriginForHandle(handle));
+    return learningActionsForPolicy(policy)[0] ?? null;
+  }
+
+  function learningTargetForChoice(context, wordChoice) {
+    if (!wordChoice) {
+      return {
+        surface: context.surface,
+        canonical: context.canonical,
+        result: context.result,
+        learningTarget: null
+      };
+    }
+    const dictionaryChoice = wordChoice.kind === "dictionary";
+    return {
+      surface: wordChoice.surface,
+      canonical: dictionaryChoice ? wordChoice.canonical : context.canonical,
+      result: {
+        ...context.result,
+        word: wordChoice.surface
+      },
+      learningTarget: dictionaryChoice
+        ? Object.freeze({ kind: "dictionary", canonical: wordChoice.canonical })
+        : null
+    };
   }
 
   function lookupContextForHandle(handle) {
@@ -866,6 +914,12 @@ export function createLookupPopupController(options) {
       const learningContext = popupLearningContexts.get(popup);
       if (learningContext) {
         learningContext.result = response.result;
+        syncPopupWordbookChoices(
+          popup,
+          response.result,
+          learningContext.learningActionOptions,
+          { preserveExistingOnNoChoice: true }
+        );
       }
       const node = singleProviderResultNode(response.result, {
         providerId: providerResult.providerId
@@ -949,6 +1003,7 @@ export function createLookupPopupController(options) {
     if (!root) {
       popup.replaceChildren(resultNode(result, popupOptions));
       popup.dataset.state = "success";
+      syncPopupWordbookChoices(popup, result, popupOptions);
       return;
     }
 
@@ -968,6 +1023,7 @@ export function createLookupPopupController(options) {
     }
 
     appendLearningActionButtons(root, popupOptions);
+    syncPopupWordbookChoices(popup, result, popupOptions);
     const hasCompletedProvider =
       Array.isArray(result.providerResults) && result.providerResults.length > 0;
     popup.dataset.state = result.contextExplanation?.incomplete && !hasCompletedProvider ? "partial" : "success";
@@ -999,7 +1055,12 @@ export function createLookupPopupController(options) {
         }
         const currentAction = button.dataset.owhLearningAction;
         if (currentAction) {
-          void options.onLearningAction?.(currentAction, button, capability);
+          void options.onLearningAction?.(
+            currentAction,
+            button,
+            capability,
+            popupWordbookChoiceTargets.get(button) ?? null
+          );
         }
       });
       if (popupWordbookAction) {
@@ -1044,9 +1105,241 @@ export function createLookupPopupController(options) {
     return action === "mark-known" || action === "mark-learning" || (action === "add-learning" && isLumoraWordbook());
   }
 
+  function syncPopupWordbookChoices(popup, result, options = {}, settings = {}) {
+    const learningContext = popupLearningContexts.get(popup);
+    const mainButton = popup.querySelector(":scope > [data-owh-popup-wordbook-toggle]");
+    if (!learningContext || !mainButton) {
+      return;
+    }
+    const dictionaryChoice = resolveDictionaryWordChoice(
+      result,
+      learningContext.surface,
+      normalize
+    );
+    const dictionaryAction = dictionaryChoice
+      ? learningActionForCanonical(learningContext.handle, dictionaryChoice.canonical)
+      : null;
+    if (!dictionaryChoice || !dictionaryAction || !isPopupWordbookAction(dictionaryAction.action)) {
+      if (!settings.preserveExistingOnNoChoice) {
+        removePopupWordbookChoices(popup);
+      }
+      return;
+    }
+
+    let group = popupWordbookChoiceGroups.get(popup);
+    if (group && (group.mainButton !== mainButton || !group.menu.isConnected)) {
+      removePopupWordbookChoices(popup);
+      group = null;
+    }
+    if (!group) {
+      group = createPopupWordbookChoiceGroup(popup, mainButton, options);
+    }
+    group.options = options;
+    const originalSurface = String(learningContext.surface ?? "").trim() || learningContext.canonical;
+    popupWordbookChoiceTargets.set(mainButton, Object.freeze({
+      kind: "original",
+      surface: originalSurface,
+      canonical: normalize(originalSurface)
+    }));
+    popupWordbookChoiceTargets.set(group.dictionaryButton, Object.freeze({
+      kind: "dictionary",
+      surface: dictionaryChoice.surface,
+      canonical: dictionaryChoice.canonical
+    }));
+    mainButton.dataset.owhWordbookChoice = "original";
+    group.dictionaryButton.dataset.owhWordbookChoice = "dictionary";
+
+    if (group.busyButton) {
+      return;
+    }
+    const originalAction = mainButton.dataset.owhLearningAction;
+    if (originalAction) {
+      setPopupWordbookToggleState(mainButton, originalAction);
+    }
+    setPopupWordbookToggleState(group.dictionaryButton, dictionaryAction.action);
+    setPopupWordbookChoiceExpanded(group, false);
+  }
+
+  function createPopupWordbookChoiceGroup(popup, mainButton, options) {
+    const menu = document.createElement("div");
+    menu.setAttribute("data-owh-wordbook-choice-menu", "");
+    menu.setAttribute("role", "group");
+    menu.setAttribute("aria-label", "Choose wordbook term");
+    const dictionaryButton = document.createElement("button");
+    dictionaryButton.type = "button";
+    dictionaryButton.setAttribute("data-owh-wordbook-choice-toggle", "");
+    dictionaryButton.addEventListener("click", (event) => {
+      const capability = issueTrustedOperationCapability(event, "learning");
+      if (!capability) {
+        return;
+      }
+      const action = dictionaryButton.dataset.owhLearningAction;
+      const activeGroup = popupWordbookChoiceGroupByButton.get(dictionaryButton);
+      if (action && activeGroup) {
+        void activeGroup.options?.onLearningAction?.(
+          action,
+          dictionaryButton,
+          capability,
+          popupWordbookChoiceTargets.get(dictionaryButton) ?? null
+        );
+      }
+    });
+    applyPopupWordbookChoiceButtonStyle(dictionaryButton);
+    menu.append(dictionaryButton);
+    popup.append(menu);
+
+    const group = {
+      popup,
+      mainButton,
+      menu,
+      dictionaryButton,
+      options,
+      busyButton: null,
+      collapseTimer: 0,
+      expanded: false
+    };
+    popupWordbookChoiceGroups.set(popup, group);
+    popupWordbookChoiceGroupByButton.set(mainButton, group);
+    popupWordbookChoiceGroupByButton.set(dictionaryButton, group);
+    mainButton.setAttribute("aria-haspopup", "true");
+    installPopupWordbookChoiceInteractions(group);
+    return group;
+  }
+
+  function installPopupWordbookChoiceInteractions(group) {
+    const enter = () => {
+      cancelPopupWordbookChoiceCollapse(group);
+      setPopupWordbookChoiceExpanded(group, true);
+    };
+    const leave = (event) => {
+      if (!popupWordbookChoiceContains(group, event.relatedTarget)) {
+        schedulePopupWordbookChoiceCollapse(group);
+      }
+    };
+    group.mainButton.addEventListener("pointerenter", enter);
+    group.mainButton.addEventListener("pointerleave", leave);
+    group.menu.addEventListener("pointerenter", enter);
+    group.menu.addEventListener("pointerleave", leave);
+    group.mainButton.addEventListener("focus", enter);
+    group.menu.addEventListener("focusin", enter);
+    const focusOut = () => schedulePopupWordbookChoiceCollapse(group, 0);
+    group.mainButton.addEventListener("blur", focusOut);
+    group.menu.addEventListener("focusout", focusOut);
+  }
+
+  function popupWordbookChoiceContains(group, node) {
+    if (!(node instanceof Node)) {
+      return false;
+    }
+    return (
+      node === group.mainButton ||
+      node === group.menu ||
+      group.mainButton.contains(node) ||
+      group.menu.contains(node)
+    );
+  }
+
+  function schedulePopupWordbookChoiceCollapse(group, delay = 90) {
+    cancelPopupWordbookChoiceCollapse(group);
+    group.collapseTimer = window.setTimeout(() => {
+      group.collapseTimer = 0;
+      if (!popupWordbookChoiceContains(group, document.activeElement)) {
+        setPopupWordbookChoiceExpanded(group, false);
+      }
+    }, delay);
+  }
+
+  function cancelPopupWordbookChoiceCollapse(group) {
+    if (!group.collapseTimer) {
+      return;
+    }
+    window.clearTimeout(group.collapseTimer);
+    group.collapseTimer = 0;
+  }
+
+  function setPopupWordbookChoiceExpanded(group, expanded) {
+    group.expanded = Boolean(expanded);
+    group.mainButton.dataset.owhWordbookChoiceExpanded = String(group.expanded);
+    group.mainButton.setAttribute("aria-expanded", String(group.expanded));
+    applyPopupWordbookToggleStyle(group.mainButton);
+    const label = group.mainButton.querySelector("[data-owh-wordbook-choice-label]");
+    if (label) {
+      applyPopupWordbookChoiceLabelStyle(label, group.expanded);
+    }
+    applyPopupWordbookChoiceMenuStyle(group.menu, group.expanded);
+  }
+
+  function removePopupWordbookChoices(popup) {
+    const group = popupWordbookChoiceGroups.get(popup);
+    if (!group) {
+      return;
+    }
+    cancelPopupWordbookChoiceCollapse(group);
+    popupWordbookChoiceGroups.delete(popup);
+    popupWordbookChoiceGroupByButton.delete(group.mainButton);
+    popupWordbookChoiceGroupByButton.delete(group.dictionaryButton);
+    popupWordbookChoiceTargets.delete(group.mainButton);
+    popupWordbookChoiceTargets.delete(group.dictionaryButton);
+    group.menu.remove();
+    group.mainButton.removeAttribute("data-owh-wordbook-choice");
+    group.mainButton.removeAttribute("data-owh-wordbook-choice-expanded");
+    group.mainButton.removeAttribute("aria-expanded");
+    group.mainButton.removeAttribute("aria-haspopup");
+    const action = group.mainButton.dataset.owhLearningAction;
+    if (action) {
+      setPopupWordbookToggleState(group.mainButton, action);
+    }
+    applyPopupWordbookToggleStyle(group.mainButton);
+  }
+
+  function popupWordbookActionLabel(button, removing, pending = false) {
+    const target = popupWordbookChoiceTargets.get(button);
+    if (!target) {
+      if (pending) {
+        return removing ? "Removing from wordbook" : "Adding to wordbook";
+      }
+      return removing ? "Remove from wordbook" : "Add to wordbook";
+    }
+    if (pending) {
+      return removing
+        ? `Removing “${target.surface}” from wordbook`
+        : `Adding “${target.surface}” to wordbook`;
+    }
+    return removing
+      ? `Remove “${target.surface}” from wordbook`
+      : `Add “${target.surface}” to wordbook`;
+  }
+
+  function renderPopupWordbookToggle(button, iconState) {
+    const target = popupWordbookChoiceTargets.get(button);
+    const children = [];
+    if (target) {
+      const label = document.createElement("span");
+      label.setAttribute("data-owh-wordbook-choice-label", "");
+      label.textContent = target.surface;
+      const group = popupWordbookChoiceGroupByButton.get(button);
+      applyPopupWordbookChoiceLabelStyle(
+        label,
+        button.hasAttribute("data-owh-wordbook-choice-toggle") || Boolean(group?.expanded)
+      );
+      children.push(label);
+    }
+    children.push(popupWordbookToggleIcon(iconState));
+    button.replaceChildren(...children);
+    if (button.hasAttribute("data-owh-popup-wordbook-toggle")) {
+      applyPopupWordbookToggleStyle(button);
+    }
+  }
+
   function setPopupWordbookToggleState(button, action) {
     const added = action === "mark-known";
-    const label = added ? "Remove from wordbook" : "Add to wordbook";
+    const label = popupWordbookActionLabel(button, added);
+    const group = popupWordbookChoiceGroupByButton.get(button);
+    if (group?.busyButton === button) {
+      group.busyButton = null;
+      group.mainButton.disabled = false;
+      group.dictionaryButton.disabled = false;
+    }
     button.disabled = false;
     button.dataset.owhLearningAction = action;
     button.dataset.owhState = "ready";
@@ -1058,17 +1351,24 @@ export function createLookupPopupController(options) {
       added ? "var(--owh-popup-accent)" : "var(--owh-popup-muted)",
       "important"
     );
-    button.replaceChildren(popupWordbookToggleIcon(added ? "added" : "add"));
+    renderPopupWordbookToggle(button, added ? "added" : "add");
   }
 
   function setPopupWordbookTogglePending(button) {
     const removing = button.dataset.owhLearningAction === "mark-known";
-    const label = removing ? "Removing from wordbook" : "Adding to wordbook";
-    button.disabled = true;
+    const label = popupWordbookActionLabel(button, removing, true);
+    const group = popupWordbookChoiceGroupByButton.get(button);
+    if (group) {
+      group.busyButton = button;
+      group.mainButton.disabled = true;
+      group.dictionaryButton.disabled = true;
+    } else {
+      button.disabled = true;
+    }
     button.dataset.owhState = "saving";
     button.setAttribute("aria-label", label);
     button.title = label;
-    button.replaceChildren(popupWordbookToggleIcon("saving"));
+    renderPopupWordbookToggle(button, "saving");
   }
 
   function promotePopupWordbookToggle(button, action) {
@@ -1077,6 +1377,7 @@ export function createLookupPopupController(options) {
       return false;
     }
     const row = button.closest("[data-owh-final-actions]");
+    removePopupWordbookChoices(popup);
     popup.querySelector("[data-owh-popup-wordbook-toggle]")?.remove();
     button.removeAttribute("data-owh-popup-action");
     applyPopupWordbookToggleStyle(button);
@@ -1470,6 +1771,7 @@ export function createLookupPopupController(options) {
     state.activePopupUnmount?.();
     state.activePopupUnmount = null;
     if (popup) {
+      removePopupWordbookChoices(popup);
       state.suppressHoverLookupUntil = Math.max(
         state.suppressHoverLookupUntil,
         performance.now() + SELECTION_LOOKUP_DEBOUNCE_MS

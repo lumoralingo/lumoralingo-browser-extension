@@ -711,6 +711,18 @@ function lookupResultFor(word: string): unknown {
       ],
       examples: ["The team studies the benchmark report."],
       source: "mock"
+    },
+    preempt: {
+      word: "pre-empt",
+      definitions: [
+        {
+          pos: "verb",
+          meaning: "to take action before something can happen",
+          translation: "先发制人；预先阻止"
+        }
+      ],
+      examples: ["The update pre-empts the older request."],
+      source: "mock"
     }
   };
 
@@ -730,6 +742,43 @@ function lookupResultFor(word: string): unknown {
 
 function lumoraDictionaryLookupResultFor(value: string, sourceIds: string[] = []): unknown {
   const word = canonicalizeLumoraEntry(value);
+  if (word === "preempt") {
+    const normalizedWord = "pre-empt";
+    return selectLumoraDictionaryResults({
+      word: normalizedWord,
+      found: true,
+      results: [
+        {
+          source_id: "free_ecdict",
+          word: normalizedWord,
+          found: true,
+          artifact_version: 1,
+          entry: {
+            source_id: "free_ecdict",
+            word: normalizedWord,
+            headword: normalizedWord,
+            part_of_speech: "verb",
+            senses: [
+              {
+                index: 1,
+                part_of_speech: "verb",
+                definitions: [{ text: "to take action before something can happen" }]
+              }
+            ],
+            definitions: [{ text: "to take action before something can happen" }],
+            translations: [],
+            examples: []
+          }
+        },
+        {
+          source_id: "free_wiktextract_en",
+          word: normalizedWord,
+          found: false,
+          artifact_version: 1
+        }
+      ]
+    }, sourceIds);
+  }
   if (word === "resilient") {
     return selectLumoraDictionaryResults({
       word,

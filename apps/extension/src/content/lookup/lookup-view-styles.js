@@ -197,12 +197,14 @@ export function createLookupViewStyles(options) {
 
   function applyPopupWordbookToggleStyle(button) {
     const style = button.style;
+    const hasChoice = button.hasAttribute("data-owh-wordbook-choice");
+    const expanded = hasChoice && button.dataset.owhWordbookChoiceExpanded === "true";
     button.setAttribute("data-owh-popup-wordbook-toggle", "");
     style.setProperty("appearance", "none", "important");
     style.setProperty("display", "inline-flex", "important");
     style.setProperty("align-items", "center", "important");
-    style.setProperty("justify-content", "center", "important");
-    style.setProperty("gap", "0", "important");
+    style.setProperty("justify-content", expanded ? "flex-end" : "center", "important");
+    style.setProperty("gap", expanded ? "6px" : "0", "important");
     style.setProperty("position", "absolute", "important");
     style.setProperty("z-index", "3", "important");
     style.setProperty("top", "14px", "important");
@@ -210,19 +212,26 @@ export function createLookupViewStyles(options) {
     style.setProperty("bottom", "auto", "important");
     style.setProperty("left", "auto", "important");
     style.setProperty("box-sizing", "border-box", "important");
-    style.setProperty("width", "24px", "important");
+    style.setProperty("width", expanded ? "max-content" : "24px", "important");
+    style.setProperty("max-width", expanded ? "calc(100% - 28px)" : "24px", "important");
     style.setProperty("min-width", "24px", "important");
     style.setProperty("height", "24px", "important");
     style.setProperty("min-height", "24px", "important");
-    style.setProperty("border", "0", "important");
-    style.setProperty("border-radius", "0", "important");
-    style.setProperty("background", "transparent", "important");
+    style.setProperty("overflow", "hidden", "important");
+    style.setProperty(
+      "border",
+      expanded ? "1px solid var(--owh-popup-button-border)" : "0",
+      "important"
+    );
+    style.setProperty("border-radius", expanded ? "12px" : "0", "important");
+    style.setProperty("background", expanded ? "var(--owh-popup-surface)" : "transparent", "important");
     style.setProperty("box-shadow", "none", "important");
     style.setProperty("cursor", "pointer", "important");
-    style.setProperty("font", "inherit", "important");
+    style.setProperty("font", "600 11.5px/1.2 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
     style.setProperty("margin", "0", "important");
-    style.setProperty("padding", "0", "important");
+    style.setProperty("padding", expanded ? "0 6px 0 8px" : "0", "important");
     style.setProperty("vertical-align", "middle", "important");
+    style.setProperty("white-space", "nowrap", "important");
   }
 
   function applyPopupWordbookToggleIconStyle(icon) {
@@ -237,6 +246,67 @@ export function createLookupViewStyles(options) {
     style.setProperty("stroke-linecap", "round", "important");
     style.setProperty("stroke-linejoin", "round", "important");
     style.setProperty("pointer-events", "none", "important");
+  }
+
+  function applyPopupWordbookChoiceMenuStyle(menu, expanded) {
+    const style = menu.style;
+    menu.hidden = !expanded;
+    menu.setAttribute("aria-hidden", String(!expanded));
+    style.setProperty("display", expanded ? "grid" : "none", "important");
+    style.setProperty("position", "absolute", "important");
+    style.setProperty("z-index", "4", "important");
+    style.setProperty("top", "42px", "important");
+    style.setProperty("right", "14px", "important");
+    style.setProperty("bottom", "auto", "important");
+    style.setProperty("left", "auto", "important");
+    style.setProperty("box-sizing", "border-box", "important");
+    style.setProperty("width", "max-content", "important");
+    style.setProperty("max-width", "calc(100% - 28px)", "important");
+    style.setProperty("margin", "0", "important");
+    style.setProperty("padding", "3px", "important");
+    style.setProperty("border", "1px solid var(--owh-popup-button-border)", "important");
+    style.setProperty("border-radius", "12px", "important");
+    style.setProperty("background", "var(--owh-popup-surface)", "important");
+    style.setProperty("backdrop-filter", "blur(12px)", "important");
+    style.setProperty("-webkit-backdrop-filter", "blur(12px)", "important");
+    style.setProperty("box-shadow", "0 6px 18px rgba(0, 0, 0, 0.14)", "important");
+  }
+
+  function applyPopupWordbookChoiceButtonStyle(button) {
+    const style = button.style;
+    style.setProperty("appearance", "none", "important");
+    style.setProperty("display", "inline-flex", "important");
+    style.setProperty("align-items", "center", "important");
+    style.setProperty("justify-content", "space-between", "important");
+    style.setProperty("gap", "8px", "important");
+    style.setProperty("box-sizing", "border-box", "important");
+    style.setProperty("width", "100%", "important");
+    style.setProperty("min-width", "74px", "important");
+    style.setProperty("max-width", "100%", "important");
+    style.setProperty("height", "26px", "important");
+    style.setProperty("min-height", "26px", "important");
+    style.setProperty("margin", "0", "important");
+    style.setProperty("padding", "1px 5px 1px 8px", "important");
+    style.setProperty("border", "0", "important");
+    style.setProperty("border-radius", "9px", "important");
+    style.setProperty("background", "transparent", "important");
+    style.setProperty("box-shadow", "none", "important");
+    style.setProperty("color", "var(--owh-popup-muted)", "important");
+    style.setProperty("cursor", "pointer", "important");
+    style.setProperty("font", "600 11.5px/1.2 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    style.setProperty("white-space", "nowrap", "important");
+  }
+
+  function applyPopupWordbookChoiceLabelStyle(label, visible) {
+    const style = label.style;
+    style.setProperty("display", visible ? "block" : "none", "important");
+    style.setProperty("min-width", "0", "important");
+    style.setProperty("max-width", "160px", "important");
+    style.setProperty("overflow", "hidden", "important");
+    style.setProperty("text-overflow", "ellipsis", "important");
+    style.setProperty("white-space", "nowrap", "important");
+    style.setProperty("color", "currentColor", "important");
+    style.setProperty("font", "inherit", "important");
   }
 
   function applyLookupActionsStyle(actions, tone, filterId, width) {
@@ -422,6 +492,9 @@ export function createLookupViewStyles(options) {
     applyPopupSectionStyle,
     applyPopupStageStyle,
     applyPopupStyle,
+    applyPopupWordbookChoiceButtonStyle,
+    applyPopupWordbookChoiceLabelStyle,
+    applyPopupWordbookChoiceMenuStyle,
     applyPopupWordbookToggleIconStyle,
     applyPopupWordbookToggleStyle,
     applyQuickActionLabelStyle,

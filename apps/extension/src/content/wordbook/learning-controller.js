@@ -41,7 +41,25 @@ export function createLearningController(options) {
     }
     const handle = input.handle;
     const lookupOperation = input.lookupOperation ?? null;
-    if (lookupOperation) {
+    const interactionOrigin = input.interactionOrigin ?? interactionOriginForHandle(handle);
+    const dictionaryTarget = input.learningTarget?.kind === "dictionary"
+      ? normalize(input.learningTarget.canonical)
+      : "";
+    if (dictionaryTarget) {
+      const inputCanonical = normalize(input.canonical ?? input.surface ?? "");
+      const sourcePolicy = lookupOperation?.actionSubject?.getActionPolicy?.() ?? {};
+      const sourceIsCurrent = lookupOperation
+        ? captionLookupOperationIsActive(lookupOperation) && sourcePolicy.allowLookup !== false
+        : validateTargetAction(handle, "lookup", handle?.token);
+      const targetPolicy = wordbook.actionPolicy(dictionaryTarget, interactionOrigin);
+      if (
+        dictionaryTarget !== inputCanonical ||
+        !sourceIsCurrent ||
+        !learningPolicyAllowsAction(targetPolicy, action)
+      ) {
+        return false;
+      }
+    } else if (lookupOperation) {
       const policy = lookupOperation.actionSubject?.getActionPolicy?.() ?? {};
       const allowed = captionLookupOperationIsActive(lookupOperation) && (
         (action === "lookup" && policy.allowLookup !== false) ||
@@ -58,7 +76,6 @@ export function createLearningController(options) {
         return false;
       }
     }
-    const interactionOrigin = input.interactionOrigin ?? interactionOriginForHandle(handle);
     if (action === "add-learning") {
       return addLookupResultToUnknown(
         input.surface,
@@ -84,6 +101,14 @@ export function createLearningController(options) {
     }
   }
 
+  function learningPolicyAllowsAction(policy, action) {
+    return (
+      (action === "mark-known" && policy.allowMarkKnown === true) ||
+      (action === "mark-learning" && policy.allowMarkLearning === true) ||
+      (action === "add-learning" && policy.allowAddLearning === true)
+    );
+  }
+
   async function addLookupResultToUnknown(
     surface,
     result,
@@ -105,7 +130,7 @@ export function createLearningController(options) {
       wordbookSource: wordbook.wordbookSource,
       highlightingDisabled: isHighlightingDisabled()
     });
-    const popupToggle = button.hasAttribute("data-owh-popup-wordbook-toggle");
+    const popupToggle = isPopupWordbookToggle(button);
     const previousAction = button.dataset.owhLearningAction ?? "add-learning";
     const previousLabel = button.textContent;
     if (popupToggle) {
@@ -233,7 +258,7 @@ export function createLearningController(options) {
 
   async function markWordKnown(surface, canonical, button, options = {}) {
     const operationId = nextLearningOperationId();
-    const popupToggle = button.hasAttribute("data-owh-popup-wordbook-toggle");
+    const popupToggle = isPopupWordbookToggle(button);
     const previousAction = button.dataset.owhLearningAction ?? "mark-known";
     const previousLabel = button.querySelector("[data-owh-quick-action-label]")?.textContent ?? button.textContent;
     if (options.quickAction) {
@@ -309,7 +334,7 @@ export function createLearningController(options) {
   async function markWordLearning(surface, canonical, button, options = {}) {
     const operationId = nextLearningOperationId();
     const captionLearningSelection = captureCaptionLearningSelection(options.handle);
-    const popupToggle = button.hasAttribute("data-owh-popup-wordbook-toggle");
+    const popupToggle = isPopupWordbookToggle(button);
     const previousAction = button.dataset.owhLearningAction ?? "mark-learning";
     const previousLabel = button.textContent;
     if (popupToggle) {
@@ -385,8 +410,13 @@ export function createLearningController(options) {
     applyQuickMarkKnownStyle(button, expanded);
   }
 
+  function isPopupWordbookToggle(button) {
+    return button.hasAttribute("data-owh-popup-wordbook-toggle") ||
+      button.hasAttribute("data-owh-wordbook-choice-toggle");
+  }
+
   function setLearningActionButton(button, action, label) {
-    if (button.hasAttribute("data-owh-popup-wordbook-toggle")) {
+    if (isPopupWordbookToggle(button)) {
       setPopupWordbookToggleState(button, action);
       return;
     }
