@@ -40,10 +40,7 @@ const flattenedStaticSources = [
   ["pages/history/history.js", "history.js"],
   ["pages/options/options.css", "options.css"],
   ["pages/options/options.html", "options.html"],
-  ["pages/options/options.js", "options.js"],
-  ["pages/popup/popup.css", "popup.css"],
-  ["pages/popup/popup.html", "popup.html"],
-  ["pages/popup/popup.js", "popup.js"]
+  ["pages/options/options.js", "options.js"]
 ] as const;
 const generatedRuntimeModuleNames = new Set([
   "build-config.js",

@@ -64,7 +64,7 @@ describe("extension build modes", () => {
     expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "entries/service-worker.js"))).toBe(false);
     expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "content/state/runtime-diagnostics.js"))).toBe(false);
     expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "background/config.js"))).toBe(false);
-    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "pages/popup/popup.html"))).toBe(false);
+    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "pages/history/history.html"))).toBe(false);
     expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "manifest.json"))).toBe(true);
   });
 
@@ -89,19 +89,20 @@ describe("extension build modes", () => {
     const sourceText = await readFile(sourceManifestPath, "utf8");
     const sourceManifest = JSON.parse(sourceText) as {
       version: string;
-      action: { default_popup?: string };
+      action: { default_title: string; default_popup?: string };
       content_scripts: Array<{ js: string[] }>;
     };
     const generated = createDistManifest(sourceManifest, "test") as {
       version: string;
-      action: { default_popup?: string };
+      action: { default_title: string; default_popup?: string };
       content_scripts: Array<{ js: string[] }>;
     };
 
     expect(sourceManifest.version).toBe("0.3.0");
     expect(generated.version).toBe("0.3.0");
-    expect(sourceManifest.action.default_popup).toBe("popup.html");
-    expect(generated.action.default_popup).toBe("popup.html");
+    expect(sourceManifest.action.default_title).toBe("Open LumoraLingo history");
+    expect(sourceManifest.action.default_popup).toBeUndefined();
+    expect(generated.action.default_popup).toBeUndefined();
     expect(generated.content_scripts[0]?.js).toEqual(contentScriptFilesForMode("test"));
     expect(sourceManifest.content_scripts[0]?.js).toEqual([
       "build-config.js",
@@ -130,8 +131,13 @@ describe("extension build modes", () => {
       const testBuildConfig = await readFile(resolve(extensionDistDir, "build-config.js"), "utf8");
       await expect(access(resolve(extensionDistDir, "text-source-test-bridge.js"))).resolves.toBeUndefined();
       await Promise.all(
-        ["popup.html", "popup.css", "popup.js", "history.html", "history.css", "history.js", "history-model.js"].map(
+        ["history.html", "history.css", "history.js", "history-model.js", "options.html", "options.css", "options.js"].map(
           (fileName) => expect(access(resolve(extensionDistDir, fileName))).resolves.toBeUndefined()
+        )
+      );
+      await Promise.all(
+        ["popup.html", "popup.css", "popup.js"].map(
+          (fileName) => expect(access(resolve(extensionDistDir, fileName))).rejects.toThrow()
         )
       );
       expect(testContentScript).not.toBe(sourceContentScript);

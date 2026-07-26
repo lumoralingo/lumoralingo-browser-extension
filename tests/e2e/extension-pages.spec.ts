@@ -21,14 +21,13 @@ test.afterAll(async () => {
   await mockBackend?.close();
 });
 
-test("toolbar popup opens Settings and a two-level History page", async () => {
-  const popupPage = await openExtensionPage("popup.html");
-  await expect(popupPage.getByRole("heading", { name: "Quick access" })).toBeVisible();
-  await expect(popupPage.getByRole("button", { name: /History/ })).toBeVisible();
-  await expect(popupPage.getByRole("button", { name: /Settings/ })).toBeVisible();
+test("History opens Settings without an intermediate toolbar menu", async () => {
+  const historyPage = await openExtensionPage("history.html");
+  await expect(historyPage).toHaveURL(`chrome-extension://${extensionId}/history.html`);
+  await expect(historyPage.getByRole("heading", { name: "Learning history" })).toBeVisible();
 
   const settingsPagePromise = context.waitForEvent("page");
-  await popupPage.getByRole("button", { name: /Settings/ }).click();
+  await historyPage.getByRole("button", { name: "Settings", exact: true }).click();
   const settingsPage = await settingsPagePromise;
   await settingsPage.waitForLoadState("domcontentloaded");
   await expect(settingsPage).toHaveURL(`chrome-extension://${extensionId}/options.html`);
@@ -40,13 +39,9 @@ test("toolbar popup opens Settings and a two-level History page", async () => {
   await settingsPage.locator("#lumoraPassword").press("Enter");
   await expect(settingsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
 
-  const secondPopupPage = await openExtensionPage("popup.html");
-  const historyPagePromise = context.waitForEvent("page");
-  await secondPopupPage.getByRole("button", { name: /History/ }).click();
-  const historyPage = await historyPagePromise;
-  await historyPage.waitForLoadState("domcontentloaded");
-  await expect(historyPage).toHaveURL(`chrome-extension://${extensionId}/history.html`);
-  await expect(historyPage.getByRole("heading", { name: "Learning history" })).toBeVisible();
+  const refreshButton = historyPage.getByRole("button", { name: "Refresh" });
+  await expect(refreshButton).toBeEnabled();
+  await refreshButton.click();
   await expect(historyPage.locator("#history-state")).toBeHidden();
 
   const today = historyPage.locator("[data-time-bucket='today']");

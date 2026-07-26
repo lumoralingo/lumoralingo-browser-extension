@@ -191,6 +191,12 @@ chrome.runtime.onStartup?.addListener(() => {
   });
 });
 
+chrome.action.onClicked.addListener(() => {
+  void chrome.tabs.create({ url: chrome.runtime.getURL("history.html") }).catch(() => {
+    // Toolbar actions have no surface for reporting a tab creation failure.
+  });
+});
+
 chrome.contextMenus?.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== CONTEXT_MENU_DISABLE_SITE_ID) {
     return;

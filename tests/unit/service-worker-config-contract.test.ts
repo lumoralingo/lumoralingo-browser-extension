@@ -79,6 +79,16 @@ describe("service worker v3 config and protocol contracts", () => {
     }
   });
 
+  test("opens History directly from the toolbar action", () => {
+    const toolbarAction = section(
+      serviceWorkerSource,
+      "chrome.action.onClicked.addListener",
+      "chrome.contextMenus?.onClicked.addListener"
+    );
+    expect(toolbarAction).toContain('chrome.runtime.getURL("history.html")');
+    expect(toolbarAction).toContain("chrome.tabs.create");
+  });
+
   test("exposes the v3 public flags without exposing credentials", () => {
     const publicConfig = section(configSource, "export function publicConfig(config)", "function arrayOfStrings(value)");
     for (const field of [
