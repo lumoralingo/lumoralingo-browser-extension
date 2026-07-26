@@ -98,8 +98,8 @@ describe("extension build modes", () => {
       content_scripts: Array<{ js: string[] }>;
     };
 
-    expect(sourceManifest.version).toBe("0.2.1");
-    expect(generated.version).toBe("0.2.1");
+    expect(sourceManifest.version).toBe("0.3.0");
+    expect(generated.version).toBe("0.3.0");
     expect(sourceManifest.action.default_popup).toBe("popup.html");
     expect(generated.action.default_popup).toBe("popup.html");
     expect(generated.content_scripts[0]?.js).toEqual(contentScriptFilesForMode("test"));

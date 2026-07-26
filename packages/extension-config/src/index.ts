@@ -1,4 +1,4 @@
-export const CONFIG_SCHEMA_VERSION = 2 as const;
+export const CONFIG_SCHEMA_VERSION = 3 as const;
 
 export type ExtensionConfigMode = "test" | "dev" | "prod";
 
@@ -6,6 +6,7 @@ export interface ExtensionConfigModeDefaults {
   enableAllSites: boolean;
   enableLocalhostByDefault: boolean;
   youtubeCaptionsEnabled: boolean;
+  youtubePlaybackTrackingEnabled: boolean;
 }
 
 export interface ExtensionConfig extends ExtensionConfigModeDefaults {
@@ -35,17 +36,20 @@ export const EXTENSION_CONFIG_MODE_DEFAULTS: Readonly<
   prod: Object.freeze({
     enableAllSites: false,
     enableLocalhostByDefault: false,
-    youtubeCaptionsEnabled: false
+    youtubeCaptionsEnabled: false,
+    youtubePlaybackTrackingEnabled: true
   }),
   dev: Object.freeze({
     enableAllSites: false,
     enableLocalhostByDefault: true,
-    youtubeCaptionsEnabled: false
+    youtubeCaptionsEnabled: false,
+    youtubePlaybackTrackingEnabled: true
   }),
   test: Object.freeze({
     enableAllSites: false,
     enableLocalhostByDefault: false,
-    youtubeCaptionsEnabled: false
+    youtubeCaptionsEnabled: false,
+    youtubePlaybackTrackingEnabled: true
   })
 });
 
@@ -56,6 +60,7 @@ export const EXTENSION_CONFIG_STORAGE_KEYS = [
   "siteAllowlist",
   "siteBlocklist",
   "youtubeCaptionsEnabled",
+  "youtubePlaybackTrackingEnabled",
   "globalAccessNeedsReconfirmation",
   "userConfirmedEnableAllSitesAt"
 ] as const;
@@ -85,11 +90,16 @@ export function createConfigMigrationPlan(
   const currentSchemaVersion = normalizeSchemaVersion(stored.configSchemaVersion);
   const migrationValues: Partial<ExtensionConfig> = {};
 
-  if (currentSchemaVersion < CONFIG_SCHEMA_VERSION) {
-    if (mode === "prod") {
-      migrationValues.enableAllSites = false;
-      migrationValues.youtubeCaptionsEnabled = false;
-      migrationValues.globalAccessNeedsReconfirmation = stored.enableAllSites === true;
+  if (currentSchemaVersion < 2 && mode === "prod") {
+    migrationValues.enableAllSites = false;
+    migrationValues.youtubeCaptionsEnabled = false;
+    migrationValues.globalAccessNeedsReconfirmation = stored.enableAllSites === true;
+  }
+  if (currentSchemaVersion < 3) {
+    // Apply the current default only when this setting has never been stored.
+    // An existing explicit true or false choice always wins.
+    if (stored.youtubePlaybackTrackingEnabled === undefined) {
+      migrationValues.youtubePlaybackTrackingEnabled = true;
     }
     migrationValues.configSchemaVersion = CONFIG_SCHEMA_VERSION;
   }
@@ -148,6 +158,10 @@ export function normalizeExtensionConfig(
     youtubeCaptionsEnabled: booleanOrDefault(
       migrated.youtubeCaptionsEnabled,
       defaults.youtubeCaptionsEnabled
+    ),
+    youtubePlaybackTrackingEnabled: booleanOrDefault(
+      migrated.youtubePlaybackTrackingEnabled,
+      defaults.youtubePlaybackTrackingEnabled
     ),
     globalAccessNeedsReconfirmation: booleanOrDefault(
       migrated.globalAccessNeedsReconfirmation,

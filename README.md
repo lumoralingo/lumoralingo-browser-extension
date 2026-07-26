@@ -1,6 +1,6 @@
 # LumoraLingo Browser Word Highlighter
 
-V0.2.1 verified MVP loop for the browser word highlighter automation and benchmark system, including a default-off YouTube caption Live beta.
+V0.3.0 adds default-on-for-new-installs YouTube study-time tracking to the verified browser word highlighter, Caption Live, automation, and benchmark system.
 
 The implementation plan is tracked in `browser_word_highlighter_agent_validation_plan_v0_1_updated.md`.
 
@@ -19,6 +19,7 @@ The implementation plan is tracked in `browser_word_highlighter_agent_validation
 - MV3 service worker support for multi-provider lookup aggregation, declarative custom HTTP provider lookup, optional translation providers, and optional staged LLM context explanations shown before dictionary results in the popup. Custom provider requests are covered by E2E with mock provider requests.
 - Text source adapter contract tests for mock YouTube captions.
 - A YouTube caption Live beta that reads the currently rendered English caption DOM, keeps native caption nodes unchanged, highlights wordbook matches, gives every English caption token a Range-based hover/lookup hitbox, and coordinates hover intent with safe pause/resume ownership. Live support is limited to the top frame of `https://www.youtube.com/watch`; deterministic local fake-live artifacts remain the release gate.
+- Independent YouTube study-time tracking that defaults on for new installs, preserves existing stored choices, and submits only for signed-in LumoraLingo accounts. It counts conservative active wall-clock playback on the top-frame `/watch` route, excludes ads/pause/buffering/seeking/hidden non-PiP playback, and sends only fixed YouTube identity, local date, and bounded aggregate seconds—never video identity, URL, title, channel, or captions.
 - Access token refresh flow covered by mock backend and E2E.
 - Site behavior coverage for disabled, allowlisted, deactivated, and blocklisted states. The context menu can block highlighting on the current site while leaving double-click lookup available; these states do not represent browser permission revocation.
 - Security audit for remote-code-equivalent APIs, remote scripts, production/runtime test tokens, report redaction, broad static content-script access, narrow required provider hosts, and packaged test-bridge exclusion.
@@ -70,7 +71,7 @@ pnpm run bench -- "--case=large-static-1m"
 
 `pnpm security:audit` builds a production extension, scans `apps/extension/runtime-src` TypeScript and every JavaScript file in production `apps/extension/dist`, and writes `reports/security-audit.json`. It fails on remote-code-equivalent APIs, remote scripts, known production test tokens, unredacted request artifacts, any retained `trace.zip`, broad required provider hosts, missing access disclosure, or packaged test activation code. Dedicated bridge globals, fixture markers, and synthetic activation markers are detected even when adjacent string literals are split. Its report lists static content-script matches separately from required provider host permissions.
 
-`pnpm completion:audit` writes `reports/completion-audit.json` and `reports/completion-audit.txt`, mapping the V0.2.1 requirements to repository files and the latest benchmark, package, and security evidence. It does not run or claim a fresh unit/E2E result. YouTube is reported as `status: pass` with `maturity: beta` only when its deterministic feature metrics and hard gates pass; a missing or older benchmark report fails that item rather than hard-coding success. Benchmark case `extensionVersion` values must match the `0.2.1` workspace, manifest, and runtime versions. Use `pnpm completion:audit:strict` before public release; it independently fails when owner decisions such as license selection are still pending.
+`pnpm completion:audit` writes `reports/completion-audit.json` and `reports/completion-audit.txt`, mapping the V0.3.0 requirements to repository files and the latest benchmark, package, and security evidence. It does not run or claim a fresh unit/E2E result. YouTube is reported as `status: pass` with `maturity: beta` only when its deterministic feature metrics and hard gates pass; a missing or older benchmark report fails that item rather than hard-coding success. Benchmark case `extensionVersion` values must match the `0.3.0` workspace, manifest, and runtime versions. Use `pnpm completion:audit:strict` before public release; it independently fails when owner decisions such as license selection are still pending.
 
 CI runs `pnpm release:check` and uploads `reports/`, `test-results/`, and `artifacts/` as workflow artifacts for failure triage and package inspection. Playwright tracing is disabled, so those uploads must not contain trace archives or captured authorization headers.
 
@@ -104,9 +105,9 @@ For LLM profile setup, supported presets, custom gateway fields, host permission
 
 The MV3 manifest uses static `content_scripts.matches` entries for `http://*/*` and `https://*/*`, with `all_frames: true`. The content script therefore has broad access to every HTTP(S) page and frame when the extension is installed. This is distinct from `host_permissions`, which contains narrow required origins used by built-in providers and deterministic local services, and `optional_host_permissions`, which supports user-configured provider origins.
 
-Site allowlist/blocklist controls, `enableAllSites`, and `youtubeCaptionsEnabled` are behavior switches after static injection. Turning them off stops or disposes the associated highlighting/caption behavior, but these switches do not revoke or remove the manifest's page access. A future truly optional-injection model would require a separate migration to optional origins plus `chrome.scripting`; this beta does not present the YouTube switch as a permission grant or revocation.
+Site allowlist/blocklist controls, `enableAllSites`, `youtubeCaptionsEnabled`, and `youtubePlaybackTrackingEnabled` are behavior switches after static injection. Turning them off stops or disposes the associated behavior, but these switches do not revoke or remove the manifest's page access. A future truly optional-injection model would require a separate migration to optional origins plus `chrome.scripting`; this beta does not present a YouTube switch as a permission grant or revocation.
 
-Production defaults both `enableAllSites` and `youtubeCaptionsEnabled` to off. YouTube Live starts only when the current site is enabled, the YouTube feature is enabled, and the page is a top-frame HTTPS `www.youtube.com/watch` route. The beta reads visible caption DOM only; it does not call YouTube timed-text endpoints or private player APIs.
+Production defaults `enableAllSites` and `youtubeCaptionsEnabled` to off, while `youtubePlaybackTrackingEnabled` defaults to on for new installs. Existing stored tracking choices remain unchanged during migration. YouTube Live starts only when the current site and caption feature are enabled on a top-frame HTTPS `www.youtube.com/watch` route. Study-time tracking is independent from site highlighting and Caption Live, can be disabled at any time, and submits only while a LumoraLingo account is connected on the same supported route. Caption Live reads visible caption DOM only; playback tracking submits aggregate active seconds and local date only. Neither feature calls YouTube timed-text endpoints or private player APIs.
 
 ## Build Modes
 
@@ -115,7 +116,7 @@ pnpm build:extension
 pnpm build:extension -- --mode=prod
 ```
 
-The default `test` build enables diagnostics for explicitly configured fixtures. The `prod` build defaults diagnostics, all-sites behavior, localhost auto-enable, and YouTube captions off.
+The default `test` build enables diagnostics for explicitly configured fixtures. The `prod` build defaults diagnostics, all-sites behavior, localhost auto-enable, and YouTube captions off. YouTube playback tracking defaults on for new installs and remains inactive while signed out.
 
 Extension source is organized by runtime and feature under `apps/extension/src`: manifest bootstraps live in `entries/`, content modules in `content/`, service-worker modules in `background/`, and extension UI in `pages/`. The build keeps the manifest-facing files at their established `dist` paths.
 
@@ -162,13 +163,26 @@ The package check asserts:
 - localhost auto-enable default off
 - `enableAllSites` default off
 - YouTube captions default off
+- YouTube playback tracking default on for new installs
 - no default access token is packaged
 - `text-source-runtime.js` exists, publishes `globalThis.__OWH_TEXT_SOURCE_RUNTIME__`, and appears in the exact production manifest order
-- workspace, manifest, text-source runtime, and current benchmark case versions all equal `0.2.1`; stale benchmark evidence blocks packaging
+- workspace, manifest, text-source runtime, and current benchmark case versions all equal `0.3.0`; stale benchmark evidence blocks packaging
 - broad static HTTP(S) content-script access is recorded as present and disclosed
 - broad required provider host permissions are absent
 - every production JavaScript file is scanned and no test bridge file, manifest entry, fixture source, fixture marker, bridge global, or executable synthetic activation branch is packaged
 - generated reports, test outputs, and dependencies are not included
+
+## YouTube Study Time Manual Checklist
+
+Study-time automation uses only the deterministic synthetic fixture. Before release, verify current Chrome and Edge manually on a real top-frame `https://www.youtube.com/watch` page:
+
+- Confirm the independent option defaults on for a new install, explains the aggregate seconds/local-date payload, can be disabled at any time, and remains independent from site highlighting and Caption Live.
+- Sign in to the intended LumoraLingo backend and verify visible active content playback increments the YouTube series in Stats without an extra opt-in step.
+- Verify pause, buffering, seek, ended/error, and `.ad-showing` intervals do not increment time; after each interruption, counting resumes only once playback is actually active again.
+- Hide the tab and confirm ordinary hidden playback is excluded. Enter browser Picture-in-Picture with the same video and confirm it counts; YouTube's in-page mini-player must not be treated as browser PiP.
+- Exercise SPA video navigation and player/video replacement. Confirm time is not duplicated and no gap above 90 seconds is inferred after sleep or renderer suspension.
+- Disable tracking, sign out, and switch accounts while more than one second is pending. Confirm no final request attributes that pending time to either the old or new session.
+- Inspect the backend request and confirm it contains only fixed `youtube` identity, local date, bounded active seconds, and normal authorization—no video ID, URL, title, channel, captions, playback position/rate, or session version.
 
 ## YouTube Live Beta Manual Checklist
 

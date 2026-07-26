@@ -118,6 +118,22 @@ export function createConfigurationController(options) {
         config.youtubeCaptionsEnabled,
         state.youtubeCaptionsEnabled
       ) ?? false,
+      youtubePlaybackTrackingEnabled: options.firstBoolean(
+        payload?.youtubePlaybackTrackingEnabled,
+        config.youtubePlaybackTrackingEnabled,
+        state.youtubePlaybackTrackingEnabled
+      ) ?? false,
+      lumoraSignedIn: options.firstBoolean(
+        payload?.lumoraSignedIn,
+        config.lumoraSignedIn,
+        state.lumoraSignedIn
+      ) ?? false,
+      lumoraSessionVersion: String(
+        payload?.lumoraSessionVersion ??
+        config.lumoraSessionVersion ??
+        state.lumoraSessionVersion ??
+        ""
+      ),
       sendContext: options.firstBoolean(payload?.sendContext, config.sendContext, state.sendContext) ?? true,
       lookupPopupTheme: options.firstLookupPopupTheme(
         payload?.lookupPopupTheme,
@@ -166,12 +182,19 @@ export function createConfigurationController(options) {
       !state.initialized ||
       next.siteEnabled !== previous.siteEnabled ||
       next.youtubeCaptionsEnabled !== previous.youtubeCaptionsEnabled ||
+      next.youtubePlaybackTrackingEnabled !== previous.youtubePlaybackTrackingEnabled ||
+      next.lumoraSignedIn !== previous.lumoraSignedIn ||
+      next.lumoraSessionVersion !== previous.lumoraSessionVersion ||
       next.sendContext !== previous.sendContext ||
       next.lookupPopupTheme !== previous.lookupPopupTheme ||
       next.diagnosticsEnabled !== previous.diagnosticsEnabled ||
       next.opaqueWordbookKey !== previous.opaqueWordbookKey;
     const siteChanged = next.siteEnabled !== previous.siteEnabled;
     const featureChanged = next.youtubeCaptionsEnabled !== previous.youtubeCaptionsEnabled;
+    const activityScopeChanged =
+      next.youtubePlaybackTrackingEnabled !== previous.youtubePlaybackTrackingEnabled ||
+      next.lumoraSignedIn !== previous.lumoraSignedIn ||
+      next.lumoraSessionVersion !== previous.lumoraSessionVersion;
     const popupThemeChanged = next.lookupPopupTheme !== previous.lookupPopupTheme;
     const scopeChanged = Boolean(
       next.opaqueWordbookKey &&
@@ -191,10 +214,13 @@ export function createConfigurationController(options) {
         options.clearPendingLearningMutations();
       }
     }
-    if (!previous.initialized || siteChanged || featureChanged) {
+    if (!previous.initialized || siteChanged || featureChanged || activityScopeChanged) {
       options.updateTextSourceConfig({
         siteEnabled: next.siteEnabled,
         youtubeCaptionsEnabled: next.youtubeCaptionsEnabled,
+        youtubePlaybackTrackingEnabled: next.youtubePlaybackTrackingEnabled,
+        lumoraSignedIn: next.lumoraSignedIn,
+        lumoraSessionVersion: next.lumoraSessionVersion,
         buildMode: options.buildMode
       });
     }
@@ -202,7 +228,7 @@ export function createConfigurationController(options) {
       options.invalidateCaptionInteractions(reason);
     }
     options.syncYouTubeRuntimeDiagnostics(reason);
-    return { changed, siteChanged, featureChanged, scopeChanged };
+    return { changed, siteChanged, featureChanged, activityScopeChanged, scopeChanged };
   }
 
   return Object.freeze({

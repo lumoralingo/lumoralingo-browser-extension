@@ -2,6 +2,7 @@ import { classifyYouTubeRoute } from "../../../packages/text-source-adapters/src
 import { createTextSourceRuntime } from "./runtime.js";
 
 export * from "../../../packages/text-source-adapters/src/index.js";
+export * from "./activity.js";
 export * from "./caption.js";
 export * from "./interaction.js";
 export * from "./playback.js";
@@ -9,7 +10,7 @@ export * from "./route.js";
 export * from "./runtime.js";
 export * from "./scheduling.js";
 
-export const TEXT_SOURCE_RUNTIME_VERSION = "0.2.1";
+export const TEXT_SOURCE_RUNTIME_VERSION = "0.3.0";
 
 export const textSourceRuntimeApi = Object.freeze({
   classifyYouTubeRoute,

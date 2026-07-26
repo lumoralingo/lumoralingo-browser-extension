@@ -49,6 +49,7 @@ export function startContentApplication() {
   const EXTENSION_VERSION = String(chrome.runtime.getManifest?.().version ?? "unknown");
   const CONTENT_SCRIPT_INSTANCE_ID = globalThis.crypto?.randomUUID?.() ??
     `content-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  let diagnosticsEnabled = false;
   const pendingRuntimeUiEvents = [];
   let runtimeUiReady = false;
   const textSourceTestBridge =
@@ -64,9 +65,27 @@ export function startContentApplication() {
     config: {
       siteEnabled: false,
       youtubeCaptionsEnabled: false,
+      youtubePlaybackTrackingEnabled: false,
+      lumoraSignedIn: false,
+      lumoraSessionVersion: "",
       buildMode: BUILD_MODE
     },
     core: CORE ?? { findTextMatches: fallbackFindTextMatches },
+    recordYoutubeActivity: async (delta) => {
+      const response = await sendMessage({
+        type: "OWH_RECORD_YOUTUBE_ACTIVITY",
+        localDate: delta.localDate,
+        activeSecondsDelta: delta.activeSecondsDelta,
+        sessionVersion: delta.sessionVersion
+      });
+      if (diagnosticsEnabled && response?.ok === true) {
+        console.info("[LumoraLingo][youtube-activity] upload:success", {
+          localDate: delta.localDate,
+          activeSecondsDelta: delta.activeSecondsDelta
+        });
+      }
+      return response;
+    },
     isTopFrame: isTopFrame(),
     testBridge: textSourceTestBridge,
     ui: {
@@ -136,6 +155,7 @@ export function startContentApplication() {
     "siteAllowlist",
     "siteBlocklist",
     "youtubeCaptionsEnabled",
+    "youtubePlaybackTrackingEnabled",
     "sendContext",
     "lookupPopupTheme",
     "diagnosticsEnabled",
@@ -151,11 +171,13 @@ export function startContentApplication() {
     "wordbookRevision"
   ]);
 
-  let diagnosticsEnabled = false;
   const runtimeConfigState = {
     initialized: false,
     siteEnabled: false,
     youtubeCaptionsEnabled: false,
+    youtubePlaybackTrackingEnabled: false,
+    lumoraSignedIn: false,
+    lumoraSessionVersion: "",
     sendContext: true,
     lookupPopupTheme: "light",
     diagnosticsEnabled: false,

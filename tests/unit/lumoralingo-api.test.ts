@@ -297,6 +297,71 @@ describe("LumoraAuthClient", () => {
     await expect(client.deleteWordbook("access-1", 3)).resolves.toBeUndefined();
   });
 
+  test("records fixed-shape YouTube content activity", async () => {
+    const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
+      expect(String(input)).toBe("https://app.example.com/api/content/activity");
+      expect(init?.method).toBe("POST");
+      const headers = new Headers(init?.headers);
+      expect(headers.get("authorization")).toBe("Bearer access-1");
+      expect(headers.get("content-type")).toBe("application/json");
+      expect(JSON.parse(String(init?.body))).toEqual({
+        source_type: "youtube",
+        source_id: "youtube",
+        mode: "youtube",
+        local_date: "2026-07-25",
+        active_seconds_delta: 60
+      });
+      return jsonResponse({ status: "ok" });
+    });
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl
+    });
+
+    await expect(
+      client.recordContentActivity("access-1", {
+        localDate: "2026-07-25",
+        activeSecondsDelta: 60
+      })
+    ).resolves.toEqual({ status: "ok" });
+  });
+
+  test("rejects malformed YouTube activity before fetching", async () => {
+    const fetchImpl = vi.fn();
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl
+    });
+
+    await expect(
+      client.recordContentActivity("access-1", {
+        localDate: "2026-02-29",
+        activeSecondsDelta: 60
+      })
+    ).rejects.toMatchObject({ category: "protocol" });
+    await expect(
+      client.recordContentActivity("access-1", {
+        localDate: "2026-07-25",
+        activeSecondsDelta: 301
+      })
+    ).rejects.toMatchObject({ category: "protocol" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test("rejects malformed content activity responses", async () => {
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl: async () => jsonResponse({ status: "accepted" })
+    });
+
+    await expect(
+      client.recordContentActivity("access-1", {
+        localDate: "2026-07-25",
+        activeSecondsDelta: 1
+      })
+    ).rejects.toMatchObject({ category: "protocol" });
+  });
+
   test("lists paginated vocabulary history with content metadata", async () => {
     const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
       expect(String(input)).toBe("https://app.example.com/api/vocabulary/logs?limit=25&offset=50");

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LumoraLingo Word Highlighter",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Highlights learning words on web pages and captions with configurable dictionary, translation, and AI-assisted lookup.",
   "icons": {
     "16": "icons/icon-16.png",

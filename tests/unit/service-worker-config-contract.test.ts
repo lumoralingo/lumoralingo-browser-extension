@@ -37,7 +37,7 @@ function section(source: string, start: string, end: string): string {
   return source.slice(startIndex, endIndex);
 }
 
-describe("service worker v2 config and protocol contracts", () => {
+describe("service worker v3 config and protocol contracts", () => {
   test("uses the shared mode defaults and applies migration phases before app defaults", () => {
     expect(configSource).toContain('from "../extension-config.js"');
     expect(configSource).toContain("extensionConfigDefaultsForMode(CONFIG_MODE)");
@@ -79,11 +79,13 @@ describe("service worker v2 config and protocol contracts", () => {
     }
   });
 
-  test("exposes the v2 public flags without exposing credentials", () => {
+  test("exposes the v3 public flags without exposing credentials", () => {
     const publicConfig = section(configSource, "export function publicConfig(config)", "function arrayOfStrings(value)");
     for (const field of [
       "configSchemaVersion",
       "youtubeCaptionsEnabled",
+      "youtubePlaybackTrackingEnabled",
+      "lumoraSessionVersion",
       "lookupPopupTheme",
       "globalAccessNeedsReconfirmation",
       "userConfirmedEnableAllSitesAt"
@@ -142,6 +144,16 @@ describe("service worker v2 config and protocol contracts", () => {
     expect(add.indexOf("await ensureConfigReady()")).toBeLessThan(add.indexOf("readLumoraSession()"));
   });
 
+  test("validates YouTube activity senders before the config storage barrier", () => {
+    const messages = section(serviceWorkerSource, "async function handleMessage(message, sender)", "function isOptionsPageSender");
+    const senderGate = messages.indexOf("!youtubeActivityService.isAllowedSender(sender)");
+    expect(senderGate).toBeGreaterThanOrEqual(0);
+    expect(messages.slice(senderGate, senderGate + 180)).toContain('reason: "sender_not_allowed"');
+    expect(senderGate).toBeLessThan(messages.indexOf("await ensureConfigReady()"));
+    expect(messages).toContain('case "OWH_RECORD_YOUTUBE_ACTIVITY":');
+    expect(messages).toContain("youtubeActivityService.recordYoutubeActivity(message, sender)");
+  });
+
   test("derives page-scoped commands and learning provenance from trusted sender metadata", () => {
     const messages = section(serviceWorkerSource, "async function handleMessage(message, sender)", "function isOptionsPageSender");
     expect(messages).not.toContain("message.site");
@@ -198,7 +210,8 @@ describe("service worker v2 config and protocol contracts", () => {
       "OWH_ADD_UNKNOWN_WORD",
       "OWH_MARK_KNOWN",
       "OWH_MARK_LEARNING",
-      "OWH_ENABLE_HIGHLIGHTING_FOR_SITE"
+      "OWH_ENABLE_HIGHLIGHTING_FOR_SITE",
+      "OWH_RECORD_YOUTUBE_ACTIVITY"
     ]) {
       expect(allowlist).not.toContain(`"${contentType}"`);
     }

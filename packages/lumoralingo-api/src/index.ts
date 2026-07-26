@@ -19,6 +19,7 @@ export interface LumoraSession {
   accessToken: string;
   refreshToken: string;
   accessTokenExpiresAt: number;
+  sessionVersion?: string;
 }
 
 export interface PublicLumoraSession {
@@ -957,6 +958,45 @@ export class LumoraAuthClient {
     return parseVocabularyLogsResponse(await readJson(response));
   }
 
+  async recordContentActivity(
+    accessToken: string,
+    input: { localDate: string; activeSecondsDelta: number }
+  ): Promise<{ status: "ok" }> {
+    if (!isValidLocalDate(input.localDate)) {
+      throw new LumoraApiError("protocol", "Content activity local date is invalid.");
+    }
+    if (
+      !Number.isSafeInteger(input.activeSecondsDelta) ||
+      input.activeSecondsDelta < 1 ||
+      input.activeSecondsDelta > 300
+    ) {
+      throw new LumoraApiError(
+        "protocol",
+        "Content activity seconds must be an integer from 1 through 300."
+      );
+    }
+
+    const response = await this.request("/api/content/activity", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({
+        source_type: "youtube",
+        source_id: "youtube",
+        mode: "youtube",
+        local_date: input.localDate,
+        active_seconds_delta: input.activeSecondsDelta
+      })
+    });
+    const body = await readJson(response);
+    if (!isRecord(body) || body.status !== "ok") {
+      throw new LumoraApiError("protocol", "Content activity response is malformed.");
+    }
+    return { status: "ok" };
+  }
+
   async logVocabulary(
     accessToken: string,
     input: {
@@ -1260,6 +1300,19 @@ function numberField(record: Record<string, unknown>, key: string): number | und
     return Number.isFinite(parsed) ? parsed : undefined;
   }
   return undefined;
+}
+
+function isValidLocalDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
 }
 
 function nullableStringField(

@@ -17,7 +17,7 @@ export const TEST_BRIDGE_FILE = "text-source-test-bridge.js";
 export const TEST_BRIDGE_GLOBAL = "__OWH_TEXT_SOURCE_TEST_BRIDGE__";
 export const YOUTUBE_FIXTURE_MARKER = "data-owh-youtube-test-fixture";
 export const SYNTHETIC_ACTIVATION_MARKER = "synthetic-test";
-export const EXTENSION_VERSION = "0.2.1";
+export const EXTENSION_VERSION = "0.3.0";
 const RUNTIME_FILE = "text-source-runtime.js";
 const RUNTIME_GLOBAL = "__OWH_TEXT_SOURCE_RUNTIME__";
 const broadHostPatterns = new Set(["<all_urls>", "*://*/*", "http://*/*", "https://*/*"]);
@@ -45,6 +45,7 @@ export interface PackageFile {
 export interface PackagedProdDefaults {
   enableAllSites: boolean;
   youtubeCaptionsEnabled: boolean;
+  youtubePlaybackTrackingEnabled: boolean;
 }
 
 export interface ProductionPackageValidation {
@@ -64,12 +65,13 @@ export interface ProductionPackageValidation {
   syntheticActivationBranchAbsent: boolean;
   enableAllSitesDefaultOff: boolean;
   youtubeFeatureDefaultOff: boolean;
+  youtubePlaybackTrackingDefaultOn: boolean;
   broadStaticContentScriptAccess: boolean;
   broadRequiredProviderHostPermissions: boolean;
   broadAccessDisclosed: boolean;
   optionalProviderHostPermissionsDeclared: boolean;
   knownTestSecretsAbsent: boolean;
-  manifestVersionV021: boolean;
+  manifestVersionCurrent: boolean;
   runtimeVersionMatchesManifest: boolean;
   workspaceVersionMatchesManifest: boolean;
   benchmarkReportVersionMatchesManifest: boolean;
@@ -168,6 +170,8 @@ export function inspectProductionPackage(input: ProductionPackageInput): Product
     syntheticActivationBranchAbsent: testResidue.syntheticActivationFiles.length === 0,
     enableAllSitesDefaultOff: prodDefaults?.enableAllSites === false,
     youtubeFeatureDefaultOff: prodDefaults?.youtubeCaptionsEnabled === false,
+    youtubePlaybackTrackingDefaultOn:
+      prodDefaults?.youtubePlaybackTrackingEnabled === true,
     broadStaticContentScriptAccess,
     broadRequiredProviderHostPermissions,
     broadAccessDisclosed:
@@ -175,7 +179,7 @@ export function inspectProductionPackage(input: ProductionPackageInput): Product
     optionalProviderHostPermissionsDeclared:
       optionalHostPermissions.includes("http://*/*") && optionalHostPermissions.includes("https://*/*"),
     knownTestSecretsAbsent: !knownTestSecretPattern.test(allPackageText),
-    manifestVersionV021: manifest.version === EXTENSION_VERSION,
+    manifestVersionCurrent: manifest.version === EXTENSION_VERSION,
     runtimeVersionMatchesManifest: runtimeVersion !== undefined && runtimeVersion === manifest.version,
     workspaceVersionMatchesManifest:
       workspaceVersion !== undefined && workspaceVersion === manifest.version,
@@ -247,6 +251,9 @@ export function inspectProductionPackage(input: ProductionPackageInput): Product
   if (!validation.youtubeFeatureDefaultOff) {
     errors.push("production extension config must default YouTube captions off.");
   }
+  if (!validation.youtubePlaybackTrackingDefaultOn) {
+    errors.push("production extension config must default YouTube playback tracking on.");
+  }
   if (!validation.broadStaticContentScriptAccess) {
     errors.push("production access report must account for broad static content script access.");
   }
@@ -262,7 +269,7 @@ export function inspectProductionPackage(input: ProductionPackageInput): Product
   if (!validation.knownTestSecretsAbsent) {
     errors.push("production package contains a known test secret string.");
   }
-  if (!validation.manifestVersionV021) {
+  if (!validation.manifestVersionCurrent) {
     errors.push(`production manifest version must be ${EXTENSION_VERSION}.`);
   }
   if (!validation.runtimeVersionMatchesManifest) {
@@ -377,12 +384,17 @@ export async function readPackagedProdDefaults(path: string): Promise<PackagedPr
       extensionConfigDefaultsForMode?: (mode: "prod") => Partial<PackagedProdDefaults>;
     };
     const defaults = configModule.extensionConfigDefaultsForMode?.("prod");
-    if (typeof defaults?.enableAllSites !== "boolean" || typeof defaults.youtubeCaptionsEnabled !== "boolean") {
+    if (
+      typeof defaults?.enableAllSites !== "boolean" ||
+      typeof defaults.youtubeCaptionsEnabled !== "boolean" ||
+      typeof defaults.youtubePlaybackTrackingEnabled !== "boolean"
+    ) {
       return undefined;
     }
     return {
       enableAllSites: defaults.enableAllSites,
-      youtubeCaptionsEnabled: defaults.youtubeCaptionsEnabled
+      youtubeCaptionsEnabled: defaults.youtubeCaptionsEnabled,
+      youtubePlaybackTrackingEnabled: defaults.youtubePlaybackTrackingEnabled
     };
   } catch {
     return undefined;

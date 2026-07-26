@@ -48,10 +48,17 @@ import {
   type MediaEpochTransition,
   type SemanticMediaTuple
 } from "./scheduling.js";
+import {
+  YoutubePlaybackActivityTracker,
+  type PlaybackActivityDelta
+} from "./activity.js";
 
 export interface YouTubeRuntimeConfig {
   readonly siteEnabled: boolean;
   readonly youtubeCaptionsEnabled: boolean;
+  readonly youtubePlaybackTrackingEnabled?: boolean;
+  readonly lumoraSignedIn?: boolean;
+  readonly lumoraSessionVersion?: string;
   readonly buildMode?: BuildMode;
 }
 
@@ -165,6 +172,7 @@ export interface CreateTextSourceRuntimeOptions {
     context: AdapterRuntimeContext,
     hooks: CaptionSourceCreationHooks
   ) => YouTubeCaptionSource;
+  readonly recordYoutubeActivity?: (delta: PlaybackActivityDelta) => Promise<unknown> | unknown;
   readonly testBridge?: TextSourceRuntimeTestBridge;
 }
 
@@ -399,6 +407,7 @@ export class YouTubeRuntimeController {
   private readonly frames: AnimationFrameClock;
   private readonly ui: YouTubeRuntimeUiHooks;
   private readonly syntheticPage: PageContext | null;
+  private readonly playbackActivity: YoutubePlaybackActivityTracker | null;
   private config: YouTubeRuntimeConfig;
   private pageAbort = new AbortController();
   private pageSession: YouTubePageSession | null = null;
@@ -428,6 +437,15 @@ export class YouTubeRuntimeController {
     this.frames = options.frames ?? defaultFrames(view);
     this.ui = options.ui ?? {};
     this.config = Object.freeze({ ...options.config });
+    this.playbackActivity = options.recordYoutubeActivity
+      ? new YoutubePlaybackActivityTracker({
+          document: this.document,
+          window: this.window,
+          locator: this.locator,
+          dispatch: options.recordYoutubeActivity,
+          now: options.now
+        })
+      : null;
     this.matcher = new ImmutableMatcherController(options.core);
     if (options.matcher) {
       this.matcher.setMatcher(options.matcher);
@@ -455,11 +473,20 @@ export class YouTubeRuntimeController {
     const sessionResources = this.pageSession?.resourceDiagnostics ?? emptyResourceDiagnostics();
     const sourceDiagnostics = video?.sourceDiagnostics;
     const resources: RuntimeResourceDiagnostics = Object.freeze({
-      sessionObservers: this.scanGuard.observerCount + sessionResources.sessionObservers,
+      sessionObservers:
+        this.scanGuard.observerCount +
+        (this.playbackActivity?.observerCount ?? 0) +
+        sessionResources.sessionObservers,
       sourceObservers: sessionResources.sourceObservers,
       sessionListeners:
-        this.listenerCountValue + this.scanGuard.listenerCount + sessionResources.sessionListeners,
-      pendingTimers: this.scanGuard.timerCount + sessionResources.pendingTimers,
+        this.listenerCountValue +
+        this.scanGuard.listenerCount +
+        (this.playbackActivity?.listenerCount ?? 0) +
+        sessionResources.sessionListeners,
+      pendingTimers:
+        this.scanGuard.timerCount +
+        (this.playbackActivity?.timerCount ?? 0) +
+        sessionResources.pendingTimers,
       pendingRaf: sessionResources.pendingRaf,
       geometryLoopActive: sessionResources.geometryLoopActive,
       portalNodes: sessionResources.portalNodes,
@@ -509,6 +536,7 @@ export class YouTubeRuntimeController {
       return this;
     }
     this.started = true;
+    this.playbackActivity?.start();
     this.scanGuard.start();
     this.window.addEventListener("pagehide", this.handlePageHide, true);
     this.listenerCountValue += 1;
@@ -529,6 +557,9 @@ export class YouTubeRuntimeController {
     const changed =
       config.siteEnabled !== this.config.siteEnabled ||
       config.youtubeCaptionsEnabled !== this.config.youtubeCaptionsEnabled ||
+      config.youtubePlaybackTrackingEnabled !== this.config.youtubePlaybackTrackingEnabled ||
+      config.lumoraSignedIn !== this.config.lumoraSignedIn ||
+      config.lumoraSessionVersion !== this.config.lumoraSessionVersion ||
       config.buildMode !== this.config.buildMode;
     this.config = Object.freeze({ ...config });
     if (changed && this.started) {
@@ -675,6 +706,7 @@ export class YouTubeRuntimeController {
     this.pageSession?.dispose(reason, "abandon");
     this.pageSession = null;
     this.pageAbort.abort(reason);
+    this.playbackActivity?.dispose();
     this.scanGuard.dispose();
     this.targets.clear(reason);
     this.lookupPlaybackIntent = null;
@@ -689,17 +721,20 @@ export class YouTubeRuntimeController {
   }
 
   private readonly handlePageHide = (): void => {
+    this.playbackActivity?.suspendAndFlush();
     this.pageSession?.dispose("pagehide", "abandon");
     this.pageSession = null;
   };
 
   private readonly handleFreeze = (): void => {
+    this.playbackActivity?.suspendAndFlush();
     this.pageSession?.dispose("freeze", "abandon");
     this.pageSession = null;
     this.pageAbort.abort("freeze");
   };
 
   private readonly handleResume = (): void => {
+    this.playbackActivity?.resume();
     if (this.pageAbort.signal.aborted) {
       this.pageGeneration += 1;
       this.pageAbort = new AbortController();
@@ -708,6 +743,7 @@ export class YouTubeRuntimeController {
   };
 
   private readonly handlePageShow = (event: Event): void => {
+    this.playbackActivity?.resume();
     if ((event as PageTransitionEvent).persisted) {
       this.pageGeneration += 1;
       this.pageAbort.abort("bfcache-restore");
@@ -747,6 +783,7 @@ export class YouTubeRuntimeController {
       return;
     }
     this.scanGuard.refreshSynchronously();
+    this.reconcilePlaybackActivity();
     const stableMediaKey = this.currentStableMediaKey();
     if (this.lookupPlaybackIntent?.stableMediaKey.key !== stableMediaKey.key) {
       this.lookupPlaybackIntent = null;
@@ -820,6 +857,24 @@ export class YouTubeRuntimeController {
       onPortal: (portal) => this.handlePortal(portal)
     });
     this.pageSession.start();
+  }
+
+  private reconcilePlaybackActivity(): void {
+    const route = this.scanGuard.route;
+    this.playbackActivity?.reconcile({
+      routeEligible: this.syntheticPage !== null || (
+        route.isHttps &&
+        route.isTopFrame &&
+        route.isWwwYouTube &&
+        route.isExactWatchRoute
+      ),
+      player: this.scanGuard.player,
+      scope: {
+        enabled: Boolean(this.config.youtubePlaybackTrackingEnabled),
+        signedIn: Boolean(this.config.lumoraSignedIn),
+        sessionVersion: String(this.config.lumoraSessionVersion ?? "")
+      }
+    });
   }
 
   private handlePortal(portal: CaptionUiPortal | null): void {

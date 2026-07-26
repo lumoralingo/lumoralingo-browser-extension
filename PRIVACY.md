@@ -7,8 +7,8 @@ This project is built around local, deterministic validation first.
 - Test builds enable diagnostics; automation explicitly enables deterministic localhost fixture sites and the YouTube fixture feature when a scenario needs them.
 - Production builds default diagnostics off and do not auto-enable localhost or arbitrary sites.
 - The manifest statically injects a content script into every HTTP(S) page and frame: `content_scripts.matches` contains `http://*/*` and `https://*/*`, with `all_frames: true`. This is broad page access and is separate from provider `host_permissions`.
-- Site activation can be disabled, explicitly allowlisted, or blocklisted from the context menu. Site preferences are stored in `chrome.storage.local`. These behavior switches, `enableAllSites`, and the YouTube feature switch do not revoke or remove static manifest access; disabling them stops the feature but does not unload the content script or withdraw browser permission.
-- Production defaults `enableAllSites` and `youtubeCaptionsEnabled` off. Enabling YouTube captions is a product behavior choice, not a new permission grant, and disabling it is not a permission revocation.
+- Site activation can be disabled, explicitly allowlisted, or blocklisted from the context menu. Site preferences are stored in `chrome.storage.local`. These behavior switches, `enableAllSites`, the YouTube caption switch, and the YouTube playback-tracking switch do not revoke or remove static manifest access; disabling them stops the feature but does not unload the content script or withdraw browser permission.
+- Production defaults `enableAllSites` and `youtubeCaptionsEnabled` off. `youtubePlaybackTrackingEnabled` defaults on for new installs, preserves an existing stored choice, and can be disabled at any time. YouTube caption highlighting and playback tracking are independent product behavior choices, not new permission grants; disabling either one is not a permission revocation.
 - Highlighting uses local word lists from `chrome.storage.local` or deterministic test fixtures. The extension does not upload full page text for highlighting.
 - Imported word lists, the global unknown-word list, and lookup cache are stored in `chrome.storage.local`, not `chrome.storage.sync`. Lookup cache entries expire after 24 hours, are capped at 500 entries, and are invalidated automatically when lookup-affecting provider configuration changes; imported and unknown word lists are not removed by that cache maintenance.
 - Free Dictionary API lookup sends only the canonical word in the request URL. Datamuse lookup also sends only the canonical word plus non-sensitive result-shaping parameters.
@@ -26,7 +26,7 @@ This project is built around local, deterministic validation first.
 
 Diagnostics must not contain bearer tokens, API keys, full backend config secrets, or real user page dumps.
 
-Runtime public config responses also omit access tokens, refresh tokens, API keys, full LLM profile objects, and custom provider JSON. They expose only the active LLM profile's non-secret identity, protocol, endpoint, and model fields needed for runtime diagnostics.
+Runtime public config responses also omit access tokens, refresh tokens, API keys, full LLM profile objects, and custom provider JSON. They expose only the active LLM profile's non-secret identity, protocol, endpoint, and model fields needed for runtime diagnostics. The YouTube playback tracker receives only the browser-local tracking setting, signed-in state, and an opaque session version used to reject stale account-scoped messages; it does not receive account ID, email, or tokens, and the session version is not sent to the backend.
 
 ## Providers
 
@@ -37,6 +37,21 @@ The manifest includes narrow required host access for built-in services and opti
 Custom provider support is declarative HTTP configuration. The extension and SDK do not execute remote JavaScript adapters.
 
 Custom provider secrets must stay in extension storage and are omitted from public config responses. Production package validation fails if known test tokens are included in the built extension.
+
+## YouTube Study Time
+
+YouTube study-time tracking is an independent setting that defaults to on for new installs and can be disabled at any time. Existing stored tracking choices remain unchanged during migration. Tracking works only while signed in to a connected LumoraLingo backend and is limited to the top frame of `https://www.youtube.com/watch`. Caption highlighting and site highlighting do not need to be enabled for playback tracking.
+
+Counted time is conservative active wall-clock time: the bound video must be actually playing, not paused, buffering, seeking, ended, errored, or in YouTube's `.ad-showing` phase. The page must be visible according to the Page Visibility API, unless that exact bound video is the browser Picture-in-Picture element. A 60-second heartbeat submits bounded integer deltas; an unobservable gap above 90 seconds is discarded rather than inferred. Disabling tracking, signing out, or changing account session discards time that has not already been dispatched.
+
+The connected backend receives only:
+
+- fixed `source_type`, `source_id`, and `mode` values of `youtube`;
+- the browser-local calendar date;
+- an active-second delta from 1 through 300;
+- the normal authenticated request context.
+
+Playback tracking does **not** send or retain the video ID, URL, query string, title, channel, captions, lookup context, playback position, duration, rate, or the extension's opaque session version. The additive endpoint has no idempotency key, so ambiguous failed requests are not retried; this may undercount but avoids duplicate increments.
 
 ## YouTube Caption Beta
 

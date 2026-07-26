@@ -1186,7 +1186,7 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
   }
 });
 
-test("new installations keep site and YouTube activation off until explicitly enabled", async () => {
+test("new installations keep site and YouTube caption activation off until explicitly enabled", async () => {
   await Promise.all(context.pages().map((page) => page.close()));
   const freshInstall = await launchExtensionContext();
   const page = await freshInstall.context.newPage();

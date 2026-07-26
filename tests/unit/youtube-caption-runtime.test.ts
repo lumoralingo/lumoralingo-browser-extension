@@ -283,7 +283,7 @@ function generationHarness(): {
 
 describe("text source runtime API", () => {
   test("publishes only the route classifier and runtime factory globally", () => {
-    expect(TEXT_SOURCE_RUNTIME_VERSION).toBe("0.2.1");
+    expect(TEXT_SOURCE_RUNTIME_VERSION).toBe("0.3.0");
     expect(Object.keys(textSourceRuntimeApi).sort()).toEqual([
       "classifyYouTubeRoute",
       "createTextSourceRuntime"

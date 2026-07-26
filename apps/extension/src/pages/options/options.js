@@ -305,6 +305,7 @@ async function loadOptions() {
   setChecked("enableAllSites", values.enableAllSites);
   setChecked("enableLocalhostByDefault", values.enableLocalhostByDefault);
   setChecked("youtubeCaptionsEnabled", values.youtubeCaptionsEnabled);
+  setChecked("youtubePlaybackTrackingEnabled", values.youtubePlaybackTrackingEnabled);
   setChecked("sendContext", values.sendContext);
   setChecked("llmEnabled", values.llmEnabled);
   renderGlobalAccessReconfirmation();
@@ -386,6 +387,7 @@ function readForm() {
     enableAllSites: byId("enableAllSites").checked,
     enableLocalhostByDefault: byId("enableLocalhostByDefault").checked,
     youtubeCaptionsEnabled: byId("youtubeCaptionsEnabled").checked,
+    youtubePlaybackTrackingEnabled: byId("youtubePlaybackTrackingEnabled").checked,
     globalAccessNeedsReconfirmation,
     ...(userConfirmedEnableAllSitesAt === undefined ? {} : { userConfirmedEnableAllSitesAt }),
     sendContext: byId("sendContext").checked

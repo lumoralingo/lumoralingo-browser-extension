@@ -11,7 +11,7 @@ function validInput(): ProductionPackageInput {
   return {
     manifest: {
       manifest_version: 3,
-      version: "0.2.1",
+      version: "0.3.0",
       host_permissions: ["https://api.dictionaryapi.dev/*"],
       optional_host_permissions: ["http://*/*", "https://*/*"],
       content_scripts: [
@@ -30,15 +30,19 @@ function validInput(): ProductionPackageInput {
     files: [
       {
         path: "text-source-runtime.js",
-        text: 'var TEXT_SOURCE_RUNTIME_VERSION = "0.2.1"; globalThis.__OWH_TEXT_SOURCE_RUNTIME__ = { version: TEXT_SOURCE_RUNTIME_VERSION, createTextSourceRuntime() {} };'
+        text: 'var TEXT_SOURCE_RUNTIME_VERSION = "0.3.0"; globalThis.__OWH_TEXT_SOURCE_RUNTIME__ = { version: TEXT_SOURCE_RUNTIME_VERSION, createTextSourceRuntime() {} };'
       },
       { path: "content-script.js", text: "(() => {})();" },
       { path: "build-config.js", text: "production config" },
       { path: "core-highlighter.js", text: "production highlighter" }
     ],
-    prodDefaults: { enableAllSites: false, youtubeCaptionsEnabled: false },
-    workspaceVersion: "0.2.1",
-    benchmarkExtensionVersions: ["0.2.1"],
+    prodDefaults: {
+      enableAllSites: false,
+      youtubeCaptionsEnabled: false,
+      youtubePlaybackTrackingEnabled: true
+    },
+    workspaceVersion: "0.3.0",
+    benchmarkExtensionVersions: ["0.3.0"],
     requireBenchmarkVersionEvidence: true,
     readme: disclosure,
     privacy: disclosure
@@ -61,7 +65,8 @@ describe("production extension package validation", () => {
       manifestContentScriptOrderExact: true,
       enableAllSitesDefaultOff: true,
       youtubeFeatureDefaultOff: true,
-      manifestVersionV021: true,
+      youtubePlaybackTrackingDefaultOn: true,
+      manifestVersionCurrent: true,
       runtimeVersionMatchesManifest: true,
       workspaceVersionMatchesManifest: true,
       benchmarkReportVersionMatchesManifest: true,
@@ -97,9 +102,13 @@ describe("production extension package validation", () => {
     expect(inspection.errors.join("\n")).toMatch(/test bridge|fixture|synthetic-test/);
   });
 
-  test("rejects unsafe production defaults, broad required hosts, and missing disclosure", () => {
+  test("rejects invalid production defaults, broad required hosts, and missing disclosure", () => {
     const input = validInput();
-    input.prodDefaults = { enableAllSites: true, youtubeCaptionsEnabled: true };
+    input.prodDefaults = {
+      enableAllSites: true,
+      youtubeCaptionsEnabled: true,
+      youtubePlaybackTrackingEnabled: false
+    };
     input.manifest.host_permissions = ["https://*/*"];
     input.privacy = "No access details.";
 
@@ -108,6 +117,7 @@ describe("production extension package validation", () => {
     expect(inspection.validation).toMatchObject({
       enableAllSitesDefaultOff: false,
       youtubeFeatureDefaultOff: false,
+      youtubePlaybackTrackingDefaultOn: false,
       broadRequiredProviderHostPermissions: true,
       broadAccessDisclosed: false
     });
@@ -115,26 +125,27 @@ describe("production extension package validation", () => {
       expect.arrayContaining([
         "production extension config must default enableAllSites off.",
         "production extension config must default YouTube captions off.",
+        "production extension config must default YouTube playback tracking on.",
         "broad HTTP(S) provider host permissions must not be required."
       ])
     );
   });
 
-  test("requires workspace, manifest, and runtime version 0.2.1 to agree", () => {
+  test("requires workspace, manifest, and runtime version 0.3.0 to agree", () => {
     const input = validInput();
     input.workspaceVersion = "0.1.0";
-    input.files[0]!.text = input.files[0]!.text.replace("0.2.1", "0.1.0");
+    input.files[0]!.text = input.files[0]!.text.replace("0.3.0", "0.1.0");
 
     const inspection = inspectProductionPackage(input);
 
     expect(inspection.versions).toEqual({
       workspace: "0.1.0",
-      manifest: "0.2.1",
+      manifest: "0.3.0",
       runtime: "0.1.0",
-      benchmark: ["0.2.1"]
+      benchmark: ["0.3.0"]
     });
     expect(inspection.validation).toMatchObject({
-      manifestVersionV021: true,
+      manifestVersionCurrent: true,
       runtimeVersionMatchesManifest: false,
       workspaceVersionMatchesManifest: false
     });
@@ -150,7 +161,7 @@ describe("production extension package validation", () => {
     expect(inspection.validation.benchmarkReportVersionMatchesManifest).toBe(false);
     expect(inspection.versions.benchmark).toEqual(["0.1.0"]);
     expect(inspection.errors).toContain(
-      "benchmark report extension version(s) 0.1.0 must match manifest version 0.2.1."
+      "benchmark report extension version(s) 0.1.0 must match manifest version 0.3.0."
     );
   });
 });

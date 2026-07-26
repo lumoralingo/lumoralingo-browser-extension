@@ -1,4 +1,6 @@
 import "../build-config.js";
+import { LumoraAuthClient } from "../lumoralingo-api.js";
+import { createYoutubeActivityService } from "../background/activity/youtube-activity.js";
 import { CONFIG_SCHEMA_VERSION, ensureConfigReady, getConfig, publicConfig } from "../background/config.js";
 import { handleLookupStreamPort } from "../background/lookup/lookup-stream.js";
 import {
@@ -13,6 +15,13 @@ import { LOCAL_OPAQUE_WORDBOOK_KEY, createLocalWordbookService } from "../backgr
 import { safeJson, trimTrailingSlash } from "../background/values.js";
 
 const LOOKUP_STREAM_PORT_NAME = "owh-lookup-stream";
+const TEST_YOUTUBE_ACTIVITY_SENDER_URL =
+  typeof __OWH_TEST_BUILD__ !== "undefined" && __OWH_TEST_BUILD__
+    ? (url) =>
+        url.protocol === "http:" &&
+        (url.hostname === "127.0.0.1" || url.hostname === "localhost") &&
+        url.pathname === "/cases/youtube-captions.html"
+    : undefined;
 const OPTIONS_ONLY_MESSAGE_TYPES = new Set([
   "OWH_ENSURE_CONFIG_READY",
   "OWH_LIST_LUMORA_WORDBOOKS",
@@ -101,6 +110,12 @@ lumoraSessionService = createLumoraSessionService({
   localWordbookService,
   logLearningEvent,
   shouldUseLocalWordbookOnly: (...args) => providerLookupService.shouldUseLocalWordbookOnly(...args)
+});
+const youtubeActivityService = createYoutubeActivityService({
+  getConfig,
+  lumoraSessionService,
+  createClient: (backendOrigin) => new LumoraAuthClient({ backendOrigin }),
+  isSyntheticSenderUrl: TEST_YOUTUBE_ACTIVITY_SENDER_URL
 });
 const {
   getLumoraDictionarySourcesPublic,
@@ -246,6 +261,12 @@ async function handleMessage(message, sender) {
       return rejection;
     }
   }
+  if (
+    message?.type === "OWH_RECORD_YOUTUBE_ACTIVITY" &&
+    !youtubeActivityService.isAllowedSender(sender)
+  ) {
+    return { ok: false, reason: "sender_not_allowed" };
+  }
   await ensureConfigReady();
 
   switch (message?.type) {
@@ -253,6 +274,8 @@ async function handleMessage(message, sender) {
       return { ok: true, configSchemaVersion: CONFIG_SCHEMA_VERSION };
     case "OWH_GET_CONFIG":
       return { ok: true, config: publicConfig(await getConfig()) };
+    case "OWH_RECORD_YOUTUBE_ACTIVITY":
+      return youtubeActivityService.recordYoutubeActivity(message, sender);
     case "OWH_GET_WORDBOOK":
       return getWordbook(httpPageUrlForSender(sender));
     case "OWH_DISABLE_HIGHLIGHTING_FOR_SITE":

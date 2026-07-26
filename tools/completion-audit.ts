@@ -55,26 +55,33 @@ const packageValidationExpectations: Readonly<Partial<Record<keyof ProductionPac
   syntheticActivationBranchAbsent: true,
   enableAllSitesDefaultOff: true,
   youtubeFeatureDefaultOff: true,
+  youtubePlaybackTrackingDefaultOn: true,
   broadStaticContentScriptAccess: true,
   broadRequiredProviderHostPermissions: false,
   broadAccessDisclosed: true,
   optionalProviderHostPermissionsDeclared: true,
   knownTestSecretsAbsent: true,
-  manifestVersionV021: true,
+  manifestVersionCurrent: true,
   runtimeVersionMatchesManifest: true,
   workspaceVersionMatchesManifest: true,
   benchmarkReportVersionMatchesManifest: true,
   productionJavaScriptScanned: true
 };
-export const YOUTUBE_V021_REQUIRED_PATHS = [
+export const YOUTUBE_RELEASE_REQUIRED_PATHS = [
   "apps/extension/runtime-src/index.ts",
   "apps/extension/runtime-src/runtime.ts",
+  "apps/extension/runtime-src/activity.ts",
   "apps/extension/runtime-src/route.ts",
   "apps/extension/runtime-src/caption.ts",
   "apps/extension/runtime-src/interaction.ts",
   "apps/extension/runtime-src/playback.ts",
   "apps/extension/runtime-src/scheduling.ts",
   "packages/extension-config/src/index.ts",
+  "packages/lumoralingo-api/src/index.ts",
+  "apps/extension/src/background/activity/youtube-activity.js",
+  "apps/extension/src/pages/options/options.html",
+  "apps/mock-backend/src/server.ts",
+  "PRIVACY.md",
   "packages/text-source-adapters/src/contracts.ts",
   "packages/text-source-adapters/src/youtube.ts",
   "tests/fixtures/extension/youtube-test-bridge-entry.ts",
@@ -82,6 +89,7 @@ export const YOUTUBE_V021_REQUIRED_PATHS = [
   "tests/e2e/youtube-caption-pause.spec.ts",
   "tests/e2e/youtube-fake-live.spec.ts",
   "tests/e2e/youtube-session-lifecycle.spec.ts",
+  "tests/e2e/youtube-study-time.spec.ts",
   "tests/unit/caption-geometry.test.ts",
   "tests/unit/config-migration.test.ts",
   "tests/unit/interaction-target-registry.test.ts",
@@ -89,6 +97,8 @@ export const YOUTUBE_V021_REQUIRED_PATHS = [
   "tests/unit/playback-lease.test.ts",
   "tests/unit/segment-coordinator.test.ts",
   "tests/unit/service-worker-config-contract.test.ts",
+  "tests/unit/youtube-activity-worker.test.ts",
+  "tests/unit/youtube-playback-activity.test.ts",
   "tests/unit/youtube-caption-locator.test.ts",
   "tests/unit/youtube-caption-parser.test.ts",
   "tests/unit/youtube-caption-route.test.ts",
@@ -145,7 +155,7 @@ export async function runCompletionAudit(): Promise<AuditReport> {
   addPackageChecks();
   addVersionChecks();
   addSecurityChecks();
-  addYouTubeV021Checks();
+  addYouTubeReleaseChecks();
   await addArtifactRedactionChecks();
   addOwnerDecisionChecks();
   addDeferredRoadmapChecks();
@@ -710,7 +720,7 @@ function addVersionChecks(): void {
       benchmarkVersions.length > 0
         ? [...new Set(benchmarkVersions)].map((version) => `reported extensionVersion=${version}`)
         : ["reports/benchmark-current.json contains no case version evidence"],
-    hint: "Regenerate the benchmark with the 0.2.1 manifest; an older report is not valid release evidence."
+    hint: "Regenerate the benchmark with the 0.3.0 manifest; an older report is not valid release evidence."
   });
 }
 
@@ -815,7 +825,7 @@ export function evaluateYouTubeBenchmarkHardGates(
 
   const metrics: CaptionBenchmarkMetrics | undefined = testCase.featureMetrics?.youtubeCaptions;
   if (!metrics) {
-    failures.push("featureMetrics.youtubeCaptions is missing; an older benchmark report cannot prove v0.2.1");
+    failures.push("featureMetrics.youtubeCaptions is missing; an older benchmark report cannot prove v0.3.0");
     evidence.push("featureMetrics.youtubeCaptions=<missing>");
     return { passed: false, failures, evidence };
   }
@@ -883,10 +893,10 @@ export function evaluateYouTubeCompletionEvidence(
   };
 }
 
-function addYouTubeV021Checks(): void {
-  const missingPaths = YOUTUBE_V021_REQUIRED_PATHS.filter((path) => !existsSync(join(workspaceRoot, path)));
-  for (const path of YOUTUBE_V021_REQUIRED_PATHS) {
-    addFileItem(`youtube:file:${path}`, path, `YouTube v0.2.1 repository artifact exists: \`${path}\`.`);
+function addYouTubeReleaseChecks(): void {
+  const missingPaths = YOUTUBE_RELEASE_REQUIRED_PATHS.filter((path) => !existsSync(join(workspaceRoot, path)));
+  for (const path of YOUTUBE_RELEASE_REQUIRED_PATHS) {
+    addFileItem(`youtube:file:${path}`, path, `YouTube v0.3.0 repository artifact exists: \`${path}\`.`);
   }
 
   const youtubeCase = benchmarkReport?.cases.find((testCase) => testCase.caseId === "youtube-captions");
@@ -929,8 +939,11 @@ function addYouTubeV021Checks(): void {
   const readmeText = readTextSync(join(workspaceRoot, "README.md"));
   const privacyText = readTextSync(join(workspaceRoot, "PRIVACY.md"));
   const documentationEvidencePassed =
+    readmeText.includes("YouTube Study Time Manual Checklist") &&
     readmeText.includes("YouTube Live Beta Manual Checklist") &&
     readmeText.includes("https://www.youtube.com/watch") &&
+    privacyText.includes("## YouTube Study Time") &&
+    privacyText.includes("active-second delta") &&
     privacyText.includes("280 Unicode code points") &&
     privacyText.includes("Caption-origin Add to Learning");
   const benchmarkVersionEvidencePassed = Boolean(
@@ -954,10 +967,10 @@ function addYouTubeV021Checks(): void {
     id: "feature:youtube-captions",
     status: evaluation.status,
     maturity: evaluation.maturity,
-    requirement: "YouTube caption Live remains beta only after all v0.2.1 deterministic file, benchmark hard-gate, package, security, and documentation evidence passes.",
+    requirement: "YouTube Caption Live and default-on new-install study-time tracking remain beta only after all v0.3.0 deterministic file, E2E, benchmark hard-gate, package, security, and documentation evidence passes.",
     evidence: [
       ...evaluation.evidence,
-      ...(missingPaths.length > 0 ? missingPaths.map((path) => `missing=${path}`) : ["required v0.2.1 files present"]),
+      ...(missingPaths.length > 0 ? missingPaths.map((path) => `missing=${path}`) : ["required v0.3.0 files present"]),
       "This audit reads existing evidence; it does not claim unit or E2E tests were run by this command."
     ],
     hint:
@@ -1057,7 +1070,7 @@ function addDeferredRoadmapChecks(): void {
   const deferredItems = [
     {
       id: "deferred:ci-dashboard",
-      requirement: "CI benchmark dashboard is future productization; V0.2.1 writes reports/history locally and in CI artifacts.",
+      requirement: "CI benchmark dashboard is future productization; V0.3.0 writes reports/history locally and in CI artifacts.",
       evidence: ["browser_word_highlighter_agent_validation_plan_v0_1_updated.md section 12.3", ".github/workflows/ci.yml"]
     }
   ];

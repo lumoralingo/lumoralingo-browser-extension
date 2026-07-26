@@ -60,7 +60,7 @@ function youtubeCase(metrics: CaptionBenchmarkMetrics | null = passingMetrics())
     status: "pass",
     caseId: "youtube-captions",
     browser: "chromium",
-    extensionVersion: "0.2.1",
+    extensionVersion: "0.3.0",
     correctness: {
       expected: 2,
       actual: 2,
@@ -122,7 +122,7 @@ describe("YouTube completion audit evidence", () => {
 
     expect(hardGates.passed).toBe(false);
     expect(hardGates.failures).toContain(
-      "featureMetrics.youtubeCaptions is missing; an older benchmark report cannot prove v0.2.1"
+      "featureMetrics.youtubeCaptions is missing; an older benchmark report cannot prove v0.3.0"
     );
     expect(evaluation).toMatchObject({ status: "fail", maturity: "deferred" });
   });

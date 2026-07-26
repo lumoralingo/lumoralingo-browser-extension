@@ -296,6 +296,34 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       return;
     }
 
+    if (requestUrl.pathname === "/api/content/activity" && request.method === "POST") {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      const activity = body as {
+        source_type?: string;
+        source_id?: string;
+        mode?: string;
+        local_date?: string;
+        active_seconds_delta?: number;
+      };
+      if (
+        activity.source_type !== "youtube" ||
+        activity.source_id !== "youtube" ||
+        activity.mode !== "youtube" ||
+        !isCalendarDate(activity.local_date) ||
+        !Number.isSafeInteger(activity.active_seconds_delta) ||
+        Number(activity.active_seconds_delta) < 1 ||
+        Number(activity.active_seconds_delta) > 300
+      ) {
+        writeJson(response, 422, { detail: "YouTube content activity payload is malformed" });
+        return;
+      }
+      writeJson(response, 200, { status: "ok" });
+      return;
+    }
+
     if (requestUrl.pathname === "/api/vocabulary/logs" && request.method === "GET") {
       if (!isLumoraAuthorized(request, lumoraAccessToken)) {
         writeJson(response, 401, { detail: "Not authenticated" });
@@ -563,6 +591,19 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     requests,
     close: () => close(server)
   };
+}
+
+function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
 }
 
 function isAuthorized(request: IncomingMessage, token: string): boolean {

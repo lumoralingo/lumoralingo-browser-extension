@@ -106,6 +106,7 @@ export function publicConfig(config) {
     backendBaseUrl: config.backendBaseUrl,
     lumoraBackendOrigin: config.lumoraBackendOrigin ?? "",
     lumoraSignedIn: Boolean(config.lumoraSession?.userId),
+    lumoraSessionVersion: String(config.lumoraSession?.sessionVersion ?? ""),
     providerId: config.providerId,
     enabledDictionaryProviderIds: arrayOfStrings(config.enabledDictionaryProviderIds),
     enabledTranslationProviderIds: arrayOfStrings(config.enabledTranslationProviderIds),
@@ -121,6 +122,7 @@ export function publicConfig(config) {
     lookupPopupTheme: config.lookupPopupTheme === "dark" ? "dark" : "light",
     diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
     youtubeCaptionsEnabled: Boolean(config.youtubeCaptionsEnabled),
+    youtubePlaybackTrackingEnabled: Boolean(config.youtubePlaybackTrackingEnabled),
     globalAccessNeedsReconfirmation: Boolean(config.globalAccessNeedsReconfirmation),
     ...(Number.isSafeInteger(config.userConfirmedEnableAllSitesAt) && config.userConfirmedEnableAllSitesAt > 0
       ? { userConfirmedEnableAllSitesAt: Number(config.userConfirmedEnableAllSitesAt) }

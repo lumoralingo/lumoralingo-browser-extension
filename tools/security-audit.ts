@@ -57,7 +57,7 @@ export interface ArtifactTextFile {
 }
 
 export interface SecurityAuditReport {
-  version: "0.2.1";
+  version: "0.3.0";
   status: "pass" | "fail";
   generatedAt: string;
   scannedRoots: string[];
@@ -282,7 +282,7 @@ export async function runSecurityAudit(): Promise<SecurityAuditReport> {
   }
 
   const report: SecurityAuditReport = {
-    version: "0.2.1",
+    version: "0.3.0",
     status: failures.length === 0 ? "pass" : "fail",
     generatedAt: new Date().toISOString(),
     scannedRoots,

@@ -3,7 +3,7 @@ import type { PageContext, YouTubeLocator } from "../../../packages/text-source-
 export type { PageContext, YouTubeLocator } from "../../../packages/text-source-adapters/src/contracts.js";
 
 export const YOUTUBE_TEST_FIXTURE_ATTRIBUTE = "data-owh-youtube-test-fixture";
-export const YOUTUBE_TEST_FIXTURE_VALUE = "v0.2.1";
+export const YOUTUBE_TEST_FIXTURE_VALUE = "v0.3.0";
 export const TEXT_SOURCE_TEST_BRIDGE_GLOBAL = "__OWH_TEXT_SOURCE_TEST_BRIDGE__";
 
 export interface PlaybackFixtureBinding {
