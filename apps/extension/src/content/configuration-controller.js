@@ -1,0 +1,216 @@
+export function createConfigurationController(options) {
+  const state = options.state;
+  let generation = 0;
+  let reconcileScheduled = false;
+  let reconcileRunning = false;
+  let reconcilePending = false;
+  let reloadWordbookPending = false;
+  const reconcileReasons = new Set();
+
+  function scheduleReconcile(reason, scheduleOptions = {}) {
+    reconcilePending = true;
+    reloadWordbookPending ||= Boolean(scheduleOptions.reloadWordbook);
+    reconcileReasons.add(reason);
+    options.invalidateMatcherRequests();
+    if (reconcileScheduled || reconcileRunning) {
+      return;
+    }
+    reconcileScheduled = true;
+    queueMicrotask(() => {
+      reconcileScheduled = false;
+      void drainReconciles();
+    });
+  }
+
+  async function drainReconciles() {
+    if (reconcileRunning) {
+      return;
+    }
+    reconcileRunning = true;
+    try {
+      while (reconcilePending) {
+        reconcilePending = false;
+        const reloadWordbook = reloadWordbookPending;
+        reloadWordbookPending = false;
+        const reason = Array.from(reconcileReasons).sort().join("+") || "config-change";
+        reconcileReasons.clear();
+        try {
+          await reconcile(reason, { reloadWordbook });
+        } catch (error) {
+          options.diagnostics.errors.push({
+            phase: "config",
+            message: error instanceof Error ? error.message : String(error)
+          });
+          options.syncYouTubeRuntimeDiagnostics("config-error");
+          options.writeDiagnostics();
+        }
+      }
+    } finally {
+      reconcileRunning = false;
+      if (reconcilePending) {
+        scheduleReconcile("coalesced-follow-up", {
+          reloadWordbook: reloadWordbookPending
+        });
+      }
+    }
+  }
+
+  async function reconcile(reason, reconcileOptions = {}) {
+    const response = await options.sendMessage({
+      type: "OWH_GET_CONFIG",
+      site: options.location.href
+    });
+    if (!response?.ok) {
+      throw new Error(response?.error ?? "Unable to load extension configuration.");
+    }
+    const transition = apply(configFromPayload(response), reason);
+    const wordbookSignal = Boolean(reconcileOptions.reloadWordbook) && (
+      reason === "initialize" ||
+      reason.includes("storage") ||
+      transition.siteChanged ||
+      transition.scopeChanged
+    );
+    if (wordbookSignal && !transition.changed) {
+      generation += 1;
+      options.invalidateMatcherRequests();
+    }
+
+    if (!state.siteEnabled) {
+      options.disableHighlighting({ preserveRuntimeConfig: true });
+      options.diagnostics.timing.totalMs = performance.now() -
+        (reconcileOptions.totalStartedAt ?? performance.now());
+      options.syncYouTubeRuntimeDiagnostics(reason);
+      options.writeDiagnostics();
+      return transition;
+    }
+
+    options.enableHighlighting();
+    options.clearHighlighterPendingRoots();
+    if (wordbookSignal || transition.siteChanged || !options.diagnostics.revision) {
+      await options.loadWordbook(reconcileOptions.totalStartedAt ?? performance.now(), {
+        reconcile: state.initialized && options.diagnostics.revision !== null
+      });
+    }
+    return transition;
+  }
+
+  function configFromPayload(payload, parseOptions = {}) {
+    const config = payload?.config && typeof payload.config === "object" ? payload.config : payload ?? {};
+    const explicitSiteEnabled = options.firstBoolean(
+      payload?.siteEnabled,
+      config.siteEnabled,
+      payload?.highlightingEnabled,
+      config.highlightingEnabled
+    );
+    const siteEnabled = explicitSiteEnabled ?? (
+      parseOptions.inferSiteFromWordbook
+        ? payload?.disabled === true
+          ? false
+          : payload?.ok === true
+            ? true
+            : state.siteEnabled
+        : computeSiteEnabled(config)
+    );
+    return {
+      siteEnabled,
+      youtubeCaptionsEnabled: options.firstBoolean(
+        payload?.youtubeCaptionsEnabled,
+        config.youtubeCaptionsEnabled,
+        state.youtubeCaptionsEnabled
+      ) ?? false,
+      sendContext: options.firstBoolean(payload?.sendContext, config.sendContext, state.sendContext) ?? true,
+      lookupPopupTheme: options.firstLookupPopupTheme(
+        payload?.lookupPopupTheme,
+        config.lookupPopupTheme,
+        state.lookupPopupTheme
+      ),
+      diagnosticsEnabled: options.firstBoolean(
+        payload?.diagnosticsEnabled,
+        config.diagnosticsEnabled,
+        state.diagnosticsEnabled
+      ) ?? false,
+      opaqueWordbookKey: parseOptions.ignoreWordbookScope
+        ? state.opaqueWordbookKey
+        : String(
+            payload?.opaqueWordbookKey ??
+            config.opaqueWordbookKey ??
+            state.opaqueWordbookKey ??
+            ""
+          )
+    };
+  }
+
+  function computeSiteEnabled(config) {
+    if (!config || typeof config !== "object") {
+      return state.siteEnabled;
+    }
+    const hostname = options.location.hostname;
+    if (options.arrayOfStrings(config.siteBlocklist).includes(hostname)) {
+      return false;
+    }
+    if (config.enableAllSites === true) {
+      return true;
+    }
+    if (
+      config.enableLocalhostByDefault === true &&
+      (hostname === "127.0.0.1" || hostname === "localhost")
+    ) {
+      return true;
+    }
+    return options.arrayOfStrings(config.siteAllowlist).includes(hostname);
+  }
+
+  function apply(next, reason) {
+    const previous = { ...state };
+    const changed =
+      !state.initialized ||
+      next.siteEnabled !== previous.siteEnabled ||
+      next.youtubeCaptionsEnabled !== previous.youtubeCaptionsEnabled ||
+      next.sendContext !== previous.sendContext ||
+      next.lookupPopupTheme !== previous.lookupPopupTheme ||
+      next.diagnosticsEnabled !== previous.diagnosticsEnabled ||
+      next.opaqueWordbookKey !== previous.opaqueWordbookKey;
+    const siteChanged = next.siteEnabled !== previous.siteEnabled;
+    const featureChanged = next.youtubeCaptionsEnabled !== previous.youtubeCaptionsEnabled;
+    const popupThemeChanged = next.lookupPopupTheme !== previous.lookupPopupTheme;
+    const scopeChanged = Boolean(
+      next.opaqueWordbookKey &&
+      previous.opaqueWordbookKey &&
+      next.opaqueWordbookKey !== previous.opaqueWordbookKey
+    );
+    Object.assign(state, next, { initialized: true });
+    options.setDiagnosticsEnabled(next.diagnosticsEnabled);
+    if (popupThemeChanged) {
+      options.refreshActiveLookupPopupTheme();
+    }
+
+    if (changed) {
+      generation += 1;
+      options.invalidateMatcherRequests();
+      if (scopeChanged) {
+        options.clearPendingLearningMutations();
+      }
+    }
+    if (!previous.initialized || siteChanged || featureChanged) {
+      options.updateTextSourceConfig({
+        siteEnabled: next.siteEnabled,
+        youtubeCaptionsEnabled: next.youtubeCaptionsEnabled,
+        buildMode: options.buildMode
+      });
+    }
+    if ((!next.siteEnabled || !next.youtubeCaptionsEnabled) && (siteChanged || featureChanged)) {
+      options.invalidateCaptionInteractions(reason);
+    }
+    options.syncYouTubeRuntimeDiagnostics(reason);
+    return { changed, siteChanged, featureChanged, scopeChanged };
+  }
+
+  return Object.freeze({
+    apply,
+    configFromPayload,
+    reconcile,
+    scheduleReconcile,
+    state,
+    get generation() { return generation; }
+  });
+}

@@ -1,0 +1,476 @@
+export function logLearningEvent(event, details = {}) {
+  console.info(`[LumoraLingo][learning] ${event}`, details);
+}
+
+export function createLearningController(options) {
+  const isHighlightingDisabled = options.isHighlightingDisabled;
+  const {
+    diagnostics,
+    legacyHandleByElement,
+    legacyHandleUnregister,
+    wordbook
+  } = options;
+  const HIGHLIGHT_CLASS = options.highlightClass;
+  const consumeTrustedOperationCapability = options.trustedOperationAuthority.consume;
+  const {
+    captionLookupOperationIsActive,
+    isPopupWordbookAction,
+    promotePopupWordbookToggle,
+    setPopupWordbookTogglePending,
+    setPopupWordbookToggleState
+  } = options.lookupPopup;
+  const { closeInvalidInteractionTargets } = options.captionInteraction;
+  const { applyQuickActionLabelStyle, applyQuickMarkKnownStyle } = options.view;
+  const { collectMatchingElements, rescanForCanonical } = options.highlighter;
+  const {
+    applyHighlightStateUpdate,
+    arrayOfStrings,
+    captureCaptionLearningSelection,
+    forgetCaptionLearningSelection,
+    interactionHandleIsCurrent,
+    interactionOriginForHandle,
+    normalize,
+    retainCaptionLearningSelection,
+    sendMessage,
+    validateTargetAction
+  } = options.actions;
+  let learningOperationIndex = 0;
+  async function runLearningAction(action, input) {
+    if (!consumeTrustedOperationCapability(input.capability, "learning")) {
+      return false;
+    }
+    const handle = input.handle;
+    const lookupOperation = input.lookupOperation ?? null;
+    if (lookupOperation) {
+      const policy = lookupOperation.actionSubject?.getActionPolicy?.() ?? {};
+      const allowed = captionLookupOperationIsActive(lookupOperation) && (
+        (action === "lookup" && policy.allowLookup !== false) ||
+        (action === "mark-known" && policy.allowMarkKnown === true) ||
+        (action === "mark-learning" && policy.allowMarkLearning === true) ||
+        (action === "add-learning" && policy.allowAddLearning === true)
+      );
+      if (!allowed) {
+        return false;
+      }
+    } else {
+      const expectedToken = handle?.token;
+      if (!validateTargetAction(handle, action, expectedToken)) {
+        return false;
+      }
+    }
+    const interactionOrigin = input.interactionOrigin ?? interactionOriginForHandle(handle);
+    if (action === "add-learning") {
+      return addLookupResultToUnknown(
+        input.surface,
+        input.result,
+        input.button,
+        input.context,
+        interactionOrigin,
+        handle
+      );
+    }
+    if (action === "mark-known") {
+      return markWordKnown(input.surface, input.canonical, input.button, {
+        quickAction: Boolean(input.quickAction),
+        interactionOrigin,
+        handle
+      });
+    }
+    if (action === "mark-learning") {
+      return markWordLearning(input.surface, input.canonical, input.button, {
+        interactionOrigin,
+        handle
+      });
+    }
+  }
+
+  async function addLookupResultToUnknown(
+    surface,
+    result,
+    button,
+    context = "",
+    interactionOrigin = "manual-page",
+    handle = null
+  ) {
+    const operationId = nextLearningOperationId();
+    const requestedCanonical = normalize(
+      handle?.matchKind === "selection" ? surface : result.word ?? surface
+    );
+    const requestedKind = requestedCanonical.includes(" ") ? "phrase" : "word";
+    const captionLearningSelection = captureCaptionLearningSelection(handle);
+    logLearningEvent("add:start", {
+      operationId,
+      canonical: requestedCanonical,
+      currentRevision: diagnostics.revision,
+      wordbookSource: wordbook.wordbookSource,
+      highlightingDisabled: isHighlightingDisabled()
+    });
+    const popupToggle = button.hasAttribute("data-owh-popup-wordbook-toggle");
+    const previousAction = button.dataset.owhLearningAction ?? "add-learning";
+    const previousLabel = button.textContent;
+    if (popupToggle) {
+      setPopupWordbookTogglePending(button);
+    } else {
+      button.disabled = true;
+      button.textContent = "Adding...";
+    }
+    const response = await sendMessage({
+      type: "OWH_ADD_UNKNOWN_WORD",
+      word: surface,
+      canonical: requestedCanonical,
+      definition: result,
+      context,
+      contextSentence: context,
+      pageUrl: location.href,
+      pageTitle: document.title,
+      sourceId: location.href,
+      sourceTitle: document.title,
+      operationId,
+      interactionOrigin
+    });
+
+    logLearningEvent("add:response", {
+      operationId,
+      ok: Boolean(response?.ok),
+      mode: response?.mode ?? null,
+      status: response?.status ?? response?.category ?? null,
+      responseRevision: response?.revision ?? null,
+      stale: Boolean(response?.stale),
+      refreshError: response?.refreshError ?? null,
+      hasWordbook: Boolean(response?.wordbook)
+    });
+
+    if (!response.ok) {
+      if (!canUpdateLearningUi(handle, button)) {
+        return false;
+      }
+      if (popupToggle) {
+        setPopupWordbookToggleState(button, previousAction);
+      } else {
+        button.disabled = false;
+        button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry add";
+      }
+      button.title = response.error ?? "Unable to add this word to learning.";
+      return;
+    }
+
+    if (response.mode === "lumoralingo") {
+      wordbook.setSource("lumoralingo");
+      const siteHighlightingEnabled = await enableSiteHighlightingForLearning(operationId);
+      const entry = response.entry ?? {
+        id: `unfamiliar:${requestedKind}:${requestedCanonical}`,
+        surface: surface || requestedCanonical,
+        canonical: requestedCanonical,
+        variants: [surface, requestedCanonical].filter(Boolean),
+        source: "unfamiliar",
+        kind: requestedKind
+      };
+      const canonical = normalize(entry.canonical ?? result.word ?? surface);
+      wordbook.pendingLearningMutations.set(canonical, {
+        state: "learning",
+        entry,
+        operationId,
+        opaqueWordbookKey: wordbook.opaqueWordbookKey
+      });
+      if (response.wordbook && !response.stale && !response.refreshError) {
+        await applyHighlightStateUpdate({
+          source: "lumoralingo",
+          wordbook: response.wordbook,
+          operationId,
+          opaqueWordbookKey: response.opaqueWordbookKey
+        });
+      }
+      wordbook.addVocabularyEntry(entry, operationId);
+      retainCaptionLearningSelection(captionLearningSelection, canonical);
+      await rescanForCanonical(canonical);
+      if (canUpdateLearningUi(handle, button)) {
+        setLearningActionButton(button, "mark-known", "Mark Known");
+      }
+      if (response.refreshError && button.isConnected) {
+        button.title = response.refreshError;
+      }
+      const finalHighlightCount = highlightCountForCanonical(canonical);
+      const completionDetails = {
+        operationId,
+        canonical,
+        revision: diagnostics.revision,
+        matcherHasCanonical:
+          wordbook.vocabulary.has(canonical) || wordbook.highlightMatcher.phrases.has(canonical),
+        highlightCount: finalHighlightCount,
+        pendingSnapshotConfirmation: wordbook.pendingLearningMutations.has(canonical),
+        highlightingDisabled: isHighlightingDisabled(),
+        siteHighlightingEnabled
+      };
+      logLearningEvent("add:complete", completionDetails);
+      if (finalHighlightCount === 0) {
+        console.warn("[LumoraLingo][learning] add:no-highlights", completionDetails);
+      }
+      return;
+    }
+    const localEntry = response.entry ?? {
+      id: `local:${requestedKind}:${requestedCanonical}`,
+      surface: surface || requestedCanonical,
+      canonical: requestedCanonical,
+      variants: [surface, requestedCanonical].filter(Boolean),
+      source: "local",
+      kind: requestedKind
+    };
+    wordbook.addVocabularyEntry(localEntry, operationId);
+    retainCaptionLearningSelection(
+      captionLearningSelection,
+      localEntry.canonical ?? requestedCanonical
+    );
+    await rescanForCanonical(localEntry.canonical ?? requestedCanonical);
+    if (canUpdateLearningUi(handle, button)) {
+      button.textContent = response.added ? "Added" : "Already added";
+      button.removeAttribute("title");
+    }
+    if (response.refreshError && button.isConnected) {
+      button.title = response.refreshError;
+    }
+    return true;
+  }
+
+  async function markWordKnown(surface, canonical, button, options = {}) {
+    const operationId = nextLearningOperationId();
+    const popupToggle = button.hasAttribute("data-owh-popup-wordbook-toggle");
+    const previousAction = button.dataset.owhLearningAction ?? "mark-known";
+    const previousLabel = button.querySelector("[data-owh-quick-action-label]")?.textContent ?? button.textContent;
+    if (options.quickAction) {
+      button.disabled = true;
+      setQuickMarkKnownButtonState(button, "Saving...", "saving");
+    } else if (popupToggle) {
+      setPopupWordbookTogglePending(button);
+    } else {
+      button.disabled = true;
+      button.textContent = "Saving...";
+    }
+    const response = await sendMessage({
+      type: "OWH_MARK_KNOWN",
+      word: surface,
+      canonical: normalize(canonical ?? surface),
+      operationId,
+      interactionOrigin: options.interactionOrigin ?? "legacy-dom"
+    });
+    if (!response.ok) {
+      if (!canUpdateLearningUi(options.handle, button)) {
+        return false;
+      }
+      button.disabled = false;
+      const retryLabel = previousLabel ? `Retry ${previousLabel}` : "Retry Mark Known";
+      if (options.quickAction) {
+        setQuickMarkKnownButtonState(button, retryLabel, "error");
+      } else if (popupToggle) {
+        setPopupWordbookToggleState(button, previousAction);
+      } else {
+        button.textContent = retryLabel;
+      }
+      button.title = response.error ?? "Unable to mark this word as known.";
+      return false;
+    }
+    const normalized = normalize(response.word || canonical || surface);
+    if (response.mode === "lumoralingo") {
+      wordbook.pendingLearningMutations.set(normalized, {
+        state: "mastered",
+        operationId,
+        opaqueWordbookKey: wordbook.opaqueWordbookKey
+      });
+      if (response.wordbook && !response.stale && !response.refreshError) {
+        await applyHighlightStateUpdate({
+          source: "lumoralingo",
+          wordbook: response.wordbook,
+          operationId,
+          opaqueWordbookKey: response.opaqueWordbookKey
+        });
+      }
+      wordbook.removeVocabularyEntry(normalized, operationId);
+      forgetCaptionLearningSelection(normalized);
+      unwrapHighlightsForCanonical(normalized);
+      if (!options.quickAction && canUpdateLearningUi(options.handle, button)) {
+        setLearningActionButton(button, "mark-learning", "Mark Learning");
+      }
+      if (response.refreshError && button.isConnected) {
+        button.title = response.refreshError;
+      }
+      return true;
+    }
+    wordbook.removeVocabularyEntry(normalized, operationId);
+    forgetCaptionLearningSelection(normalized);
+    unwrapHighlightsForCanonical(normalized);
+    if (!options.quickAction && canUpdateLearningUi(options.handle, button)) {
+      button.textContent = "Marked Known";
+    }
+    if (response.refreshError && button.isConnected) {
+      button.title = response.refreshError;
+    }
+    return true;
+  }
+
+  async function markWordLearning(surface, canonical, button, options = {}) {
+    const operationId = nextLearningOperationId();
+    const captionLearningSelection = captureCaptionLearningSelection(options.handle);
+    const popupToggle = button.hasAttribute("data-owh-popup-wordbook-toggle");
+    const previousAction = button.dataset.owhLearningAction ?? "mark-learning";
+    const previousLabel = button.textContent;
+    if (popupToggle) {
+      setPopupWordbookTogglePending(button);
+    } else {
+      button.disabled = true;
+      button.textContent = "Saving...";
+    }
+    const response = await sendMessage({
+      type: "OWH_MARK_LEARNING",
+      word: surface,
+      canonical: normalize(canonical ?? surface),
+      operationId,
+      interactionOrigin: options.interactionOrigin ?? "legacy-dom"
+    });
+    if (!response.ok) {
+      if (!canUpdateLearningUi(options.handle, button)) {
+        return false;
+      }
+      if (popupToggle) {
+        setPopupWordbookToggleState(button, previousAction);
+      } else {
+        button.disabled = false;
+        button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry Mark Learning";
+      }
+      button.title = response.error ?? "Unable to mark this word as learning.";
+      return;
+    }
+    const normalized = normalize(response.word || canonical || surface);
+    const entry = response.entry ?? {
+      id: `unfamiliar:word:${normalized}`,
+      surface: surface || normalized,
+      canonical: normalized,
+      variants: [surface, normalized].filter(Boolean),
+      source: "unfamiliar"
+    };
+    wordbook.pendingLearningMutations.set(normalized, {
+      state: "learning",
+      entry,
+      operationId,
+      opaqueWordbookKey: wordbook.opaqueWordbookKey
+    });
+    if (response.wordbook && !response.stale && !response.refreshError) {
+      await applyHighlightStateUpdate({
+        source: "lumoralingo",
+        wordbook: response.wordbook,
+        operationId,
+        opaqueWordbookKey: response.opaqueWordbookKey
+      });
+    }
+    wordbook.addVocabularyEntry(entry, operationId);
+    retainCaptionLearningSelection(captionLearningSelection, normalized);
+    await rescanForCanonical(normalized);
+    if (canUpdateLearningUi(options.handle, button)) {
+      setLearningActionButton(button, "mark-known", "Mark Known");
+    }
+    if (response.refreshError && button.isConnected) {
+      button.title = response.refreshError;
+    }
+    return true;
+  }
+
+  function setQuickMarkKnownButtonState(button, label, state) {
+    const labelNode = button.querySelector("[data-owh-quick-action-label]");
+    const expanded = button.parentElement?.dataset.owhMarkKnownLabel === "expanded";
+    if (labelNode) {
+      labelNode.textContent = label;
+      applyQuickActionLabelStyle(labelNode, expanded);
+    }
+    button.dataset.owhState = state;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    applyQuickMarkKnownStyle(button, expanded);
+  }
+
+  function setLearningActionButton(button, action, label) {
+    if (button.hasAttribute("data-owh-popup-wordbook-toggle")) {
+      setPopupWordbookToggleState(button, action);
+      return;
+    }
+    if (isPopupWordbookAction(action) && promotePopupWordbookToggle(button, action)) {
+      return;
+    }
+    button.disabled = false;
+    button.dataset.owhLearningAction = action;
+    button.textContent = label;
+    button.removeAttribute("title");
+  }
+
+  function canUpdateLearningUi(handle, button) {
+    return Boolean(button?.isConnected && interactionHandleIsCurrent(handle));
+  }
+
+  function unwrapHighlightsForCanonical(value) {
+    const canonical = normalize(value);
+    if (!canonical) {
+      return;
+    }
+    const highlights = collectMatchingElements(`.${HIGHLIGHT_CLASS}`);
+    for (const highlight of highlights) {
+      const nodeCanonical = normalize(highlight.getAttribute("data-owh-canonical") ?? "");
+      if (nodeCanonical === canonical) {
+        legacyHandleUnregister.get(highlight)?.();
+        legacyHandleUnregister.delete(highlight);
+        legacyHandleByElement.delete(highlight);
+        const parent = highlight.parentNode;
+        highlight.replaceWith(document.createTextNode(highlight.textContent ?? ""));
+        parent?.normalize?.();
+      }
+    }
+    closeInvalidInteractionTargets("canonical-unwrapped");
+  }
+
+  function highlightCountForCanonical(value) {
+    const canonical = normalize(value);
+    return collectMatchingElements(`.${HIGHLIGHT_CLASS}`).filter(
+      (node) => normalize(node.getAttribute("data-owh-canonical") ?? "") === canonical
+    ).length;
+  }
+
+  async function enableSiteHighlightingForLearning(operationId) {
+    if (!isHighlightingDisabled()) {
+      return true;
+    }
+    const configResponse = await sendMessage({ type: "OWH_GET_CONFIG" });
+    const blocked = arrayOfStrings(configResponse?.config?.siteBlocklist).includes(location.hostname);
+    if (blocked) {
+      console.warn("[LumoraLingo][learning] site-activation:blocked", {
+        operationId,
+        host: location.hostname,
+        reason: "site-is-explicitly-blocked"
+      });
+      return false;
+    }
+
+    options.setHighlightingDisabled(false);
+    const response = await sendMessage({
+      type: "OWH_ENABLE_HIGHLIGHTING_FOR_SITE",
+      site: location.href
+    });
+    if (!response?.ok) {
+      options.setHighlightingDisabled(true);
+      console.warn("[LumoraLingo][learning] site-activation:failed", {
+        operationId,
+        host: location.hostname,
+        error: response?.error ?? "Unable to enable highlighting."
+      });
+      return false;
+    }
+    logLearningEvent("site-activation:enabled", {
+      operationId,
+      host: location.hostname,
+      allowlisted: Boolean(response.siteAllowlist?.includes?.(location.hostname))
+    });
+    return true;
+  }
+
+  function nextLearningOperationId() {
+    learningOperationIndex += 1;
+    return `learning-${Date.now().toString(36)}-${learningOperationIndex.toString(36)}`;
+  }
+
+  return Object.freeze({ highlightCountForCanonical, runLearningAction });
+}
