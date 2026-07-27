@@ -547,10 +547,10 @@ test("selection lookup trigger anchors near mouseup on multiline selections", as
   await page.close();
 });
 
-test("selected sentence uses translation providers without dictionary or LLM lookup", async () => {
+test("selected sentence sends surrounding context to the LLM without dictionary lookup", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
-  const llmProfile = mockLlmProfile("selection-unused-model");
+  const llmProfile = mockLlmProfile("selection-context-model");
   await saveOptions({
     providerId: "backend",
     sendContext: true,
@@ -579,9 +579,26 @@ test("selected sentence uses translation providers without dictionary or LLM loo
   ).toHaveCount(0);
 
   const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
-  const log = (await logResponse.json()) as { requests: Array<{ path: string }> };
+  const log = (await logResponse.json()) as {
+    requests: Array<{
+      path: string;
+      body: { messages?: Array<{ role: string; content: string }> };
+    }>;
+  };
   expect(log.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(0);
-  expect(log.requests.filter((request) => request.path === "/v1/llm/chat/completions")).toHaveLength(0);
+  const llmRequests = log.requests.filter(
+    (request) => request.path === "/v1/llm/chat/completions"
+  );
+  expect(llmRequests).toHaveLength(1);
+  const systemPrompt = llmRequests[0].body.messages?.find((message) => message.role === "system")?.content;
+  const userPrompt = llmRequests[0].body.messages?.find((message) => message.role === "user")?.content;
+  expect(systemPrompt).toContain("Treat the entire selected text as the target");
+  expect(userPrompt).toContain(
+    "Selected text: A resilient team studies context before each release."
+  );
+  expect(userPrompt).toContain(
+    "Surrounding context: A resilient team studies context before each release. The art workshop ran after lunch."
+  );
   expect(log.requests.filter((request) => request.path === "/translate")).toHaveLength(1);
   await page.close();
 });

@@ -483,6 +483,49 @@ describe("provider-sdk authenticated providers", () => {
     ]);
   });
 
+  test("uses the complete selected text and surrounding context for selection explanations", async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const provider = createOpenAICompatibleContextProvider(
+      async (url, init) => {
+        requests.push({ url: String(url), init: init ?? {} });
+        return new Response(
+          JSON.stringify({
+            choices: [{
+              message: {
+                content: "## EN\nComplete selection explanation.\n## SE\nSimple paraphrase.\n## ZH\n完整选句解释。"
+              }
+            }]
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+      {
+        apiKey: "llm-key",
+        baseUrl: "https://llm.example/v1",
+        model: "selection-model",
+        targetLang: "zh-Hans"
+      }
+    );
+
+    await provider.explain({
+      word: "Complications can make recovery more difficult.",
+      lang: "en",
+      lookupKind: "selection",
+      context: "The passage contrasts minor classroom problems with serious surgical complications."
+    });
+
+    const body = JSON.parse(String(requests[0].init.body));
+    expect(body.messages[0].content).toContain("Treat the entire selected text as the target");
+    expect(body.messages[0].content).toContain("explain and naturally translate the complete selected text");
+    expect(body.messages[0].content).not.toContain("Choose only the meaning that fits the sentence");
+    expect(body.messages[1].content).toContain(
+      "Selected text: Complications can make recovery more difficult."
+    );
+    expect(body.messages[1].content).toContain(
+      "Surrounding context: The passage contrasts minor classroom problems with serious surgical complications."
+    );
+  });
+
   test("normalizes fixed Markdown context sections without requiring JSON", async () => {
     const provider = createOpenAICompatibleContextProvider(
       async () =>

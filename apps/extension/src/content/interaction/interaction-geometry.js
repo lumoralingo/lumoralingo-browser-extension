@@ -3,6 +3,7 @@ export function createInteractionGeometry(options) {
   const MAX_SELECTION_LOOKUP_CHARS = options.maxSelectionLookupChars;
   const SELECTION_LOOKUP_DEBOUNCE_MS = options.selectionLookupDebounceMs;
   const TOKEN_RE = /[A-Za-z]+(?:['’-][A-Za-z]+)*/g;
+  const LOOKUP_CONTEXT_MAX_CHARS = 280;
   const textSourceRuntime = options.textSourceRuntime;
   const popupAnchorRects = options.popupAnchorRects;
   const refreshPopupLiquidGlassFilter = options.refreshPopupLiquidGlassFilter;
@@ -188,7 +189,70 @@ export function createInteractionGeometry(options) {
   function textContextForNode(node) {
     const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
     const text = element?.closest?.("p, li, article, section, main")?.textContent ?? element?.textContent ?? "";
-    return text.replace(/\s+/g, " ").trim().slice(0, 280);
+    return normalizeSelectedText(text).slice(0, LOOKUP_CONTEXT_MAX_CHARS);
+  }
+
+  function textContextForSelection(range, selectedText) {
+    const selectionText = normalizeSelectedText(selectedText ?? range?.toString());
+    if (!range || !selectionText) {
+      return selectionText.slice(0, LOOKUP_CONTEXT_MAX_CHARS);
+    }
+    const scope = selectionContextScope(range);
+    if (!scope) {
+      return selectionText.slice(0, LOOKUP_CONTEXT_MAX_CHARS);
+    }
+    try {
+      const beforeRange = document.createRange();
+      beforeRange.selectNodeContents(scope);
+      beforeRange.setEnd(range.startContainer, range.startOffset);
+      const afterRange = document.createRange();
+      afterRange.selectNodeContents(scope);
+      afterRange.setStart(range.endContainer, range.endOffset);
+      return surroundingSelectionContext(
+        normalizeSelectedText(beforeRange.toString()),
+        selectionText,
+        normalizeSelectedText(afterRange.toString())
+      );
+    } catch {
+      return selectionText.slice(0, LOOKUP_CONTEXT_MAX_CHARS);
+    }
+  }
+
+  function selectionContextScope(range) {
+    const commonNode = range.commonAncestorContainer;
+    const commonElement = commonNode.nodeType === Node.ELEMENT_NODE
+      ? commonNode
+      : commonNode.parentElement;
+    if (!commonElement) {
+      return null;
+    }
+    const block = commonElement.closest("p, li, blockquote, dd, dt, figcaption");
+    const broaderScope = (block?.parentElement ?? commonElement).closest("article, section, main");
+    return broaderScope ?? block ?? commonElement;
+  }
+
+  function surroundingSelectionContext(before, selection, after) {
+    const target = selection.slice(0, LOOKUP_CONTEXT_MAX_CHARS);
+    let remaining = LOOKUP_CONTEXT_MAX_CHARS - target.length;
+    if (remaining <= 0) {
+      return target;
+    }
+    let beforeLength = Math.min(before.length, Math.floor(remaining / 2));
+    let afterLength = Math.min(after.length, remaining - beforeLength);
+    remaining -= beforeLength + afterLength;
+    if (remaining > 0) {
+      const extraBefore = Math.min(before.length - beforeLength, remaining);
+      beforeLength += extraBefore;
+      remaining -= extraBefore;
+    }
+    if (remaining > 0) {
+      afterLength += Math.min(after.length - afterLength, remaining);
+    }
+    return normalizeSelectedText([
+      beforeLength > 0 ? before.slice(-beforeLength) : "",
+      target,
+      after.slice(0, afterLength)
+    ].filter(Boolean).join(" ")).slice(0, LOOKUP_CONTEXT_MAX_CHARS);
   }
 
   function nearestSentence(target) {
@@ -210,6 +274,7 @@ export function createInteractionGeometry(options) {
     rectForSelectionRange,
     scheduleSelectionLookupTrigger,
     textContextForNode,
+    textContextForSelection,
     tokenAtOffset
   });
 }

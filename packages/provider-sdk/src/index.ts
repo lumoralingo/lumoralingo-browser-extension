@@ -94,6 +94,7 @@ export interface DeepLXProviderOptions extends TranslationProviderOptions {
 }
 
 export interface ContextExplanationInput extends LookupInput {
+  lookupKind?: string;
   targetLang?: string;
 }
 
@@ -576,7 +577,7 @@ export function createAiSdkContextProvider(
       });
       const callOptions = {
         model: languageModel,
-        instructions: contextSystemPrompt(options.targetLang),
+        instructions: contextSystemPrompt(options.targetLang, input.lookupKind),
         prompt: renderContextPrompt(input, options.prompt),
         maxOutputTokens: options.maxTokens ?? 700,
         temperature: options.temperature ?? 0.2,
@@ -1553,7 +1554,23 @@ function deepLXTranslateUrl(baseUrl: string, endpoint: string): URL {
   return new URL(endpointPath, ensureTrailingSlash(baseUrl));
 }
 
-function contextSystemPrompt(targetLang = "zh-Hans"): string {
+function contextSystemPrompt(targetLang = "zh-Hans", lookupKind = "word"): string {
+  if (lookupKind === "selection") {
+    return [
+      "You explain selected English text in its surrounding context for a learner.",
+      "Treat the entire selected text as the target; do not choose one vocabulary word as the target.",
+      "Use the surrounding context only to resolve references, tone, and intended meaning.",
+      "Return only three sections using these exact five-character Markdown headings:",
+      "## EN",
+      "## SE",
+      "## ZH",
+      "EN section: explain the complete selected text naturally in English and clarify its contextual meaning.",
+      "SE section: paraphrase the complete selected text in easier English using short sentences.",
+      `ZH section: explain and naturally translate the complete selected text in ${targetLang}.`,
+      "Keep each heading on its own line and use the order shown above.",
+      "Do not include JSON, markdown fences, a preamble, or explanations of unrelated context."
+    ].join("\n");
+  }
   return [
     "You explain English vocabulary in context for a learner.",
     "Choose only the meaning that fits the sentence.",
@@ -1571,7 +1588,9 @@ function contextSystemPrompt(targetLang = "zh-Hans"): string {
 
 function renderContextPrompt(input: ContextExplanationInput, overridePrompt?: string): string {
   const basePrompt = overridePrompt?.trim();
-  const fields = `Word: ${input.word}\nContext: ${input.context ?? ""}`;
+  const fields = input.lookupKind === "selection"
+    ? `Selected text: ${input.word}\nSurrounding context: ${input.context ?? ""}`
+    : `Word: ${input.word}\nContext: ${input.context ?? ""}`;
   return basePrompt ? `${basePrompt}\n\n${fields}` : fields;
 }
 

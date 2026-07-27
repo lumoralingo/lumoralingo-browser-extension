@@ -45,6 +45,7 @@ export function createInteractionTargetController(options) {
     showPopup,
     syncCaptionTargetVisual,
     textContextForNode,
+    textContextForSelection,
     tokenAtOffset
   } = options.actions;
   let doubleClickInstalled = false;
@@ -841,7 +842,9 @@ export function createInteractionTargetController(options) {
     const isWord = isSingleToken(text);
     return createRangeLookupTarget(range, text, isWord ? "word" : "selection", {
       anchorPoint,
-      contextText: isWord ? textContextForNode(range.commonAncestorContainer) : text
+      contextText: isWord
+        ? textContextForNode(range.commonAncestorContainer)
+        : textContextForSelection(range, text)
     });
   }
 

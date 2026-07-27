@@ -605,6 +605,7 @@ export function startContentApplication() {
       showPopup: (...args) => lookupPopup.showPopup(...args),
       syncCaptionTargetVisual: (...args) => lookupToolbar.syncCaptionTargetVisual(...args),
       textContextForNode: (...args) => interactionGeometry.textContextForNode(...args),
+      textContextForSelection: (...args) => interactionGeometry.textContextForSelection(...args),
       tokenAtOffset: (...args) => interactionGeometry.tokenAtOffset(...args)
     },
     captionHistory,

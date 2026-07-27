@@ -56,6 +56,7 @@ export function createProviderLookupService(options) {
     const context = config.sendContext === false ? "" : String(message.context ?? "");
     const lookupKind = String(message.lookupKind ?? "word");
     const isSelectionLookup = lookupKind === "selection";
+    const surface = String(message.word ?? canonical).replace(/\s+/gu, " ").trim() || canonical;
     const lumoraSession = await readLumoraSession();
     const lumoraDictionarySelection = !isSelectionLookup && lumoraSession
       ? await resolveLumoraDictionarySelection(config, lumoraSession, options.signal)
@@ -71,7 +72,7 @@ export function createProviderLookupService(options) {
           ...resolveEnabledDictionaryProviderIds(config, provider)
         ]);
     const translationProviderIds = resolveEnabledTranslationProviderIds(config);
-    const includeContextExplanation = shouldIncludeContextExplanation(config, context, lookupKind);
+    const includeContextExplanation = shouldIncludeContextExplanation(config, context);
     options.onLookupStart?.({
       dictionaryProviderIds,
       translationProviderIds,
@@ -106,7 +107,7 @@ export function createProviderLookupService(options) {
     lookupCacheService.deleteMemory(cacheKey);
 
     const storedCacheHit = await lookupCacheService.getStoredLookupCacheHit(canonical, cacheKey, {
-      allowUnknownFallback: !isSelectionLookup && !shouldIncludeContextExplanation(config, context, lookupKind)
+      allowUnknownFallback: !isSelectionLookup && !shouldIncludeContextExplanation(config, context)
     });
     if (storedCacheHit) {
       lookupCacheService.setMemoryLookupCacheEntry(cacheKey, storedCacheHit);
@@ -125,6 +126,7 @@ export function createProviderLookupService(options) {
         lang: "en",
         context,
         lookupKind,
+        surface,
         provider,
         lumoraSession: lumoraDictionarySelection?.session ?? lumoraSession,
         lumoraDictionarySelection,
@@ -179,11 +181,7 @@ export function createProviderLookupService(options) {
     let contextExplanation = null;
     const activeLlmProfile = resolveActiveLlmProfile(config);
 
-    const shouldExplainContext = shouldIncludeContextExplanation(
-      config,
-      input.context,
-      input.lookupKind
-    );
+    const shouldExplainContext = shouldIncludeContextExplanation(config, input.context);
     const providerRequests = [
       ...dictionaryProviderIds.map((providerId) => ({
         category: "dictionary",
@@ -287,9 +285,10 @@ export function createProviderLookupService(options) {
     let partialResult = null;
     try {
       const explanationInput = {
-        word: input.word,
+        word: input.lookupKind === "selection" ? input.surface : input.word,
         lang: input.lang,
         context: input.context,
+        lookupKind: input.lookupKind,
         targetLang: config.targetLanguage,
         signal: options.signal
       };
@@ -771,10 +770,7 @@ export function createProviderLookupService(options) {
     );
   }
 
-  function shouldIncludeContextExplanation(config, context, lookupKind = "word") {
-    if (lookupKind === "selection") {
-      return false;
-    }
+  function shouldIncludeContextExplanation(config, context) {
     const profile = resolveActiveLlmProfile(config);
     return Boolean(config.llmEnabled && isLlmProfileReady(profile) && String(context ?? "").trim());
   }
@@ -820,7 +816,7 @@ export function createProviderLookupService(options) {
     return (
       input.translationProviderIds.length > 0 ||
       input.dictionaryProviderIds.some((providerId) => providerId === "backend" || providerId === "custom-http") ||
-      shouldIncludeContextExplanation(input.config, input.context, input.lookupKind)
+      shouldIncludeContextExplanation(input.config, input.context)
     );
   }
 
