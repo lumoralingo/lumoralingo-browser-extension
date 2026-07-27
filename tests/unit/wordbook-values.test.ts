@@ -27,6 +27,13 @@ describe("content wordbook values", () => {
     ]);
   });
 
+  test("accepts clean multi-word selections as learnable phrases", () => {
+    expect(values.isValidPhraseSurface("look beyond limits")).toBe(true);
+    expect(values.isValidPhraseSurface("state-of-the-art methods")).toBe(true);
+    expect(values.isValidPhraseSurface("look beyond limits.")).toBe(false);
+    expect(values.isValidPhraseSurface("single")).toBe(false);
+  });
+
   test("derives learning policy from source and state", () => {
     const active = new Set(["resilient"]);
     const mastered = new Set(["known"]);

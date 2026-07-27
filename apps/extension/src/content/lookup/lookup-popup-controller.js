@@ -48,6 +48,7 @@ export function createLookupPopupController(options) {
   const consumeTrustedOperationCapability = options.trustedOperationAuthority.consume;
   const issueTrustedOperationCapability = options.trustedOperationAuthority.issue;
   const {
+    actionableProviderErrors,
     applyButtonStyle,
     applyPopupContentStyle,
     applyPopupSectionStyle,
@@ -907,45 +908,59 @@ export function createLookupPopupController(options) {
     if (!slot || !body) {
       return;
     }
-    body.querySelector("[data-owh-slot-loading]")?.remove();
 
     const response = providerResult.response ?? {};
     if (response.ok && response.result) {
-      const learningContext = popupLearningContexts.get(popup);
-      if (learningContext) {
-        learningContext.result = response.result;
-        syncPopupWordbookChoices(
-          popup,
-          response.result,
-          learningContext.learningActionOptions,
-          { preserveExistingOnNoChoice: true }
-        );
-      }
       const node = singleProviderResultNode(response.result, {
         providerId: providerResult.providerId
       });
-      node.setAttribute("data-owh-provider-result", providerResult.providerId ?? "provider");
-      body.insertBefore(node, body.querySelector("[data-owh-provider-errors]"));
-      slot.dataset.succeeded = String(Number(slot.dataset.succeeded ?? 0) + 1);
+      if (node) {
+        body.querySelector("[data-owh-slot-loading]")?.remove();
+        const learningContext = popupLearningContexts.get(popup);
+        if (learningContext) {
+          learningContext.result = response.result;
+          syncPopupWordbookChoices(
+            popup,
+            response.result,
+            learningContext.learningActionOptions,
+            { preserveExistingOnNoChoice: true }
+          );
+        }
+        node.setAttribute("data-owh-provider-result", providerResult.providerId ?? "provider");
+        body.insertBefore(node, body.querySelector("[data-owh-provider-errors]"));
+        slot.dataset.succeeded = String(Number(slot.dataset.succeeded ?? 0) + 1);
+      }
     } else {
-      const issue = providerErrorsNode([
+      const issues = actionableProviderErrors([
         {
           source: providerResult.providerId ?? "provider",
           status: response.status,
-          message: response.error ?? "Provider lookup failed."
+          message: response.error ?? "Provider lookup failed.",
+          notFound: response.notFound === true
         }
       ]);
-      issue.setAttribute("data-owh-progress-error", "");
-      body.append(issue);
+      if (issues.length > 0) {
+        body.querySelector("[data-owh-slot-loading]")?.remove();
+        const issue = providerErrorsNode(issues);
+        issue.setAttribute("data-owh-progress-error", "");
+        body.append(issue);
+      }
     }
     syncProviderDictionaryAccordion(body);
     syncRichDictionarySlotHeading(slot);
 
     const completed = Number(slot.dataset.completed ?? 0) + 1;
     const expected = Math.max(1, Number(slot.dataset.expected ?? 1));
+    const succeeded = Number(slot.dataset.succeeded ?? 0);
     slot.dataset.completed = String(completed);
-    const state =
-      completed < expected ? "partial" : Number(slot.dataset.succeeded ?? 0) > 0 ? "success" : "error";
+    if (completed >= expected && succeeded === 0 && !body.querySelector("[data-owh-progress-error]")) {
+      body.querySelector("[data-owh-slot-loading]")?.remove();
+      hideLookupProgressSlot(slot);
+      popup.dataset.providerState = "skipped";
+      updatePopupProgressState(popup);
+      return;
+    }
+    const state = completed < expected ? "partial" : succeeded > 0 ? "success" : "error";
     slot.dataset.state = state;
     popup.dataset.providerState = state;
     updatePopupProgressState(popup);
@@ -1010,13 +1025,13 @@ export function createLookupPopupController(options) {
     completeProviderLookupSlot(popup, result);
     completeContextLookupSlot(popup, result);
 
+    const providerIssues = actionableProviderErrors(result.errors);
     if (
-      Array.isArray(result.errors) &&
-      result.errors.length > 0 &&
+      providerIssues.length > 0 &&
       !root.querySelector("[data-owh-progress-error]") &&
       !root.querySelector("[data-owh-final-errors]")
     ) {
-      const issues = providerErrorsNode(result.errors);
+      const issues = providerErrorsNode(providerIssues);
       issues.setAttribute("data-owh-final-errors", "");
       const providerBody = popup.querySelector("[data-owh-lookup-slot='providers'] [data-owh-slot-body]");
       (providerBody ?? root).append(issues);
@@ -1436,19 +1451,18 @@ export function createLookupPopupController(options) {
       providerResults.length === 0 &&
       (Boolean(result.phonetic) ||
         (Array.isArray(result.definitions) && result.definitions.length > 0) ||
-        (Array.isArray(result.translations) && result.translations.length > 0));
+        (Array.isArray(result.examples) && result.examples.length > 0) ||
+        (Array.isArray(result.translations) && result.translations.length > 0) ||
+        (Array.isArray(result.dictionarySources) && result.dictionarySources.length > 0));
     const resultsToRender = providerResults.length > 0 ? providerResults : hasDirectResult ? [result] : [];
 
-    if (resultsToRender.length === 0 && slot.dataset.expected === "0") {
-      hideLookupProgressSlot(slot);
-      popup.dataset.providerState = "skipped";
-      return;
-    }
-    showLookupProgressSlot(slot);
     if (!body.querySelector("[data-owh-provider-result]") && resultsToRender.length > 0) {
-      body.replaceChildren();
+      body.querySelector("[data-owh-slot-loading]")?.remove();
       for (const providerResult of resultsToRender) {
         const node = singleProviderResultNode(providerResult);
+        if (!node) {
+          continue;
+        }
         node.setAttribute(
           "data-owh-provider-result",
           providerResult.providerId ?? providerResult.source ?? "provider"
@@ -1457,12 +1471,29 @@ export function createLookupPopupController(options) {
       }
     }
 
-    if (resultsToRender.length > 0 || body.querySelector("[data-owh-provider-result]")) {
+    const hasRenderedResult = Boolean(body.querySelector("[data-owh-provider-result]"));
+    const hasProviderIssue = Boolean(body.querySelector("[data-owh-progress-error]")) ||
+      actionableProviderErrors(result.errors).length > 0;
+    if (
+      !hasRenderedResult &&
+      !hasProviderIssue &&
+      (slot.dataset.expected === "0" || result.contextExplanation?.text)
+    ) {
+      hideLookupProgressSlot(slot);
+      popup.dataset.providerState = "skipped";
+      return;
+    }
+
+    showLookupProgressSlot(slot);
+    if (hasRenderedResult) {
       slot.dataset.state = "success";
       popup.dataset.providerState = "success";
-    } else if (slot.dataset.state === "loading") {
+    } else if (hasProviderIssue) {
+      slot.dataset.state = "error";
+      popup.dataset.providerState = "error";
+    } else {
       const message = document.createElement("p");
-      message.textContent = "No dictionary or translation result returned.";
+      message.textContent = "No definition found.";
       body.replaceChildren(message);
       slot.dataset.state = "error";
       popup.dataset.providerState = "error";

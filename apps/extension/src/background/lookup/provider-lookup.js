@@ -196,7 +196,8 @@ export function createProviderLookupService(options) {
         })
       : Promise.resolve(null);
     const providerPromises = providerRequests.map((request) =>
-      request.promise.then((response) => {
+      request.promise.then((rawResponse) => {
+        const response = normalizeProviderLookupResponse(rawResponse);
         options.onProviderResult?.({
           category: request.category,
           providerId: request.providerId,
@@ -242,7 +243,8 @@ export function createProviderLookupService(options) {
         errors.push({
           source: providerId,
           status: response.status,
-          message: response.error
+          message: response.error,
+          notFound: response.notFound === true
         });
       }
     }
@@ -261,7 +263,7 @@ export function createProviderLookupService(options) {
       ok: true,
       result: aggregateLookupResults(input.word, providerResults, {
         contextExplanation,
-        errors
+        errors: errors.filter((error) => !isExpectedProviderMiss(error))
       })
     };
   }
@@ -520,6 +522,96 @@ export function createProviderLookupService(options) {
       apiKeyPrefix: "Bearer ",
       apiKeyQueryParam: undefined
     };
+  }
+
+  function normalizeProviderLookupResponse(response) {
+    if (!response?.ok) {
+      return isExpectedProviderMiss(response)
+        ? { ...response, notFound: true }
+        : response;
+    }
+    if (lookupResultHasDisplayContent(response.result)) {
+      return response;
+    }
+    return {
+      ok: false,
+      status: "not-found",
+      error: "No definition found.",
+      notFound: true
+    };
+  }
+
+  function lookupResultHasDisplayContent(result) {
+    if (!result || typeof result !== "object") {
+      return false;
+    }
+    if (typeof result.phonetic === "string" && result.phonetic.trim()) {
+      return true;
+    }
+    for (const field of ["definitions", "examples", "translations"]) {
+      if (providerValueHasContent(result[field])) {
+        return true;
+      }
+    }
+    return Array.isArray(result.dictionarySources) && result.dictionarySources.some((source) =>
+      Array.isArray(source?.entries) && source.entries.some(dictionaryEntryHasDisplayContent)
+    );
+  }
+
+  function dictionaryEntryHasDisplayContent(entry) {
+    if (!entry || typeof entry !== "object") {
+      return false;
+    }
+    return [
+      "part_of_speech",
+      "pronunciation",
+      "pronunciation_uk",
+      "pronunciation_us",
+      "pronunciations",
+      "frequency",
+      "inflections",
+      "forms",
+      "senses",
+      "definitions",
+      "translations",
+      "examples",
+      "extra_examples",
+      "phrasal_verbs",
+      "phrases",
+      "idioms",
+      "collocations",
+      "related_terms",
+      "links",
+      "etymology",
+      "verb_table",
+      "thesaurus",
+      "tags",
+      "labels"
+    ].some((field) => providerValueHasContent(entry[field]));
+  }
+
+  function providerValueHasContent(value) {
+    if (typeof value === "string") {
+      return Boolean(value.trim());
+    }
+    if (typeof value === "number") {
+      return Number.isFinite(value);
+    }
+    if (Array.isArray(value)) {
+      return value.some(providerValueHasContent);
+    }
+    if (value && typeof value === "object") {
+      return Object.values(value).some(providerValueHasContent);
+    }
+    return false;
+  }
+
+  function isExpectedProviderMiss(value) {
+    if (value?.notFound === true || ["not-found", "not_found"].includes(String(value?.status ?? "").toLowerCase())) {
+      return true;
+    }
+    const message = String(value?.message ?? value?.error ?? "");
+    return Number(value?.status) === 404 && /\bno definitions? (?:were )?found\b/i.test(message);
   }
 
   function providerErrorResponse(error) {

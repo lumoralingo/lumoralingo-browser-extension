@@ -600,6 +600,13 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       if (lookupWord === "timeout" && lookupCount === 1) {
         await delay(1500);
       }
+      if (lookupWord === "to fold together") {
+        writeJson(response, 404, {
+          error: "not_found",
+          message: "No definition found."
+        });
+        return;
+      }
 
       writeJson(response, 200, lookupResultFor(lookupWord));
       return;
@@ -863,6 +870,33 @@ function lumoraDictionaryLookupResultFor(value: string, sourceIds: string[] = []
             translations: [],
             examples: []
           }
+        }
+      ]
+    }, sourceIds);
+  }
+
+  if (word === "to fold together") {
+    return selectLumoraDictionaryResults({
+      word,
+      found: true,
+      results: [
+        {
+          source_id: "free_ecdict",
+          word,
+          found: true,
+          artifact_version: 1,
+          entry: {
+            source_id: "free_ecdict",
+            word,
+            headword: word,
+            senses: []
+          }
+        },
+        {
+          source_id: "free_wiktextract_en",
+          word,
+          found: false,
+          artifact_version: 1
         }
       ]
     }, sourceIds);

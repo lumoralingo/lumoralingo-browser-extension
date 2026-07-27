@@ -8,6 +8,7 @@ export function createInteractionTargetController(options) {
     captionLookup,
     core: CORE,
     fallbackFindTextMatches,
+    isValidPhraseSurface,
     scanGuard,
     textSourceRuntime,
     wordbook
@@ -1237,7 +1238,11 @@ export function createInteractionTargetController(options) {
       origin
     );
     const policy = runtimePolicy ?? wordbook.actionPolicy(handle?.canonical, origin);
-    return handle?.matchKind === "selection" && interactionOriginForHandle(handle) !== "youtube-caption"
+    const invalidPagePhraseSelection =
+      handle?.matchKind === "selection" &&
+      origin !== "youtube-caption" &&
+      !isValidPhraseSurface(handle?.matchedText);
+    return invalidPagePhraseSelection
       ? Object.freeze({ ...policy, allowAddLearning: false })
       : policy;
   }

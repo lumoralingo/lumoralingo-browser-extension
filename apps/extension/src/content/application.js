@@ -40,6 +40,7 @@ export function startContentApplication() {
   const {
     arrayOfStrings,
     fallbackFindTextMatches,
+    isValidPhraseSurface,
     opaqueKeyFromPayload
   } = wordbookValues;
   const BUILD_MODE = ["prod", "dev", "test"].includes(globalThis.__OWH_BUILD_CONFIG__?.mode)
@@ -318,6 +319,7 @@ export function startContentApplication() {
   });
 
   const {
+    actionableProviderErrors,
     applyButtonStyle,
     applyHighlightStyle,
     applyLookupActionDividerStyle,
@@ -615,6 +617,7 @@ export function startContentApplication() {
       shouldSkipNode: (...args) => domHighlighter.shouldSkipNode(...args)
     },
     highlightClass: HIGHLIGHT_CLASS,
+    isValidPhraseSurface,
     legacyHandleByElement,
     legacyHandleUnregister,
     scanGuard,
@@ -710,6 +713,7 @@ export function startContentApplication() {
     transport: lookupTransportPort,
     trustedOperationAuthority,
     view: {
+      actionableProviderErrors,
       applyButtonStyle,
       applyPopupContentStyle,
       applyPopupSectionStyle,

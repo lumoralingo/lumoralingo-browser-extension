@@ -391,6 +391,56 @@ test("selected sentence shows a translate trigger", async () => {
   await page.close();
 });
 
+test("selected clean phrase can be added to unknown words on a regular page", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await resetLocalWordbook();
+  await saveOptions({
+    providerId: "backend",
+    sendContext: true,
+    enabledTranslationProviderIds: ["deeplx"],
+    deepLXBaseUrl: `${mockBackend.baseUrl}/translate`
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+    await page.evaluate(() => {
+      const phrase = document.createElement("p");
+      phrase.dataset.testid = "manual-selection-phrase";
+      phrase.textContent = "look beyond limits";
+      document.body.append(phrase);
+    });
+
+    await doubleClickDragSelection(
+      page,
+      "[data-testid='manual-selection-phrase']",
+      "forward"
+    );
+    const trigger = page.locator("[data-owh-lookup-trigger]");
+    await expect(trigger).toHaveAttribute("aria-label", "Translate selection");
+    await trigger.click();
+
+    const popup = page.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    const addButton = popup.getByRole("button", { name: "Add to unknown words" });
+    await expect(addButton).toBeVisible();
+    await addButton.click();
+    await expect(page.locator("[data-owh-canonical='look beyond limits']")).toHaveCount(1);
+
+    await page.reload();
+    await page.evaluate(() => {
+      const phrase = document.createElement("p");
+      phrase.dataset.testid = "manual-selection-phrase-reloaded";
+      phrase.textContent = "look beyond limits";
+      document.body.append(phrase);
+    });
+    await expect(page.locator("[data-owh-canonical='look beyond limits']")).toHaveCount(1);
+  } finally {
+    await page.close();
+    await resetLocalWordbook();
+  }
+});
+
 test("selection lookup trigger waits for mouseup", async () => {
   const page = await context.newPage();
   await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
@@ -755,6 +805,56 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
     contentPage = await context.newPage();
     await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
     await contentPage.evaluate(() => {
+      const selectionPhrase = document.createElement("p");
+      selectionPhrase.dataset.testid = "lumora-selection-phrase";
+      selectionPhrase.textContent = "to fold together";
+      document.body.append(selectionPhrase);
+    });
+    await doubleClickDragSelection(
+      contentPage,
+      "[data-testid='lumora-selection-phrase']",
+      "forward"
+    );
+    await contentPage.locator("[data-owh-lookup-trigger]").click();
+    const selectionPopup = contentPage.locator("[data-owh-popup]");
+    const selectionWordbookToggle = selectionPopup.locator(
+      ":scope > [data-owh-popup-wordbook-toggle]"
+    );
+    await expect(selectionWordbookToggle).toBeVisible();
+    await expect(selectionWordbookToggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
+    await expect(selectionWordbookToggle).toHaveAttribute("aria-pressed", "false");
+    await selectionWordbookToggle.click();
+    await expect(selectionPopup).toHaveCount(0);
+
+    const learnedSelectionPhrase = contentPage.locator(
+      "[data-owh-canonical='to fold together']"
+    );
+    await expect(learnedSelectionPhrase).toHaveCount(1);
+    await openHighlightLookup(contentPage, learnedSelectionPhrase);
+    const contextualPhrasePopup = contentPage.locator("[data-owh-popup]");
+    await expect(
+      contextualPhrasePopup.locator("[data-owh-lookup-slot='context']")
+    ).toHaveAttribute("data-state", "success");
+    await expect(contextualPhrasePopup).toHaveAttribute("data-state", "success");
+    await expect(contextualPhrasePopup.locator("[data-owh-provider-result]")).toHaveCount(0);
+    await expect(contextualPhrasePopup.locator("[data-owh-lookup-slot='providers']")).toBeHidden();
+    await expect(contextualPhrasePopup).not.toContainText("No definition returned.");
+    await expect(contextualPhrasePopup).not.toContainText("Provider issues");
+    await expect(contextualPhrasePopup).not.toContainText("No definition found.");
+    expect(mockBackend.requests.some((request) =>
+      request.path === "/v1/lookup" &&
+      (request.body as { word?: string }).word === "to fold together"
+    )).toBe(true);
+    expect(mockBackend.requests.some((request) =>
+      request.path.startsWith("/api/dictionary/sources/lookup/") &&
+      decodeURIComponent(request.path.slice("/api/dictionary/sources/lookup/".length)) ===
+        "to fold together"
+    )).toBe(true);
+    await contentPage.keyboard.press("Escape");
+
+    await contentPage.evaluate(() => {
+      window.getSelection()?.removeAllRanges();
+      document.querySelector("[data-testid='lumora-selection-phrase']")?.remove();
       const paragraph = document.createElement("p");
       paragraph.dataset.testid = "lumora-phrase";
       paragraph.textContent = "Please take care while studying.";
@@ -869,13 +969,11 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
     );
     await expect(wiktextractPanel).toBeHidden();
     const dictionaryRequest = mockBackend.requests.find((request) =>
-      request.path.startsWith("/api/dictionary/sources/lookup/")
+      request.path.startsWith("/api/dictionary/sources/lookup/") &&
+      decodeURIComponent(request.path.slice("/api/dictionary/sources/lookup/".length)) ===
+        "take care"
     );
-    expect(
-      decodeURIComponent(
-        dictionaryRequest?.path.slice("/api/dictionary/sources/lookup/".length) ?? ""
-      )
-    ).toBe("take care");
+    expect(dictionaryRequest).toBeDefined();
     expect(dictionaryRequest?.query.source_id).toEqual([
       "free_ecdict",
       "free_wiktextract_en"

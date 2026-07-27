@@ -1,4 +1,5 @@
 const TOKEN_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
+const WORD_SURFACE_RE = /^[A-Za-z]+(?:['’\-][A-Za-z]+)*$/;
 
 export function createWordbookValueTools(options) {
   const normalize = options.normalize;
@@ -149,6 +150,11 @@ export function createWordbookValueTools(options) {
     return matches;
   }
 
+  function isValidPhraseSurface(value) {
+    const words = String(value ?? "").trim().split(/\s+/u);
+    return words.length > 1 && words.every((word) => WORD_SURFACE_RE.test(word));
+  }
+
   function actionPolicyForState(canonical, origin, activeCanonicals, mastered, source) {
     const active = Boolean(canonical && activeCanonicals.has(canonical));
     const known = Boolean(canonical && mastered.has(canonical));
@@ -176,6 +182,7 @@ export function createWordbookValueTools(options) {
     entryIsHighlightable,
     fallbackBuildHighlightMatcher,
     fallbackFindTextMatches,
+    isValidPhraseSurface,
     matcherContentIdentity,
     normalizedWordbookSource,
     opaqueKeyFromPayload

@@ -22,12 +22,16 @@ export function createLookupResultView(options) {
 
     const providerResults = Array.isArray(result.providerResults) && result.providerResults.length > 0 ? result.providerResults : [result];
     for (const providerResult of providerResults) {
-      wrapper.append(singleProviderResultNode(providerResult));
+      const node = singleProviderResultNode(providerResult);
+      if (node) {
+        wrapper.append(node);
+      }
     }
     syncProviderDictionaryAccordion(wrapper);
 
-    if (Array.isArray(result.errors) && result.errors.length > 0) {
-      wrapper.append(providerErrorsNode(result.errors));
+    const providerIssues = actionableProviderErrors(result.errors);
+    if (providerIssues.length > 0) {
+      wrapper.append(providerErrorsNode(providerIssues));
     }
 
     appendLearningActionButtons(wrapper, options);
@@ -214,11 +218,15 @@ export function createLookupResultView(options) {
 
   function singleProviderResultNode(result, options = {}) {
     const dictionarySources = dictionaryDisplaySources(result);
-    return richDictionaryResultNode(
-      dictionarySources.length > 0
-        ? dictionarySources
-        : [genericDictionarySource(result, options.providerId ?? result?.providerId)]
-    );
+    const genericSource = dictionarySources.length > 0
+      ? null
+      : genericDictionarySource(result, options.providerId ?? result?.providerId);
+    const sources = dictionarySources.length > 0
+      ? dictionarySources
+      : genericSource?.entries.length > 0
+        ? [genericSource]
+        : [];
+    return sources.length > 0 ? richDictionaryResultNode(sources) : null;
   }
 
   function genericDictionarySource(result, providerId) {
@@ -253,7 +261,7 @@ export function createLookupResultView(options) {
         })),
         translations,
         examples,
-        extra_examples: []
+        extra_examples: definitions.length === 0 ? examples : []
       },
       sourceId
     );
@@ -363,7 +371,7 @@ export function createLookupResultView(options) {
     const usPronunciation = regionalPronunciation("us") ?? {};
     const phrases = dictionaryPhrases(entry.phrases, sourceId);
 
-    return {
+    const displayEntry = {
       sourceId,
       word: dictionaryText(entry.word),
       headword: dictionaryText(entry.headword) ?? dictionaryText(entry.word) ?? "lookup",
@@ -406,6 +414,48 @@ export function createLookupResultView(options) {
       thesaurus: entry.thesaurus,
       extraExamples: dictionaryExamples(entry.extra_examples ?? entry.examples)
     };
+    return dictionaryEntryHasDisplayContent(displayEntry) ? displayEntry : null;
+  }
+
+  function dictionaryEntryHasDisplayContent(entry) {
+    return Boolean(
+      entry.partOfSpeech ||
+      entry.pronunciation ||
+      entry.pronunciationUk ||
+      entry.pronunciationUs ||
+      entry.frequency !== undefined ||
+      (typeof entry.inflections === "string" ? entry.inflections.trim() : entry.inflections.length > 0) ||
+      [
+        "senses",
+        "definitions",
+        "translations",
+        "tags",
+        "labels",
+        "phrasalVerbs",
+        "phrases",
+        "idioms",
+        "collocations",
+        "relatedTerms",
+        "links",
+        "extraExamples"
+      ].some((field) => entry[field].length > 0) ||
+      dictionaryStructuredValueHasContent(entry.etymology) ||
+      dictionaryStructuredValueHasContent(entry.verbTable) ||
+      dictionaryStructuredValueHasContent(entry.thesaurus)
+    );
+  }
+
+  function dictionaryStructuredValueHasContent(value) {
+    if (typeof value === "string") {
+      return Boolean(value.trim());
+    }
+    if (Array.isArray(value)) {
+      return value.some(dictionaryStructuredValueHasContent);
+    }
+    if (value && typeof value === "object") {
+      return Object.values(value).some(dictionaryStructuredValueHasContent);
+    }
+    return false;
   }
 
   function dictionarySenses(entry, sourceId, entryDefinitions, entryTranslations) {
@@ -946,19 +996,14 @@ export function createLookupResultView(options) {
       padding: "11px",
       "min-width": "0"
     });
-    if (entry.senses.length > 0) {
-      entry.senses.forEach((sense) => body.append(dictionarySenseNode(sense)));
-    } else {
-      const empty = dictionaryParagraphNode("No definition returned.");
-      empty.style.setProperty("color", "var(--owh-popup-muted)", "important");
-      body.append(empty);
-    }
-
+    entry.senses.forEach((sense) => body.append(dictionarySenseNode(sense)));
     appendDictionaryPhraseSection(body, "Phrasal Verbs", entry.phrasalVerbs);
     appendDictionaryPhraseSection(body, "Phrases", entry.phrases);
     appendDictionaryPhraseSection(body, "Idioms", entry.idioms);
     appendDictionaryExtendedSections(body, entry);
-    card.append(body);
+    if (body.childNodes.length > 0) {
+      card.append(body);
+    }
     return card;
   }
 
@@ -1727,6 +1772,19 @@ export function createLookupResultView(options) {
     }
   }
 
+  function actionableProviderErrors(errors) {
+    if (!Array.isArray(errors)) {
+      return [];
+    }
+    return errors.filter((error) => {
+      if (error?.notFound === true || ["not-found", "not_found"].includes(String(error?.status ?? "").toLowerCase())) {
+        return false;
+      }
+      const message = String(error?.message ?? error?.error ?? "");
+      return !(Number(error?.status) === 404 && /\bno definitions? (?:were )?found\b/i.test(message));
+    });
+  }
+
   function providerErrorsNode(errors) {
     const section = document.createElement("section");
     section.setAttribute("data-owh-provider-errors", "");
@@ -1803,6 +1861,7 @@ export function createLookupResultView(options) {
   }
 
   return Object.freeze({
+    actionableProviderErrors,
     contextExplanationNode,
     errorNode,
     expandedContextStageIds,
