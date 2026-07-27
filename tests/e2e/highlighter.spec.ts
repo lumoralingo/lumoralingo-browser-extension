@@ -379,6 +379,9 @@ test("selected sentence shows a translate trigger", async () => {
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toHaveAttribute("data-state", "success");
   await expect(popup).toContainText("translated: a resilient team studies context before each release.");
+  const translationResult = popup.locator("[data-owh-provider-result='deeplx']");
+  await expect(translationResult.locator("[data-owh-translation-text]")).toBeVisible();
+  await expect(translationResult.locator("[data-owh-entry-title]")).toHaveCount(0);
   await expect(popup.getByRole("button", { name: "Add to unknown words" })).toHaveCount(0);
   await expect(
     popup.locator("[data-owh-popup-wordbook-toggle], [data-owh-learning-action='add-learning']")
@@ -544,15 +547,19 @@ test("selection lookup trigger anchors near mouseup on multiline selections", as
   await page.close();
 });
 
-test("selected sentence uses translation providers without dictionary lookup", async () => {
+test("selected sentence uses translation providers without dictionary or LLM lookup", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
+  const llmProfile = mockLlmProfile("selection-unused-model");
   await saveOptions({
     providerId: "backend",
     sendContext: true,
     enabledDictionaryProviderIds: ["backend"],
     enabledTranslationProviderIds: ["deeplx"],
-    deepLXBaseUrl: `${mockBackend.baseUrl}/translate`
+    deepLXBaseUrl: `${mockBackend.baseUrl}/translate`,
+    llmEnabled: true,
+    llmProfiles: [llmProfile],
+    activeLlmProfileId: llmProfile.id
   });
   const page = await context.newPage();
   await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
@@ -574,6 +581,7 @@ test("selected sentence uses translation providers without dictionary lookup", a
   const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
   const log = (await logResponse.json()) as { requests: Array<{ path: string }> };
   expect(log.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(0);
+  expect(log.requests.filter((request) => request.path === "/v1/llm/chat/completions")).toHaveLength(0);
   expect(log.requests.filter((request) => request.path === "/translate")).toHaveLength(1);
   await page.close();
 });

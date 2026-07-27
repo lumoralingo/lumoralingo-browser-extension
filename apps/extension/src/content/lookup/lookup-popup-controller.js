@@ -1507,7 +1507,9 @@ export function createLookupPopupController(options) {
     if (!title) {
       return;
     }
-    const hidden = Boolean(slot.querySelector("[data-owh-rich-dictionary]"));
+    const hidden = Boolean(
+      slot.querySelector("[data-owh-rich-dictionary], [data-owh-rich-translation]")
+    );
     title.hidden = hidden;
     title.setAttribute("aria-hidden", String(hidden));
     title.style.setProperty("display", hidden ? "none" : "flex", "important");

@@ -217,16 +217,74 @@ export function createLookupResultView(options) {
   }
 
   function singleProviderResultNode(result, options = {}) {
+    const providerId = options.providerId ?? result?.providerId;
+    const translationSource = standaloneTranslationSource(result, providerId);
+    if (translationSource) {
+      return richTranslationResultNode(translationSource);
+    }
+
     const dictionarySources = dictionaryDisplaySources(result);
     const genericSource = dictionarySources.length > 0
       ? null
-      : genericDictionarySource(result, options.providerId ?? result?.providerId);
+      : genericDictionarySource(result, providerId);
     const sources = dictionarySources.length > 0
       ? dictionarySources
       : genericSource?.entries.length > 0
         ? [genericSource]
         : [];
     return sources.length > 0 ? richDictionaryResultNode(sources) : null;
+  }
+
+  function standaloneTranslationSource(result, providerId) {
+    const translationRecords = Array.isArray(result?.translations)
+      ? result.translations.map(dictionaryRecord)
+      : [];
+    const translations = [];
+    const seen = new Set();
+    for (const translation of translationRecords) {
+      const text = dictionaryText(translation.text);
+      if (!text || seen.has(text)) {
+        continue;
+      }
+      seen.add(text);
+      translations.push({
+        text,
+        provider: dictionaryText(translation.provider),
+        sourceLang: dictionaryText(translation.sourceLang),
+        targetLang: dictionaryText(translation.targetLang)
+      });
+    }
+    if (translations.length === 0) {
+      return null;
+    }
+
+    const definitions = Array.isArray(result?.definitions)
+      ? result.definitions.map(dictionaryRecord)
+      : [];
+    const hasDictionaryDefinition = definitions.some((definition) => {
+      const meaning = dictionaryText(definition.meaning);
+      return meaning && meaning.toLowerCase() !== "translation";
+    });
+    const hasDictionaryContent = Boolean(
+      dictionaryText(result?.phonetic) ||
+      hasDictionaryDefinition ||
+      (Array.isArray(result?.examples) && result.examples.length > 0) ||
+      (Array.isArray(result?.dictionarySources) && result.dictionarySources.length > 0)
+    );
+    if (hasDictionaryContent) {
+      return null;
+    }
+
+    const sourceId =
+      dictionaryText(providerId) ??
+      translations.find((translation) => translation.provider)?.provider ??
+      dictionaryText(result?.source) ??
+      "translation";
+    return {
+      sourceId,
+      displayName: dictionaryProviderDisplayName(sourceId),
+      translations
+    };
   }
 
   function genericDictionarySource(result, providerId) {
@@ -788,6 +846,18 @@ export function createLookupResultView(options) {
     return section;
   }
 
+  function richTranslationResultNode(source) {
+    const section = document.createElement("section");
+    section.setAttribute("data-owh-rich-translation", "");
+    applyPopupSectionStyle(section);
+    applyImportantStyles(section, { gap: "0" });
+
+    dictionaryResultInstance += 1;
+    const resultId = `owh-translation-result-${dictionaryResultInstance}`;
+    section.append(dictionarySourceAccordionNode(source, 0, resultId));
+    return section;
+  }
+
   function syncProviderDictionaryAccordion(container) {
     const toggles = Array.from(
       container.querySelectorAll("[data-owh-dictionary-source-toggle]")
@@ -967,8 +1037,37 @@ export function createLookupResultView(options) {
       padding: "9px 0 0",
       "min-width": "0"
     });
-    panel.append(...source.entries.map(dictionaryEntryNode));
+    if (Array.isArray(source.translations) && source.translations.length > 0) {
+      panel.setAttribute("data-owh-translation-source", source.sourceId);
+      panel.append(...source.translations.map(translationEntryNode));
+    } else {
+      panel.append(...source.entries.map(dictionaryEntryNode));
+    }
     return panel;
+  }
+
+  function translationEntryNode(translation, index) {
+    const card = document.createElement("article");
+    card.setAttribute("data-owh-translation-entry", String(index));
+    applyImportantStyles(card, {
+      display: "grid",
+      gap: "0",
+      overflow: "hidden",
+      margin: "0",
+      padding: "11px",
+      border: "1px solid var(--owh-popup-divider)",
+      "border-radius": "12px",
+      background: "color-mix(in srgb, var(--owh-popup-surface) 72%, transparent)",
+      color: "var(--owh-popup-text)",
+      "min-width": "0"
+    });
+    const text = dictionaryParagraphNode(translation.text);
+    text.setAttribute("data-owh-translation-text", "");
+    applyImportantStyles(text, {
+      font: "14px/1.55 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"
+    });
+    card.append(text);
+    return card;
   }
 
   function dictionaryEntryNode(entry) {

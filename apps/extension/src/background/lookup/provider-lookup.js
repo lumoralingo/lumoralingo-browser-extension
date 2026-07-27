@@ -54,7 +54,8 @@ export function createProviderLookupService(options) {
     const canonical = normalizeWord(String(message.canonical ?? message.word ?? ""));
     const provider = String(message.provider ?? config.providerId ?? "free-dictionary-api");
     const context = config.sendContext === false ? "" : String(message.context ?? "");
-    const isSelectionLookup = message.lookupKind === "selection";
+    const lookupKind = String(message.lookupKind ?? "word");
+    const isSelectionLookup = lookupKind === "selection";
     const lumoraSession = await readLumoraSession();
     const lumoraDictionarySelection = !isSelectionLookup && lumoraSession
       ? await resolveLumoraDictionarySelection(config, lumoraSession, options.signal)
@@ -70,7 +71,7 @@ export function createProviderLookupService(options) {
           ...resolveEnabledDictionaryProviderIds(config, provider)
         ]);
     const translationProviderIds = resolveEnabledTranslationProviderIds(config);
-    const includeContextExplanation = shouldIncludeContextExplanation(config, context);
+    const includeContextExplanation = shouldIncludeContextExplanation(config, context, lookupKind);
     options.onLookupStart?.({
       dictionaryProviderIds,
       translationProviderIds,
@@ -79,6 +80,7 @@ export function createProviderLookupService(options) {
     const cacheKey = lookupCacheKey({
       canonical,
       context,
+      lookupKind,
       config,
       dictionaryProviderIds,
       translationProviderIds,
@@ -104,7 +106,7 @@ export function createProviderLookupService(options) {
     lookupCacheService.deleteMemory(cacheKey);
 
     const storedCacheHit = await lookupCacheService.getStoredLookupCacheHit(canonical, cacheKey, {
-      allowUnknownFallback: !isSelectionLookup && !shouldIncludeContextExplanation(config, context)
+      allowUnknownFallback: !isSelectionLookup && !shouldIncludeContextExplanation(config, context, lookupKind)
     });
     if (storedCacheHit) {
       lookupCacheService.setMemoryLookupCacheEntry(cacheKey, storedCacheHit);
@@ -122,6 +124,7 @@ export function createProviderLookupService(options) {
         word: canonical,
         lang: "en",
         context,
+        lookupKind,
         provider,
         lumoraSession: lumoraDictionarySelection?.session ?? lumoraSession,
         lumoraDictionarySelection,
@@ -176,7 +179,11 @@ export function createProviderLookupService(options) {
     let contextExplanation = null;
     const activeLlmProfile = resolveActiveLlmProfile(config);
 
-    const shouldExplainContext = shouldIncludeContextExplanation(config, input.context);
+    const shouldExplainContext = shouldIncludeContextExplanation(
+      config,
+      input.context,
+      input.lookupKind
+    );
     const providerRequests = [
       ...dictionaryProviderIds.map((providerId) => ({
         category: "dictionary",
@@ -764,7 +771,10 @@ export function createProviderLookupService(options) {
     );
   }
 
-  function shouldIncludeContextExplanation(config, context) {
+  function shouldIncludeContextExplanation(config, context, lookupKind = "word") {
+    if (lookupKind === "selection") {
+      return false;
+    }
     const profile = resolveActiveLlmProfile(config);
     return Boolean(config.llmEnabled && isLlmProfileReady(profile) && String(context ?? "").trim());
   }
@@ -773,6 +783,7 @@ export function createProviderLookupService(options) {
     const activeLlmProfile = resolveActiveLlmProfile(input.config);
     return [
       input.canonical,
+      input.lookupKind ?? "word",
       input.dictionaryProviderIds.join(","),
       input.translationProviderIds.join(","),
       input.lumoraIdentity ? hashString(input.lumoraIdentity) : "",
@@ -809,7 +820,7 @@ export function createProviderLookupService(options) {
     return (
       input.translationProviderIds.length > 0 ||
       input.dictionaryProviderIds.some((providerId) => providerId === "backend" || providerId === "custom-http") ||
-      shouldIncludeContextExplanation(input.config, input.context)
+      shouldIncludeContextExplanation(input.config, input.context, input.lookupKind)
     );
   }
 
