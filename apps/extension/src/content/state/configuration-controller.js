@@ -145,6 +145,11 @@ export function createConfigurationController(options) {
         config.diagnosticsEnabled,
         state.diagnosticsEnabled
       ) ?? false,
+      runtimeDiagnosticsEnabled: options.firstBoolean(
+        payload?.runtimeDiagnosticsEnabled,
+        config.runtimeDiagnosticsEnabled,
+        state.runtimeDiagnosticsEnabled
+      ) ?? false,
       opaqueWordbookKey: parseOptions.ignoreWordbookScope
         ? state.opaqueWordbookKey
         : String(
@@ -188,6 +193,7 @@ export function createConfigurationController(options) {
       next.sendContext !== previous.sendContext ||
       next.lookupPopupTheme !== previous.lookupPopupTheme ||
       next.diagnosticsEnabled !== previous.diagnosticsEnabled ||
+      next.runtimeDiagnosticsEnabled !== previous.runtimeDiagnosticsEnabled ||
       next.opaqueWordbookKey !== previous.opaqueWordbookKey;
     const siteChanged = next.siteEnabled !== previous.siteEnabled;
     const featureChanged = next.youtubeCaptionsEnabled !== previous.youtubeCaptionsEnabled;
@@ -228,7 +234,9 @@ export function createConfigurationController(options) {
       options.invalidateCaptionInteractions(reason);
     }
     options.syncYouTubeRuntimeDiagnostics(reason);
-    return { changed, siteChanged, featureChanged, activityScopeChanged, scopeChanged };
+    const transition = { changed, siteChanged, featureChanged, activityScopeChanged, scopeChanged };
+    options.onApplied?.(next, reason, transition);
+    return transition;
   }
 
   return Object.freeze({

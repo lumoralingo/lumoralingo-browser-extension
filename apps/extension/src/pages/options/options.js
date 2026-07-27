@@ -17,6 +17,7 @@ import { normalizeBackendOrigin } from "./lumoralingo-api.js";
 const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
 const BUILD_MODE = ["test", "dev", "prod"].includes(BUILD_CONFIG.mode) ? BUILD_CONFIG.mode : "prod";
 const EXTENSION_CONFIG_DEFAULTS = extensionConfigDefaultsForMode(BUILD_MODE);
+const RUNTIME_DIAGNOSTICS_AVAILABLE = BUILD_MODE === "dev" || BUILD_MODE === "test";
 
 const DEFAULTS = {
   backendBaseUrl: "http://127.0.0.1:5123/v1",
@@ -48,7 +49,8 @@ const DEFAULTS = {
   lookupTimeoutMs: 5000,
   sendContext: true,
   lookupPopupTheme: "light",
-  diagnosticsEnabled: true,
+  diagnosticsEnabled: Boolean(BUILD_CONFIG.diagnosticsEnabledDefault),
+  runtimeDiagnosticsEnabled: false,
   ...EXTENSION_CONFIG_DEFAULTS,
   userConfirmedEnableAllSitesAt: undefined
 };
@@ -102,6 +104,7 @@ let userConfirmedEnableAllSitesAt;
 populateLlmPresetSelect();
 initializeSectionToggles();
 initializeSectionNavigation();
+initializeRuntimeDiagnosticsSection();
 registerEventHandlers();
 void loadOptions().catch((error) =>
   setStatus(`Unable to load settings: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 })
@@ -132,8 +135,24 @@ function registerEventHandlers() {
     }
     try {
       await saveOptions({ requestPermissions: shouldRequestPermissionsForChange(event.target) });
-    } catch {
-      // saveOptions reports storage failures through the shared status node.
+      if (event.target.id === "runtimeDiagnosticsEnabled") {
+        const response = await chrome.runtime.sendMessage({
+          type: "OWH_SET_RUNTIME_DIAGNOSTICS_ENABLED",
+          enabled: event.target.checked
+        });
+        if (!response?.ok) {
+          throw new Error(response?.error ?? response?.status ?? "Unable to update Diagnose mode.");
+        }
+        await refreshRuntimeDiagnosticStatus();
+      }
+    } catch (error) {
+      if (event.target.id === "runtimeDiagnosticsEnabled") {
+        setStatus(`Unable to update Diagnose mode: ${errorMessage(error)}`, {
+          state: "error",
+          dismissAfterMs: 0
+        });
+      }
+      // saveOptions reports ordinary storage failures through the shared status node.
     }
   });
 
@@ -260,6 +279,26 @@ function registerEventHandlers() {
     });
     await refreshWordListStatus();
   });
+
+  if (RUNTIME_DIAGNOSTICS_AVAILABLE) {
+    byId("export-runtime-diagnostics").addEventListener("click", exportRuntimeDiagnostics);
+    byId("refresh-runtime-diagnostics").addEventListener("click", refreshRuntimeDiagnosticStatus);
+    byId("clear-runtime-diagnostics").addEventListener("click", clearRuntimeDiagnostics);
+  }
+}
+
+function initializeRuntimeDiagnosticsSection() {
+  const section = byId("section-diagnostics");
+  section.hidden = !RUNTIME_DIAGNOSTICS_AVAILABLE;
+  document.querySelector('[data-section-nav="diagnostics"]').hidden = !RUNTIME_DIAGNOSTICS_AVAILABLE;
+  if (RUNTIME_DIAGNOSTICS_AVAILABLE && location.hash === "#section-diagnostics") {
+    setSectionCollapsed(section, false);
+    requestAnimationFrame(() => section.scrollIntoView({ block: "start" }));
+  }
+  const pageDiagnosticsControl = byId("diagnosticsEnabled").closest("label");
+  if (pageDiagnosticsControl) {
+    pageDiagnosticsControl.hidden = !RUNTIME_DIAGNOSTICS_AVAILABLE;
+  }
 }
 
 async function loadOptions() {
@@ -301,7 +340,8 @@ async function loadOptions() {
   setValue("lookupPopupTheme", values.lookupPopupTheme === "dark" ? "dark" : "light");
   setValue("siteAllowlist", Array.isArray(values.siteAllowlist) ? values.siteAllowlist.join("\n") : "");
   setValue("siteBlocklist", Array.isArray(values.siteBlocklist) ? values.siteBlocklist.join("\n") : "");
-  setChecked("diagnosticsEnabled", values.diagnosticsEnabled);
+  setChecked("diagnosticsEnabled", RUNTIME_DIAGNOSTICS_AVAILABLE && values.diagnosticsEnabled);
+  setChecked("runtimeDiagnosticsEnabled", RUNTIME_DIAGNOSTICS_AVAILABLE && values.runtimeDiagnosticsEnabled);
   setChecked("enableAllSites", values.enableAllSites);
   setChecked("enableLocalhostByDefault", values.enableLocalhostByDefault);
   setChecked("youtubeCaptionsEnabled", values.youtubeCaptionsEnabled);
@@ -326,6 +366,9 @@ async function loadOptions() {
   }
   await refreshWordListStatus();
   await refreshLumoraSessionStatus();
+  if (RUNTIME_DIAGNOSTICS_AVAILABLE) {
+    await refreshRuntimeDiagnosticStatus();
+  }
 }
 
 async function ensureConfigReady() {
@@ -383,7 +426,8 @@ function readForm() {
     lookupPopupTheme: byId("lookupPopupTheme").value === "dark" ? "dark" : "light",
     siteAllowlist: linesFrom("siteAllowlist"),
     siteBlocklist: linesFrom("siteBlocklist"),
-    diagnosticsEnabled: byId("diagnosticsEnabled").checked,
+    diagnosticsEnabled: RUNTIME_DIAGNOSTICS_AVAILABLE && byId("diagnosticsEnabled").checked,
+    runtimeDiagnosticsEnabled: RUNTIME_DIAGNOSTICS_AVAILABLE && byId("runtimeDiagnosticsEnabled").checked,
     enableAllSites: byId("enableAllSites").checked,
     enableLocalhostByDefault: byId("enableLocalhostByDefault").checked,
     youtubeCaptionsEnabled: byId("youtubeCaptionsEnabled").checked,
@@ -1393,6 +1437,116 @@ async function signOutLumoraAccount() {
   } finally {
     byId("lumora-logout").disabled = false;
   }
+}
+
+async function refreshRuntimeDiagnosticStatus() {
+  const button = byId("refresh-runtime-diagnostics");
+  button.disabled = true;
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "OWH_GET_RUNTIME_DIAGNOSTIC_STATUS" });
+    if (!response?.ok || !response.status) {
+      throw new Error(response?.error ?? response?.status ?? "Diagnostic status is unavailable.");
+    }
+    renderRuntimeDiagnosticStatus(response.status);
+  } catch (error) {
+    byId("runtime-diagnostics-recording").textContent = "Unavailable";
+    byId("runtime-diagnostics-events").textContent = "—";
+    byId("runtime-diagnostics-updated").textContent = "—";
+    setStatus(`Unable to read diagnostic status: ${errorMessage(error)}`, {
+      state: "error",
+      dismissAfterMs: 0
+    });
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function renderRuntimeDiagnosticStatus(status) {
+  byId("runtime-diagnostics-recording").textContent = !status.available
+    ? "Unavailable"
+    : status.enabled
+      ? `Recording (${status.buildMode})`
+      : `Off (${status.buildMode})`;
+  byId("runtime-diagnostics-build").textContent = status.buildId ?? "—";
+  byId("runtime-diagnostics-events").textContent = status.available
+    ? `${Number(status.eventCount ?? 0)}/${Number(status.maxEventCount ?? 2500)} · ${formatDiagnosticBytes(status.approximateBytes)}/${formatDiagnosticBytes(status.maxBytes)}${status.droppedEventCount > 0
+      ? ` · ${status.droppedEventCount} rotated`
+      : ""}`
+    : "0 retained";
+  byId("runtime-diagnostics-updated").textContent = formatDiagnosticTimestamp(status.updatedAt);
+  byId("runtimeDiagnosticsEnabled").checked = status.enabled === true;
+  byId("export-runtime-diagnostics").disabled = !status.available;
+  byId("clear-runtime-diagnostics").disabled = !status.available;
+}
+
+async function exportRuntimeDiagnostics() {
+  const button = byId("export-runtime-diagnostics");
+  button.disabled = true;
+  setStatus("Preparing redacted diagnostic bundle…", { state: "pending", dismissAfterMs: 0 });
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "OWH_EXPORT_RUNTIME_DIAGNOSTICS" });
+    if (!response?.ok || !response.bundle || !response.fileName) {
+      throw new Error(response?.error ?? response?.status ?? "Diagnostic export failed.");
+    }
+    const content = `${JSON.stringify(response.bundle, null, 2)}\n`;
+    const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = response.fileName;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    setStatus(`Exported ${response.fileName}.`, { state: "success" });
+    await refreshRuntimeDiagnosticStatus();
+  } catch (error) {
+    setStatus(`Diagnostic export failed: ${errorMessage(error)}`, {
+      state: "error",
+      dismissAfterMs: 0
+    });
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function clearRuntimeDiagnostics() {
+  if (!globalThis.confirm("Clear the retained runtime diagnostic log for this build?")) {
+    return;
+  }
+  const button = byId("clear-runtime-diagnostics");
+  button.disabled = true;
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "OWH_CLEAR_RUNTIME_DIAGNOSTICS" });
+    if (!response?.ok || !response.status) {
+      throw new Error(response?.error ?? response?.status ?? "Unable to clear diagnostics.");
+    }
+    renderRuntimeDiagnosticStatus(response.status);
+    setStatus("Runtime diagnostic log cleared.", { state: "success" });
+  } catch (error) {
+    setStatus(`Unable to clear diagnostics: ${errorMessage(error)}`, {
+      state: "error",
+      dismissAfterMs: 0
+    });
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function formatDiagnosticBytes(value) {
+  const bytes = Number(value ?? 0);
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return "0 KB";
+  }
+  if (bytes < 1_000_000) {
+    return `${Math.max(1, Math.round(bytes / 1000))} KB`;
+  }
+  return `${Math.round((bytes / 1_000_000) * 10) / 10} MB`;
+}
+
+function formatDiagnosticTimestamp(value) {
+  if (!value) {
+    return "—";
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
 }
 
 async function exportUnknownWords(format) {

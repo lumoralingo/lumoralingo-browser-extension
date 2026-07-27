@@ -34,6 +34,14 @@ describe("extension build modes", () => {
     });
   });
 
+  test("dev build keeps diagnostics opt-in without test-only fixtures", () => {
+    expect(buildConfigForMode("dev")).toMatchObject({
+      mode: "dev",
+      diagnosticsEnabledDefault: false,
+      authTokenDefault: "test-token"
+    });
+  });
+
   test("prod build defaults protect diagnostics and site activation", () => {
     expect(buildConfigForMode("prod")).toEqual({
       mode: "prod",

@@ -34,6 +34,18 @@ Mitigation:
 - Write `chrome.storage.local` through the extension service worker for test setup.
 - Use the Options page only when the test is explicitly validating Options UI behavior.
 
+## Extension Page Hashes And Sender Gates
+
+Opening an extension page at `options.html#section-diagnostics` makes both
+`MessageSender.url` and `sender.tab.url` include the fragment. A sender gate that compares
+either value directly with `chrome.runtime.getURL("options.html")` rejects the real options
+page and leaves initialization waiting on a failed configuration message.
+
+For an extension-owned page that intentionally supports anchors, parse both the actual and
+expected URLs, clear only the actual fragment, and compare the complete remaining `href`.
+Do not compare only origin/path: unexpected query parameters must still be rejected. Keep
+content-script diagnostic commands on their separate HTTP(S) sender gate.
+
 ## Options Profile Switching And Blur Redraws
 
 Provider editors that auto-save on `change` can receive a blur event immediately before a click on a profile switcher. If the blur handler rebuilds the switcher DOM, the pointer can press one button and release after that button has been detached, so no click is delivered.

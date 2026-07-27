@@ -1,17 +1,35 @@
-export function handleLookupStreamPort(port, lookupWord) {
+export function handleLookupStreamPort(port, lookupWord, options = {}) {
   const requests = new Map();
+  const emit = (event, context = {}, level = "info") => {
+    try {
+      options.onEvent?.(event, context, level);
+    } catch {
+      // Diagnostics must never affect lookup behavior.
+    }
+  };
+  emit("stream-port-connected");
 
   port.onMessage.addListener((message) => {
     const envelope = readLookupEnvelope(message);
     if (!envelope) {
+      emit("stream-message-rejected", { statusCode: "invalid-envelope" }, "warning");
       return;
     }
     if (message?.type === "OWH_LOOKUP_STREAM_CANCEL") {
       const activeRequest = requests.get(envelope.transportRequestId);
-      if (activeRequest && lookupTokensEqual(activeRequest.envelope.lookupToken, envelope.lookupToken)) {
+      const accepted = Boolean(
+        activeRequest && lookupTokensEqual(activeRequest.envelope.lookupToken, envelope.lookupToken)
+      );
+      if (accepted) {
         activeRequest.controller.abort();
         requests.delete(envelope.transportRequestId);
       }
+      emit("stream-request-cancel", {
+        transportRequestId: envelope.transportRequestId,
+        targetSource: envelope.lookupToken.target.source,
+        ok: accepted,
+        statusCode: accepted ? "cancelled" : "request-not-active"
+      }, accepted ? "info" : "warning");
       return;
     }
     if (message?.type !== "OWH_LOOKUP_STREAM") {
@@ -23,15 +41,36 @@ export function handleLookupStreamPort(port, lookupWord) {
     const requestState = { controller, envelope };
     const progressReporter = createPortProgressReporter(port, envelope, controller.signal);
     requests.set(envelope.transportRequestId, requestState);
+    const diagnosticContext = {
+      transportRequestId: envelope.transportRequestId,
+      operationId: envelope.lookupToken.target.operationId ?? null,
+      targetSource: envelope.lookupToken.target.source
+    };
+    emit("stream-request-start", diagnosticContext);
     void lookupWord(message, {
       signal: controller.signal,
       onLookupStart(plan) {
         if (!controller.signal.aborted) {
+          emit("lookup-plan-ready", {
+            ...diagnosticContext,
+            providerCount: lookupPlanProviderCount(plan)
+          });
           safePostPortMessage(port, { type: "OWH_LOOKUP_STREAM_START", ...envelope, plan });
         }
       },
       onProviderResult(providerResult) {
         if (!controller.signal.aborted) {
+          emit("provider-result", {
+            ...diagnosticContext,
+            providerCategory: providerResult?.category,
+            providerId: providerResult?.providerId,
+            ok: providerResult?.response?.ok === true,
+            statusCode: providerResult?.response?.status ??
+              (providerResult?.response?.ok === true ? "ok" : "provider-error"),
+            elapsedMs: providerResult?.response?.elapsedMs,
+            cacheHit: providerResult?.response?.cacheHit === true,
+            notFound: providerResult?.response?.notFound === true
+          }, providerResult?.response?.ok === true ? "info" : "warning");
           safePostPortMessage(port, {
             type: "OWH_LOOKUP_PROVIDER_RESULT",
             ...envelope,
@@ -42,6 +81,13 @@ export function handleLookupStreamPort(port, lookupWord) {
       onContextProgress: progressReporter.push,
       onContextResult(response) {
         if (!controller.signal.aborted) {
+          emit("provider-context-result", {
+            ...diagnosticContext,
+            providerCategory: "llm",
+            providerId: "llm",
+            ok: response?.ok === true,
+            statusCode: response?.status ?? (response?.ok === true ? "ok" : "provider-error")
+          }, response?.ok === true ? "info" : "warning");
           progressReporter.flush();
           safePostPortMessage(port, { type: "OWH_LOOKUP_CONTEXT_RESULT", ...envelope, response });
         }
@@ -49,12 +95,24 @@ export function handleLookupStreamPort(port, lookupWord) {
     })
       .then((response) => {
         if (!controller.signal.aborted) {
+          emit("stream-request-complete", {
+            ...diagnosticContext,
+            ok: response?.ok === true,
+            statusCode: response?.status ?? (response?.ok === true ? "ok" : "lookup-error"),
+            cacheHit: response?.cacheHit === true
+          }, response?.ok === true ? "info" : "warning");
           progressReporter.flush();
           safePostPortMessage(port, { type: "OWH_LOOKUP_STREAM_COMPLETE", ...envelope, response });
         }
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
+          emit("stream-request-error", {
+            ...diagnosticContext,
+            ok: false,
+            statusCode: error?.name === "AbortError" ? "timeout" : "runtime-error",
+            reasonCode: error instanceof Error ? error.name : "unknown-error"
+          }, "error");
           progressReporter.cancel();
           safePostPortMessage(port, {
             type: "OWH_LOOKUP_STREAM_COMPLETE",
@@ -76,11 +134,26 @@ export function handleLookupStreamPort(port, lookupWord) {
   });
 
   port.onDisconnect.addListener(() => {
+    const activeRequestCount = requests.size;
     for (const request of requests.values()) {
       request.controller.abort();
     }
     requests.clear();
+    emit("stream-port-disconnected", {
+      eventCount: activeRequestCount,
+      statusCode: activeRequestCount > 0 ? "active-requests-aborted" : "idle"
+    }, activeRequestCount > 0 ? "warning" : "info");
   });
+}
+
+function lookupPlanProviderCount(plan) {
+  const dictionaryCount = Array.isArray(plan?.dictionaryProviderIds)
+    ? plan.dictionaryProviderIds.length
+    : 0;
+  const translationCount = Array.isArray(plan?.translationProviderIds)
+    ? plan.translationProviderIds.length
+    : 0;
+  return dictionaryCount + translationCount + (plan?.includeContextExplanation === true ? 1 : 0);
 }
 
 function readLookupEnvelope(message) {

@@ -46,6 +46,7 @@ const DEFAULT_CONFIG = {
   lookupPopupTheme: "light",
   ...SHARED_CONFIG_DEFAULTS,
   diagnosticsEnabled: Boolean(BUILD_CONFIG.diagnosticsEnabledDefault),
+  runtimeDiagnosticsEnabled: false,
   lookupTimeoutMs: 5000
 };
 const CONFIG_STORAGE_KEYS = Array.from(
@@ -95,7 +96,13 @@ export async function getConfig() {
   return {
     ...DEFAULT_CONFIG,
     ...stored,
-    ...normalizeExtensionConfig(stored, CONFIG_MODE)
+    ...normalizeExtensionConfig(stored, CONFIG_MODE),
+    diagnosticsEnabled: CONFIG_MODE === "prod" ? false : Boolean(
+      stored.diagnosticsEnabled ?? DEFAULT_CONFIG.diagnosticsEnabled
+    ),
+    runtimeDiagnosticsEnabled: CONFIG_MODE === "prod"
+      ? false
+      : stored.runtimeDiagnosticsEnabled === true
   };
 }
 
@@ -121,6 +128,7 @@ export function publicConfig(config) {
     sendContext: Boolean(config.sendContext),
     lookupPopupTheme: config.lookupPopupTheme === "dark" ? "dark" : "light",
     diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
+    runtimeDiagnosticsEnabled: Boolean(config.runtimeDiagnosticsEnabled),
     youtubeCaptionsEnabled: Boolean(config.youtubeCaptionsEnabled),
     youtubePlaybackTrackingEnabled: Boolean(config.youtubePlaybackTrackingEnabled),
     globalAccessNeedsReconfirmation: Boolean(config.globalAccessNeedsReconfirmation),

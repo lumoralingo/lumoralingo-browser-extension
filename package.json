@@ -14,6 +14,7 @@
     "bench": "pnpm run build:extension && tsx tools/bench.ts",
     "dev:mock-backend": "tsx tools/serve-mock-backend.ts",
     "dev:bench-site": "tsx tools/serve-bench-site.ts",
+    "diagnostics:inspect": "tsx tools/inspect-runtime-diagnostics.ts",
     "bench:compare": "tsx tools/bench-compare.ts",
     "bench:history": "tsx tools/benchmark-history.ts",
     "security:audit": "tsx tools/security-audit.ts",

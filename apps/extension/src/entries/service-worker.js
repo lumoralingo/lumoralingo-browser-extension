@@ -1,6 +1,13 @@
 import "../build-config.js";
 import { LumoraAuthClient } from "../lumoralingo-api.js";
 import { createYoutubeActivityService } from "../background/activity/youtube-activity.js";
+import {
+  createRuntimeDiagnosticJournal,
+  diagnosticMessageCategory,
+  diagnosticResponseContext,
+  isAllowedDiagnosticContentSender,
+  runtimeDiagnosticSenderContext
+} from "../background/diagnostics/runtime-diagnostics.js";
 import { CONFIG_SCHEMA_VERSION, ensureConfigReady, getConfig, publicConfig } from "../background/config.js";
 import { handleLookupStreamPort } from "../background/lookup/lookup-stream.js";
 import {
@@ -39,9 +46,91 @@ const OPTIONS_ONLY_MESSAGE_TYPES = new Set([
   "OWH_LUMORA_LOGOUT",
   "OWH_GET_LUMORA_DICTIONARY_SOURCES",
   "OWH_GET_LUMORA_HIGHLIGHT_STATE",
-  "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE"
+  "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE",
+  "OWH_EXPORT_RUNTIME_DIAGNOSTICS",
+  "OWH_CLEAR_RUNTIME_DIAGNOSTICS"
 ]);
 const HISTORY_ONLY_MESSAGE_TYPES = new Set(["OWH_GET_LUMORA_HISTORY"]);
+const DIAGNOSTIC_CONTROL_MESSAGE_TYPES = new Set([
+  "OWH_RECORD_RUNTIME_DIAGNOSTIC_EVENTS",
+  "OWH_GET_RUNTIME_DIAGNOSTIC_STATUS",
+  "OWH_SET_RUNTIME_DIAGNOSTICS_ENABLED",
+  "OWH_MARK_RUNTIME_DIAGNOSTIC_INCIDENT",
+  "OWH_OPEN_RUNTIME_DIAGNOSTICS",
+  "OWH_EXPORT_RUNTIME_DIAGNOSTICS",
+  "OWH_CLEAR_RUNTIME_DIAGNOSTICS"
+]);
+const DIAGNOSTIC_CONFIG_CHANGE_KEYS = new Map([
+  ["enableAllSites", "enable-all-sites"],
+  ["enableLocalhostByDefault", "enable-localhost"],
+  ["siteAllowlist", "site-allowlist"],
+  ["siteBlocklist", "site-blocklist"],
+  ["youtubeCaptionsEnabled", "youtube-captions"],
+  ["youtubePlaybackTrackingEnabled", "youtube-playback-tracking"],
+  ["sendContext", "send-context"],
+  ["lookupPopupTheme", "lookup-theme"],
+  ["diagnosticsEnabled", "page-diagnostics"],
+  ["runtimeDiagnosticsEnabled", "runtime-diagnostics"],
+  ["lumoraSession", "account-session"],
+  ["lumoraBackendOrigin", "account-backend"],
+  ["providerId", "primary-provider"],
+  ["enabledDictionaryProviderIds", "dictionary-providers"],
+  ["enabledTranslationProviderIds", "translation-providers"],
+  ["customHttpProviderConfig", "custom-provider"],
+  ["targetLanguage", "target-language"],
+  ["llmEnabled", "llm-enabled"],
+  ["llmProfiles", "llm-profiles"],
+  ["activeLlmProfileId", "active-llm-profile"],
+  ["lookupTimeoutMs", "lookup-timeout"],
+  ["importedWordList", "offline-wordlist"],
+  ["unknownWordList", "unknown-wordlist"],
+  ["wordbookRevision", "wordbook-revision"]
+]);
+const runtimeDiagnosticJournal = createRuntimeDiagnosticJournal({
+  buildConfig: globalThis.__OWH_BUILD_CONFIG__,
+  extensionVersion: chrome.runtime.getManifest?.().version
+});
+void runtimeDiagnosticJournal.record({
+  source: "service-worker",
+  category: "runtime",
+  event: "worker-start",
+  context: {
+    buildMode: globalThis.__OWH_BUILD_CONFIG__?.mode
+  }
+});
+globalThis.addEventListener?.("error", (event) => {
+  void runtimeDiagnosticJournal.record({
+    source: "service-worker",
+    category: "runtime",
+    event: "worker-error",
+    level: "error",
+    context: {
+      phase: "service-worker",
+      reasonCode: event?.error instanceof Error ? event.error.name : "unknown-error"
+    }
+  });
+});
+globalThis.addEventListener?.("unhandledrejection", (event) => {
+  void runtimeDiagnosticJournal.record({
+    source: "service-worker",
+    category: "runtime",
+    event: "worker-unhandled-rejection",
+    level: "error",
+    context: {
+      phase: "service-worker",
+      reasonCode: event?.reason instanceof Error ? event.reason.name : "unknown-error"
+    }
+  });
+});
+let runtimeDiagnosticRecordingState = false;
+let runtimeDiagnosticStateMutation = Promise.resolve();
+const runtimeDiagnosticStateReady = ensureConfigReady()
+  .then(getConfig)
+  .then((config) => syncRuntimeDiagnosticRecording(config.runtimeDiagnosticsEnabled, {
+    resetOnEnable: false,
+    source: "worker-startup"
+  }))
+  .catch(() => runtimeDiagnosticJournal.getStatus());
 
 function logLearningEvent(event, details = {}) {
   console.info(`[LumoraLingo][learning-worker] ${event}`, details);
@@ -211,7 +300,30 @@ chrome.contextMenus?.onShown?.addListener((info, tab) => {
 registerContextMenus();
 
 chrome.storage.onChanged?.addListener((changes, areaName) => {
-  if (areaName !== "local" || !Object.keys(changes).some((key) => LOOKUP_CACHE_INVALIDATION_KEYS.has(key))) {
+  if (areaName !== "local") {
+    return;
+  }
+  const changedKeys = Array.from(new Set(
+    Object.keys(changes)
+      .map((key) => DIAGNOSTIC_CONFIG_CHANGE_KEYS.get(key))
+      .filter(Boolean)
+  )).sort();
+  const recordingChange = changes.runtimeDiagnosticsEnabled;
+  const recordingSync = recordingChange
+    ? syncRuntimeDiagnosticRecording(recordingChange.newValue === true, {
+        resetOnEnable: true,
+        source: "storage-change"
+      })
+    : Promise.resolve();
+  if (changedKeys.length > 0) {
+    void recordingSync.then(() => runtimeDiagnosticJournal.record({
+      source: "service-worker",
+      category: "configuration",
+      event: "storage-changed",
+      context: { changedKeys }
+    }));
+  }
+  if (!Object.keys(changes).some((key) => LOOKUP_CACHE_INVALIDATION_KEYS.has(key))) {
     return;
   }
   void ensureConfigReady()
@@ -243,10 +355,118 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== LOOKUP_STREAM_PORT_NAME) {
     return;
   }
-  handleLookupStreamPort(port, lookupWord);
+  const senderContext = runtimeDiagnosticSenderContext(port.sender, chrome.runtime.id);
+  handleLookupStreamPort(port, lookupWord, {
+    onEvent(event, context = {}, level = "info") {
+      void runtimeDiagnosticJournal.record({
+        source: "service-worker",
+        category: event.startsWith("provider-") ? "provider" : "lookup",
+        event,
+        level,
+        context: { ...senderContext, ...context }
+      });
+    }
+  });
 });
 
 async function handleMessage(message, sender) {
+  await runtimeDiagnosticStateReady;
+  if (DIAGNOSTIC_CONTROL_MESSAGE_TYPES.has(message?.type)) {
+    return dispatchMessage(message, sender);
+  }
+  const startedAt = performance.now();
+  const category = diagnosticMessageCategory(message?.type);
+  const context = diagnosticMessageContext(message, sender);
+  await runtimeDiagnosticJournal.record({
+    source: "service-worker",
+    category,
+    event: "message-start",
+    context
+  });
+  try {
+    const response = await dispatchMessage(message, sender);
+    await runtimeDiagnosticJournal.record({
+      source: "service-worker",
+      category,
+      event: "message-complete",
+      level: response?.ok === false ? "warning" : "info",
+      context: {
+        ...context,
+        ...diagnosticResponseContext(response),
+        durationMs: performance.now() - startedAt
+      }
+    });
+    return response;
+  } catch (error) {
+    await runtimeDiagnosticJournal.record({
+      source: "service-worker",
+      category,
+      event: "message-error",
+      level: "error",
+      context: {
+        ...context,
+        durationMs: performance.now() - startedAt,
+        reasonCode: error instanceof Error ? error.name : "unknown-error"
+      }
+    });
+    throw error;
+  }
+}
+
+async function dispatchMessage(message, sender) {
+  if (message?.type === "OWH_RECORD_RUNTIME_DIAGNOSTIC_EVENTS") {
+    if (!isAllowedDiagnosticContentSender(sender, chrome.runtime.id)) {
+      return { ok: false, status: "sender-not-allowed" };
+    }
+    const result = await runtimeDiagnosticJournal.recordBatch(message.events);
+    return { ok: true, ...result };
+  }
+  if (message?.type === "OWH_GET_RUNTIME_DIAGNOSTIC_STATUS") {
+    if (!isRuntimeDiagnosticUiSender(sender)) {
+      return { ok: false, status: "sender-not-allowed" };
+    }
+    return { ok: true, status: await runtimeDiagnosticJournal.getStatus() };
+  }
+  if (message?.type === "OWH_SET_RUNTIME_DIAGNOSTICS_ENABLED") {
+    if (!isRuntimeDiagnosticUiSender(sender)) {
+      return { ok: false, status: "sender-not-allowed" };
+    }
+    const enabled = runtimeDiagnosticJournal.available && message.enabled === true;
+    await chrome.storage.local.set({ runtimeDiagnosticsEnabled: enabled });
+    const status = await syncRuntimeDiagnosticRecording(enabled, {
+      resetOnEnable: true,
+      source: isOptionsPageSender(sender) ? "options" : "page-panel"
+    });
+    return { ok: true, status };
+  }
+  if (message?.type === "OWH_MARK_RUNTIME_DIAGNOSTIC_INCIDENT") {
+    if (!isAllowedDiagnosticContentSender(sender, chrome.runtime.id)) {
+      return { ok: false, status: "sender-not-allowed" };
+    }
+    if (!runtimeDiagnosticJournal.enabled) {
+      return { ok: false, status: "diagnostics-not-recording" };
+    }
+    await runtimeDiagnosticJournal.record({
+      source: "content-script",
+      category: "diagnostics",
+      event: "user-incident-marker",
+      level: "warning",
+      context: {
+        ...runtimeDiagnosticSenderContext(sender, chrome.runtime.id),
+        reasonCode: "user-reported-incident"
+      }
+    });
+    return { ok: true, status: await runtimeDiagnosticJournal.getStatus() };
+  }
+  if (message?.type === "OWH_OPEN_RUNTIME_DIAGNOSTICS") {
+    if (!isAllowedDiagnosticContentSender(sender, chrome.runtime.id)) {
+      return { ok: false, status: "sender-not-allowed" };
+    }
+    await chrome.tabs.create({
+      url: chrome.runtime.getURL("options.html#section-diagnostics")
+    });
+    return { ok: true };
+  }
   if (OPTIONS_ONLY_MESSAGE_TYPES.has(message?.type) && !isOptionsPageSender(sender)) {
     return {
       ok: false,
@@ -280,6 +500,16 @@ async function handleMessage(message, sender) {
       return { ok: true, configSchemaVersion: CONFIG_SCHEMA_VERSION };
     case "OWH_GET_CONFIG":
       return { ok: true, config: publicConfig(await getConfig()) };
+    case "OWH_CLEAR_RUNTIME_DIAGNOSTICS":
+      return { ok: true, status: await runtimeDiagnosticJournal.clear() };
+    case "OWH_EXPORT_RUNTIME_DIAGNOSTICS": {
+      const config = await getConfig();
+      const liveSnapshots = await collectLiveRuntimeDiagnosticSnapshots();
+      return runtimeDiagnosticJournal.exportBundle({
+        configuration: runtimeDiagnosticConfigurationSummary(config),
+        liveSnapshots
+      });
+    }
     case "OWH_RECORD_YOUTUBE_ACTIVITY":
       return youtubeActivityService.recordYoutubeActivity(message, sender);
     case "OWH_GET_WORDBOOK":
@@ -336,14 +566,165 @@ async function handleMessage(message, sender) {
       return { ok: false, error: `Unknown message type: ${message?.type}` };
   }
 }
+function syncRuntimeDiagnosticRecording(value, options = {}) {
+  const operation = runtimeDiagnosticStateMutation.then(async () => {
+    const next = runtimeDiagnosticJournal.available && value === true;
+    if (next === runtimeDiagnosticRecordingState) {
+      runtimeDiagnosticJournal.setRecordingEnabled(next);
+      return runtimeDiagnosticJournal.getStatus();
+    }
+    if (next) {
+      runtimeDiagnosticJournal.setRecordingEnabled(true);
+      runtimeDiagnosticRecordingState = true;
+      if (options.resetOnEnable) {
+        await runtimeDiagnosticJournal.clear();
+      }
+      await runtimeDiagnosticJournal.record({
+        source: "service-worker",
+        category: "diagnostics",
+        event: options.resetOnEnable ? "capture-start" : "capture-resumed",
+        context: {
+          changeSource: options.source ?? "configuration"
+        }
+      });
+    } else {
+      if (runtimeDiagnosticRecordingState) {
+        await runtimeDiagnosticJournal.record({
+          source: "service-worker",
+          category: "diagnostics",
+          event: "capture-stop",
+          context: {
+            changeSource: options.source ?? "configuration"
+          }
+        });
+      }
+      runtimeDiagnosticRecordingState = false;
+      runtimeDiagnosticJournal.setRecordingEnabled(false);
+    }
+    return runtimeDiagnosticJournal.getStatus();
+  });
+  runtimeDiagnosticStateMutation = operation.catch(() => undefined);
+  return operation;
+}
+
+function isRuntimeDiagnosticUiSender(sender) {
+  return isOptionsPageSender(sender) ||
+    isAllowedDiagnosticContentSender(sender, chrome.runtime.id);
+}
+
+function diagnosticMessageContext(message, sender) {
+  const senderContext = runtimeDiagnosticSenderContext(sender, chrome.runtime.id);
+  const operationId = typeof message?.operationId === "string" ? message.operationId : null;
+  const requestId = typeof message?.transportRequestId === "string"
+    ? message.transportRequestId
+    : typeof message?.requestId === "string"
+      ? message.requestId
+      : null;
+  const targetSource = message?.lookupToken?.target?.source ?? message?.interactionOrigin ?? null;
+  return {
+    ...senderContext,
+    messageType: String(message?.type ?? "unknown"),
+    operationId,
+    requestId,
+    targetSource,
+    activeSecondsDelta: message?.type === "OWH_RECORD_YOUTUBE_ACTIVITY"
+      ? Number(message?.activeSecondsDelta ?? 0)
+      : undefined
+  };
+}
+
+function runtimeDiagnosticConfigurationSummary(config) {
+  return {
+    diagnosticsEnabled: Boolean(config?.diagnosticsEnabled),
+    runtimeDiagnosticsEnabled: Boolean(config?.runtimeDiagnosticsEnabled),
+    signedIn: Boolean(config?.lumoraSession?.userId),
+    enableAllSites: Boolean(config?.enableAllSites),
+    enableLocalhostByDefault: Boolean(config?.enableLocalhostByDefault),
+    allowlistCount: Array.isArray(config?.siteAllowlist) ? config.siteAllowlist.length : 0,
+    blocklistCount: Array.isArray(config?.siteBlocklist) ? config.siteBlocklist.length : 0,
+    youtubeCaptionsEnabled: Boolean(config?.youtubeCaptionsEnabled),
+    youtubePlaybackTrackingEnabled: Boolean(config?.youtubePlaybackTrackingEnabled),
+    sendContext: Boolean(config?.sendContext),
+    dictionaryProviderCount: Array.isArray(config?.enabledDictionaryProviderIds)
+      ? config.enabledDictionaryProviderIds.length
+      : 0,
+    translationProviderCount: Array.isArray(config?.enabledTranslationProviderIds)
+      ? config.enabledTranslationProviderIds.length
+      : 0,
+    llmEnabled: Boolean(config?.llmEnabled)
+  };
+}
+
+async function collectLiveRuntimeDiagnosticSnapshots() {
+  if (!runtimeDiagnosticJournal.available || !chrome.tabs?.query || !chrome.tabs?.sendMessage) {
+    return [];
+  }
+  let tabs;
+  try {
+    tabs = await chrome.tabs.query({});
+  } catch {
+    return [];
+  }
+  const snapshots = await Promise.all((tabs ?? []).slice(0, 16).map(async (tab) => {
+    if (!Number.isSafeInteger(tab?.id)) {
+      return null;
+    }
+    try {
+      const response = await withTimeout(
+        chrome.tabs.sendMessage(tab.id, { type: "OWH_GET_REDACTED_RUNTIME_DIAGNOSTICS" }),
+        1200
+      );
+      return response?.ok === true ? response.snapshot ?? null : null;
+    } catch {
+      return null;
+    }
+  }));
+  return snapshots.filter(Boolean);
+}
+
+function withTimeout(promise, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("diagnostic-snapshot-timeout")), timeoutMs);
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
 function isOptionsPageSender(sender) {
   const optionsPageUrl = chrome.runtime.getURL("options.html");
-  return sender?.url === optionsPageUrl && (!sender.tab || sender.tab.url === optionsPageUrl);
+  return extensionPageSenderMatches(sender, optionsPageUrl);
 }
 
 function isHistoryPageSender(sender) {
   const historyPageUrl = chrome.runtime.getURL("history.html");
-  return sender?.url === historyPageUrl && (!sender.tab || sender.tab.url === historyPageUrl);
+  return extensionPageSenderMatches(sender, historyPageUrl);
+}
+
+function extensionPageSenderMatches(sender, expectedUrl) {
+  return extensionPageUrlMatches(sender?.url, expectedUrl) &&
+    (!sender?.tab || extensionPageUrlMatches(sender.tab.url, expectedUrl));
+}
+
+function extensionPageUrlMatches(value, expectedUrl) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  try {
+    const actual = new URL(value);
+    const expected = new URL(expectedUrl);
+    actual.hash = "";
+    return actual.href === expected.href;
+  } catch {
+    return false;
+  }
 }
 
 function httpPageUrlForSender(sender) {

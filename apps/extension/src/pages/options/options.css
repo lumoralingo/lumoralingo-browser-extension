@@ -541,6 +541,32 @@ input[type="file"]::file-selector-button {
   overflow-wrap: anywhere;
 }
 
+.diagnostics-enable-control {
+  margin-bottom: 4px;
+}
+
+.diagnostics-enable-hint {
+  margin-bottom: 16px;
+}
+
+.diagnostics-note {
+  margin: 0 0 18px;
+  border-left: 3px solid var(--focus);
+  background: var(--surface-muted);
+  padding: 12px 14px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.diagnostics-note strong {
+  color: var(--ink);
+}
+
+.diagnostics-note p {
+  margin: 3px 0 0;
+}
+
 .subsection {
   margin-top: 22px;
   border-top: 1px solid var(--line);

@@ -19,6 +19,8 @@ import {
   createRuntimeDiagnostics,
   isExactTextSourceTestFixture
 } from "./state/runtime-diagnostics.js";
+import { createRuntimeDiagnosticClient } from "./state/runtime-diagnostic-client.js";
+import { createRuntimeDiagnosticPanel } from "./state/runtime-diagnostic-panel.js";
 import {
   isTopFrame,
   normalizeContentValue,
@@ -50,6 +52,26 @@ export function startContentApplication() {
   const EXTENSION_VERSION = String(chrome.runtime.getManifest?.().version ?? "unknown");
   const CONTENT_SCRIPT_INSTANCE_ID = globalThis.crypto?.randomUUID?.() ??
     `content-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const TOP_FRAME = isTopFrame();
+  const runtimeDiagnosticClient = createRuntimeDiagnosticClient({
+    buildConfig: globalThis.__OWH_BUILD_CONFIG__,
+    contentScriptInstanceId: CONTENT_SCRIPT_INSTANCE_ID,
+    location,
+    sendMessage,
+    topFrame: TOP_FRAME
+  });
+  runtimeDiagnosticClient.installGlobalErrorBoundaries(window);
+  const runtimeDiagnosticPanel = createRuntimeDiagnosticPanel({
+    buildMode: BUILD_MODE,
+    document,
+    location,
+    sendMessage,
+    topFrame: TOP_FRAME,
+    window
+  });
+  runtimeDiagnosticClient.record("runtime", "content-script-start", {
+    buildMode: BUILD_MODE
+  });
   let diagnosticsEnabled = false;
   const pendingRuntimeUiEvents = [];
   let runtimeUiReady = false;
@@ -106,7 +128,7 @@ export function startContentApplication() {
       }
       return response;
     },
-    isTopFrame: isTopFrame(),
+    isTopFrame: TOP_FRAME,
     testBridge: textSourceTestBridge,
     ui: {
       onPortalChange: (portal) => enqueueRuntimeUiEvent("portal", portal),
@@ -180,6 +202,7 @@ export function startContentApplication() {
     "sendContext",
     "lookupPopupTheme",
     "diagnosticsEnabled",
+    "runtimeDiagnosticsEnabled",
     "lumoraSession",
     "importedWordList",
     "unknownWordList",
@@ -202,6 +225,7 @@ export function startContentApplication() {
     sendContext: true,
     lookupPopupTheme: "light",
     diagnosticsEnabled: false,
+    runtimeDiagnosticsEnabled: false,
     opaqueWordbookKey: ""
   };
   let latestPopupRequestId = 0;
@@ -440,6 +464,14 @@ export function startContentApplication() {
     } else if (stage === "rejected" || stage === "transport-error") {
       activity.uploadRejectedCount += 1;
     }
+    runtimeDiagnosticClient.record("youtube-activity", `upload-${stage}`, {
+      activeSecondsDelta: Number(delta?.activeSecondsDelta ?? 0),
+      lastUploadResult: stage,
+      lastRejectionReason: activity.lastRejectionReason,
+      dispatchAttemptCount: activity.dispatchAttemptCount,
+      uploadSuccessCount: activity.uploadSuccessCount,
+      uploadRejectedCount: activity.uploadRejectedCount
+    }, stage === "success" || stage === "attempt" ? "info" : "warning");
     domHighlighter?.writeDiagnostics?.();
   }
 
@@ -474,6 +506,19 @@ export function startContentApplication() {
     invalidateMatcherRequests,
     loadWordbook: (...args) => highlightState.loadAndApplyWordbook(...args),
     location,
+    onApplied: (next, reason) => {
+      runtimeDiagnosticClient.setEnabled(next.runtimeDiagnosticsEnabled);
+      runtimeDiagnosticClient.recordConfiguration({
+        diagnosticsEnabled: next.diagnosticsEnabled,
+        runtimeDiagnosticsEnabled: next.runtimeDiagnosticsEnabled,
+        signedIn: next.lumoraSignedIn,
+        siteEnabled: next.siteEnabled,
+        youtubeCaptionsEnabled: next.youtubeCaptionsEnabled,
+        youtubePlaybackTrackingEnabled: next.youtubePlaybackTrackingEnabled,
+        sendContext: next.sendContext
+      }, reason);
+      runtimeDiagnosticPanel.setEnabled(next.runtimeDiagnosticsEnabled);
+    },
     refreshActiveLookupPopupTheme: (...args) => lookupPopup.refreshActiveLookupPopupTheme(...args),
     sendMessage,
     setDiagnosticsEnabled: (value) => { diagnosticsEnabled = value; },
@@ -495,6 +540,13 @@ export function startContentApplication() {
     contentScriptInstanceId: CONTENT_SCRIPT_INSTANCE_ID,
     eventLimit: LOOKUP_TIMELINE_EVENT_LIMIT,
     getContext: getLookupTimelineContext,
+    onIncident: (incident) => runtimeDiagnosticClient.record("lookup", "incident-frozen", {
+      reasonCode: incident.reasonCode,
+      attemptId: incident.attemptId,
+      operationId: incident.operationId,
+      requestId: incident.requestId
+    }, "warning"),
+    onRecord: (entry) => runtimeDiagnosticClient.recordLookupTimeline(entry),
     writeDiagnostics: () => domHighlighter?.writeDiagnostics?.()
   });
   const recordLookupTimeline = lookupTimeline.record;
@@ -1001,6 +1053,8 @@ export function startContentApplication() {
     invalidateCaptionInteractions,
     normalize,
     percentile,
+    recordActivitySnapshot: (...args) => runtimeDiagnosticClient.recordActivitySnapshot(...args),
+    recordError: (phase, error) => runtimeDiagnosticClient.recordError("youtube-runtime", phase, error),
     recordLookupTimeline,
     recordRuntimeMetric,
     refreshDiagnostics: (...args) => domHighlighter.refreshDiagnostics(...args),
@@ -1140,6 +1194,11 @@ export function startContentApplication() {
       sendResponse({ ok: true });
       return false;
     }
+    if (message?.type === "OWH_GET_REDACTED_RUNTIME_DIAGNOSTICS") {
+      void runtimeDiagnosticClient.flush();
+      sendResponse({ ok: true, snapshot: createRedactedRuntimeDiagnosticSnapshot() });
+      return false;
+    }
     return false;
   });
 
@@ -1201,12 +1260,18 @@ export function startContentApplication() {
       installDoubleClickLookup();
       installPopupDismissHandlers();
       await reconcileConfig("initialize", { reloadWordbook: true, totalStartedAt });
+      runtimeDiagnosticClient.record("highlighter", "initialize-complete", {
+        durationMs: performance.now() - totalStartedAt,
+        highlightingDisabled,
+        revisionPresent: Boolean(diagnostics.revision)
+      });
     } catch (error) {
       diagnostics.errors.push({
         phase: "initialize",
         message: error instanceof Error ? error.message : String(error)
       });
       diagnostics.timing.totalMs = performance.now() - totalStartedAt;
+      runtimeDiagnosticClient.recordError("highlighter", "initialize", error);
       refreshDiagnostics();
       writeDiagnostics();
     }
@@ -1284,6 +1349,47 @@ export function startContentApplication() {
       playbackOwned: playback?.owned ?? null,
       holdReasons: Array.from(playback?.holdReasons ?? []),
       videoPaused
+    };
+  }
+
+  function createRedactedRuntimeDiagnosticSnapshot() {
+    const correctness = diagnostics.correctness;
+    return {
+      capturedAt: Date.now(),
+      buildId: BUILD_ID,
+      extensionVersion: EXTENSION_VERSION,
+      contentScriptInstanceId: CONTENT_SCRIPT_INSTANCE_ID,
+      pageKind: location.hostname === "www.youtube.com"
+        ? "youtube"
+        : location.hostname === "127.0.0.1" || location.hostname === "localhost"
+          ? "local-fixture"
+          : "web",
+      topFrame: TOP_FRAME,
+      configuration: {
+        diagnosticsEnabled,
+        runtimeDiagnosticsEnabled: runtimeConfigState.runtimeDiagnosticsEnabled,
+        signedIn: runtimeConfigState.lumoraSignedIn,
+        siteEnabled: runtimeConfigState.siteEnabled,
+        youtubeCaptionsEnabled: runtimeConfigState.youtubeCaptionsEnabled,
+        youtubePlaybackTrackingEnabled: runtimeConfigState.youtubePlaybackTrackingEnabled,
+        sendContext: runtimeConfigState.sendContext
+      },
+      highlighter: {
+        highlightingDisabled,
+        revisionPresent: Boolean(diagnostics.revision),
+        errorPhases: diagnostics.errors.map((error) => String(error?.phase ?? "unknown")),
+        correctness: {
+          expectedCount: Number(correctness.expected ?? 0),
+          actualCount: Number(correctness.actual ?? 0),
+          missingCount: correctness.missing.length,
+          falsePositiveCount: correctness.falsePositive.length,
+          wrongContainerCount: correctness.wrongContainer.length,
+          duplicateWrapCount: correctness.duplicateWrap.length
+        },
+        timing: { ...diagnostics.timing },
+        workload: { ...diagnostics.workload }
+      },
+      youtube: diagnostics.youtubeCaptions
     };
   }
 

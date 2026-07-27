@@ -1463,7 +1463,7 @@ test("options page keeps a clear neutral top-level hierarchy", async () => {
   );
 
   const navLinks = page.locator("[data-section-nav]");
-  await expect(navLinks).toHaveCount(5);
+  await expect(navLinks).toHaveCount(6);
   const desktopNav = await page.locator(".settings-nav").boundingBox();
   const desktopPanel = await page.locator("#section-wordlists").boundingBox();
   expect(desktopNav).toBeTruthy();
@@ -1480,7 +1480,7 @@ test("options page keeps a clear neutral top-level hierarchy", async () => {
   await expect(page).toHaveURL(/#section-providers$/);
 
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await expect(page.locator("[data-section-nav='llm']")).toHaveAttribute("aria-current", "location");
+  await expect(page.locator("[data-section-nav='diagnostics']")).toHaveAttribute("aria-current", "location");
 
   await page.setViewportSize({ width: 520, height: 800 });
   const mobileContract = await page.evaluate(() => ({

@@ -32,6 +32,7 @@
             <a class="settings-nav-link" href="#section-sites" data-section-nav="sites">Site access</a>
             <a class="settings-nav-link" href="#section-providers" data-section-nav="providers">Lookup providers</a>
             <a class="settings-nav-link" href="#section-llm" data-section-nav="llm">AI explanations</a>
+            <a class="settings-nav-link" href="#section-diagnostics" data-section-nav="diagnostics" hidden>Diagnostics</a>
           </div>
         </nav>
         <div id="options-form">
@@ -328,7 +329,7 @@
                   </label>
                   <label class="inline-check">
                     <input id="diagnosticsEnabled" name="diagnosticsEnabled" type="checkbox">
-                    <span>Enable diagnostics in development and test builds</span>
+                    <span>Publish in-page fixture diagnostics for Playwright</span>
                   </label>
                 </div>
               </details>
@@ -510,6 +511,45 @@
                   </div>
                 </div>
               </div>
+            </div>
+          </section>
+
+          <section class="panel" id="section-diagnostics" aria-labelledby="diagnostics-heading" data-section-id="diagnostics" hidden>
+            <h2 class="section-heading" id="diagnostics-heading">
+              <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
+                <span class="section-title-group">
+                  <span class="section-title">Runtime diagnostics</span>
+                  <span class="section-description">Export a bounded, redacted trace after a real-use incident.</span>
+                </span>
+                <span class="section-chevron" aria-hidden="true"></span>
+              </button>
+            </h2>
+            <div data-section-body>
+              <label class="inline-check diagnostics-enable-control">
+                <input id="runtimeDiagnosticsEnabled" name="runtimeDiagnosticsEnabled" type="checkbox">
+                <span>Enable Diagnose recording and the on-page debug drawer</span>
+              </label>
+              <p class="field-hint diagnostics-enable-hint">Off by default. Turn it on before reproducing a real-use problem.</p>
+              <dl class="status-grid" id="runtime-diagnostics-status">
+                <dt>Recording</dt>
+                <dd id="runtime-diagnostics-recording">Checking…</dd>
+                <dt>Build</dt>
+                <dd id="runtime-diagnostics-build">—</dd>
+                <dt>Events</dt>
+                <dd id="runtime-diagnostics-events">—</dd>
+                <dt>Last update</dt>
+                <dd id="runtime-diagnostics-updated">—</dd>
+              </dl>
+              <div class="diagnostics-note">
+                <strong>Capture before retrying.</strong>
+                <p>After a failure, export immediately so the decisive event tail is not mixed with a successful retry. The bundle excludes page text, URLs, titles, captions, account identity, media identity, and credentials.</p>
+              </div>
+              <div class="button-row">
+                <button class="button" id="export-runtime-diagnostics" type="button">Export diagnostic bundle</button>
+                <button class="button soft" id="refresh-runtime-diagnostics" type="button">Refresh status</button>
+                <button class="button danger" id="clear-runtime-diagnostics" type="button">Clear diagnostic log</button>
+              </div>
+              <p class="field-hint">Available only in development and test builds. Oldest events rotate out when the log reaches 24 hours, 2,500 events, or approximately 1.5 MB.</p>
             </div>
           </section>
         </div>

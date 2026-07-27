@@ -22,11 +22,15 @@ This project is built around local, deterministic validation first.
 
 ## Diagnostics
 
-`#__owh_diagnostics__` is intended for Agent and Playwright validation. It contains revision, expected/actual highlight counts, diff data, timing, workload, and errors.
+`#__owh_diagnostics__` is intended for Agent and Playwright validation. It contains revision, expected/actual highlight counts, diff data, timing, workload, and errors. Test builds enable this page publication by default; dev builds keep it opt-in; production configuration forces it off.
 
-Diagnostics must not contain bearer tokens, API keys, full backend config secrets, or real user page dumps.
+The separate real-use **Diagnose** recorder is off by default and is unavailable in production builds. When a user explicitly enables it in an unpacked dev/test build, the extension stores a redacted structured journal in `chrome.storage.local` and shows an isolated control drawer on the right edge of top-level pages. The drawer can add a user incident marker, open the export UI, or stop recording. It does not grant the page access to extension storage or the closed shadow-root controls.
 
-Runtime public config responses also omit access tokens, refresh tokens, API keys, full LLM profile objects, and custom provider JSON. They expose only the active LLM profile's non-secret identity, protocol, endpoint, and model fields needed for runtime diagnostics. The YouTube playback tracker receives only the browser-local tracking setting, signed-in state, and an opaque session version used to reject stale account-scoped messages; it does not receive account ID, email, or tokens, and the session version is not sent to the backend.
+The Diagnose journal is local-only and rotates oldest-first when it reaches any of these limits: 24 hours, 2,500 events, or approximately 1.5 MB. A changed extension build id or a newly started Diagnose capture separates the new run from prior data. Stopping recording retains the bounded journal for explicit export; clearing it removes the retained journal. The extension does not upload Diagnose data or send it to the configured LumoraLingo backend.
+
+A user-initiated JSON export contains build/capture identity, normalized lifecycle event names and reason/status codes, hashed operation correlation, aggregate counters, and explicitly allowlisted live state. It must not contain page or selection text, words, sentence context, full URLs, titles, caption text/history, provider request/response payloads, account identity, media identity, session versions, bearer tokens, cookies, API keys, passwords, or full backend/provider configuration. The export UI and `pnpm diagnostics:inspect` both support checking this handoff before analysis.
+
+Runtime public config responses also omit access tokens, refresh tokens, API keys, full LLM profile objects, and custom provider JSON. They expose only the active LLM profile's non-secret identity, protocol, endpoint, and model fields needed for runtime behavior, plus the non-secret Diagnose on/off flag. The YouTube playback tracker receives only the browser-local tracking setting, signed-in state, and an opaque session version used to reject stale account-scoped messages; it does not receive account ID, email, or tokens, and the session version is not sent to the backend.
 
 ## Providers
 

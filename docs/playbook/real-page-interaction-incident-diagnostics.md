@@ -12,6 +12,45 @@ The goal is not to infer a cause from the final UX. The goal is to identify the 
 - Keep user intent, request, view, visual selection, infrastructure, and playback ownership as separate lifecycles. A change in one lifecycle must not implicitly terminate the others.
 - Never let untrusted page-dispatched DOM events terminate or commit a trusted extension operation.
 
+## Real-Use Diagnose Capture
+
+The unpacked dev/test extension has an opt-in Diagnose mode for reports that cannot be
+reproduced in fixtures. It is off by default and unavailable in production builds.
+
+1. Build and reload the extension, then refresh or reopen the page so its content script
+   uses the new build id.
+2. Open Settings → Diagnostics and enable **Diagnose recording**.
+3. Reproduce the problem once. A collapsed **Diagnose** drawer remains on the right edge
+   of each top-level page while recording is enabled.
+4. Before retrying, open the drawer and choose **Mark issue now**. This adds a timestamped,
+   redacted marker after the decisive event tail.
+5. Choose **Open export page**, then **Export diagnostic bundle**. Attach the downloaded
+   JSON to the report or place it at a path the Agent can read.
+6. Validate and summarize an export with:
+
+   ```sh
+   pnpm diagnostics:inspect <path-to-lumoralingo-diagnostics.json>
+   ```
+
+The Agent cannot read an ordinary Chrome profile or `chrome.storage.local` directly; the
+export is the explicit handoff boundary. Do not paste browser console history, storage,
+or a full network archive as a substitute.
+
+The journal is local and rotates oldest-first at whichever limit is reached first:
+24 hours, 2,500 events, or approximately 1.5 MB. It also starts a fresh capture when a
+new build id is loaded or Diagnose is newly enabled. Stopping Diagnose prevents new
+records but keeps the bounded capture available for export until it expires, rotates,
+is cleared, or a new build replaces it.
+
+The export contains build/capture identity, structured lifecycle events, normalized
+status/reason codes, aggregate counters, and explicitly allowlisted live snapshots. The
+shared service-worker boundary covers configuration/site access, account session,
+wordbook, lookup/provider, learning mutations, history, and YouTube activity messages;
+content-side events add lookup intent/view/playback and YouTube runtime state transitions.
+It must not contain page text, selected words, sentence context, URLs, titles, captions,
+provider payloads, account/media identity, session versions, tokens, cookies, API keys,
+or passwords.
+
 ## Minimum Correlation Model
 
 Every lookup attempt should carry stable identifiers through the complete timeline:
@@ -86,7 +125,7 @@ The same rule applies outside focus handling: visual DOM removal and infrastruct
 
 ### 1. Capture immediately
 
-After a failed attempt, do not retry before exporting diagnostics. A second attempt can overwrite the decisive tail or mix a successful operation into the same report.
+After a failed attempt, do not retry before marking the incident and exporting diagnostics. A second attempt can overwrite the decisive tail or mix a successful operation into the same report.
 
 Capture the exact precondition as state, not prose alone:
 

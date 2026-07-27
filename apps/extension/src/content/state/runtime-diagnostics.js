@@ -275,6 +275,7 @@ export function createRuntimeDiagnostics(options) {
       }
     } else if (type === "activity") {
       updateActivityDiagnostics(value);
+      options.recordActivitySnapshot?.(value, "state-change");
     } else if (type === "session") {
       updateSessionDiagnostics(String(value ?? "ELIGIBLE_DISABLED"));
       recordLookupTimeline?.("session-state", {
@@ -285,6 +286,7 @@ export function createRuntimeDiagnostics(options) {
         phase: "youtube-runtime",
         message: value instanceof Error ? value.message : String(value)
       });
+      options.recordError?.("youtube-runtime", value);
     }
     syncYouTubeRuntimeDiagnostics(type);
     writeDiagnostics();

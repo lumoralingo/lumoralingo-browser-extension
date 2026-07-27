@@ -10,6 +10,8 @@ export interface LookupTimelineOptions {
   eventLimit?: number;
   incidentEventLimit?: number;
   getContext?: () => LookupTimelineContext;
+  onRecord?: (entry: Record<string, unknown>) => void;
+  onIncident?: (incident: Record<string, unknown>) => void;
   writeDiagnostics?: () => void;
 }
 

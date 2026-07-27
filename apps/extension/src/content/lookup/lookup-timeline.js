@@ -89,6 +89,7 @@ export function createLookupTimeline(options) {
     if (state.events.length > eventLimit) {
       state.events.splice(0, state.events.length - eventLimit);
     }
+    options.onRecord?.(entry);
     options.writeDiagnostics?.();
     return entry;
   }
@@ -111,6 +112,7 @@ export function createLookupTimeline(options) {
       requestId,
       events: source.slice(-incidentEventLimit).map((event) => ({ ...event }))
     };
+    options.onIncident?.(state.lastLookupIncident);
     options.writeDiagnostics?.();
   }
 

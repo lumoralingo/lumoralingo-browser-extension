@@ -61,6 +61,8 @@ describe("service worker v3 config and protocol contracts", () => {
     const getConfig = section(configSource, "export async function getConfig()", "export function publicConfig(config)");
     expect(getConfig).toContain("await ensureConfigReady()");
     expect(getConfig).toContain("chrome.storage.local.get(CONFIG_STORAGE_KEYS)");
+    expect(getConfig).toContain('diagnosticsEnabled: CONFIG_MODE === "prod" ? false');
+    expect(getConfig).toContain('runtimeDiagnosticsEnabled: CONFIG_MODE === "prod"');
 
     const installed = section(
       serviceWorkerSource,
@@ -95,6 +97,7 @@ describe("service worker v3 config and protocol contracts", () => {
       "configSchemaVersion",
       "youtubeCaptionsEnabled",
       "youtubePlaybackTrackingEnabled",
+      "runtimeDiagnosticsEnabled",
       "lumoraSessionVersion",
       "lookupPopupTheme",
       "globalAccessNeedsReconfirmation",
@@ -235,8 +238,9 @@ describe("service worker v3 config and protocol contracts", () => {
 
     const senderCheck = section(serviceWorkerSource, "function isOptionsPageSender(sender)", "function httpPageUrlForSender(sender)");
     expect(senderCheck).toContain('chrome.runtime.getURL("options.html")');
-    expect(senderCheck).toContain("sender?.url === optionsPageUrl");
-    expect(senderCheck).toContain("!sender.tab || sender.tab.url === optionsPageUrl");
+    expect(senderCheck).toContain("extensionPageSenderMatches(sender, optionsPageUrl)");
+    expect(senderCheck).toContain('actual.hash = ""');
+    expect(senderCheck).toContain("actual.href === expected.href");
   });
 
   test("allows history reads only from the exact extension history page", () => {
@@ -257,8 +261,32 @@ describe("service worker v3 config and protocol contracts", () => {
 
     const senderCheck = section(serviceWorkerSource, "function isHistoryPageSender(sender)", "function httpPageUrlForSender(sender)");
     expect(senderCheck).toContain('chrome.runtime.getURL("history.html")');
-    expect(senderCheck).toContain("sender?.url === historyPageUrl");
-    expect(senderCheck).toContain("!sender.tab || sender.tab.url === historyPageUrl");
+    expect(senderCheck).toContain("extensionPageSenderMatches(sender, historyPageUrl)");
+    expect(senderCheck).toContain('actual.hash = ""');
+    expect(senderCheck).toContain("actual.href === expected.href");
+  });
+
+  test("gates diagnostic controls and permits only an exact options page with an optional hash", () => {
+    const allowlist = section(
+      serviceWorkerSource,
+      "const OPTIONS_ONLY_MESSAGE_TYPES",
+      "const HISTORY_ONLY_MESSAGE_TYPES"
+    );
+    expect(allowlist).toContain('"OWH_EXPORT_RUNTIME_DIAGNOSTICS"');
+    expect(allowlist).toContain('"OWH_CLEAR_RUNTIME_DIAGNOSTICS"');
+    expect(allowlist).not.toContain('"OWH_MARK_RUNTIME_DIAGNOSTIC_INCIDENT"');
+
+    const messages = section(serviceWorkerSource, "async function handleMessage(message, sender)", "function isOptionsPageSender(sender)");
+    expect(messages).toContain('message?.type === "OWH_RECORD_RUNTIME_DIAGNOSTIC_EVENTS"');
+    expect(messages).toContain("isAllowedDiagnosticContentSender(sender, chrome.runtime.id)");
+    expect(messages).toContain('message?.type === "OWH_SET_RUNTIME_DIAGNOSTICS_ENABLED"');
+    expect(messages).toContain('message?.type === "OWH_MARK_RUNTIME_DIAGNOSTIC_INCIDENT"');
+    expect(messages).toContain('event: "user-incident-marker"');
+    expect(messages).toContain('chrome.runtime.getURL("options.html#section-diagnostics")');
+
+    const senderCheck = section(serviceWorkerSource, "function isOptionsPageSender(sender)", "function httpPageUrlForSender(sender)");
+    expect(senderCheck).toContain('actual.hash = ""');
+    expect(senderCheck).toContain("actual.href === expected.href");
   });
 
   test("keeps highlight broadcasts on an explicit non-secret payload", () => {
