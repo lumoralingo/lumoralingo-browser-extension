@@ -73,17 +73,36 @@ export function startContentApplication() {
     },
     core: CORE ?? { findTextMatches: fallbackFindTextMatches },
     recordYoutubeActivity: async (delta) => {
-      const response = await sendMessage({
-        type: "OWH_RECORD_YOUTUBE_ACTIVITY",
-        localDate: delta.localDate,
-        activeSecondsDelta: delta.activeSecondsDelta,
-        sessionVersion: delta.sessionVersion
-      });
-      if (diagnosticsEnabled && response?.ok === true) {
-        console.info("[LumoraLingo][youtube-activity] upload:success", {
+      recordYoutubeActivityUploadDiagnostic("attempt", delta);
+      let response;
+      try {
+        response = await sendMessage({
+          type: "OWH_RECORD_YOUTUBE_ACTIVITY",
           localDate: delta.localDate,
-          activeSecondsDelta: delta.activeSecondsDelta
+          activeSecondsDelta: delta.activeSecondsDelta,
+          sessionVersion: delta.sessionVersion
         });
+      } catch (error) {
+        recordYoutubeActivityUploadDiagnostic("transport-error", delta);
+        if (diagnosticsEnabled) {
+          console.warn("[LumoraLingo][youtube-activity] upload:transport-error");
+        }
+        throw error;
+      }
+      if (response?.ok === true) {
+        recordYoutubeActivityUploadDiagnostic("success", delta);
+        if (diagnosticsEnabled) {
+          console.info("[LumoraLingo][youtube-activity] upload:success", {
+            localDate: delta.localDate,
+            activeSecondsDelta: delta.activeSecondsDelta
+          });
+        }
+      } else {
+        const reason = String(response?.reason ?? "invalid_response");
+        recordYoutubeActivityUploadDiagnostic("rejected", delta, reason);
+        if (diagnosticsEnabled) {
+          console.warn("[LumoraLingo][youtube-activity] upload:rejected", { reason });
+        }
       }
       return response;
     },
@@ -98,6 +117,7 @@ export function startContentApplication() {
       onInvalidate: (reason, detail) => enqueueRuntimeUiEvent("invalidate", reason, detail),
       onHealth: (health) => enqueueRuntimeUiEvent("health", health),
       onPlaybackChange: (snapshot) => enqueueRuntimeUiEvent("playback", snapshot),
+      onActivityChange: (snapshot) => enqueueRuntimeUiEvent("activity", snapshot),
       onSessionStateChange: (state) => enqueueRuntimeUiEvent("session", state),
       onError: (error) => enqueueRuntimeUiEvent("error", error)
     }
@@ -403,6 +423,25 @@ export function startContentApplication() {
     youtubeCaptions: createEmptyYouTubeCaptionDiagnostics(),
     errors: []
   };
+
+  function recordYoutubeActivityUploadDiagnostic(stage, delta, reason = null) {
+    const activity = diagnostics.youtubeCaptions.activity;
+    activity.lastActiveSecondsDelta = Number(delta?.activeSecondsDelta ?? 0) || null;
+    activity.lastRejectionReason = stage === "rejected"
+      ? String(reason ?? "invalid_response")
+      : stage === "transport-error"
+        ? "transport_error"
+        : null;
+    activity.lastUploadResult = stage;
+    if (stage === "attempt") {
+      activity.dispatchAttemptCount += 1;
+    } else if (stage === "success") {
+      activity.uploadSuccessCount += 1;
+    } else if (stage === "rejected" || stage === "transport-error") {
+      activity.uploadRejectedCount += 1;
+    }
+    domHighlighter?.writeDiagnostics?.();
+  }
 
   const wordbook = createWordbookController({
     core: CORE,

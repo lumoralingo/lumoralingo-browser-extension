@@ -156,6 +156,43 @@ describe("PlaybackTimeAccumulator", () => {
 });
 
 describe("YoutubePlaybackActivityTracker", () => {
+  test("publishes redacted state when a YouTube SPA route becomes countable", () => {
+    const environment = trackerEnvironment();
+    environment.video.paused = false;
+    const snapshots: Array<Record<string, unknown>> = [];
+    const tracker = new YoutubePlaybackActivityTracker({
+      document: environment.document as unknown as Document,
+      window: environment.window,
+      locator: environment.locator,
+      now: () => environment.now,
+      localDate: () => "2026-07-25",
+      dispatch: async () => undefined,
+      onChange: (snapshot) => snapshots.push(snapshot as unknown as Record<string, unknown>)
+    });
+
+    tracker.start();
+    tracker.reconcile({ routeEligible: false, player: environment.player, scope: enabledScope() });
+    expect(snapshots.at(-1)).toMatchObject({
+      routeEligible: false,
+      scopeEligible: true,
+      playerBound: false,
+      videoBound: false,
+      countable: false
+    });
+
+    tracker.reconcile({ routeEligible: true, player: environment.player, scope: enabledScope() });
+    expect(snapshots.at(-1)).toMatchObject({
+      routeEligible: true,
+      scopeEligible: true,
+      playerBound: true,
+      videoBound: true,
+      observedPlaying: true,
+      countable: true
+    });
+    expect(Object.keys(snapshots.at(-1) ?? {})).not.toContain("sessionVersion");
+    tracker.dispose();
+  });
+
   test("counts playing intervals but suspends for buffering, seeking, and ads", async () => {
     const environment = trackerEnvironment();
     const deltas: number[] = [];

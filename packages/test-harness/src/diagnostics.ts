@@ -109,6 +109,28 @@ export interface YouTubeCaptionDiagnostics {
     holdReasons: string[];
     overrideReason: string | null;
   };
+  activity: {
+    trackingEnabled: boolean;
+    signedIn: boolean;
+    sessionVersionPresent: boolean;
+    started: boolean;
+    routeEligible: boolean;
+    lifecycleSuspended: boolean;
+    scopeEligible: boolean;
+    playerBound: boolean;
+    videoBound: boolean;
+    observedPlaying: boolean;
+    adShowing: boolean;
+    countable: boolean;
+    pendingMilliseconds: number;
+    generation: number;
+    dispatchAttemptCount: number;
+    uploadSuccessCount: number;
+    uploadRejectedCount: number;
+    lastUploadResult: "idle" | "attempt" | "success" | "rejected" | "transport-error";
+    lastRejectionReason: string | null;
+    lastActiveSecondsDelta: number | null;
+  };
   lookupTimeline: {
     schemaVersion: number;
     buildId: string;

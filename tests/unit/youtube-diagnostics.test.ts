@@ -98,6 +98,28 @@ function diagnosticsWithHealth(health: "active" | "disposed"): Diagnostics {
         holdReasons: [],
         overrideReason: null
       },
+      activity: {
+        trackingEnabled: true,
+        signedIn: true,
+        sessionVersionPresent: true,
+        started: true,
+        routeEligible: true,
+        lifecycleSuspended: false,
+        scopeEligible: true,
+        playerBound: true,
+        videoBound: true,
+        observedPlaying: true,
+        adShowing: false,
+        countable: true,
+        pendingMilliseconds: 0,
+        generation: 1,
+        dispatchAttemptCount: 0,
+        uploadSuccessCount: 0,
+        uploadRejectedCount: 0,
+        lastUploadResult: "idle",
+        lastRejectionReason: null,
+        lastActiveSecondsDelta: null
+      },
       lookupTimeline: {
         schemaVersion: 1,
         buildId: "test-source",

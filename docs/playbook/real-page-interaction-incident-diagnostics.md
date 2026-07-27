@@ -96,6 +96,12 @@ Capture the exact precondition as state, not prose alone:
 - caption/source type when known;
 - whether this was the first or a later attempt.
 
+For YouTube study-time incidents, also capture the redacted
+`youtubeCaptions.activity` diagnostics block. It separates route, account scope,
+player/video binding, countability, dispatch attempts, successes, and normalized rejection
+reasons without exposing a session version, account identity, media identity, URL, title,
+or caption text.
+
 ### 2. Isolate one operation
 
 Filter the ring buffer to the failed attempt/operation id. Include a small amount of context before arm and after the terminal event; do not inspect thousands of unrelated playback or geometry records first.

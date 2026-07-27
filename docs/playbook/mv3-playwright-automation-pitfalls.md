@@ -116,6 +116,19 @@ Guidance:
 - Do not expose `mock` in the extension Options UI or default user configuration.
 - Use explicit internal ids such as `backend` in tests and benchmarks when routing to the fixture backend.
 
+## MessageSender URL During SPA Navigation
+
+Chrome keeps `MessageSender.url` pinned to the document's initial URL across same-document
+History API navigation, while `sender.tab.url` reflects the current tab route. A content
+script loaded on the YouTube home page can therefore send from `sender.url === "/"` after
+the tab has moved to `/watch`.
+
+For route-scoped messages, validate the sender document's trusted origin and top-frame
+identity first, then validate the current SPA route with `sender.tab.url`. Preserve the
+direct-entry route check for messages that are flushed during navigation away. Regression
+coverage should start at the entry route, call `history.pushState`, and exercise the real
+service-worker sender gate rather than only a pure route classifier.
+
 ## Caption Lookup During a Revision Change
 
 A real YouTube report showed the first caption lookup losing both its selection and

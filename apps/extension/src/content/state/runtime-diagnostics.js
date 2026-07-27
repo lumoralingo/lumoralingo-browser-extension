@@ -45,6 +45,28 @@ export function createEmptyYouTubeCaptionDiagnostics() {
       holdReasons: [],
       overrideReason: null
     },
+    activity: {
+      trackingEnabled: false,
+      signedIn: false,
+      sessionVersionPresent: false,
+      started: false,
+      routeEligible: false,
+      lifecycleSuspended: false,
+      scopeEligible: false,
+      playerBound: false,
+      videoBound: false,
+      observedPlaying: false,
+      adShowing: false,
+      countable: false,
+      pendingMilliseconds: 0,
+      generation: 0,
+      dispatchAttemptCount: 0,
+      uploadSuccessCount: 0,
+      uploadRejectedCount: 0,
+      lastUploadResult: "idle",
+      lastRejectionReason: null,
+      lastActiveSecondsDelta: null
+    },
     lookupTimeline: {
       schemaVersion: 1,
       buildId: "unknown",
@@ -251,6 +273,8 @@ export function createRuntimeDiagnostics(options) {
           reasonCode: value?.overrideReason ?? value?.lastReleaseOutcome ?? null
         });
       }
+    } else if (type === "activity") {
+      updateActivityDiagnostics(value);
     } else if (type === "session") {
       updateSessionDiagnostics(String(value ?? "ELIGIBLE_DISABLED"));
       recordLookupTimeline?.("session-state", {
@@ -314,6 +338,7 @@ export function createRuntimeDiagnostics(options) {
     youtube.activation.featureEnabled = runtimeConfigState.youtubeCaptionsEnabled;
     youtube.activation.effectiveSourceDesired = Boolean(snapshot?.effectiveSourceDesired);
     youtube.activation.reason = String(reason);
+    updateActivityDiagnostics(snapshot?.activity);
     youtube.sessions.pageGeneration = Number(snapshot?.pageGeneration ?? youtube.sessions.pageGeneration);
     youtube.sessions.videoGeneration = Number(snapshot?.videoGeneration ?? 0);
     youtube.sessions.mediaEpoch = Number(snapshot?.mediaEpoch ?? 0);
@@ -551,6 +576,29 @@ export function createRuntimeDiagnostics(options) {
     }
     lastPlaybackState = snapshot.state;
     lastPlaybackOwned = Boolean(snapshot.owned);
+  }
+
+  function updateActivityDiagnostics(snapshot) {
+    const activity = diagnostics.youtubeCaptions.activity;
+    activity.trackingEnabled = Boolean(runtimeConfigState.youtubePlaybackTrackingEnabled);
+    activity.signedIn = Boolean(runtimeConfigState.lumoraSignedIn);
+    activity.sessionVersionPresent = Boolean(
+      String(runtimeConfigState.lumoraSessionVersion ?? "").trim()
+    );
+    if (!snapshot) {
+      return;
+    }
+    activity.started = Boolean(snapshot.started);
+    activity.routeEligible = Boolean(snapshot.routeEligible);
+    activity.lifecycleSuspended = Boolean(snapshot.lifecycleSuspended);
+    activity.scopeEligible = Boolean(snapshot.scopeEligible);
+    activity.playerBound = Boolean(snapshot.playerBound);
+    activity.videoBound = Boolean(snapshot.videoBound);
+    activity.observedPlaying = Boolean(snapshot.observedPlaying);
+    activity.adShowing = Boolean(snapshot.adShowing);
+    activity.countable = Boolean(snapshot.countable);
+    activity.pendingMilliseconds = Math.max(0, Number(snapshot.pendingMilliseconds) || 0);
+    activity.generation = Math.max(0, Number(snapshot.generation) || 0);
   }
 
   function updateSessionDiagnostics(sessionState) {

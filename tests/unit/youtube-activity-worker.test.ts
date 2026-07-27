@@ -35,6 +35,35 @@ describe("YouTube activity worker", () => {
     })).toBe(true);
   });
 
+  test("accepts a current watch tab after same-document YouTube SPA navigation", () => {
+    expect(isAllowedYoutubeActivitySender({
+      frameId: 0,
+      url: "https://www.youtube.com/",
+      tab: { url: "https://www.youtube.com/watch?v=spa-video" }
+    })).toBe(true);
+    expect(isAllowedYoutubeActivitySender({
+      frameId: 0,
+      url: "https://www.youtube.com/shorts/entry-video",
+      tab: { url: "https://www.youtube.com/watch?v=spa-video" }
+    })).toBe(true);
+
+    expect(isAllowedYoutubeActivitySender({
+      frameId: 0,
+      url: "https://www.youtube.com/",
+      tab: { url: "https://www.youtube.com/" }
+    })).toBe(false);
+    expect(isAllowedYoutubeActivitySender({
+      frameId: 0,
+      url: "https://www.youtube.com.evil.test/",
+      tab: { url: "https://www.youtube.com/watch?v=spa-video" }
+    })).toBe(false);
+    expect(isAllowedYoutubeActivitySender({
+      frameId: 0,
+      url: "https://www.youtube.com/",
+      tab: { url: "not a URL" }
+    })).toBe(false);
+  });
+
   test("rejects malformed payloads before reading configuration", async () => {
     const harness = createHarness();
 

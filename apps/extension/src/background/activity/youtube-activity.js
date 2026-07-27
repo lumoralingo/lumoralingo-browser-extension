@@ -103,18 +103,47 @@ export function isAllowedYoutubeActivitySender(sender, options = {}) {
     return false;
   }
 
-  let url;
-  try {
-    url = new URL(sender.url);
-  } catch {
+  const documentUrl = parseUrl(sender.url);
+  if (!documentUrl) {
     return false;
   }
 
-  if (url.origin === YOUTUBE_WATCH_ORIGIN && url.pathname === YOUTUBE_WATCH_PATH) {
+  if (
+    typeof options.isSyntheticSenderUrl === "function" &&
+    options.isSyntheticSenderUrl(documentUrl)
+  ) {
     return true;
   }
 
-  return typeof options.isSyntheticSenderUrl === "function" && options.isSyntheticSenderUrl(url);
+  if (isExactYoutubeWatchUrl(documentUrl)) {
+    return true;
+  }
+
+  // Chrome keeps MessageSender.url pinned to the document's initial URL across
+  // YouTube History API navigation. The tab URL reflects the current SPA route.
+  if (documentUrl.origin !== YOUTUBE_WATCH_ORIGIN) {
+    return false;
+  }
+  return isExactYoutubeWatchUrl(parseUrl(sender?.tab?.url));
+}
+
+function parseUrl(value) {
+  if (typeof value !== "string") {
+    return null;
+  }
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+function isExactYoutubeWatchUrl(url) {
+  return Boolean(
+    url &&
+    url.origin === YOUTUBE_WATCH_ORIGIN &&
+    url.pathname === YOUTUBE_WATCH_PATH
+  );
 }
 
 function parseActivityInput(message) {

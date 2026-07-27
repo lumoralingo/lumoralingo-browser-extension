@@ -50,7 +50,8 @@ import {
 } from "./scheduling.js";
 import {
   YoutubePlaybackActivityTracker,
-  type PlaybackActivityDelta
+  type PlaybackActivityDelta,
+  type YoutubePlaybackActivityTrackerSnapshot
 } from "./activity.js";
 
 export interface YouTubeRuntimeConfig {
@@ -149,6 +150,7 @@ export interface YouTubeRuntimeUiHooks {
   readonly onInvalidate?: (reason: string, detail?: RuntimeInvalidationDetail) => void;
   readonly onHealth?: (health: CaptionSourceHealth) => void;
   readonly onPlaybackChange?: (snapshot: PlaybackLeaseSnapshot) => void;
+  readonly onActivityChange?: (snapshot: YoutubePlaybackActivityTrackerSnapshot) => void;
   readonly onSessionStateChange?: (state: YouTubePageSessionState) => void;
   readonly onError?: (error: unknown) => void;
 }
@@ -226,6 +228,7 @@ export interface YouTubeRuntimeSnapshot {
     readonly surfaceEpoch: number;
   } | null;
   readonly playback: PlaybackLeaseSnapshot | null;
+  readonly activity: YoutubePlaybackActivityTrackerSnapshot | null;
   readonly resources: RuntimeResourceDiagnostics;
   readonly counters: RuntimeCounterDiagnostics;
   readonly teardown: RuntimeTeardownDiagnostics;
@@ -443,7 +446,8 @@ export class YouTubeRuntimeController {
           window: this.window,
           locator: this.locator,
           dispatch: options.recordYoutubeActivity,
-          now: options.now
+          now: options.now,
+          onChange: (snapshot) => this.ui.onActivityChange?.(snapshot)
         })
       : null;
     this.matcher = new ImmutableMatcherController(options.core);
@@ -519,6 +523,7 @@ export class YouTubeRuntimeController {
         ? { segmentId: frame.segmentId, revision: frame.revision, surfaceEpoch: frame.surfaceEpoch }
         : null,
       playback: video?.playback?.snapshot ?? null,
+      activity: this.playbackActivity?.snapshot ?? null,
       resources,
       counters: this.runtimeDiagnostics.counters(
         sourceDiagnostics,

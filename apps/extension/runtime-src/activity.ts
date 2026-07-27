@@ -188,6 +188,7 @@ export interface YoutubePlaybackActivityTrackerOptions extends PlaybackTimeAccum
   readonly window: Window;
   readonly locator: YouTubeLocator;
   readonly heartbeatMs?: number;
+  readonly onChange?: (snapshot: YoutubePlaybackActivityTrackerSnapshot) => void;
 }
 
 export interface YoutubePlaybackActivityReconcileInput {
@@ -196,12 +197,28 @@ export interface YoutubePlaybackActivityReconcileInput {
   readonly scope: PlaybackActivityScope;
 }
 
+export interface YoutubePlaybackActivityTrackerSnapshot {
+  readonly started: boolean;
+  readonly routeEligible: boolean;
+  readonly lifecycleSuspended: boolean;
+  readonly scopeEligible: boolean;
+  readonly playerBound: boolean;
+  readonly videoBound: boolean;
+  readonly observedPlaying: boolean;
+  readonly adShowing: boolean;
+  readonly countable: boolean;
+  readonly pendingMilliseconds: number;
+  readonly generation: number;
+}
+
 export class YoutubePlaybackActivityTracker {
   readonly accumulator: PlaybackTimeAccumulator;
   private readonly document: Document;
   private readonly window: Window;
   private readonly locator: YouTubeLocator;
   private readonly heartbeatMs: number;
+  private readonly onChange?: (snapshot: YoutubePlaybackActivityTrackerSnapshot) => void;
+  private lastPublishedSignature = "";
   private routeEligible = false;
   private lifecycleSuspended = false;
   private player: HTMLElement | null = null;
@@ -218,7 +235,25 @@ export class YoutubePlaybackActivityTracker {
     this.window = options.window;
     this.locator = options.locator;
     this.heartbeatMs = options.heartbeatMs ?? YOUTUBE_ACTIVITY_HEARTBEAT_MS;
+    this.onChange = options.onChange;
     this.accumulator = new PlaybackTimeAccumulator(options);
+  }
+
+  get snapshot(): YoutubePlaybackActivityTrackerSnapshot {
+    const accumulator = this.accumulator.snapshot;
+    return Object.freeze({
+      started: this.started,
+      routeEligible: this.routeEligible,
+      lifecycleSuspended: this.lifecycleSuspended,
+      scopeEligible: accumulator.scopeEligible,
+      playerBound: Boolean(this.player && this.player.isConnected !== false),
+      videoBound: Boolean(this.video && this.video.isConnected !== false),
+      observedPlaying: this.observedPlaying,
+      adShowing: this.adShowing,
+      countable: accumulator.countable,
+      pendingMilliseconds: accumulator.pendingMilliseconds,
+      generation: accumulator.generation
+    });
   }
 
   get observerCount(): number {
@@ -241,6 +276,7 @@ export class YoutubePlaybackActivityTracker {
     this.document.addEventListener("visibilitychange", this.handlePageVisibility, true);
     this.document.addEventListener("enterpictureinpicture", this.handlePageVisibility, true);
     this.document.addEventListener("leavepictureinpicture", this.handlePageVisibility, true);
+    this.publishSnapshot();
   }
 
   reconcile(input: YoutubePlaybackActivityReconcileInput): void {
@@ -264,6 +300,7 @@ export class YoutubePlaybackActivityTracker {
     this.reconcileCountable();
     this.accumulator.suspendAndFlush();
     this.stopHeartbeat();
+    this.publishSnapshot();
   }
 
   resume(): void {
@@ -288,6 +325,7 @@ export class YoutubePlaybackActivityTracker {
     this.document.removeEventListener("visibilitychange", this.handlePageVisibility, true);
     this.document.removeEventListener("enterpictureinpicture", this.handlePageVisibility, true);
     this.document.removeEventListener("leavepictureinpicture", this.handlePageVisibility, true);
+    this.publishSnapshot();
   }
 
   private bindPlayer(nextPlayer: HTMLElement | null): void {
@@ -406,6 +444,7 @@ export class YoutubePlaybackActivityTracker {
     } else {
       this.stopHeartbeat();
     }
+    this.publishSnapshot();
   }
 
   private isCountable(): boolean {
@@ -443,6 +482,7 @@ export class YoutubePlaybackActivityTracker {
       this.refreshAdPhase();
       this.reconcileCountable();
       this.accumulator.heartbeat();
+      this.publishSnapshot();
     }, this.heartbeatMs);
   }
 
@@ -452,6 +492,31 @@ export class YoutubePlaybackActivityTracker {
     }
     this.window.clearInterval(this.heartbeatTimer);
     this.heartbeatTimer = null;
+  }
+
+  private publishSnapshot(): void {
+    if (!this.onChange) {
+      return;
+    }
+    const snapshot = this.snapshot;
+    const signature = [
+      snapshot.started,
+      snapshot.routeEligible,
+      snapshot.lifecycleSuspended,
+      snapshot.scopeEligible,
+      snapshot.playerBound,
+      snapshot.videoBound,
+      snapshot.observedPlaying,
+      snapshot.adShowing,
+      snapshot.countable,
+      snapshot.pendingMilliseconds,
+      snapshot.generation
+    ].join(":");
+    if (signature === this.lastPublishedSignature) {
+      return;
+    }
+    this.lastPublishedSignature = signature;
+    this.onChange(snapshot);
   }
 
   private readonly handlePageVisibility = (): void => {

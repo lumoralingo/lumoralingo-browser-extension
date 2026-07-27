@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { startBenchSite, type StartedBenchSite } from "../../apps/bench-site/src/server.js";
 import { startMockBackend, type StartedMockBackend } from "../../apps/mock-backend/src/server.js";
 import { CONFIG_SCHEMA_VERSION } from "../../packages/extension-config/src/index.js";
+import type { YouTubeCaptionDiagnostics } from "../../packages/test-harness/src/diagnostics.js";
 import {
   getExtensionId,
   launchExtensionContext,
@@ -89,6 +90,25 @@ test("default-on tracking sends only aggregate YouTube seconds and disable disca
   await expect.poll(() => activityRequests().length, { timeout: 5_000 }).toBeGreaterThan(0);
   const requests = activityRequests();
   await expect.poll(() => activityConsoleLogs.length, { timeout: 5_000 }).toBe(requests.length);
+  await expect.poll(async () =>
+    (await readActivityDiagnostics(page)).uploadSuccessCount
+  ).toBe(requests.length);
+  const activityDiagnostics = await readActivityDiagnostics(page);
+  expect(activityDiagnostics).toMatchObject({
+    trackingEnabled: true,
+    signedIn: true,
+    sessionVersionPresent: true,
+    started: true,
+    routeEligible: true,
+    scopeEligible: true,
+    playerBound: true,
+    videoBound: true,
+    countable: false,
+    dispatchAttemptCount: requests.length,
+    uploadSuccessCount: requests.length,
+    uploadRejectedCount: 0,
+    lastUploadResult: "success"
+  });
   expect(activityConsoleLogs).toEqual([
     expect.stringContaining("localDate"),
   ]);
@@ -138,6 +158,76 @@ test("default-on tracking sends only aggregate YouTube seconds and disable disca
   await page.close();
 });
 
+test("YouTube home-to-watch SPA navigation keeps activity sender authorization", async () => {
+  await setExtensionStorage(context, {
+    configSchemaVersion: CONFIG_SCHEMA_VERSION,
+    youtubePlaybackTrackingEnabled: true,
+    diagnosticsEnabled: true
+  });
+  const optionsPage = await openExtensionPage("options.html");
+  await expect(optionsPage.locator("#youtubePlaybackTrackingEnabled")).toBeChecked();
+  if (await optionsPage.locator("#lumora-signed-in-status").textContent() !== "Signed in") {
+    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
+    await optionsPage.locator("#lumoraPassword").fill("secret");
+    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+  }
+  await optionsPage.close();
+
+  const [fixtureHtml, fixtureMedia] = await Promise.all([
+    fetch(`${benchSite.baseUrl}/cases/youtube-captions.html`).then((response) => response.text()),
+    fetch(`${benchSite.baseUrl}/cases/assets/short-loop.webm`).then(async (response) =>
+      Buffer.from(await response.arrayBuffer())
+    )
+  ]);
+  const page = await context.newPage();
+  await page.route("https://www.youtube.com/**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/cases/assets/short-loop.webm") {
+      await route.fulfill({
+        status: 200,
+        contentType: "video/webm",
+        body: fixtureMedia
+      });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: "text/html", body: fixtureHtml });
+  });
+  await page.goto("https://www.youtube.com/");
+  const video = page.locator("#fixture-video");
+  await video.evaluate((element) => (element as HTMLVideoElement).pause());
+  await page.waitForTimeout(100);
+  await resetMockBackend();
+
+  await page.evaluate(() => {
+    history.pushState({}, "", "/watch?v=spa-video");
+    window.dispatchEvent(new Event("yt-navigate-finish"));
+  });
+  await video.evaluate(async (element) => {
+    await (element as HTMLVideoElement).play();
+  });
+  await page.waitForTimeout(1_200);
+  await video.evaluate((element) => (element as HTMLVideoElement).pause());
+
+  await expect.poll(() => activityRequests().length, { timeout: 5_000 }).toBeGreaterThan(0);
+  await expect.poll(async () =>
+    (await readActivityDiagnostics(page)).lastUploadResult
+  ).toBe("success");
+  const diagnostics = await readActivityDiagnostics(page);
+  expect(diagnostics).toMatchObject({
+    routeEligible: true,
+    scopeEligible: true,
+    playerBound: true,
+    videoBound: true,
+    dispatchAttemptCount: activityRequests().length,
+    uploadSuccessCount: activityRequests().length,
+    uploadRejectedCount: 0,
+    lastRejectionReason: null
+  });
+  await page.close();
+});
+
 function activityRequests() {
   return mockBackend.requests.filter((request) => request.path === ACTIVITY_PATH);
 }
@@ -151,4 +241,17 @@ async function openExtensionPage(path: string): Promise<Page> {
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/${path}`);
   return page;
+}
+
+async function readActivityDiagnostics(
+  page: Page
+): Promise<YouTubeCaptionDiagnostics["activity"]> {
+  const node = page.locator("#__owh_diagnostics__");
+  await node.waitFor({ state: "attached", timeout: 5_000 });
+  const raw = await node.textContent();
+  if (!raw) {
+    throw new Error("Diagnostics node is empty.");
+  }
+  return (JSON.parse(raw) as { youtubeCaptions: YouTubeCaptionDiagnostics })
+    .youtubeCaptions.activity;
 }
