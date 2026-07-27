@@ -28,6 +28,7 @@ export interface ExtensionBuildConfig {
 const textSourceRuntimeEntry = resolve(workspaceRoot, "apps/extension/runtime-src/index.ts");
 const textSourceTestBridgeEntry = resolve(workspaceRoot, "tests/fixtures/extension/youtube-test-bridge-entry.ts");
 const extensionConfigEntry = resolve(workspaceRoot, "packages/extension-config/src/index.ts");
+const providerSdkEntry = resolve(workspaceRoot, "packages/provider-sdk/src/index.ts");
 const contentScriptEntry = resolve(extensionSourceDir, "entries/content-script.js");
 const serviceWorkerEntry = resolve(extensionSourceDir, "entries/service-worker.js");
 const sourceOnlyDirectories = ["background", "content", "entries", "pages"]
@@ -61,7 +62,7 @@ export async function buildExtension(mode = readBuildMode()): Promise<void> {
   });
   await copyFlattenedStaticSources();
   await writeRuntimeModule("packages/local-wordbook/src/index.ts", "local-wordbook.js");
-  await writeRuntimeModule("packages/provider-sdk/src/index.ts", "provider-sdk.js");
+  await bundleProviderSdk(mode);
   await writeRuntimeModule("packages/llm-provider-config/src/index.ts", "llm-provider-config.js");
   await writeRuntimeModule("packages/lumoralingo-api/src/index.ts", "lumoralingo-api.js");
   await writeRuntimeModule("packages/core-highlighter/src/index.ts", "core-highlighter.js", {
@@ -202,6 +203,10 @@ async function bundleExtensionConfig(mode: ExtensionBuildMode): Promise<void> {
   await bundleBrowserEntry(extensionConfigEntry, "extension-config.js", "esm", mode);
 }
 
+async function bundleProviderSdk(mode: ExtensionBuildMode): Promise<void> {
+  await bundleBrowserEntry(providerSdkEntry, "provider-sdk.js", "esm", mode, { minify: true });
+}
+
 async function bundleTextSourceRuntime(mode: ExtensionBuildMode): Promise<void> {
   await bundleBrowserEntry(textSourceRuntimeEntry, "text-source-runtime.js", "iife", mode);
 }
@@ -225,15 +230,19 @@ async function bundleBrowserEntry(
   outputFileName: string,
   format: "esm" | "iife",
   mode: ExtensionBuildMode,
-  options: { plugins?: Plugin[] } = {}
+  options: { plugins?: Plugin[]; define?: Record<string, string>; minify?: boolean } = {}
 ): Promise<void> {
   await esbuild({
     entryPoints: [entryPoint],
     outfile: resolve(extensionDistDir, outputFileName),
     bundle: true,
-    define: compileTimeDefinesForMode(mode),
+    define: {
+      ...compileTimeDefinesForMode(mode),
+      ...options.define
+    },
     format,
     legalComments: "none",
+    minify: options.minify,
     minifySyntax: true,
     platform: "browser",
     plugins: options.plugins,

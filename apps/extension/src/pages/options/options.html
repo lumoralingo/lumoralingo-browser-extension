@@ -472,9 +472,18 @@
                             <option value="max_completion_tokens">max_completion_tokens</option>
                           </select>
                         </label>
-                        <label class="field" id="llm-anthropic-version-row">
-                          <span class="field-label">Anthropic version</span>
-                          <input id="llmAnthropicVersion" type="text" autocomplete="off" placeholder="2023-06-01">
+                        <label class="field">
+                          <span class="field-label">Reasoning</span>
+                          <select id="llmReasoning">
+                            <option value="none">Off (default)</option>
+                            <option value="provider-default">Provider default</option>
+                            <option value="minimal">Minimal</option>
+                            <option value="low">Low</option>
+                            <option value="medium">Medium</option>
+                            <option value="high">High</option>
+                            <option value="xhigh">Extra high</option>
+                          </select>
+                          <span class="field-hint">Vercel AI SDK maps this setting to each provider. Providers may coerce unsupported levels.</span>
                         </label>
                         <label class="inline-check field">
                           <input id="llmApiKeyRequired" type="checkbox">

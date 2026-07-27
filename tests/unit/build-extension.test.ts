@@ -121,6 +121,7 @@ describe("extension build modes", () => {
       await buildExtension("test");
       const testContentScript = await readFile(resolve(extensionDistDir, "content-script.js"), "utf8");
       const testServiceWorker = await readFile(resolve(extensionDistDir, "service-worker.js"), "utf8");
+      const testProviderSdk = await readFile(resolve(extensionDistDir, "provider-sdk.js"), "utf8");
       const testBridgeScript = await readFile(
         resolve(extensionDistDir, "text-source-test-bridge.js"),
         "utf8"
@@ -145,6 +146,10 @@ describe("extension build modes", () => {
       expect(testContentScript.trimStart()).toMatch(/^\(\(\) => \{/);
       expect(testServiceWorker).toContain('from "./extension-config.js"');
       expect(testServiceWorker).toContain('from "./local-wordbook.js"');
+      expect(testProviderSdk).toContain("ai-sdk/anthropic/");
+      expect(testProviderSdk).toContain("ai-sdk/deepseek/");
+      expect(testProviderSdk).toContain("ai-sdk/google/");
+      expect(testProviderSdk).not.toMatch(/^import\s/m);
       expect(containsDedicatedToken(testContentScript, TEST_BRIDGE_GLOBAL)).toBe(true);
       expect(containsDedicatedToken(testBridgeScript, TEST_BRIDGE_GLOBAL)).toBe(true);
       expect(containsDedicatedToken(testBridgeScript, YOUTUBE_FIXTURE_MARKER)).toBe(true);

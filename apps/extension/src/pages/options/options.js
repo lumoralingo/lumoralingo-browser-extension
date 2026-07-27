@@ -72,7 +72,7 @@ const LLM_EDITOR_FIELD_IDS = new Set([
   "llmTemperature",
   "llmMaxTokens",
   "llmMaxTokensField",
-  "llmAnthropicVersion",
+  "llmReasoning",
   "llmApiKeyRequired",
   "llmCustomHeaders",
   "llmPrompt"
@@ -478,7 +478,7 @@ function captureActiveLlmProfile() {
     temperature: numericValue("llmTemperature", 0.2),
     maxTokens: numericValue("llmMaxTokens", 700),
     maxTokensField: byId("llmMaxTokensField").value,
-    anthropicVersion: byId("llmAnthropicVersion").value.trim(),
+    reasoning: byId("llmReasoning").value,
     apiKeyRequired: byId("llmApiKeyRequired").checked,
     customHeaders: byId("llmCustomHeaders").value.trim(),
     prompt: byId("llmPrompt").value.trim()
@@ -508,7 +508,7 @@ function renderLlmWorkspace() {
   setValue("llmTemperature", profile.temperature);
   setValue("llmMaxTokens", profile.maxTokens);
   setValue("llmMaxTokensField", profile.maxTokensField);
-  setValue("llmAnthropicVersion", profile.anthropicVersion);
+  setValue("llmReasoning", profile.reasoning);
   setChecked("llmApiKeyRequired", profile.apiKeyRequired);
   setValue("llmCustomHeaders", profile.customHeaders);
   setValue("llmPrompt", profile.prompt);
@@ -593,7 +593,6 @@ function updateLlmConditionalFields() {
   byId("llm-api-key-prefix-row").hidden = placement !== "header";
   byId("llm-api-key-query-row").hidden = placement !== "query";
   byId("llm-max-tokens-field-row").hidden = protocol !== "openai-compatible";
-  byId("llm-anthropic-version-row").hidden = protocol !== "anthropic";
 }
 
 function renderModelSuggestions(profile) {
@@ -808,7 +807,6 @@ function isRequiredHost(url) {
       "api-free.deepl.com",
       "api.deeplx.org",
       "api.openai.com",
-      "api.anthropic.com",
       "generativelanguage.googleapis.com"
     ].includes(url.hostname)
   );

@@ -24,11 +24,15 @@ Presets are editable starting points, not a remotely updated model catalog. A pr
 | Local runtimes | Ollama, LM Studio, vLLM |
 | Custom | Blank OpenAI-compatible server profile |
 
-The runtime supports three request protocols:
+The runtime uses Vercel AI SDK Core for one `generateText` / `streamText` execution path across three request protocols:
 
-- **OpenAI Chat Completions**: `messages`, configurable `max_tokens` or `max_completion_tokens`, Bearer/custom-header/query authentication, and string or text-block response content.
-- **Anthropic Messages**: native `system` and `messages` fields, `anthropic-version`, and browser-access headers.
-- **Gemini generateContent**: native `systemInstruction`, `contents`, `generationConfig`, and `{model}` endpoint substitution.
+- **OpenAI Chat Completions**: the official OpenAI and DeepSeek AI SDK providers are selected for those presets; other cloud and local presets use the OpenAI-compatible provider. Profiles retain configurable `max_tokens` or `max_completion_tokens`, Bearer/custom-header/query authentication, and string or text-block response compatibility.
+- **Anthropic Messages**: the official Anthropic AI SDK provider handles native message and streaming response formats, `x-api-key` authentication, API versioning, and the required direct-browser access header.
+- **Gemini generateContent**: the official Google AI SDK provider handles native `systemInstruction`, `contents`, `generationConfig`, and `{model}` endpoint substitution.
+
+Reasoning defaults to **Off**. AI SDK maps this portable setting to `thinking.type=disabled` for Anthropic and DeepSeek and `thinkingBudget=0` for Gemini 2.5. Models that cannot fully disable reasoning may coerce it to their lowest supported level; Gemini 3 uses `minimal`. OpenAI-compatible services that do not advertise a portable reasoning control safely retain their normal non-reasoning behavior.
+
+The AI SDK and provider adapters are bundled into the MV3 extension. Requests still go directly from the service worker to the configured provider; this integration does not route traffic through Vercel AI Gateway, load remote scripts, or enable AI SDK telemetry.
 
 Context explanations use three fixed Markdown headings: `## EN`, `## SE`, and `## ZH`. Each heading is five ASCII characters, so streaming adapters need to retain at most a four-character marker prefix when a heading crosses response chunks. Valid JSON and unstructured text responses remain supported as compatibility fallbacks.
 
@@ -43,7 +47,7 @@ Every profile supports:
 - API keys sent as `Authorization: Bearer`, a configurable header, a configurable query parameter, or not sent at all.
 - Optional API-key validation, useful for local servers or a gateway that authenticates through another header.
 - Additional request headers entered as `Header: value` lines or a JSON object.
-- Timeout, temperature, maximum output tokens, OpenAI token-field selection, Anthropic API version, and a custom explanation instruction.
+- Initial/idle timeout, temperature, maximum output tokens, portable reasoning level, OpenAI token-field selection, and a custom explanation instruction.
 
 The extension rejects browser-forbidden custom headers such as `Cookie`, `Host`, `Origin`, `Referer`, `Content-Length`, `Proxy-*`, and `Sec-*`. It does not execute provider-supplied JavaScript or accept remote request-transform code.
 

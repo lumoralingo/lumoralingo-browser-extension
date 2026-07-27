@@ -18,7 +18,12 @@ describe("LLM provider profile configuration", () => {
     expect(new Set(LLM_PROVIDER_PRESETS.map((preset) => preset.category))).toEqual(
       new Set(["Official APIs", "OpenAI-compatible clouds", "Local runtimes", "Custom"])
     );
-    expect(LLM_PROVIDER_PRESETS.find((preset) => preset.id === "anthropic")?.protocol).toBe("anthropic");
+    expect(LLM_PROVIDER_PRESETS.find((preset) => preset.id === "anthropic")).toMatchObject({
+      protocol: "anthropic",
+      endpointPath: "messages",
+      apiKeyPlacement: "header",
+      apiKeyHeader: "x-api-key"
+    });
     expect(LLM_PROVIDER_PRESETS.find((preset) => preset.id === "gemini")?.apiKeyPlacement).toBe("query");
     expect(LLM_PROVIDER_PRESETS.find((preset) => preset.id === "ollama")?.apiKeyRequired).toBe(false);
   });
@@ -44,7 +49,8 @@ describe("LLM provider profile configuration", () => {
       apiKey: "legacy-secret",
       model: "claude-test",
       prompt: "Use beginner language.",
-      timeoutMs: 9200
+      timeoutMs: 9200,
+      reasoning: "none"
     });
     expect(migration.activeProfileId).toBe("llm-anthropic");
   });
@@ -89,6 +95,17 @@ describe("LLM provider profile configuration", () => {
       llmPrompt: "Explain at CEFR A2 level.",
       llmTimeoutMs: 15_000
     });
+  });
+
+  test("defaults reasoning off and normalizes supported portable AI SDK levels", () => {
+    expect(createLlmProfileFromPreset("deepseek").reasoning).toBe("none");
+    expect(createLlmProfileFromPreset("anthropic").reasoning).toBe("none");
+    expect(normalizeLlmProfiles([{ ...createLlmProfileFromPreset("gemini"), reasoning: "high" }])[0]?.reasoning).toBe(
+      "high"
+    );
+    expect(normalizeLlmProfiles([{ ...createLlmProfileFromPreset("openai"), reasoning: "unsupported" }])[0]?.reasoning).toBe(
+      "none"
+    );
   });
 
   test("parses line and JSON custom headers while rejecting browser-forbidden headers", () => {

@@ -4,6 +4,8 @@ export type LlmApiKeyPlacement = "bearer" | "header" | "query" | "none";
 
 export type LlmMaxTokensField = "max_tokens" | "max_completion_tokens";
 
+export type LlmReasoning = "provider-default" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+
 export type LlmPresetCategory = "Official APIs" | "OpenAI-compatible clouds" | "Local runtimes" | "Custom";
 
 export interface LlmProviderPreset {
@@ -43,7 +45,7 @@ export interface LlmProviderProfile {
   temperature: number;
   maxTokens: number;
   maxTokensField: LlmMaxTokensField;
-  anthropicVersion: string;
+  reasoning: LlmReasoning;
   customHeaders: string;
   prompt: string;
 }
@@ -81,6 +83,7 @@ export interface ParsedCustomHeaders {
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_TEMPERATURE = 0.2;
 const DEFAULT_MAX_TOKENS = 700;
+const DEFAULT_REASONING: LlmReasoning = "none";
 const PROFILE_LIMIT = 30;
 
 export const LLM_PROVIDER_PRESETS: readonly LlmProviderPreset[] = [
@@ -97,17 +100,12 @@ export const LLM_PROVIDER_PRESETS: readonly LlmProviderPreset[] = [
     id: "anthropic",
     name: "Anthropic Claude",
     category: "Official APIs",
-    description: "Native Anthropic Messages API, including the browser-access and version headers it requires.",
+    description: "Native Anthropic Messages API through the official Vercel AI SDK provider.",
     protocol: "anthropic",
     baseUrl: "https://api.anthropic.com/v1",
     endpointPath: "messages",
-    model: "claude-3-5-haiku-latest",
-    modelSuggestions: [
-      "claude-3-5-haiku-latest",
-      "claude-3-7-sonnet-latest",
-      "claude-sonnet-4-0",
-      "claude-opus-4-0"
-    ],
+    model: "claude-haiku-4-5",
+    modelSuggestions: ["claude-haiku-4-5", "claude-sonnet-4-6", "claude-opus-4-6"],
     apiKeyPlacement: "header",
     apiKeyHeader: "x-api-key",
     apiKeyPrefix: ""
@@ -342,7 +340,7 @@ export function createLlmProfileFromPreset(
     temperature: DEFAULT_TEMPERATURE,
     maxTokens: DEFAULT_MAX_TOKENS,
     maxTokensField: selectedPreset.maxTokensField,
-    anthropicVersion: "2023-06-01",
+    reasoning: DEFAULT_REASONING,
     customHeaders: selectedPreset.customHeaders,
     prompt: ""
   };
@@ -380,7 +378,7 @@ export function normalizeLlmProfile(value: unknown, fallbackId = "llm-profile"):
     temperature: boundedNumber(record.temperature, defaults.temperature, 0, 2),
     maxTokens: boundedNumber(record.maxTokens, defaults.maxTokens, 1, 32_768),
     maxTokensField: normalizeMaxTokensField(record.maxTokensField, defaults.maxTokensField),
-    anthropicVersion: stringField(record, "anthropicVersion", "2023-06-01"),
+    reasoning: normalizeReasoning(record.reasoning, defaults.reasoning),
     customHeaders: normalizeCustomHeadersText(record.customHeaders),
     prompt: rawStringValue(record.prompt).trim()
   };
@@ -674,6 +672,18 @@ function normalizeApiKeyPlacement(value: unknown, fallback: LlmApiKeyPlacement):
 
 function normalizeMaxTokensField(value: unknown, fallback: LlmMaxTokensField): LlmMaxTokensField {
   return value === "max_completion_tokens" || value === "max_tokens" ? value : fallback;
+}
+
+function normalizeReasoning(value: unknown, fallback: LlmReasoning): LlmReasoning {
+  return value === "provider-default" ||
+    value === "none" ||
+    value === "minimal" ||
+    value === "low" ||
+    value === "medium" ||
+    value === "high" ||
+    value === "xhigh"
+    ? value
+    : fallback;
 }
 
 function defaultEndpointPath(protocol: LlmProviderProtocol): string {

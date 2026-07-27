@@ -1388,6 +1388,7 @@ test("options keeps independent LLM profiles and switches them without overwriti
     }
 
     await expect(page.locator("#llm-new-preset option")).toHaveCount(21);
+    await expect(page.locator("#llm-new-preset option[value='anthropic']")).toHaveCount(1);
     await expect(page.locator("[data-llm-profile-id]")).toHaveCount(1);
     const desktopSidebar = await page.locator(".profile-sidebar").boundingBox();
     const desktopEditor = await page.locator("#llm-profile-editor").boundingBox();
@@ -1416,6 +1417,7 @@ test("options keeps independent LLM profiles and switches them without overwriti
     await page.locator("[data-llm-profile-id]").filter({ hasText: "Fast DeepSeek" }).click();
     await expect(page.locator("#llmApiKey")).toHaveValue("deepseek-profile-key");
     await expect(page.locator("#llmModel")).toHaveValue("deepseek-test-model");
+    await expect(page.locator("#llmReasoning")).toHaveValue("none");
     await expect(page.locator("#llm-profile-validation")).toHaveAttribute("data-state", "ready");
 
     const saved = await page.evaluate(() => {
@@ -1438,6 +1440,7 @@ test("options keeps independent LLM profiles and switches them without overwriti
     const profiles = saved.llmProfiles as Array<Record<string, unknown>>;
     expect(profiles).toHaveLength(2);
     expect(profiles.map((profile) => profile.apiKey)).toEqual(["openai-profile-key", "deepseek-profile-key"]);
+    expect(profiles.map((profile) => profile.reasoning)).toEqual(["none", "none"]);
     expect(saved.activeLlmProfileId).toBe(profiles[1].id);
     expect(saved.llmProviderType).toBe("openai-compatible");
     expect(saved.llmApiKey).toBe("deepseek-profile-key");
@@ -1454,6 +1457,102 @@ test("options keeps independent LLM profiles and switches them without overwriti
     ).toBe(true);
   } finally {
     await page.close();
+    await saveOptions({ providerId: "backend" });
+  }
+});
+
+test("DeepSeek profiles disable thinking through the Vercel AI SDK adapter", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  const profile = {
+    ...mockLlmProfile("mock-context-model"),
+    presetId: "deepseek",
+    name: "Mock DeepSeek"
+  };
+  let page: Page | undefined;
+  try {
+    await saveOptions({
+      providerId: "backend",
+      llmEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id
+    });
+    const extensionId = await getExtensionId(context);
+    page = await context.newPage();
+    await page.goto(`chrome-extension://${extensionId}/options.html`);
+    const llmSection = page.locator("[data-section-id='llm']");
+    if ((await llmSection.locator("[data-section-toggle]").getAttribute("aria-expanded")) !== "true") {
+      await llmSection.locator("[data-section-toggle]").click();
+    }
+    await page.locator("#test-llm-connection").click();
+    await expect(page.locator("#llm-connection-result")).toHaveAttribute("data-state", "success");
+
+    const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
+    const log = (await logResponse.json()) as {
+      requests: Array<{ path: string; body: Record<string, unknown> }>;
+    };
+    const request = log.requests.find((entry) => entry.path === "/v1/llm/chat/completions");
+    expect(request?.body).toMatchObject({
+      model: "mock-context-model",
+      thinking: { type: "disabled" }
+    });
+    expect(request?.body).not.toHaveProperty("reasoning_effort");
+  } finally {
+    await page?.close();
+    await saveOptions({ providerId: "backend" });
+  }
+});
+
+test("Anthropic profiles use the native Messages AI SDK adapter", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  const profile = {
+    ...mockLlmProfile("claude-haiku-4-5"),
+    name: "Mock Anthropic",
+    presetId: "anthropic",
+    protocol: "anthropic",
+    baseUrl: `${mockBackend.baseUrl}/v1/llm`,
+    endpointPath: "messages",
+    apiKeyPlacement: "header",
+    apiKeyHeader: "x-api-key",
+    apiKeyPrefix: ""
+  };
+  let page: Page | undefined;
+  try {
+    await saveOptions({
+      providerId: "backend",
+      llmEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id
+    });
+    const extensionId = await getExtensionId(context);
+    page = await context.newPage();
+    await page.goto(`chrome-extension://${extensionId}/options.html`);
+    const llmSection = page.locator("[data-section-id='llm']");
+    if ((await llmSection.locator("[data-section-toggle]").getAttribute("aria-expanded")) !== "true") {
+      await llmSection.locator("[data-section-toggle]").click();
+    }
+    await page.locator("#test-llm-connection").click();
+    await expect(page.locator("#llm-connection-result")).toHaveAttribute("data-state", "success");
+
+    const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
+    const log = (await logResponse.json()) as {
+      requests: Array<{
+        path: string;
+        headers: Record<string, string | string[] | undefined>;
+        body: Record<string, unknown>;
+      }>;
+    };
+    const request = log.requests.find((entry) => entry.path === "/v1/llm/messages");
+    expect(request?.headers["x-api-key"]).toBe("llm-profile-key");
+    expect(request?.headers["anthropic-version"]).toBe("2023-06-01");
+    expect(request?.headers["anthropic-dangerous-direct-browser-access"]).toBe("true");
+    expect(request?.headers.authorization).toBeUndefined();
+    expect(request?.body).toMatchObject({
+      model: "claude-haiku-4-5",
+      max_tokens: 500,
+      thinking: { type: "disabled" }
+    });
+  } finally {
+    await page?.close();
     await saveOptions({ providerId: "backend" });
   }
 });
@@ -1550,6 +1649,7 @@ test("active LLM profile drives contextual explanations through its custom endpo
     expect(llmRequest?.headers.authorization).toBe("Bearer llm-profile-key");
     expect(llmRequest?.headers["x-client"]).toBe("LumoraLingo-E2E");
     expect(llmRequest?.body).toMatchObject({ model: "mock-context-model", max_tokens: 500, stream: true });
+    expect(llmRequest?.body).not.toHaveProperty("reasoning_effort");
     await page.close();
   } finally {
     await saveOptions({ providerId: "backend" });
@@ -2249,7 +2349,7 @@ function mockLlmProfile(model: string): Record<string, unknown> & { id: string }
     temperature: 0.2,
     maxTokens: 500,
     maxTokensField: "max_tokens",
-    anthropicVersion: "2023-06-01",
+    reasoning: "none",
     customHeaders: "X-Client: LumoraLingo-E2E",
     prompt: ""
   };

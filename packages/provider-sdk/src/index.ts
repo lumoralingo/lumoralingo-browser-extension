@@ -1,3 +1,10 @@
+import { APICallError, NoContentGeneratedError, generateText, streamText, type LanguageModel } from "ai";
+import { createAnthropic } from "@ai-sdk/anthropic";
+import { createDeepSeek } from "@ai-sdk/deepseek";
+import { createGoogle } from "@ai-sdk/google";
+import { createOpenAI } from "@ai-sdk/openai";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+
 export interface LookupInput {
   word: string;
   lang: string;
@@ -101,7 +108,14 @@ export interface ContextExplanationProvider {
   ): Promise<NormalizedContextExplanation>;
 }
 
+export type AiSdkProviderKind = "openai" | "anthropic" | "deepseek" | "openai-compatible" | "google";
+
+export type LlmReasoning = "provider-default" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+
 export interface LlmProviderOptions {
+  provider?: AiSdkProviderKind;
+  providerName?: string;
+  source?: string;
   apiKey?: string;
   baseUrl?: string;
   endpointPath?: string;
@@ -112,8 +126,9 @@ export interface LlmProviderOptions {
   temperature?: number;
   maxTokens?: number;
   maxTokensField?: "max_tokens" | "max_completion_tokens";
-  anthropicVersion?: string;
+  reasoning?: LlmReasoning;
   apiKeyRequired?: boolean;
+  apiKeyPlacement?: "bearer" | "header" | "query" | "none";
   apiKeyHeader?: string;
   apiKeyPrefix?: string;
   apiKeyQueryParam?: string;
@@ -536,12 +551,13 @@ export function createDeepLXProvider(
   };
 }
 
-export function createOpenAICompatibleContextProvider(
+export function createAiSdkContextProvider(
   fetchImpl: typeof fetch = fetch,
   options: LlmProviderOptions = {}
 ): ContextExplanationProvider {
-  const baseUrl = options.baseUrl ?? "https://api.openai.com/v1";
-  const model = options.model ?? "gpt-4.1-mini";
+  const provider = options.provider ?? "openai-compatible";
+  const model = options.model ?? defaultAiSdkModel(provider);
+  const source = options.source ?? defaultAiSdkSource(provider);
 
   const requestExplanation = async (
     input: ContextExplanationInput,
@@ -549,71 +565,113 @@ export function createOpenAICompatibleContextProvider(
     onProgress?: (progress: NormalizedContextExplanation) => void
   ): Promise<NormalizedContextExplanation> => {
     if (options.apiKeyRequired !== false && !options.apiKey) {
-      throw new ProviderHttpError("LLM API key is required.", 401);
+      throw new ProviderHttpError(missingAiSdkApiKeyMessage(provider), 401);
     }
-    const url = llmEndpointUrl(baseUrl, options.endpointPath ?? "chat/completions", model);
-    const headers = llmRequestHeaders(options, {});
-    applyLlmApiKey(url, headers, options, {
-      apiKeyHeader: "authorization",
-      apiKeyPrefix: "Bearer "
-    });
-    const requestBody: Record<string, unknown> = {
-      model,
-      messages: [
-        { role: "system", content: contextSystemPrompt(options.targetLang) },
-        { role: "user", content: renderContextPrompt(input, options.prompt) }
-      ],
-      temperature: options.temperature ?? 0.2
-    };
-    requestBody[options.maxTokensField ?? "max_tokens"] = options.maxTokens ?? 700;
-    if (streaming) {
-      requestBody.stream = true;
-      headers.set("accept", "text/event-stream");
-    }
-    const requestInit = {
-      method: "POST",
-      headers,
-      body: JSON.stringify(requestBody)
-    };
-    const consumeResponse = async (
-      response: Response,
-      onActivity?: () => void
-    ): Promise<NormalizedContextExplanation> => {
-      if (!response.ok) {
-        const body = await readResponseBody(response);
-        throw new ProviderHttpError(readOpenAIErrorMessage(body, response.statusText), response.status);
-      }
-      if (streaming && isEventStreamResponse(response)) {
-        return readContextExplanationEventStream(response, {
-          source: "openai-compatible",
-          model,
-          onProgress,
-          onActivity,
-          readDelta: readOpenAIStreamDelta,
-          readError: (body) => readStreamError(body, readOpenAIErrorMessage)
+
+    try {
+      const languageModel = createAiSdkLanguageModel(fetchImpl, {
+        ...options,
+        provider,
+        model
+      });
+      const callOptions = {
+        model: languageModel,
+        instructions: contextSystemPrompt(options.targetLang),
+        prompt: renderContextPrompt(input, options.prompt),
+        maxOutputTokens: options.maxTokens ?? 700,
+        temperature: options.temperature ?? 0.2,
+        reasoning: resolveAiSdkReasoning(provider, model, options.reasoning ?? "none"),
+        maxRetries: 0,
+        abortSignal: input.signal,
+        telemetry: { isEnabled: false }
+      } as const;
+
+      if (!streaming) {
+        const result = await generateText({
+          ...callOptions,
+          timeout: normalizedAiSdkTimeout(options.timeoutMs)
         });
+        const rawText = result.text.trim();
+        if (!rawText) {
+          throw noAiSdkTextError(source, false, result.finishReason, Boolean(result.reasoningText));
+        }
+        return {
+          ...normalizeContextExplanation(rawText),
+          source,
+          model
+        };
       }
-      const body = await readResponseBody(response);
+
+      let rawText = "";
+      let finishReason: string | undefined;
+      let reasoningSeen = false;
+      const sectionStream = createContextExplanationSectionStream();
+      const result = streamText({
+        ...callOptions,
+        timeout: normalizedAiSdkStreamTimeout(options.timeoutMs),
+        onError: () => undefined
+      });
+
+      for await (const part of result.stream) {
+        if (part.type === "reasoning-delta") {
+          reasoningSeen ||= Boolean(part.text);
+          continue;
+        }
+        if (part.type === "finish-step" || part.type === "finish") {
+          finishReason = part.finishReason;
+          continue;
+        }
+        if (part.type === "abort") {
+          if (input.signal?.aborted) {
+            throw input.signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+          }
+          throw new ProviderTimeoutError(options.timeoutMs);
+        }
+        if (part.type === "error") {
+          throw part.error;
+        }
+        if (part.type !== "text-delta" || !part.text) {
+          continue;
+        }
+
+        rawText += part.text;
+        const sectionProgress = appendContextExplanationSectionChunk(sectionStream, part.text);
+        const progress = sectionStream.markerFound
+          ? sectionProgress
+          : sectionStream.buffer
+            ? null
+            : normalizePartialContextExplanation(rawText);
+        if (progress) {
+          onProgress?.({
+            ...progress,
+            source,
+            model
+          });
+        }
+      }
+
+      if (!rawText.trim()) {
+        throw noAiSdkTextError(source, true, finishReason, reasoningSeen);
+      }
+      const sectionResult = appendContextExplanationSectionChunk(sectionStream, "", true);
       return {
-        ...normalizeContextExplanation(readOpenAIText(body)),
-        source: "openai-compatible",
+        ...(sectionResult ?? normalizeContextExplanation(rawText)),
+        source,
         model
       };
-    };
-    return fetchAndConsumeWithTimeout(
-      fetchImpl,
-      url,
-      requestInit,
-      options.timeoutMs,
-      input.signal,
-      consumeResponse,
-      { resetTimeoutOnActivity: streaming }
-    );
+    } catch (error) {
+      throw normalizeAiSdkError(error, {
+        source,
+        streaming,
+        timeoutMs: options.timeoutMs,
+        parentSignal: input.signal
+      });
+    }
   };
 
   return {
-    id: "openai-compatible",
-    displayName: "OpenAI-compatible LLM",
+    id: `ai-sdk-${provider}`,
+    displayName: aiSdkProviderDisplayName(provider),
     requiresAuth: options.apiKeyRequired !== false,
     explain(input) {
       return requestExplanation(input, false);
@@ -622,206 +680,454 @@ export function createOpenAICompatibleContextProvider(
       return requestExplanation(input, true, onProgress);
     }
   };
+}
+
+export function createOpenAICompatibleContextProvider(
+  fetchImpl: typeof fetch = fetch,
+  options: LlmProviderOptions = {}
+): ContextExplanationProvider {
+  return createAiSdkContextProvider(fetchImpl, {
+    ...options,
+    provider: options.provider ?? "openai-compatible",
+    source: options.source ?? "openai-compatible"
+  });
 }
 
 export function createAnthropicContextProvider(
   fetchImpl: typeof fetch = fetch,
   options: LlmProviderOptions = {}
 ): ContextExplanationProvider {
-  const baseUrl = options.baseUrl ?? "https://api.anthropic.com/v1";
-  const model = options.model ?? "claude-3-5-haiku-latest";
-
-  const requestExplanation = async (
-    input: ContextExplanationInput,
-    streaming: boolean,
-    onProgress?: (progress: NormalizedContextExplanation) => void
-  ): Promise<NormalizedContextExplanation> => {
-    if (options.apiKeyRequired !== false && !options.apiKey) {
-      throw new ProviderHttpError("Anthropic API key is required.", 401);
-    }
-    const url = llmEndpointUrl(baseUrl, options.endpointPath ?? "messages", model);
-    const headers = llmRequestHeaders(options, {
-      defaults: {
-        "anthropic-dangerous-direct-browser-access": "true",
-        "anthropic-version": options.anthropicVersion ?? "2023-06-01"
-      }
-    });
-    applyLlmApiKey(url, headers, options, {
-      apiKeyHeader: "x-api-key",
-      apiKeyPrefix: ""
-    });
-    if (streaming) {
-      headers.set("accept", "text/event-stream");
-    }
-    const requestInit = {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model,
-        max_tokens: options.maxTokens ?? 700,
-        temperature: options.temperature ?? 0.2,
-        system: contextSystemPrompt(options.targetLang),
-        messages: [{ role: "user", content: renderContextPrompt(input, options.prompt) }],
-        ...(streaming ? { stream: true } : {})
-      })
-    };
-    const consumeResponse = async (
-      response: Response,
-      onActivity?: () => void
-    ): Promise<NormalizedContextExplanation> => {
-      if (!response.ok) {
-        const body = await readResponseBody(response);
-        throw new ProviderHttpError(readAnthropicErrorMessage(body, response.statusText), response.status);
-      }
-      if (streaming && isEventStreamResponse(response)) {
-        return readContextExplanationEventStream(response, {
-          source: "anthropic",
-          model,
-          onProgress,
-          onActivity,
-          readDelta: readAnthropicStreamDelta,
-          readError: (body) => readStreamError(body, readAnthropicErrorMessage)
-        });
-      }
-      const body = await readResponseBody(response);
-      return {
-        ...normalizeContextExplanation(readAnthropicText(body)),
-        source: "anthropic",
-        model
-      };
-    };
-    return fetchAndConsumeWithTimeout(
-      fetchImpl,
-      url,
-      requestInit,
-      options.timeoutMs,
-      input.signal,
-      consumeResponse,
-      { resetTimeoutOnActivity: streaming }
-    );
-  };
-
-  return {
-    id: "anthropic",
-    displayName: "Anthropic Claude",
-    requiresAuth: options.apiKeyRequired !== false,
-    explain(input) {
-      return requestExplanation(input, false);
-    },
-    explainStream(input, onProgress) {
-      return requestExplanation(input, true, onProgress);
-    }
-  };
+  return createAiSdkContextProvider(fetchImpl, {
+    ...options,
+    provider: "anthropic",
+    source: options.source ?? "anthropic"
+  });
 }
 
 export function createGeminiContextProvider(
   fetchImpl: typeof fetch = fetch,
   options: LlmProviderOptions = {}
 ): ContextExplanationProvider {
-  const baseUrl = options.baseUrl ?? "https://generativelanguage.googleapis.com/v1beta";
-  const model = options.model ?? "gemini-2.0-flash";
+  return createAiSdkContextProvider(fetchImpl, {
+    ...options,
+    provider: "google",
+    source: options.source ?? "gemini"
+  });
+}
 
-  const requestExplanation = async (
-    input: ContextExplanationInput,
-    streaming: boolean,
-    onProgress?: (progress: NormalizedContextExplanation) => void
-  ): Promise<NormalizedContextExplanation> => {
-    if (options.apiKeyRequired !== false && !options.apiKey) {
-      throw new ProviderHttpError("Gemini API key is required.", 401);
+function createAiSdkLanguageModel(
+  fetchImpl: typeof fetch,
+  options: LlmProviderOptions & { provider: AiSdkProviderKind; model: string }
+): LanguageModel {
+  const providerFetch = createAiSdkFetch(fetchImpl, options);
+  const apiKey = options.apiKey || "lumora-no-api-key";
+  const baseURL = options.baseUrl ?? defaultAiSdkBaseUrl(options.provider);
+
+  if (options.provider === "openai") {
+    return createOpenAI({ apiKey, baseURL, fetch: providerFetch }).chat(options.model);
+  }
+  if (options.provider === "deepseek") {
+    return createDeepSeek({ apiKey, baseURL, fetch: providerFetch }).chat(options.model);
+  }
+  if (options.provider === "anthropic") {
+    return createAnthropic({
+      apiKey,
+      baseURL,
+      headers: { "anthropic-dangerous-direct-browser-access": "true" },
+      fetch: providerFetch
+    }).languageModel(options.model);
+  }
+  if (options.provider === "google") {
+    return createGoogle({ apiKey, baseURL, fetch: providerFetch }).languageModel(options.model);
+  }
+
+  return createOpenAICompatible({
+    name: options.providerName ?? "lumora-compatible",
+    apiKey,
+    baseURL,
+    fetch: providerFetch,
+    transformRequestBody: (body) => transformAiSdkRequestBody(body, options)
+  }).chatModel(options.model);
+}
+
+function createAiSdkFetch(
+  fetchImpl: typeof fetch,
+  options: LlmProviderOptions & { provider: AiSdkProviderKind; model: string }
+): (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> {
+  return async (input, init = {}) => {
+    const generatedUrl = new URL(input instanceof Request ? input.url : String(input));
+    const url = aiSdkEndpointUrl(generatedUrl, options);
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    new Headers(init.headers).forEach((value, name) => headers.set(name, value));
+
+    headers.delete("authorization");
+    headers.delete("x-api-key");
+    headers.delete("x-goog-api-key");
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      headers.set(name, value);
     }
-    const endpointPath = options.endpointPath ?? "models/{model}:generateContent";
-    const url = llmEndpointUrl(baseUrl, endpointPath, model);
-    if (streaming) {
-      url.pathname = url.pathname.replace(/:generateContent$/i, ":streamGenerateContent");
-      url.searchParams.set("alt", "sse");
-    }
-    const headers = llmRequestHeaders(options, {});
-    applyLlmApiKey(url, headers, options, {
-      apiKeyQueryParam: "key"
-    });
-    if (streaming) {
+    applyAiSdkAuthentication(url, headers, options);
+
+    if (aiSdkRequestIsStreaming(url, init.body)) {
       headers.set("accept", "text/event-stream");
     }
-    const requestInit = {
-      method: "POST",
+    const body =
+      options.provider !== "openai-compatible" || typeof init.body !== "string"
+        ? init.body
+        : JSON.stringify(transformAiSdkRequestBody(JSON.parse(init.body) as Record<string, unknown>, options));
+    const response = await fetchImpl(url, {
+      ...init,
       headers,
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: contextSystemPrompt(options.targetLang) }]
-        },
-        contents: [
-          {
-            role: "user",
-            parts: [{ text: renderContextPrompt(input, options.prompt) }]
+      body
+    });
+    const normalizedResponse = await normalizeAiSdkResponse(response, options.provider);
+    return remapAiSdkResponseAbort(normalizedResponse, init.signal);
+  };
+}
+
+async function normalizeAiSdkResponse(response: Response, provider: AiSdkProviderKind): Promise<Response> {
+  if (
+    provider !== "openai-compatible" ||
+    !response.headers.get("content-type")?.toLocaleLowerCase("en-US").includes("application/json")
+  ) {
+    return response;
+  }
+  let body: unknown;
+  try {
+    body = await response.clone().json();
+  } catch {
+    return response;
+  }
+  if (!body || typeof body !== "object") {
+    return response;
+  }
+
+  let changed = false;
+  const choices = (body as Record<string, unknown>).choices;
+  if (Array.isArray(choices)) {
+    for (const choice of choices) {
+      if (!choice || typeof choice !== "object") {
+        continue;
+      }
+      const message = (choice as Record<string, unknown>).message;
+      if (!message || typeof message !== "object") {
+        continue;
+      }
+      const content = (message as Record<string, unknown>).content;
+      if (!Array.isArray(content)) {
+        continue;
+      }
+      (message as Record<string, unknown>).content = content
+        .map((part) => {
+          if (typeof part === "string") {
+            return part;
           }
-        ],
-        generationConfig: {
-          temperature: options.temperature ?? 0.2,
-          maxOutputTokens: options.maxTokens ?? 700
-        }
-      })
-    };
-    const consumeResponse = async (
-      response: Response,
-      onActivity?: () => void
-    ): Promise<NormalizedContextExplanation> => {
-      if (!response.ok) {
-        const body = await readResponseBody(response);
-        throw new ProviderHttpError(readGoogleErrorMessage(body, response.statusText), response.status);
-      }
-      if (streaming && isEventStreamResponse(response)) {
-        return readContextExplanationEventStream(response, {
-          source: "gemini",
-          model,
-          onProgress,
-          onActivity,
-          readDelta: readGeminiStreamDelta,
-          readError: (body) => readStreamError(body, readGoogleErrorMessage)
-        });
-      }
-      const body = await readResponseBody(response);
-      return {
-        ...normalizeContextExplanation(readGeminiText(body)),
-        source: "gemini",
-        model
-      };
-    };
-    return fetchAndConsumeWithTimeout(
-      fetchImpl,
-      url,
-      requestInit,
-      options.timeoutMs,
-      input.signal,
-      consumeResponse,
-      { resetTimeoutOnActivity: streaming }
-    );
-  };
-
-  return {
-    id: "gemini",
-    displayName: "Google Gemini",
-    requiresAuth: options.apiKeyRequired !== false,
-    explain(input) {
-      return requestExplanation(input, false);
-    },
-    explainStream(input, onProgress) {
-      return requestExplanation(input, true, onProgress);
+          if (!part || typeof part !== "object") {
+            return "";
+          }
+          return optionalString((part as Record<string, unknown>).text) ??
+            optionalString((part as Record<string, unknown>).content) ??
+            "";
+        })
+        .filter(Boolean)
+        .join("\n");
+      changed = true;
     }
+  }
+  if (!changed) {
+    return response;
+  }
+
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  return new Response(JSON.stringify(body), {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
+
+function remapAiSdkResponseAbort(response: Response, signal: AbortSignal | null | undefined): Response {
+  if (!response.body || !signal) {
+    return response;
+  }
+  const reader = response.body.getReader();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+          reader.releaseLock();
+          return;
+        }
+        controller.enqueue(value);
+      } catch (error) {
+        controller.error(signal.aborted ? signal.reason ?? error : error);
+      }
+    },
+    async cancel(reason) {
+      await reader.cancel(reason);
+    }
+  });
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers
+  });
+}
+
+function aiSdkRequestIsStreaming(url: URL, body: BodyInit | null | undefined): boolean {
+  if (/:streamGenerateContent$/i.test(url.pathname) || url.searchParams.get("alt") === "sse") {
+    return true;
+  }
+  if (typeof body !== "string") {
+    return false;
+  }
+  try {
+    return (JSON.parse(body) as Record<string, unknown>).stream === true;
+  } catch {
+    return false;
+  }
+}
+
+function aiSdkEndpointUrl(
+  generatedUrl: URL,
+  options: LlmProviderOptions & { provider: AiSdkProviderKind; model: string }
+): URL {
+  const endpoint = llmEndpointUrl(
+    options.baseUrl ?? defaultAiSdkBaseUrl(options.provider),
+    options.endpointPath ?? defaultAiSdkEndpointPath(options.provider),
+    options.model
+  );
+  if (options.provider === "google" && /:streamGenerateContent$/i.test(generatedUrl.pathname)) {
+    endpoint.pathname = endpoint.pathname.replace(/:generateContent$/i, ":streamGenerateContent");
+  }
+  for (const [name, value] of generatedUrl.searchParams) {
+    endpoint.searchParams.set(name, value);
+  }
+  return endpoint;
+}
+
+function transformAiSdkRequestBody(
+  body: Record<string, unknown>,
+  options: LlmProviderOptions
+): Record<string, unknown> {
+  if (options.maxTokensField !== "max_completion_tokens" || body.max_tokens === undefined) {
+    return body;
+  }
+  const { max_tokens, ...rest } = body;
+  return {
+    ...rest,
+    max_completion_tokens: max_tokens
   };
 }
 
-interface ContextExplanationStreamOptions {
-  source: string;
-  model: string;
-  onProgress?: (progress: NormalizedContextExplanation) => void;
-  onActivity?: () => void;
-  readDelta: (body: unknown) => string | undefined;
-  readError: (body: unknown) => { message: string; status: number } | undefined;
+function applyAiSdkAuthentication(url: URL, headers: Headers, options: LlmProviderOptions): void {
+  if (!options.apiKey) {
+    return;
+  }
+  const placement = resolveAiSdkApiKeyPlacement(options);
+  if (placement === "none") {
+    return;
+  }
+  if (placement === "query") {
+    url.searchParams.set(options.apiKeyQueryParam || "key", options.apiKey);
+    return;
+  }
+  if (placement === "header") {
+    headers.set(options.apiKeyHeader || "x-api-key", `${options.apiKeyPrefix ?? ""}${options.apiKey}`);
+    return;
+  }
+  headers.set("authorization", `${options.apiKeyPrefix ?? "Bearer "}${options.apiKey}`);
 }
 
-interface ServerSentEvent {
-  event?: string;
-  data: string;
+function resolveAiSdkApiKeyPlacement(options: LlmProviderOptions): "bearer" | "header" | "query" | "none" {
+  if (options.apiKeyPlacement) {
+    return options.apiKeyPlacement;
+  }
+  if (options.apiKeyQueryParam !== undefined) {
+    return options.apiKeyQueryParam ? "query" : "none";
+  }
+  if (options.apiKeyHeader !== undefined) {
+    if (!options.apiKeyHeader) {
+      return "none";
+    }
+    return options.apiKeyHeader.toLocaleLowerCase("en-US") === "authorization" ? "bearer" : "header";
+  }
+  if (options.provider === "google") {
+    return "query";
+  }
+  if (options.provider === "anthropic") {
+    return "header";
+  }
+  return "bearer";
+}
+
+function resolveAiSdkReasoning(
+  provider: AiSdkProviderKind,
+  model: string,
+  reasoning: LlmReasoning
+): LlmReasoning {
+  if (reasoning !== "none") {
+    return reasoning;
+  }
+  if (provider === "openai" && !/^gpt-5(?:[.-]|$)/i.test(model)) {
+    return "provider-default";
+  }
+  if (provider === "google" && (/^gemini-2\.0(?:[.-]|$)/i.test(model) || /^gemma-/i.test(model))) {
+    return "provider-default";
+  }
+  return reasoning;
+}
+
+function normalizedAiSdkTimeout(timeoutMs: number | undefined): number | undefined {
+  return timeoutMs && timeoutMs > 0 ? timeoutMs : undefined;
+}
+
+function normalizedAiSdkStreamTimeout(
+  timeoutMs: number | undefined
+): { firstChunkMs: number; chunkMs: number } | undefined {
+  return timeoutMs && timeoutMs > 0 ? { firstChunkMs: timeoutMs, chunkMs: timeoutMs } : undefined;
+}
+
+function normalizeAiSdkError(
+  error: unknown,
+  options: {
+    source: string;
+    streaming: boolean;
+    timeoutMs?: number;
+    parentSignal?: AbortSignal;
+  }
+): unknown {
+  if (error instanceof ProviderHttpError || error instanceof ProviderTimeoutError) {
+    return error;
+  }
+  if (options.parentSignal?.aborted) {
+    return options.parentSignal.reason ?? error;
+  }
+  if (isAiSdkTimeoutError(error)) {
+    return new ProviderTimeoutError(options.timeoutMs);
+  }
+  if (APICallError.isInstance(error)) {
+    const message =
+      optionalString(readJsonPathOrUndefined(error.data, "$.error.message")) ??
+      optionalString(readJsonPathOrUndefined(error.data, "$.message")) ??
+      error.message;
+    return new ProviderHttpError(message, error.statusCode ?? 502);
+  }
+  if (NoContentGeneratedError.isInstance(error)) {
+    return noAiSdkTextError(options.source, options.streaming);
+  }
+  return error;
+}
+
+function isAiSdkTimeoutError(error: unknown, seen = new Set<unknown>()): boolean {
+  if (!error || seen.has(error)) {
+    return false;
+  }
+  seen.add(error);
+  if (typeof error === "object") {
+    const record = error as Record<string, unknown>;
+    if (record.name === "TimeoutError") {
+      return true;
+    }
+    if (isAiSdkTimeoutError(record.cause, seen)) {
+      return true;
+    }
+    if (Array.isArray(record.errors) && record.errors.some((nested) => isAiSdkTimeoutError(nested, seen))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function noAiSdkTextError(
+  source: string,
+  streaming: boolean,
+  finishReason?: string,
+  reasoningSeen = false
+): Error {
+  if (finishReason === "length" && reasoningSeen) {
+    return new Error(
+      `The ${source} model exhausted its output token limit while reasoning before it returned text content. Disable reasoning or increase the maximum output tokens.`
+    );
+  }
+  return new Error(
+    streaming ? `The ${source} stream returned no text content.` : `The ${source} provider returned no text content.`
+  );
+}
+
+function defaultAiSdkModel(provider: AiSdkProviderKind): string {
+  if (provider === "google") {
+    return "gemini-2.0-flash";
+  }
+  if (provider === "anthropic") {
+    return "claude-haiku-4-5";
+  }
+  if (provider === "deepseek") {
+    return "deepseek-chat";
+  }
+  return "gpt-4.1-mini";
+}
+
+function defaultAiSdkBaseUrl(provider: AiSdkProviderKind): string {
+  if (provider === "google") {
+    return "https://generativelanguage.googleapis.com/v1beta";
+  }
+  if (provider === "anthropic") {
+    return "https://api.anthropic.com/v1";
+  }
+  if (provider === "deepseek") {
+    return "https://api.deepseek.com/v1";
+  }
+  return "https://api.openai.com/v1";
+}
+
+function defaultAiSdkEndpointPath(provider: AiSdkProviderKind): string {
+  if (provider === "google") {
+    return "models/{model}:generateContent";
+  }
+  if (provider === "anthropic") {
+    return "messages";
+  }
+  return "chat/completions";
+}
+
+function defaultAiSdkSource(provider: AiSdkProviderKind): string {
+  if (provider === "google") {
+    return "gemini";
+  }
+  return provider;
+}
+
+function aiSdkProviderDisplayName(provider: AiSdkProviderKind): string {
+  if (provider === "openai") {
+    return "OpenAI via Vercel AI SDK";
+  }
+  if (provider === "anthropic") {
+    return "Anthropic via Vercel AI SDK";
+  }
+  if (provider === "deepseek") {
+    return "DeepSeek via Vercel AI SDK";
+  }
+  if (provider === "google") {
+    return "Google via Vercel AI SDK";
+  }
+  return "OpenAI-compatible provider via Vercel AI SDK";
+}
+
+function missingAiSdkApiKeyMessage(provider: AiSdkProviderKind): string {
+  if (provider === "google") {
+    return "Gemini API key is required.";
+  }
+  if (provider === "anthropic") {
+    return "Anthropic API key is required.";
+  }
+  if (provider === "deepseek") {
+    return "DeepSeek API key is required.";
+  }
+  return "LLM API key is required.";
 }
 
 type ContextExplanationSectionField = "english" | "simpleEnglish" | "chinese";
@@ -844,176 +1150,6 @@ const CONTEXT_EXPLANATION_SECTION_MARKERS: ReadonlyArray<{
 const CONTEXT_EXPLANATION_SECTION_MARKER_LENGTH = 5;
 const CONTEXT_EXPLANATION_SECTION_BUFFER_LIMIT = CONTEXT_EXPLANATION_SECTION_MARKER_LENGTH - 1;
 
-function isEventStreamResponse(response: Response): boolean {
-  return response.headers.get("content-type")?.toLocaleLowerCase("en-US").includes("text/event-stream") ?? false;
-}
-
-async function readContextExplanationEventStream(
-  response: Response,
-  options: ContextExplanationStreamOptions
-): Promise<NormalizedContextExplanation> {
-  let rawText = "";
-  const sectionStream = createContextExplanationSectionStream();
-  await readServerSentEvents(response, (event) => {
-    if (!event.data || event.data.trim() === "[DONE]") {
-      return;
-    }
-
-    let body: unknown;
-    try {
-      body = JSON.parse(event.data) as unknown;
-    } catch {
-      throw new Error(`The ${options.source} stream returned malformed JSON.`);
-    }
-
-    const streamError = options.readError(body);
-    if (streamError) {
-      throw new ProviderHttpError(streamError.message, streamError.status);
-    }
-
-    const delta = options.readDelta(body);
-    if (!delta) {
-      return;
-    }
-    rawText += delta;
-    const sectionProgress = appendContextExplanationSectionChunk(sectionStream, delta);
-    const progress = sectionStream.markerFound
-      ? sectionProgress
-      : sectionStream.buffer
-        ? null
-        : normalizePartialContextExplanation(rawText);
-    if (progress) {
-      options.onProgress?.({
-        ...progress,
-        source: options.source,
-        model: options.model
-      });
-    }
-  }, options.onActivity);
-
-  if (!rawText.trim()) {
-    throw new Error(`The ${options.source} stream returned no text content.`);
-  }
-  const sectionResult = appendContextExplanationSectionChunk(sectionStream, "", true);
-  return {
-    ...(sectionResult ?? normalizeContextExplanation(rawText)),
-    source: options.source,
-    model: options.model
-  };
-}
-
-async function readServerSentEvents(
-  response: Response,
-  onEvent: (event: ServerSentEvent) => void,
-  onActivity?: () => void
-): Promise<void> {
-  if (!response.body) {
-    throw new Error("The provider returned an empty response stream.");
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let eventType: string | undefined;
-  let dataLines: string[] = [];
-
-  const dispatch = () => {
-    if (dataLines.length > 0) {
-      onEvent({
-        event: eventType,
-        data: dataLines.join("\n")
-      });
-    }
-    eventType = undefined;
-    dataLines = [];
-  };
-
-  const consumeLine = (rawLine: string) => {
-    const line = rawLine.replace(/\r$/, "").replace(/^\uFEFF/, "");
-    if (!line) {
-      dispatch();
-      return;
-    }
-    if (line.startsWith(":")) {
-      return;
-    }
-    const colon = line.indexOf(":");
-    const field = colon >= 0 ? line.slice(0, colon) : line;
-    const rawValue = colon >= 0 ? line.slice(colon + 1) : "";
-    const value = rawValue.startsWith(" ") ? rawValue.slice(1) : rawValue;
-    if (field === "event") {
-      eventType = value;
-    } else if (field === "data") {
-      dataLines.push(value);
-    }
-  };
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (value && value.byteLength > 0) {
-      onActivity?.();
-    }
-    buffer += decoder.decode(value, { stream: !done });
-    let newlineIndex = buffer.indexOf("\n");
-    while (newlineIndex >= 0) {
-      consumeLine(buffer.slice(0, newlineIndex));
-      buffer = buffer.slice(newlineIndex + 1);
-      newlineIndex = buffer.indexOf("\n");
-    }
-    if (done) {
-      break;
-    }
-  }
-
-  if (buffer) {
-    consumeLine(buffer);
-  }
-  dispatch();
-}
-
-function readOpenAIStreamDelta(body: unknown): string | undefined {
-  const content = readJsonPathOrUndefined(body, "$.choices.0.delta.content");
-  return (
-    optionalString(content) ??
-    textFromContentBlocks(content) ??
-    optionalString(readJsonPathOrUndefined(body, "$.choices.0.text"))
-  );
-}
-
-function readAnthropicStreamDelta(body: unknown): string | undefined {
-  return optionalString(readJsonPathOrUndefined(body, "$.delta.text"));
-}
-
-function readGeminiStreamDelta(body: unknown): string | undefined {
-  const parts = readJsonPathOrUndefined(body, "$.candidates.0.content.parts");
-  if (!Array.isArray(parts)) {
-    return undefined;
-  }
-  const text = parts
-    .map((part) => optionalString((part as Record<string, unknown>)?.text))
-    .filter(Boolean)
-    .join("");
-  return text || undefined;
-}
-
-function readStreamError(
-  body: unknown,
-  messageReader: (body: unknown, fallback: string) => string
-): { message: string; status: number } | undefined {
-  if (!body || typeof body !== "object") {
-    return undefined;
-  }
-  const record = body as Record<string, unknown>;
-  if (record.type !== "error" && !record.error) {
-    return undefined;
-  }
-  const status = Number(readJsonPathOrUndefined(body, "$.error.status") ?? readJsonPathOrUndefined(body, "$.error.code"));
-  return {
-    message: messageReader(body, "The provider stream failed."),
-    status: Number.isFinite(status) && status >= 400 ? status : 502
-  };
-}
-
 function llmEndpointUrl(baseUrl: string, endpointPath: string, model: string): URL {
   const renderedEndpoint = endpointPath.replaceAll("{model}", encodeURIComponent(model));
   if (/^https?:\/\//i.test(renderedEndpoint)) {
@@ -1032,54 +1168,6 @@ function llmEndpointUrl(baseUrl: string, endpointPath: string, model: string): U
     return endpointUrl;
   }
   return new URL(normalizedEndpoint, ensureTrailingSlash(baseUrl));
-}
-
-function llmRequestHeaders(
-  options: LlmProviderOptions,
-  settings: {
-    defaults?: Record<string, string>;
-  }
-): Headers {
-  const headers = new Headers(settings.defaults);
-  for (const [name, value] of Object.entries(options.headers ?? {})) {
-    headers.set(name, value);
-  }
-  headers.set("content-type", "application/json");
-  return headers;
-}
-
-function applyLlmApiKey(
-  url: URL,
-  headers: Headers,
-  options: LlmProviderOptions,
-  defaults: {
-    apiKeyHeader?: string;
-    apiKeyPrefix?: string;
-    apiKeyQueryParam?: string;
-  }
-): void {
-  if (!options.apiKey) {
-    return;
-  }
-  if (options.apiKeyQueryParam !== undefined) {
-    if (options.apiKeyQueryParam) {
-      url.searchParams.set(options.apiKeyQueryParam, options.apiKey);
-    }
-    return;
-  }
-  if (options.apiKeyHeader !== undefined) {
-    if (options.apiKeyHeader) {
-      headers.set(options.apiKeyHeader, `${options.apiKeyPrefix ?? ""}${options.apiKey}`);
-    }
-    return;
-  }
-  if (defaults.apiKeyQueryParam) {
-    url.searchParams.set(defaults.apiKeyQueryParam, options.apiKey);
-    return;
-  }
-  if (defaults.apiKeyHeader) {
-    headers.set(defaults.apiKeyHeader, `${defaults.apiKeyPrefix ?? ""}${options.apiKey}`);
-  }
 }
 
 function normalizeLookupResult(body: unknown, config: HttpProviderConfig, fallbackWord: string): NormalizedLookupResult {
@@ -1463,72 +1551,6 @@ function deepLXTranslateUrl(baseUrl: string, endpoint: string): URL {
     return url;
   }
   return new URL(endpointPath, ensureTrailingSlash(baseUrl));
-}
-
-function readOpenAIErrorMessage(body: unknown, fallback: string): string {
-  return optionalString(readJsonPathOrUndefined(body, "$.error.message")) ?? readErrorMessage(body, fallback);
-}
-
-function readAnthropicErrorMessage(body: unknown, fallback: string): string {
-  return optionalString(readJsonPathOrUndefined(body, "$.error.message")) ?? readErrorMessage(body, fallback);
-}
-
-function readOpenAIText(body: unknown): string {
-  const content = readJsonPathOrUndefined(body, "$.choices.0.message.content");
-  const text =
-    optionalString(content) ??
-    textFromContentBlocks(content) ??
-    optionalString(readJsonPathOrUndefined(body, "$.choices.0.text")) ??
-    optionalString(readJsonPathOrUndefined(body, "$.output_text"));
-  if (!text) {
-    throw new Error("OpenAI-compatible provider returned no message content.");
-  }
-  return text.trim();
-}
-
-function textFromContentBlocks(value: unknown): string | undefined {
-  if (!Array.isArray(value)) {
-    return undefined;
-  }
-  const text = value
-    .map((item) => {
-      if (typeof item === "string") {
-        return item;
-      }
-      if (!item || typeof item !== "object") {
-        return undefined;
-      }
-      const record = item as Record<string, unknown>;
-      return optionalString(record.text) ?? optionalString(record.content);
-    })
-    .filter(Boolean)
-    .join("\n")
-    .trim();
-  return text || undefined;
-}
-
-function readAnthropicText(body: unknown): string {
-  const content = readJsonPathOrUndefined(body, "$.content");
-  if (!Array.isArray(content)) {
-    throw new Error("Anthropic returned no content blocks.");
-  }
-  const text = content.map((item) => optionalString((item as Record<string, unknown>)?.text)).filter(Boolean).join("\n").trim();
-  if (!text) {
-    throw new Error("Anthropic returned no text content.");
-  }
-  return text;
-}
-
-function readGeminiText(body: unknown): string {
-  const parts = readJsonPathOrUndefined(body, "$.candidates.0.content.parts");
-  if (!Array.isArray(parts)) {
-    throw new Error("Gemini returned no content parts.");
-  }
-  const text = parts.map((item) => optionalString((item as Record<string, unknown>)?.text)).filter(Boolean).join("\n").trim();
-  if (!text) {
-    throw new Error("Gemini returned no text content.");
-  }
-  return text;
 }
 
 function contextSystemPrompt(targetLang = "zh-Hans"): string {

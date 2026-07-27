@@ -509,6 +509,37 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       return;
     }
 
+    if (requestUrl.pathname === "/v1/llm/messages" && request.method === "POST") {
+      if (request.headers["x-api-key"] !== "llm-profile-key") {
+        writeJson(response, 401, {
+          type: "error",
+          error: { type: "authentication_error", message: "The Anthropic profile key is invalid." }
+        });
+        return;
+      }
+      const llmBody = body as { model?: string; stream?: boolean };
+      if (llmBody.stream) {
+        await writeAnthropicStream(response, llmBody.model);
+        return;
+      }
+      writeJson(response, 200, {
+        id: "msg_mock_context_explanation",
+        type: "message",
+        role: "assistant",
+        model: llmBody.model,
+        content: [
+          {
+            type: "text",
+            text: "## EN\nAnthropic context explanation\n## SE\nSimple Anthropic explanation\n## ZH\nAnthropic 中文解释"
+          }
+        ],
+        stop_reason: "end_turn",
+        stop_sequence: null,
+        usage: { input_tokens: 12, output_tokens: 18 }
+      });
+      return;
+    }
+
     if (requestUrl.pathname === "/v1/llm/chat/completions" && request.method === "POST") {
       if (request.headers.authorization !== "Bearer llm-profile-key") {
         writeJson(response, 401, {
@@ -1111,6 +1142,49 @@ function writeJson(
 ): void {
   response.writeHead(status, { "content-type": "application/json; charset=utf-8", ...headers });
   response.end(JSON.stringify(body));
+}
+
+async function writeAnthropicStream(
+  response: import("node:http").ServerResponse,
+  model = "claude-haiku-4-5"
+): Promise<void> {
+  response.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-cache",
+    connection: "keep-alive"
+  });
+  response.flushHeaders();
+
+  const events = [
+    {
+      type: "message_start",
+      message: {
+        id: "msg_mock_context_explanation",
+        model,
+        role: "assistant",
+        content: [],
+        stop_reason: null,
+        usage: { input_tokens: 12 }
+      }
+    },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    {
+      type: "content_block_delta",
+      index: 0,
+      delta: {
+        type: "text_delta",
+        text: "## EN\nAnthropic context explanation\n## SE\nSimple Anthropic explanation\n## ZH\nAnthropic 中文解释"
+      }
+    },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: { stop_reason: "end_turn", stop_sequence: null },
+      usage: { output_tokens: 18 }
+    },
+    { type: "message_stop" }
+  ];
+  response.end(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
 }
 
 async function writeOpenAIStream(

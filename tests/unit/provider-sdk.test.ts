@@ -1,5 +1,6 @@
 ﻿import { describe, expect, test } from "vitest";
 import {
+  createAiSdkContextProvider,
   createAnthropicContextProvider,
   createDatamuseProvider,
   createDeepLProvider,
@@ -573,6 +574,160 @@ describe("provider-sdk authenticated providers", () => {
     });
   });
 
+  test("streams Anthropic Messages through the AI SDK with thinking disabled by default", async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const provider = createAnthropicContextProvider(
+      async (url, init) => {
+        requests.push({ url: String(url), init: init ?? {} });
+        return eventStreamResponse([
+          {
+            type: "message_start",
+            message: {
+              id: "msg_anthropic_stream",
+              model: "claude-haiku-4-5",
+              role: "assistant",
+              content: [],
+              stop_reason: null,
+              usage: { input_tokens: 12 }
+            }
+          },
+          { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+          {
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "text_delta", text: "## EN\nAnthropic context\n## SE\nSimple Claude" }
+          },
+          {
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "text_delta", text: "\n## ZH\nClaude 中文" }
+          },
+          { type: "content_block_stop", index: 0 },
+          {
+            type: "message_delta",
+            delta: { stop_reason: "end_turn", stop_sequence: null },
+            usage: { output_tokens: 18 }
+          },
+          { type: "message_stop" }
+        ]);
+      },
+      {
+        apiKey: "anthropic-key",
+        baseUrl: "https://anthropic.example/v1",
+        model: "claude-haiku-4-5"
+      }
+    );
+    const progress: string[] = [];
+
+    const result = await provider.explainStream(
+      { word: "study", lang: "en", context: "They study." },
+      (update) => progress.push(update.text)
+    );
+
+    expect(requests[0].url).toBe("https://anthropic.example/v1/messages");
+    const headers = new Headers(requests[0].init.headers);
+    expect(headers.get("x-api-key")).toBe("anthropic-key");
+    expect(headers.get("authorization")).toBeNull();
+    expect(headers.get("anthropic-version")).toBe("2023-06-01");
+    expect(headers.get("anthropic-dangerous-direct-browser-access")).toBe("true");
+    expect(JSON.parse(String(requests[0].init.body))).toMatchObject({
+      model: "claude-haiku-4-5",
+      stream: true,
+      thinking: { type: "disabled" }
+    });
+    expect(progress[0]).toContain("Anthropic context");
+    expect(result).toMatchObject({
+      english: "Anthropic context",
+      simpleEnglish: "Simple Claude",
+      chinese: "Claude 中文",
+      source: "anthropic",
+      model: "claude-haiku-4-5"
+    });
+  });
+
+  test("uses the DeepSeek AI SDK provider and disables thinking by default", async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const provider = createAiSdkContextProvider(
+      async (url, init) => {
+        requests.push({ url: String(url), init: init ?? {} });
+        return eventStreamResponse([
+          {
+            id: "deepseek-stream",
+            model: "deepseek-v4-flash",
+            choices: [{ delta: { content: "## EN\nContext answer\n## SE\nSimple answer\n## ZH\n中文解释" }, finish_reason: null }]
+          },
+          {
+            id: "deepseek-stream",
+            model: "deepseek-v4-flash",
+            choices: [{ delta: { content: "" }, finish_reason: "stop" }]
+          },
+          "[DONE]"
+        ]);
+      },
+      {
+        provider: "deepseek",
+        apiKey: "deepseek-key",
+        baseUrl: "https://api.deepseek.com/v1",
+        model: "deepseek-v4-flash"
+      }
+    );
+
+    const result = await provider.explainStream(
+      { word: "adjuvant", lang: "en", context: "The treatment used an adjuvant." },
+      () => undefined
+    );
+
+    expect(requests[0].url).toBe("https://api.deepseek.com/v1/chat/completions");
+    expect(new Headers(requests[0].init.headers).get("authorization")).toBe("Bearer deepseek-key");
+    expect(JSON.parse(String(requests[0].init.body))).toMatchObject({
+      model: "deepseek-v4-flash",
+      stream: true,
+      thinking: { type: "disabled" }
+    });
+    expect(JSON.parse(String(requests[0].init.body))).not.toHaveProperty("reasoning_effort");
+    expect(result).toMatchObject({
+      english: "Context answer",
+      simpleEnglish: "Simple answer",
+      chinese: "中文解释",
+      source: "deepseek",
+      model: "deepseek-v4-flash"
+    });
+  });
+
+  test("reports a reasoning-only output limit instead of a misleading timeout fallback", async () => {
+    const provider = createAiSdkContextProvider(
+      async () =>
+        eventStreamResponse([
+          {
+            id: "deepseek-reasoning-only",
+            model: "deepseek-v4-flash",
+            choices: [{ delta: { reasoning_content: "Still reasoning" }, finish_reason: null }]
+          },
+          {
+            id: "deepseek-reasoning-only",
+            model: "deepseek-v4-flash",
+            choices: [{ delta: { content: "" }, finish_reason: "length" }]
+          },
+          "[DONE]"
+        ]),
+      {
+        provider: "deepseek",
+        apiKey: "deepseek-key",
+        model: "deepseek-v4-flash",
+        reasoning: "provider-default"
+      }
+    );
+
+    await expect(
+      provider.explainStream(
+        { word: "adjuvant", lang: "en", context: "The treatment used an adjuvant." },
+        () => undefined
+      )
+    ).rejects.toThrow(
+      "The deepseek model exhausted its output token limit while reasoning before it returned text content."
+    );
+  });
+
   test("streams fixed Markdown markers across chunks with only marker-prefix buffering", async () => {
     const provider = createOpenAICompatibleContextProvider(
       async () =>
@@ -712,33 +867,8 @@ describe("provider-sdk authenticated providers", () => {
     expect(progress[0]).toContain("Started");
   });
 
-  test("streams native Anthropic and Gemini SSE formats", async () => {
+  test("streams native Gemini SSE format", async () => {
     const requests: Array<{ url: string; init: RequestInit }> = [];
-    const anthropic = createAnthropicContextProvider(
-      async (url, init) => {
-        requests.push({ url: String(url), init: init ?? {} });
-        return eventStreamResponse([
-          { type: "message_start", message: { model: "claude-stream" } },
-          { type: "content_block_delta", delta: { type: "text_delta", text: '{"english":"Anthropic context' } },
-          {
-            type: "content_block_delta",
-            delta: { type: "text_delta", text: '","simple_english":"Simple Claude","chinese":"Claude 中文"}' }
-          },
-          { type: "message_stop" }
-        ]);
-      },
-      {
-        apiKey: "anthropic-key",
-        baseUrl: "https://anthropic.example/v1",
-        model: "claude-stream"
-      }
-    );
-    const anthropicProgress: string[] = [];
-    const anthropicResult = await anthropic.explainStream(
-      { word: "study", lang: "en", context: "They study." },
-      (update) => anthropicProgress.push(update.text)
-    );
-
     const gemini = createGeminiContextProvider(
       async (url, init) => {
         requests.push({ url: String(url), init: init ?? {} });
@@ -754,7 +884,7 @@ describe("provider-sdk authenticated providers", () => {
       {
         apiKey: "gemini-key",
         baseUrl: "https://gemini.example/v1beta",
-        model: "gemini-stream"
+        model: "gemini-2.5-flash"
       }
     );
     const geminiProgress: string[] = [];
@@ -763,13 +893,13 @@ describe("provider-sdk authenticated providers", () => {
       (update) => geminiProgress.push(update.text)
     );
 
-    expect(JSON.parse(String(requests[0].init.body))).toMatchObject({ stream: true });
-    expect(requests[1].url).toBe(
-      "https://gemini.example/v1beta/models/gemini-stream:streamGenerateContent?alt=sse&key=gemini-key"
+    expect(requests[0].url).toBe(
+      "https://gemini.example/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=gemini-key"
     );
-    expect(anthropicProgress[0]).toContain("Anthropic context");
+    expect(JSON.parse(String(requests[0].init.body))).toMatchObject({
+      generationConfig: { thinkingConfig: { thinkingBudget: 0 } }
+    });
     expect(geminiProgress[0]).toContain("Gemini context");
-    expect(anthropicResult).toMatchObject({ english: "Anthropic context", chinese: "Claude 中文" });
     expect(geminiResult).toMatchObject({ english: "Gemini context", chinese: "Gemini 中文" });
   });
 
@@ -846,27 +976,8 @@ describe("provider-sdk authenticated providers", () => {
     expect(result.text).toBe("English: Local explanation");
   });
 
-  test("supports native Anthropic and Gemini authentication overrides", async () => {
+  test("supports native Gemini authentication overrides", async () => {
     const requests: Array<{ url: string; init: RequestInit }> = [];
-    const anthropic = createAnthropicContextProvider(
-      async (url, init) => {
-        requests.push({ url: String(url), init: init ?? {} });
-        return new Response(JSON.stringify({ content: [{ type: "text", text: "Anthropic explanation" }] }), {
-          status: 200,
-          headers: { "content-type": "application/json" }
-        });
-      },
-      {
-        apiKey: "anthropic-key",
-        baseUrl: "https://anthropic-proxy.example/v1",
-        endpointPath: "messages",
-        apiKeyHeader: "authorization",
-        apiKeyPrefix: "Bearer ",
-        model: "claude-test"
-      }
-    );
-    await anthropic.explain({ word: "study", lang: "en", context: "They study." });
-
     const gemini = createGeminiContextProvider(
       async (url, init) => {
         requests.push({ url: String(url), init: init ?? {} });
@@ -885,9 +996,6 @@ describe("provider-sdk authenticated providers", () => {
     );
     await gemini.explain({ word: "study", lang: "en", context: "They study." });
 
-    expect(requests[0].url).toBe("https://anthropic-proxy.example/v1/messages");
-    expect(new Headers(requests[0].init.headers).get("authorization")).toBe("Bearer anthropic-key");
-    expect(new Headers(requests[0].init.headers).get("x-api-key")).toBeNull();
-    expect(requests[1].url).toBe("https://gemini-proxy.example/v1/models/gemini-test:generateContent?token=gemini-key");
+    expect(requests[0].url).toBe("https://gemini-proxy.example/v1/models/gemini-test:generateContent?token=gemini-key");
   });
 });

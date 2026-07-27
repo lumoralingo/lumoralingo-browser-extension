@@ -1,14 +1,12 @@
 import {
-  createAnthropicContextProvider,
+  createAiSdkContextProvider,
   createDatamuseProvider,
   createDeepLProvider,
   createDeepLXProvider,
   createFreeDictionaryProvider,
-  createGeminiContextProvider,
   createGoogleTranslateProvider,
   createMicrosoftTranslatorProvider,
   createMyMemoryTranslationProvider,
-  createOpenAICompatibleContextProvider,
   ProviderHttpError,
   ProviderTimeoutError
 } from "../../provider-sdk.js";
@@ -445,8 +443,15 @@ export function createProviderLookupService(options) {
   function createContextExplanationProvider(config, profile = resolveActiveLlmProfile(config)) {
     const parsedHeaders = parseLlmCustomHeaders(profile.customHeaders);
     const authOptions = llmAuthOptions(profile);
-    const options = {
+    const provider = aiSdkProviderForProfile(profile);
+    if (!provider) {
+      return null;
+    }
+    return createAiSdkContextProvider(fetch, {
+      provider,
+      providerName: profile.presetId || "lumora-compatible",
       apiKey: profile.apiKey,
+      apiKeyPlacement: profile.apiKeyPlacement,
       baseUrl: profile.baseUrl,
       endpointPath: profile.endpointPath,
       model: profile.model,
@@ -456,21 +461,38 @@ export function createProviderLookupService(options) {
       temperature: Number(profile.temperature),
       maxTokens: Number(profile.maxTokens),
       maxTokensField: profile.maxTokensField,
-      anthropicVersion: profile.anthropicVersion,
+      reasoning: profile.reasoning,
       apiKeyRequired: Boolean(profile.apiKeyRequired),
       headers: parsedHeaders.headers,
       ...authOptions
-    };
+    });
+  }
+
+  function aiSdkProviderForProfile(profile) {
     if (profile.protocol === "anthropic") {
-      return createAnthropicContextProvider(fetch, options);
+      return "anthropic";
     }
     if (profile.protocol === "gemini") {
-      return createGeminiContextProvider(fetch, options);
+      return "google";
     }
-    if (profile.protocol === "openai-compatible") {
-      return createOpenAICompatibleContextProvider(fetch, options);
+    if (profile.protocol !== "openai-compatible") {
+      return null;
     }
-    return null;
+    if (profile.presetId === "deepseek" || providerHostname(profile.baseUrl) === "api.deepseek.com") {
+      return "deepseek";
+    }
+    if (profile.presetId === "openai" || providerHostname(profile.baseUrl) === "api.openai.com") {
+      return "openai";
+    }
+    return "openai-compatible";
+  }
+
+  function providerHostname(baseUrl) {
+    try {
+      return new URL(baseUrl).hostname.toLocaleLowerCase("en-US");
+    } catch {
+      return "";
+    }
   }
 
   function llmAuthOptions(profile) {
