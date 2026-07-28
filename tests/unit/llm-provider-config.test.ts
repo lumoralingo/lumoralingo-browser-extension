@@ -93,7 +93,7 @@ describe("LLM provider profile configuration", () => {
       llmApiKey: "secret",
       llmModel: "deepseek-chat",
       llmPrompt: "Explain at CEFR A2 level.",
-      llmTimeoutMs: 15_000
+      llmTimeoutMs: 5_000
     });
   });
 

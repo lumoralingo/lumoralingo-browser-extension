@@ -43,7 +43,7 @@ const DEFAULTS = {
   llmApiKey: "",
   llmModel: "gpt-4.1-mini",
   llmPrompt: "",
-  llmTimeoutMs: 15_000,
+  llmTimeoutMs: 5_000,
   llmProfiles: [],
   activeLlmProfileId: "",
   lookupTimeoutMs: 5000,
@@ -396,7 +396,7 @@ function readForm() {
         llmApiKey: "",
         llmModel: "gpt-4.1-mini",
         llmPrompt: "",
-        llmTimeoutMs: 15_000
+        llmTimeoutMs: 5_000
       };
   return {
     configSchemaVersion,
@@ -518,7 +518,7 @@ function captureActiveLlmProfile() {
     apiKeyHeader: byId("llmApiKeyHeader").value.trim(),
     apiKeyPrefix: byId("llmApiKeyPrefix").value,
     apiKeyQueryParam: byId("llmApiKeyQueryParam").value.trim(),
-    timeoutMs: numericValue("llmTimeoutMs", 15_000),
+    timeoutMs: numericValue("llmTimeoutMs", 5_000),
     temperature: numericValue("llmTemperature", 0.2),
     maxTokens: numericValue("llmMaxTokens", 700),
     maxTokensField: byId("llmMaxTokensField").value,

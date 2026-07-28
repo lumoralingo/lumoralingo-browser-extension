@@ -465,7 +465,7 @@ export function createProviderLookupService(options) {
       model: profile.model,
       prompt: profile.prompt,
       targetLang: config.targetLanguage,
-      timeoutMs: Number(profile.timeoutMs || 15_000),
+      timeoutMs: Number(profile.timeoutMs || 5_000),
       temperature: Number(profile.temperature),
       maxTokens: Number(profile.maxTokens),
       maxTokensField: profile.maxTokensField,

@@ -80,7 +80,7 @@ export interface ParsedCustomHeaders {
   errors: string[];
 }
 
-const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_TEMPERATURE = 0.2;
 const DEFAULT_MAX_TOKENS = 700;
 const DEFAULT_REASONING: LlmReasoning = "none";

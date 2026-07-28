@@ -39,7 +39,7 @@ const DEFAULT_CONFIG = {
   llmApiKey: "",
   llmModel: "gpt-4.1-mini",
   llmPrompt: "",
-  llmTimeoutMs: 15_000,
+  llmTimeoutMs: 5_000,
   llmProfiles: [],
   activeLlmProfileId: "",
   sendContext: true,
