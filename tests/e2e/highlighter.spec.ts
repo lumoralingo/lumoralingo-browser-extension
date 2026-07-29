@@ -1065,8 +1065,15 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     });
     await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
 
+    await contentPage.evaluate(() => {
+      document.querySelector("[data-owh-container-id='basic-p1']")?.append(" Please take care.");
+    });
     const resilient = contentPage.locator("[data-owh-canonical='resilient']").first();
+    const phraseBeforeMarkKnown = contentPage.locator("[data-owh-canonical='take care']").first();
     await expect(resilient).toBeVisible();
+    await expect(phraseBeforeMarkKnown).toBeVisible();
+    const stablePhraseBeforeMarkHandle = await phraseBeforeMarkKnown.elementHandle();
+    expect(stablePhraseBeforeMarkHandle).not.toBeNull();
     await resilient.hover();
     let quickActions = contentPage.locator("[data-owh-quick-actions]");
     await expect(quickActions).toHaveAttribute("data-owh-mark-known-label", "expanded");
@@ -1078,6 +1085,7 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     expect(expandedPendingLayout).toMatchObject({ state: "saving", labelDisplay: "block" });
     expect(Math.abs(expandedPendingLayout.iconShift)).toBeLessThan(0.5);
     await expect(contentPage.locator("[data-owh-canonical='resilient']")).toHaveCount(0);
+    expect(await stablePhraseBeforeMarkHandle!.evaluate((node) => node.isConnected)).toBe(true);
     await expect.poll(() => readStoredBoolean(optionsPage, QUICK_MARK_KNOWN_USED_KEY)).toBe(true);
     expect(mockBackend.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(0);
     expect(
@@ -1114,12 +1122,20 @@ test("Lumora learning actions update page highlights and subsequent lookup state
         filler.append(paragraph);
       }
       document.body.append(filler);
+      const stablePhrase = document.createElement("p");
+      stablePhrase.dataset.testid = "stable-learning-phrase";
+      stablePhrase.textContent = "Please take care while waiting.";
+      document.body.append(stablePhrase);
       const paragraph = document.createElement("p");
       paragraph.dataset.testid = "repeated-learning-word";
       paragraph.textContent = "before another before";
       document.body.append(paragraph);
     });
     await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(0);
+    const stablePhrase = contentPage.locator("[data-owh-canonical='take care']");
+    await expect(stablePhrase).toHaveCount(1);
+    const stablePhraseHandle = await stablePhrase.elementHandle();
+    expect(stablePhraseHandle).not.toBeNull();
 
     await doubleClickWord(contentPage, "before");
     await contentPage.locator("[data-owh-lookup-trigger]").click();
@@ -1160,6 +1176,7 @@ test("Lumora learning actions update page highlights and subsequent lookup state
       )
     ).toEqual({ highlightCount: 2 });
     await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(3);
+    expect(await stablePhraseHandle!.evaluate((node) => node.isConnected)).toBe(true);
     expect(learningLogs.some((message) => message.includes("add:start"))).toBe(true);
     expect(learningLogs.some((message) => message.includes("add:response"))).toBe(true);
     expect(learningLogs.some((message) => message.includes("add:complete"))).toBe(true);

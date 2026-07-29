@@ -486,6 +486,192 @@ export function createDomHighlighter(options) {
     return matches;
   }
 
+  async function reconcileHighlightsForMatcherChange(previousMatcher, phase = "revision") {
+    if (state.highlightingDisabled) {
+      return {
+        changedCanonicalCount: 0,
+        preservedHighlightCount: 0,
+        replacedHighlightCount: 0
+      };
+    }
+
+    const matcherChange = describeMatcherChange(previousMatcher, state.highlightMatcher);
+    if (matcherChange.changedCanonicals.size === 0) {
+      return {
+        changedCanonicalCount: 0,
+        preservedHighlightCount: collectMatchingElements(`.${HIGHLIGHT_CLASS}`).length,
+        replacedHighlightCount: 0
+      };
+    }
+
+    const highlights = collectMatchingElements(`.${HIGHLIGHT_CLASS}`);
+    const validity = new Map();
+    const highlightsToUnwrap = new Set();
+    for (const highlight of highlights) {
+      const valid = highlightMatchesCurrentMatcher(highlight);
+      validity.set(highlight, valid);
+      if (!valid) {
+        highlightsToUnwrap.add(highlight);
+      }
+    }
+
+    markHighlightsOverlappedByChangedPhrases(
+      highlights,
+      validity,
+      matcherChange.currentChangedPhrases,
+      highlightsToUnwrap
+    );
+
+    const affectedParents = new Set();
+    for (const highlight of highlightsToUnwrap) {
+      legacyHandleUnregister.get(highlight)?.();
+      legacyHandleUnregister.delete(highlight);
+      legacyHandleByElement.delete(highlight);
+      if (highlight.parentNode) {
+        affectedParents.add(highlight.parentNode);
+        highlight.replaceWith(document.createTextNode(highlight.textContent ?? ""));
+      }
+    }
+    for (const parent of affectedParents) {
+      parent.normalize?.();
+    }
+    if (highlightsToUnwrap.size > 0) {
+      closeInvalidInteractionTargets("matcher-reconciled");
+    }
+
+    await scanRoot(document.body ?? document.documentElement, phase, { force: true });
+    return {
+      changedCanonicalCount: matcherChange.changedCanonicals.size,
+      preservedHighlightCount: highlights.length - highlightsToUnwrap.size,
+      replacedHighlightCount: highlightsToUnwrap.size
+    };
+  }
+
+  function describeMatcherChange(previousMatcher, currentMatcher) {
+    const previous = matcherCanonicalSignatures(previousMatcher);
+    const current = matcherCanonicalSignatures(currentMatcher);
+    const changedCanonicals = new Set();
+    for (const canonical of new Set([...previous.signatures.keys(), ...current.signatures.keys()])) {
+      if (previous.signatures.get(canonical) !== current.signatures.get(canonical)) {
+        changedCanonicals.add(canonical);
+      }
+    }
+    return {
+      changedCanonicals,
+      currentChangedPhrases: new Set(
+        Array.from(changedCanonicals).filter((canonical) => current.phraseCanonicals.has(canonical))
+      )
+    };
+  }
+
+  function matcherCanonicalSignatures(matcher) {
+    const entriesByCanonical = new Map();
+    const phraseCanonicals = new Set();
+    const addEntries = (entries, fallbackKind) => {
+      if (!entries || typeof entries[Symbol.iterator] !== "function") {
+        return;
+      }
+      for (const [surface, match] of entries) {
+        const canonical = normalize(match?.canonical ?? surface);
+        if (!canonical) {
+          continue;
+        }
+        const kind = match?.kind ?? fallbackKind;
+        if (kind === "phrase") {
+          phraseCanonicals.add(canonical);
+        }
+        const signatures = entriesByCanonical.get(canonical) ?? [];
+        signatures.push([
+          kind,
+          normalize(surface),
+          normalize(match?.surface ?? surface),
+          String(match?.wordId ?? "")
+        ].join("|"));
+        entriesByCanonical.set(canonical, signatures);
+      }
+    };
+    addEntries(matcher?.words, "word");
+    addEntries(matcher?.phrases, "phrase");
+    return {
+      phraseCanonicals,
+      signatures: new Map(
+        Array.from(entriesByCanonical, ([canonical, signatures]) => [
+          canonical,
+          signatures.sort().join("\n")
+        ])
+      )
+    };
+  }
+
+  function highlightMatchesCurrentMatcher(highlight) {
+    const text = highlight.textContent ?? "";
+    const canonical = normalize(highlight.getAttribute("data-owh-canonical") ?? "");
+    const kind = highlight.getAttribute("data-owh-match-kind") ?? "word";
+    const wordId = highlight.getAttribute("data-owh-word-id") ?? "";
+    return findMatches(text).some((match) =>
+      match.start === 0 &&
+      match.end === text.length &&
+      normalize(match.canonical) === canonical &&
+      (match.kind ?? "word") === kind &&
+      String(match.wordId ?? "") === wordId
+    );
+  }
+
+  function markHighlightsOverlappedByChangedPhrases(
+    highlights,
+    validity,
+    changedPhraseCanonicals,
+    highlightsToUnwrap
+  ) {
+    if (changedPhraseCanonicals.size === 0) {
+      return;
+    }
+    const highlightsByParent = new Map();
+    for (const highlight of highlights) {
+      if (!highlight.parentNode) {
+        continue;
+      }
+      const siblings = highlightsByParent.get(highlight.parentNode) ?? [];
+      siblings.push(highlight);
+      highlightsByParent.set(highlight.parentNode, siblings);
+    }
+
+    for (const [parent, siblings] of highlightsByParent) {
+      const text = parent.textContent ?? "";
+      const phraseMatches = findMatches(text).filter(
+        (match) => match.kind === "phrase" && changedPhraseCanonicals.has(normalize(match.canonical))
+      );
+      if (phraseMatches.length === 0) {
+        continue;
+      }
+      const ranges = siblings.map((highlight) => {
+        let start = 0;
+        for (let sibling = highlight.previousSibling; sibling; sibling = sibling.previousSibling) {
+          start += (sibling.textContent ?? "").length;
+        }
+        return {
+          highlight,
+          start,
+          end: start + (highlight.textContent ?? "").length
+        };
+      });
+      for (const match of phraseMatches) {
+        const overlapping = ranges.filter((range) => range.start < match.end && range.end > match.start);
+        if (
+          overlapping.length === 1 &&
+          overlapping[0].start === match.start &&
+          overlapping[0].end === match.end &&
+          validity.get(overlapping[0].highlight)
+        ) {
+          continue;
+        }
+        for (const range of overlapping) {
+          highlightsToUnwrap.add(range.highlight);
+        }
+      }
+    }
+  }
+
   function refreshDiagnostics() {
     const expected = readExpected();
     diagnostics.expected = expected.expectedHighlights;
@@ -706,6 +892,7 @@ export function createDomHighlighter(options) {
     installOpenShadowRootObservers,
     legacyScanDecision,
     refreshDiagnostics,
+    reconcileHighlightsForMatcherChange,
     rescanForCanonical,
     scanRoot,
     scheduleMutationScan,

@@ -20,6 +20,7 @@ export function createHighlightStateController(controllerOptions) {
     collectMatchingElements,
     installMutationObserver,
     installOpenShadowRootObservers,
+    reconcileHighlightsForMatcherChange,
     refreshDiagnostics,
     scanRoot,
     writeDiagnostics
@@ -90,6 +91,7 @@ export function createHighlightStateController(controllerOptions) {
     domHighlighter.clearPendingRoots();
     wordbook.setSource(wordbookResponse.source ?? wordbookResponse.wordbook?.source ?? "local");
     const vocabStartedAt = performance.now();
+    const previousMatcher = wordbook.highlightMatcher;
     applyWordbookEntries(wordbookResponse.wordbook, {
       opaqueWordbookKey: responseOpaqueKey,
       reason: options.reconcile ? "remote-refresh" : "initial"
@@ -97,9 +99,11 @@ export function createHighlightStateController(controllerOptions) {
     diagnostics.timing.vocabBuildMs = performance.now() - vocabStartedAt;
 
     if (options.reconcile) {
-      unwrapHighlights();
+      const reconciliation = await reconcileHighlightsForMatcherChange(previousMatcher, "revision");
+      logLearningEvent("state-update:reconciled", reconciliation);
+    } else {
+      await scanRoot(document.body, "initial", { force: true });
     }
-    await scanRoot(document.body, "initial", { force: true });
     installMutationObserver();
     installOpenShadowRootObservers(document.body);
     diagnostics.timing.totalMs = performance.now() - totalStartedAt;
@@ -148,18 +152,19 @@ export function createHighlightStateController(controllerOptions) {
     if (message?.wordbook) {
       wordbook.invalidateMatcherRequests();
       wordbook.setSource(nextSource);
+      const previousMatcher = wordbook.highlightMatcher;
       applyWordbookEntries({ ...message.wordbook, revision: message.wordbook.revision ?? nextRevision }, {
         opaqueWordbookKey: nextOpaqueKey,
         reason: "remote-refresh"
       });
-      unwrapHighlights();
-      await scanRoot(document.body, "revision", { force: true });
+      const reconciliation = await reconcileHighlightsForMatcherChange(previousMatcher, "revision");
       refreshDiagnostics();
       writeDiagnostics();
       logLearningEvent("state-update:complete", {
         operationId: message?.operationId ?? null,
         revision: diagnostics.revision,
-        highlightCount: collectMatchingElements(`.${HIGHLIGHT_CLASS}`).length
+        highlightCount: collectMatchingElements(`.${HIGHLIGHT_CLASS}`).length,
+        ...reconciliation
       });
       return;
     }
