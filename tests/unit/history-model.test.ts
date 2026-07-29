@@ -18,6 +18,9 @@ interface TestHistoryItem {
   sourceLabel: string | null;
   contextSentence: string | null;
   createdAt: string;
+  lookupCount: number;
+  firstLookedUpAt: string;
+  lastLookedUpAt: string;
   isMastered: boolean;
 }
 
@@ -38,6 +41,9 @@ function item(id: number, overrides: Partial<TestHistoryItem> = {}): TestHistory
     sourceLabel: null,
     contextSentence: null,
     createdAt: at(0),
+    lookupCount: 1,
+    firstLookedUpAt: at(0),
+    lastLookedUpAt: at(0),
     isMastered: false,
     ...overrides
   };
@@ -97,6 +103,23 @@ describe("History time and content aggregation", () => {
       "resilient",
       "recover"
     ]);
+  });
+
+  test("keeps one history row while counting repeated lookups", () => {
+    const groups = groupHistoryItems([
+      item(6, {
+        word: "resilient",
+        lookupCount: 4,
+        firstLookedUpAt: at(-2),
+        lastLookedUpAt: at(0, 11),
+        createdAt: at(0, 11)
+      })
+    ], { now });
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].count).toBe(4);
+    expect(groups[0].groups[0].count).toBe(4);
+    expect(groups[0].groups[0].items).toHaveLength(1);
   });
 
   test("normalizes YouTube and tracking URLs without merging distinct content", () => {

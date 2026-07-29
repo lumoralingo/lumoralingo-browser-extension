@@ -51,11 +51,12 @@ test("History opens Settings without an intermediate toolbar menu", async () => 
 
   const bookGroup = today.locator(".content-group").filter({ hasText: "The Resilient Reader" });
   await expect(bookGroup).toHaveCount(1);
-  await expect(bookGroup.locator(".content-count")).toHaveText("2 lookups");
+  await expect(bookGroup.locator(".content-count")).toHaveText("4 lookups");
   await expect(bookGroup.locator(".activity-item")).toHaveCount(2);
+  await expect(bookGroup.locator(".lookup-count-badge")).toHaveText("3 lookups");
   await expect(today.locator(".content-group").filter({ hasText: "The Language Lab · Episode 42" })).toHaveCount(1);
   await expect(yesterday).toContainText("A practical guide to studying");
-  await expect(historyPage.locator("#history-count")).toHaveText("4");
+  await expect(historyPage.locator("#history-count")).toHaveText("6");
 
   await expect.poll(
     () => mockBackend.requests.filter((request) => request.path === "/api/vocabulary/logs").length

@@ -127,6 +127,9 @@ export interface VocabularyLogItem {
   sourceLabel?: string | null;
   contextSentence?: string | null;
   createdAt: string;
+  lookupCount: number;
+  firstLookedUpAt: string;
+  lastLookedUpAt: string;
   isMastered: boolean;
 }
 
@@ -483,8 +486,28 @@ export function parseVocabularyLogsResponse(body: unknown): VocabularyLogItem[] 
     const id = numberField(value, "id");
     const word = stringField(value, "word");
     const sourceType = stringField(value, "source_type") ?? stringField(value, "sourceType");
-    const createdAt = stringField(value, "created_at") ?? stringField(value, "createdAt");
-    if (id == null || !word || !sourceType || !createdAt || !Number.isFinite(Date.parse(createdAt))) {
+    const legacyCreatedAt = stringField(value, "created_at") ?? stringField(value, "createdAt");
+    const lookupCount =
+      numberField(value, "lookup_count") ?? numberField(value, "lookupCount") ?? 1;
+    const firstLookedUpAt =
+      stringField(value, "first_looked_up_at") ??
+      stringField(value, "firstLookedUpAt") ??
+      legacyCreatedAt;
+    const lastLookedUpAt =
+      stringField(value, "last_looked_up_at") ??
+      stringField(value, "lastLookedUpAt") ??
+      legacyCreatedAt;
+    if (
+      id == null ||
+      !word ||
+      !sourceType ||
+      !Number.isSafeInteger(lookupCount) ||
+      lookupCount < 1 ||
+      !firstLookedUpAt ||
+      !lastLookedUpAt ||
+      !Number.isFinite(Date.parse(firstLookedUpAt)) ||
+      !Number.isFinite(Date.parse(lastLookedUpAt))
+    ) {
       throw new LumoraApiError("protocol", "Vocabulary history item is missing required fields.");
     }
     return {
@@ -496,7 +519,10 @@ export function parseVocabularyLogsResponse(body: unknown): VocabularyLogItem[] 
       chapterTitle: nullableStringField(value, "chapter_title", "chapterTitle"),
       sourceLabel: nullableStringField(value, "source_label", "sourceLabel"),
       contextSentence: nullableStringField(value, "context_sentence", "contextSentence"),
-      createdAt,
+      createdAt: lastLookedUpAt,
+      lookupCount,
+      firstLookedUpAt,
+      lastLookedUpAt,
       isMastered: Boolean(value.is_mastered ?? value.isMastered)
     };
   });
@@ -1007,7 +1033,14 @@ export class LumoraAuthClient {
       contextSentence?: string | null;
       chapterTitle?: string | null;
     }
-  ): Promise<{ status: string; id: number; canonical: string }> {
+  ): Promise<{
+    status: string;
+    id: number;
+    canonical: string;
+    lookupCount?: number;
+    firstLookedUpAt?: string;
+    lastLookedUpAt?: string;
+  }> {
     const word = canonicalizeWordbookEntry(input.word);
     if (word.length < 2) {
       throw new LumoraApiError("protocol", "Word is required for vocabulary log.");
@@ -1032,10 +1065,24 @@ export class LumoraAuthClient {
     if (!Number.isFinite(id)) {
       throw new LumoraApiError("protocol", "Vocabulary log response is missing id.");
     }
+    const lookupCount = numberField(body, "lookup_count") ?? numberField(body, "lookupCount");
+    const firstLookedUpAt =
+      stringField(body, "first_looked_up_at") ?? stringField(body, "firstLookedUpAt");
+    const lastLookedUpAt =
+      stringField(body, "last_looked_up_at") ?? stringField(body, "lastLookedUpAt");
     return {
       status: stringField(body, "status") ?? "logged",
       id,
-      canonical: stringField(body, "canonical") ?? word
+      canonical: stringField(body, "canonical") ?? word,
+      ...(lookupCount != null && Number.isSafeInteger(lookupCount) && lookupCount >= 1
+        ? { lookupCount }
+        : {}),
+      ...(firstLookedUpAt && Number.isFinite(Date.parse(firstLookedUpAt))
+        ? { firstLookedUpAt }
+        : {}),
+      ...(lastLookedUpAt && Number.isFinite(Date.parse(lastLookedUpAt))
+        ? { lastLookedUpAt }
+        : {})
     };
   }
 

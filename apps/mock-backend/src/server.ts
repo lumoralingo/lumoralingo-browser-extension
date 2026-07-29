@@ -33,6 +33,9 @@ interface MockVocabularyLog {
   source_label: string;
   context_sentence: string | null;
   created_at: string;
+  lookup_count: number;
+  first_looked_up_at: string;
+  last_looked_up_at: string;
   is_mastered: boolean;
 }
 
@@ -381,24 +384,57 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         lumoraHighlightVersion += 1;
         updateLumoraHighlightRevision(lumoraHighlightState, lumoraHighlightVersion);
       }
-      const historyId = 1000 + lumoraHighlightVersion;
-      if (!lumoraVocabularyLogs.some((item) => item.id === historyId)) {
-        lumoraVocabularyLogs.unshift({
+      const sourceType = mutationBody.source_type ?? "browser_extension";
+      const sourceId = mutationBody.source_id ?? null;
+      const contextSentence = mutationBody.context_sentence?.trim() || null;
+      const existingLog = lumoraVocabularyLogs.find((item) =>
+        item.word === canonical &&
+        item.source_type === sourceType &&
+        item.source_id === sourceId &&
+        (item.context_sentence?.trim() || null) === contextSentence
+      );
+      const lookedUpAt = new Date().toISOString();
+      let status = "logged";
+      let historyLog: MockVocabularyLog;
+      if (existingLog) {
+        historyLog = existingLog;
+        const elapsedMs = Date.parse(lookedUpAt) - Date.parse(existingLog.last_looked_up_at);
+        if (elapsedMs < 60_000) {
+          status = "duplicate_skipped";
+        } else {
+          existingLog.lookup_count += 1;
+          existingLog.last_looked_up_at = lookedUpAt;
+          existingLog.created_at = lookedUpAt;
+          status = "repeat_recorded";
+        }
+      } else {
+        const historyId = Math.max(0, ...lumoraVocabularyLogs.map((item) => item.id)) + 1;
+        historyLog = {
           id: historyId,
           word: canonical,
-          source_type: mutationBody.source_type ?? "browser_extension",
-          source_id: mutationBody.source_id ?? null,
+          source_type: sourceType,
+          source_id: sourceId,
           source_title: mutationBody.source_title ?? null,
           chapter_title: mutationBody.chapter_title ?? null,
-          source_label: mutationBody.chapter_title ?? mutationBody.source_title ?? mutationBody.source_id ?? "Web page",
-          context_sentence: mutationBody.context_sentence ?? null,
-          created_at: new Date().toISOString(),
+          source_label: mutationBody.chapter_title ?? mutationBody.source_title ?? sourceId ?? "Web page",
+          context_sentence: contextSentence,
+          created_at: lookedUpAt,
+          lookup_count: 1,
+          first_looked_up_at: lookedUpAt,
+          last_looked_up_at: lookedUpAt,
           is_mastered: false
-        });
+        };
+        lumoraVocabularyLogs.push(historyLog);
       }
+      lumoraVocabularyLogs.sort((left, right) =>
+        Date.parse(right.last_looked_up_at) - Date.parse(left.last_looked_up_at) || right.id - left.id
+      );
       writeJson(response, 200, {
-        status: wasUnfamiliar && !wasMastered ? "duplicate_skipped" : "logged",
-        id: historyId,
+        status,
+        id: historyLog.id,
+        lookup_count: historyLog.lookup_count,
+        first_looked_up_at: historyLog.first_looked_up_at,
+        last_looked_up_at: historyLog.last_looked_up_at,
         canonical
       });
       return;
@@ -1119,6 +1155,9 @@ function createLumoraVocabularyLogs(now = new Date()): MockVocabularyLog[] {
       source_label: "Chapter 3 · Recovering",
       context_sentence: "A resilient system can recover after a difficult event.",
       created_at: timestamp(0, 10, 15),
+      lookup_count: 3,
+      first_looked_up_at: timestamp(-2, 8),
+      last_looked_up_at: timestamp(0, 10, 15),
       is_mastered: false
     },
     {
@@ -1131,6 +1170,9 @@ function createLumoraVocabularyLogs(now = new Date()): MockVocabularyLog[] {
       source_label: "The Language Lab · Episode 42",
       context_sentence: "Context helps listeners choose the intended meaning.",
       created_at: timestamp(0, 9, 30),
+      lookup_count: 1,
+      first_looked_up_at: timestamp(0, 9, 30),
+      last_looked_up_at: timestamp(0, 9, 30),
       is_mastered: true
     },
     {
@@ -1143,6 +1185,9 @@ function createLumoraVocabularyLogs(now = new Date()): MockVocabularyLog[] {
       source_label: "Chapter 2 · Pressure",
       context_sentence: "They recover quickly when the pressure is removed.",
       created_at: timestamp(0, 8, 45),
+      lookup_count: 1,
+      first_looked_up_at: timestamp(0, 8, 45),
+      last_looked_up_at: timestamp(0, 8, 45),
       is_mastered: false
     },
     {
@@ -1155,6 +1200,9 @@ function createLumoraVocabularyLogs(now = new Date()): MockVocabularyLog[] {
       source_label: "A practical guide to studying",
       context_sentence: "A short daily study session is easier to maintain.",
       created_at: timestamp(-1, 18, 0),
+      lookup_count: 1,
+      first_looked_up_at: timestamp(-1, 18, 0),
+      last_looked_up_at: timestamp(-1, 18, 0),
       is_mastered: false
     }
   ];

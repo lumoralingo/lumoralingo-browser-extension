@@ -378,6 +378,9 @@ describe("LumoraAuthClient", () => {
           source_label: "Chapter Two",
           context_sentence: "A resilient system can recover.",
           created_at: "2026-07-20T10:15:00Z",
+          lookup_count: 3,
+          first_looked_up_at: "2026-07-18T09:00:00Z",
+          last_looked_up_at: "2026-07-20T10:15:00Z",
           is_mastered: true
         }
       ]);
@@ -398,6 +401,9 @@ describe("LumoraAuthClient", () => {
         sourceLabel: "Chapter Two",
         contextSentence: "A resilient system can recover.",
         createdAt: "2026-07-20T10:15:00Z",
+        lookupCount: 3,
+        firstLookedUpAt: "2026-07-18T09:00:00Z",
+        lastLookedUpAt: "2026-07-20T10:15:00Z",
         isMastered: true
       }
     ]);
@@ -456,7 +462,13 @@ describe("LumoraAuthClient", () => {
           source_type: "browser_extension",
           source_id: "https://example.com/page"
         });
-        return jsonResponse({ status: "logged", id: 12 });
+        return jsonResponse({
+          status: "repeat_recorded",
+          id: 12,
+          lookup_count: 2,
+          first_looked_up_at: "2026-07-20T10:15:00Z",
+          last_looked_up_at: "2026-07-20T10:17:00Z"
+        });
       }
       if (url.endsWith("/api/proficiency/word")) {
         expect(init?.method).toBe("PUT");
@@ -487,9 +499,12 @@ describe("LumoraAuthClient", () => {
         contextSentence: "Please take care of it."
       })
     ).resolves.toEqual({
-      status: "logged",
+      status: "repeat_recorded",
       id: 12,
-      canonical: "take care"
+      canonical: "take care",
+      lookupCount: 2,
+      firstLookedUpAt: "2026-07-20T10:15:00Z",
+      lastLookedUpAt: "2026-07-20T10:17:00Z"
     });
     await expect(
       client.updateProficiency("access-1", {

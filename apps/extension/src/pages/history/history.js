@@ -86,10 +86,11 @@ async function loadHistory(options = {}) {
 
 function renderHistory() {
   const buckets = groupHistoryItems(historyItems);
-  historyCountNode.textContent = String(historyItems.length);
-  summaryNoteNode.textContent = historyItems.length === 1
+  const totalLookups = buckets.reduce((total, bucket) => total + bucket.count, 0);
+  historyCountNode.textContent = String(totalLookups);
+  summaryNoteNode.textContent = totalLookups === 1
     ? "1 learning lookup loaded."
-    : `${historyItems.length} learning lookups loaded${hasMore ? "; more are available" : ""}.`;
+    : `${totalLookups} learning lookups loaded${hasMore ? "; more are available" : ""}.`;
   loadMoreRow.hidden = !hasMore;
 
   if (buckets.length === 0) {
@@ -179,6 +180,13 @@ function renderActivityItem(item, groupTitle) {
   word.className = "activity-word";
   word.textContent = item.word;
   heading.append(word);
+  const lookupCount = normalizedLookupCount(item.lookupCount);
+  if (lookupCount > 1) {
+    const repeatCount = document.createElement("span");
+    repeatCount.className = "lookup-count-badge";
+    repeatCount.textContent = countLabel(lookupCount);
+    heading.append(repeatCount);
+  }
   if (item.isMastered) {
     const mastered = document.createElement("span");
     mastered.className = "mastered-badge";
@@ -213,7 +221,12 @@ function renderActivityItem(item, groupTitle) {
 function renderLoadError(response = {}) {
   timelineNode.hidden = true;
   loadMoreRow.hidden = true;
-  historyCountNode.textContent = historyItems.length ? String(historyItems.length) : "—";
+  historyCountNode.textContent = historyItems.length
+    ? String(historyItems.reduce(
+      (total, item) => total + normalizedLookupCount(item.lookupCount),
+      0
+    ))
+    : "—";
   const signedOut = response.category === "signed_out";
   summaryNoteNode.textContent = signedOut
     ? "Sign in from Settings to sync account history."
@@ -293,6 +306,11 @@ function formatActivityTime(value) {
 
 function countLabel(count) {
   return `${count} ${count === 1 ? "lookup" : "lookups"}`;
+}
+
+function normalizedLookupCount(value) {
+  const count = Number(value);
+  return Number.isSafeInteger(count) && count >= 1 ? count : 1;
 }
 
 function contentInitial(label) {

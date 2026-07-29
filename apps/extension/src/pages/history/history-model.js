@@ -64,9 +64,10 @@ export function groupHistoryItems(items, options = {}) {
       bucket.groupMap.set(content.key, group);
       bucket.groups.push(group);
     }
+    const lookupCount = normalizedLookupCount(item?.lookupCount);
     group.items.push(item);
-    group.count += 1;
-    bucket.count += 1;
+    group.count += lookupCount;
+    bucket.count += lookupCount;
   }
 
   return HISTORY_TIME_BUCKETS
@@ -242,6 +243,11 @@ function looksLikeHttpUrl(value) {
 
 function normalizedText(value) {
   return typeof value === "string" ? value.trim().replace(/\s+/gu, " ") : "";
+}
+
+function normalizedLookupCount(value) {
+  const count = Number(value);
+  return Number.isSafeInteger(count) && count >= 1 ? count : 1;
 }
 
 function validDate(value) {
