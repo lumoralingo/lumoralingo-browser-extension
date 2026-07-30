@@ -44,6 +44,7 @@ const LUMORA_ACCESS_TOKEN = "lumora-access-token";
 const LUMORA_REFRESH_TOKEN = "lumora-refresh-token";
 const LUMORA_EMAIL = "learner@example.com";
 const LUMORA_ENABLED_DICTIONARY_SOURCE_IDS = ["free_ecdict", "free_wiktextract_en"];
+const MOCK_DICTIONARY_AUDIO_WAV = createSilentWav();
 
 const wordbook = {
   revision: "mock-v0.1",
@@ -272,6 +273,23 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
           issues: []
         }
       });
+      return;
+    }
+
+    const lumoraDictionaryAudioPaths = new Set([
+      "/api/dictionary/sources/free_ecdict/assets/audio/take-care-uk.wav",
+      "/api/dictionary/sources/free_ecdict/assets/audio/take-care-us.wav"
+    ]);
+    if (lumoraDictionaryAudioPaths.has(requestUrl.pathname) && request.method === "GET") {
+      response.writeHead(200, {
+        "accept-ranges": "bytes",
+        "access-control-allow-origin": "*",
+        "cache-control": "public, max-age=3600",
+        "content-length": String(MOCK_DICTIONARY_AUDIO_WAV.length),
+        "content-type": "audio/wav",
+        "x-content-type-options": "nosniff"
+      });
+      response.end(MOCK_DICTIONARY_AUDIO_WAV);
       return;
     }
 
@@ -953,8 +971,34 @@ function lumoraDictionaryLookupResultFor(value: string, sourceIds: string[] = []
             word,
             headword: word,
             pronunciations: [
-              { value: "teɪk keə", system: "ipa", region: "uk" },
-              { value: "teɪk ker", system: "ipa", region: "us" }
+              {
+                value: "teɪk keə",
+                system: "ipa",
+                region: "uk",
+                audio: {
+                  api_url: "/api/dictionary/sources/free_ecdict/assets/audio/take-care-uk.wav",
+                  media_type: "audio/wav"
+                }
+              },
+              {
+                value: "teɪk ker",
+                system: "ipa",
+                region: "us",
+                audio: {
+                  api_url: "/api/dictionary/sources/free_ecdict/assets/audio/take-care-us.wav",
+                  media_type: "audio/wav"
+                }
+              }
+            ],
+            audio: [
+              {
+                api_url: "/api/dictionary/sources/free_ecdict/assets/audio/take-care-uk.wav",
+                media_type: "audio/wav"
+              },
+              {
+                api_url: "/api/dictionary/sources/free_ecdict/assets/audio/take-care-us.wav",
+                media_type: "audio/wav"
+              }
             ],
             forms: [
               { form: "takes care", label: "third-person singular" },
@@ -1206,6 +1250,26 @@ function createLumoraVocabularyLogs(now = new Date()): MockVocabularyLog[] {
       is_mastered: false
     }
   ];
+}
+
+function createSilentWav(sampleRate = 8000, durationMs = 100): Buffer {
+  const sampleCount = Math.max(1, Math.round(sampleRate * durationMs / 1000));
+  const dataLength = sampleCount * 2;
+  const wav = Buffer.alloc(44 + dataLength);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + dataLength, 4);
+  wav.write("WAVE", 8);
+  wav.write("fmt ", 12);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(sampleRate, 24);
+  wav.writeUInt32LE(sampleRate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(dataLength, 40);
+  return wav;
 }
 
 function boundedInteger(value: string | null, fallback: number, minimum: number, maximum: number): number {

@@ -1,5 +1,12 @@
+import {
+  createDictionaryAudioPlayer,
+  normalizeDictionaryEntryAudio,
+  resolveDictionaryAudioUrl
+} from "./dictionary-audio.js";
+
 export function createLookupResultView(options) {
   const { appendLearningActionButtons, issueTrustedOperationCapability, popupAnchorRects, positionPopup } = options;
+  const dictionaryAudioPlayer = options.dictionaryAudioPlayer ?? createDictionaryAudioPlayer();
   const { popupMarkdownNode } = options.markdown;
   const {
     applyButtonStyle,
@@ -385,13 +392,14 @@ export function createLookupResultView(options) {
     if (!Array.isArray(result?.dictionarySources)) {
       return [];
     }
+    const resourceBaseUrl = dictionaryText(result.resourceBaseUrl);
     return result.dictionarySources
       .map((rawSource) => {
         const source = dictionaryRecord(rawSource);
         const sourceId = dictionaryText(source.sourceId);
         const entries = Array.isArray(source.entries)
           ? source.entries
-              .map((entry) => dictionaryDisplayEntry(entry, sourceId))
+              .map((entry) => dictionaryDisplayEntry(entry, sourceId, resourceBaseUrl))
               .filter(Boolean)
           : [];
         if (!sourceId || entries.length === 0) {
@@ -406,7 +414,7 @@ export function createLookupResultView(options) {
       .filter(Boolean);
   }
 
-  function dictionaryDisplayEntry(value, sourceId) {
+  function dictionaryDisplayEntry(value, sourceId, resourceBaseUrl) {
     const entry = dictionaryRecord(value);
     if (Object.keys(entry).length === 0) {
       return null;
@@ -428,6 +436,7 @@ export function createLookupResultView(options) {
     const ukPronunciation = regionalPronunciation("uk") ?? {};
     const usPronunciation = regionalPronunciation("us") ?? {};
     const phrases = dictionaryPhrases(entry.phrases, sourceId);
+    const audio = normalizeDictionaryEntryAudio(entry, pronunciations, resourceBaseUrl);
 
     const displayEntry = {
       sourceId,
@@ -442,6 +451,7 @@ export function createLookupResultView(options) {
         dictionaryText(entry.pronunciation_uk) ?? dictionaryText(ukPronunciation.value),
       pronunciationUs:
         dictionaryText(entry.pronunciation_us) ?? dictionaryText(usPronunciation.value),
+      audio,
       frequency: typeof entry.frequency === "number" && Number.isFinite(entry.frequency)
         ? entry.frequency
         : undefined,
@@ -481,6 +491,9 @@ export function createLookupResultView(options) {
       entry.pronunciation ||
       entry.pronunciationUk ||
       entry.pronunciationUs ||
+      entry.audio?.uk ||
+      entry.audio?.us ||
+      entry.audio?.other?.length > 0 ||
       entry.frequency !== undefined ||
       (typeof entry.inflections === "string" ? entry.inflections.trim() : entry.inflections.length > 0) ||
       [
@@ -1164,23 +1177,38 @@ export function createLookupResultView(options) {
   }
 
   function dictionaryPronunciationNode(entry) {
-    const items = [];
-    if (entry.pronunciationUk) {
-      items.push(["UK", entry.pronunciationUk]);
-    }
-    if (entry.pronunciationUs) {
-      items.push(["US", entry.pronunciationUs]);
-    }
-    const primary = cleanDictionaryPronunciation(entry.pronunciation);
+    const audio = entry.audio ?? { other: [] };
     const regionalValues = new Set(
       [entry.pronunciationUk, entry.pronunciationUs]
         .map(cleanDictionaryPronunciation)
         .filter(Boolean)
     );
-    if (primary && !regionalValues.has(primary)) {
-      items.push([items.length > 0 ? "IPA" : "", primary]);
+    const primary = cleanDictionaryPronunciation(entry.pronunciation);
+    const standalonePrimary = primary && !regionalValues.has(primary) ? primary : undefined;
+    const hasRegionalPronunciation = Boolean(
+      entry.pronunciationUk || entry.pronunciationUs || audio.uk || audio.us
+    );
+    const items = [];
+    if (hasRegionalPronunciation) {
+      if (entry.pronunciationUk || audio.uk) {
+        items.push({ marker: "UK", value: entry.pronunciationUk, audio: audio.uk, audioLabel: "UK audio" });
+      }
+      if (entry.pronunciationUs || audio.us) {
+        items.push({ marker: "US", value: entry.pronunciationUs, audio: audio.us, audioLabel: "US audio" });
+      }
+      if (standalonePrimary) {
+        items.push({ marker: "IPA", value: standalonePrimary });
+      }
+    } else if (primary || audio.other[0]) {
+      items.push({
+        marker: "",
+        value: primary,
+        audio: audio.other[0],
+        audioLabel: audio.other[0]?.label ?? "Pronunciation audio"
+      });
     }
-    if (items.length === 0) {
+    const extraAudio = hasRegionalPronunciation ? audio.other : audio.other.slice(1);
+    if (items.length === 0 && extraAudio.length === 0) {
       return null;
     }
 
@@ -1193,7 +1221,7 @@ export function createLookupResultView(options) {
       margin: "0",
       padding: "0"
     });
-    items.forEach(([marker, value]) => {
+    items.forEach((itemValue) => {
       const item = document.createElement("span");
       applyImportantStyles(item, {
         display: "inline-flex",
@@ -1203,22 +1231,131 @@ export function createLookupResultView(options) {
         color: "var(--owh-popup-muted)",
         font: "12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace"
       });
-      if (marker) {
-        const label = document.createElement("b");
-        label.textContent = marker;
-        applyImportantStyles(label, {
-          margin: "0",
-          color: "var(--owh-popup-muted)",
-          font: "700 9px/1.3 system-ui, sans-serif",
-          "letter-spacing": "0.06em"
-        });
-        item.append(label);
+      if (itemValue.marker) {
+        item.append(dictionaryAudioMarker(itemValue.marker));
       }
-      const phonetic = cleanDictionaryPronunciation(value);
-      item.append(document.createTextNode(`/${phonetic}/`));
-      row.append(item);
+      const phonetic = cleanDictionaryPronunciation(itemValue.value);
+      if (phonetic) {
+        item.append(document.createTextNode(`/${phonetic}/`));
+      }
+      const audioButton = dictionaryAudioButton(itemValue.audio, itemValue.audioLabel);
+      if (audioButton) {
+        item.append(audioButton);
+      }
+      if (item.childNodes.length > 0) {
+        row.append(item);
+      }
     });
-    return row;
+    if (extraAudio.length > 0) {
+      const extras = document.createElement("span");
+      applyImportantStyles(extras, {
+        display: "inline-flex",
+        "align-items": "center",
+        gap: "5px",
+        margin: "0"
+      });
+      extras.append(dictionaryAudioMarker("Audio"));
+      extraAudio.forEach((audioRef, index) => {
+        const button = dictionaryAudioButton(audioRef, audioRef.label ?? `Audio ${index + 1}`);
+        if (button) {
+          extras.append(button);
+        }
+      });
+      if (extras.childNodes.length > 1) {
+        row.append(extras);
+      }
+    }
+    return row.childNodes.length > 0 ? row : null;
+  }
+
+  function dictionaryAudioMarker(value) {
+    const label = document.createElement("b");
+    label.textContent = value;
+    applyImportantStyles(label, {
+      margin: "0",
+      color: "var(--owh-popup-muted)",
+      font: "700 9px/1.3 system-ui, sans-serif",
+      "letter-spacing": "0.06em",
+      "text-transform": "uppercase"
+    });
+    return label;
+  }
+
+  function dictionaryAudioButton(audio, fallbackLabel) {
+    if (!resolveDictionaryAudioUrl(audio)) {
+      return null;
+    }
+    const label = dictionaryText(audio?.label) ?? fallbackLabel ?? "pronunciation audio";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("data-owh-dictionary-audio", "");
+    button.setAttribute("aria-label", `Play ${label}`);
+    button.title = `Play ${label}`;
+    applyImportantStyles(button, {
+      display: "inline-flex",
+      "align-items": "center",
+      "justify-content": "center",
+      width: "24px",
+      height: "24px",
+      "min-width": "24px",
+      margin: "0",
+      padding: "0",
+      border: "1px solid color-mix(in srgb, var(--owh-popup-accent) 28%, transparent)",
+      "border-radius": "999px",
+      background: "color-mix(in srgb, var(--owh-popup-accent) 10%, transparent)",
+      color: "var(--owh-popup-accent)",
+      cursor: "pointer",
+      font: "inherit",
+      "box-shadow": "none"
+    });
+    button.append(dictionaryAudioIcon());
+    button.addEventListener("click", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      button.title = `Play ${label}`;
+      button.setAttribute("aria-busy", "true");
+      button.setAttribute("data-owh-audio-state", "loading");
+      void dictionaryAudioPlayer.play(audio).then(() => {
+        button.removeAttribute("aria-busy");
+        button.removeAttribute("data-owh-audio-state");
+      }).catch(() => {
+        button.removeAttribute("aria-busy");
+        button.setAttribute("data-owh-audio-state", "error");
+        button.title = `${label} is unavailable`;
+      });
+    });
+    return button;
+  }
+
+  function dictionaryAudioIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    applyImportantStyles(svg, {
+      display: "block",
+      width: "14px",
+      height: "14px",
+      margin: "0",
+      padding: "0",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "2",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "pointer-events": "none"
+    });
+    const speaker = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    speaker.setAttribute("d", "M11 5 6 9H2v6h4l5 4Z");
+    const wave = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    wave.setAttribute("d", "M15.5 8.5a5 5 0 0 1 0 7");
+    const outerWave = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    outerWave.setAttribute("d", "M19 5a10 10 0 0 1 0 14");
+    svg.append(speaker, wave, outerWave);
+    return svg;
   }
 
   function cleanDictionaryPronunciation(value) {

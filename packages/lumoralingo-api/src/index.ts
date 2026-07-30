@@ -160,6 +160,7 @@ export interface LumoraDictionaryLookupSource {
 export interface LumoraDictionaryLookupResult {
   word: string;
   phonetic?: string;
+  resourceBaseUrl?: string;
   definitions: LumoraDictionaryDefinition[];
   examples: string[];
   translations: LumoraDictionaryTranslation[];
@@ -531,7 +532,8 @@ export function parseVocabularyLogsResponse(body: unknown): VocabularyLogItem[] 
 export function parseDictionaryLookupResponse(
   body: unknown,
   fallbackWord: string,
-  sourceDisplayNames: Readonly<Record<string, string>> = {}
+  sourceDisplayNames: Readonly<Record<string, string>> = {},
+  resourceBaseUrl?: string
 ): LumoraDictionaryLookupResult {
   if (!isRecord(body) || !Array.isArray(body.results)) {
     throw new LumoraApiError("protocol", "Dictionary lookup response is malformed.");
@@ -640,6 +642,7 @@ export function parseDictionaryLookupResponse(
   return {
     word,
     phonetic,
+    resourceBaseUrl,
     definitions: [...definitions.values()],
     examples: [...examples],
     translations: [...translations.values()],
@@ -916,7 +919,8 @@ export class LumoraAuthClient {
     return parseDictionaryLookupResponse(
       await readJson(response),
       word,
-      options.sourceDisplayNames
+      options.sourceDisplayNames,
+      this.backendOrigin
     );
   }
 

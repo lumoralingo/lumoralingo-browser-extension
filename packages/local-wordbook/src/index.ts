@@ -82,7 +82,7 @@ export interface ParseWordListResult {
 export type WordListFormat = "txt" | "csv";
 
 export const LOCAL_WORDBOOK_ID = "local-wordbook";
-export const LOOKUP_CACHE_SCHEMA_VERSION = 2;
+export const LOOKUP_CACHE_SCHEMA_VERSION = 3;
 export const LOOKUP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const LOOKUP_CACHE_MAX_ENTRIES = 500;
 

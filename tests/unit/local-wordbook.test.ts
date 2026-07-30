@@ -101,7 +101,7 @@ describe("local wordbook operations", () => {
 
 describe("lookup cache lifecycle", () => {
   test("uses a versioned 24-hour store and clears legacy unversioned data", () => {
-    expect(LOOKUP_CACHE_SCHEMA_VERSION).toBe(2);
+    expect(LOOKUP_CACHE_SCHEMA_VERSION).toBe(3);
     expect(LOOKUP_CACHE_TTL_MS).toBe(24 * 60 * 60 * 1000);
     expect(LOOKUP_CACHE_MAX_ENTRIES).toBe(500);
 

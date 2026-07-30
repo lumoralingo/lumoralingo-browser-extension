@@ -124,6 +124,7 @@ export function createLookupCacheService() {
       word: optionalString(body.word) ?? fallbackWord,
       providerId: optionalString(body.providerId),
       phonetic: optionalString(body.phonetic),
+      resourceBaseUrl: optionalString(body.resourceBaseUrl),
       definitions,
       examples: stringArray(body.examples),
       translations: normalizeCachedTranslations(body.translations),

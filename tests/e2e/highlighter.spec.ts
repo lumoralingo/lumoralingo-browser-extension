@@ -947,6 +947,14 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
     await expect(ecdictPanel).not.toContainText("Related Terms");
     await expect(ecdictPanel).not.toContainText("Cross References");
     await expect(ecdictPanel).not.toContainText("related: cautious");
+    const ukAudioButton = ecdictPanel.getByRole("button", { name: "Play UK audio" });
+    const usAudioButton = ecdictPanel.getByRole("button", { name: "Play US audio" });
+    await expect(ukAudioButton).toHaveCount(1);
+    await expect(usAudioButton).toHaveCount(1);
+    await ukAudioButton.click();
+    await expect.poll(() => mockBackend.requests.filter((request) =>
+      request.path === "/api/dictionary/sources/free_ecdict/assets/audio/take-care-uk.wav"
+    ).length).toBeGreaterThan(0);
     const firstTranslation = ecdictPanel
       .locator("[data-owh-dictionary-sense='1'] [data-owh-dictionary-translation]")
       .first();
@@ -1016,6 +1024,9 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
     );
     await expect(cachedLumoraResult).toHaveAttribute("data-owh-rich-dictionary", "");
     await expect(cachedLumoraResult).toContainText("to look after someone or something");
+    await expect(
+      cachedLumoraResult.getByRole("button", { name: "Play UK audio" })
+    ).toHaveCount(1);
     expect(
       mockBackend.requests.filter((request) =>
         request.path.startsWith("/api/dictionary/sources/lookup/")

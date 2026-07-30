@@ -562,7 +562,15 @@ describe("LumoraAuthClient", () => {
               source_id: "free_ecdict",
               word: "take care",
               headword: "take care",
-              pronunciations: [{ value: "/teɪk keə/", system: "ipa" }],
+              pronunciations: [{
+                value: "/teɪk keə/",
+                system: "ipa",
+                region: "uk",
+                audio: {
+                  api_url: "/api/dictionary/sources/free_ecdict/assets/audio/take-care-uk.wav",
+                  media_type: "audio/wav"
+                }
+              }],
               senses: [
                 {
                   part_of_speech: "phrase",
@@ -647,6 +655,7 @@ describe("LumoraAuthClient", () => {
     expect(lookup).toMatchObject({
       word: "take care",
       phonetic: "/teɪk keə/",
+      resourceBaseUrl: "https://app.example.com",
       definitions: [
         {
           pos: "phrase",
@@ -665,6 +674,11 @@ describe("LumoraAuthClient", () => {
         displayName: "free_ecdict",
         entries: [expect.objectContaining({
           headword: "take care",
+          pronunciations: [expect.objectContaining({
+            audio: expect.objectContaining({
+              api_url: "/api/dictionary/sources/free_ecdict/assets/audio/take-care-uk.wav"
+            })
+          })],
           senses: [expect.objectContaining({ part_of_speech: "phrase" })]
         })]
       },
