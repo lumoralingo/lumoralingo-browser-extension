@@ -4,6 +4,7 @@ import { ProductionYouTubeLocator } from "../../packages/text-source-adapters/sr
 
 class FakeDomElement {
   readonly selectors = new Map<string, FakeDomElement[]>();
+  readonly attributes = new Map<string, string>();
   readonly ownerDocument: Document;
   parent: FakeDomElement | null = null;
   tagName = "DIV";
@@ -25,6 +26,14 @@ class FakeDomElement {
 
   querySelectorAll(selector: string): FakeDomElement[] {
     return this.selectors.get(selector) ?? [];
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
   }
 
   getBoundingClientRect(): DOMRectReadOnly {
@@ -126,6 +135,21 @@ describe("ProductionYouTubeLocator", () => {
     expect(
       locator.findFullscreenPortalHost(videoHost as unknown as Element, player as unknown as HTMLElement)
     ).toBeNull();
+  });
+
+  test("reads the native subtitles control as enabled, disabled, or unavailable", () => {
+    const locator = new ProductionYouTubeLocator();
+    const player = new FakeDomElement("player");
+    const toggle = new FakeDomElement("subtitles-toggle");
+
+    expect(locator.getCaptionToggleState(player as unknown as HTMLElement)).toBe("unknown");
+
+    player.selectors.set(".ytp-subtitles-button", [toggle]);
+    toggle.setAttribute("aria-pressed", "false");
+    expect(locator.getCaptionToggleState(player as unknown as HTMLElement)).toBe("disabled");
+
+    toggle.setAttribute("aria-pressed", "true");
+    expect(locator.getCaptionToggleState(player as unknown as HTMLElement)).toBe("enabled");
   });
 
   test("keeps a visible retained player discoverable after its video detaches", () => {

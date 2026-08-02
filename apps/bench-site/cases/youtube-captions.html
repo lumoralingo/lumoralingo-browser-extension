@@ -129,6 +129,25 @@
         text-shadow: 0 1px 2px #000;
       }
 
+      .ytp-subtitles-button {
+        position: absolute;
+        z-index: 4;
+        right: 14px;
+        bottom: 7px;
+        min-width: 34px;
+        height: 28px;
+        border: 0;
+        border-radius: 4px;
+        background: rgb(0 0 0 / 62%);
+        color: #fff;
+        font: 700 11px/1 Arial, Helvetica, sans-serif;
+        cursor: pointer;
+      }
+
+      .ytp-subtitles-button[aria-pressed="true"] {
+        border-bottom: 2px solid #f1f1f1;
+      }
+
       .fixture-playback-target {
         position: absolute;
         z-index: 4;
@@ -234,6 +253,13 @@
             <span class="ytp-time-display">0:00 / 0:02</span>
             <div class="ytp-progress-bar-container"><div class="ytp-play-progress"></div></div>
           </div>
+          <button
+            id="fixture-subtitles-toggle"
+            class="ytp-subtitles-button ytp-button"
+            type="button"
+            aria-label="Subtitles/closed captions (c)"
+            aria-pressed="true"
+          >CC</button>
           <button id="fixture-playback-target" class="fixture-playback-target" type="button">Hover target</button>
         </section>
 
@@ -291,6 +317,7 @@
       const expectedNode = document.getElementById("owh-expected");
       const captionLayer = document.getElementById("caption-layer");
       const player = document.getElementById("movie_player");
+      const subtitlesToggle = document.getElementById("fixture-subtitles-toggle");
       const stateOutput = document.getElementById("fixture-state");
       const actionButtons = Array.from(document.querySelectorAll("[data-owh-fixture-action]"));
       let currentCaption = captionStates.initial;
@@ -330,6 +357,18 @@
 
       document.getElementById("rebuild-caption").addEventListener("click", () => {
         showCaption(currentCaption, "same-text-rebuilt");
+      });
+
+      subtitlesToggle.addEventListener("click", () => {
+        const enabled = subtitlesToggle.getAttribute("aria-pressed") === "true";
+        subtitlesToggle.setAttribute("aria-pressed", String(!enabled));
+        if (enabled) {
+          captionLayer.replaceChildren();
+          setExpected([]);
+          setFixtureState("captions-disabled");
+        } else {
+          showCaption(currentCaption, "captions-enabled");
+        }
       });
 
       document.getElementById("hide-caption").addEventListener("click", () => {

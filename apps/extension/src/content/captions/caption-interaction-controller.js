@@ -744,7 +744,11 @@ export function createCaptionInteractionController(options) {
     }
     const operation = captionLookup.activeOperation;
     const invalidationClass = captionInvalidationClass(reason, detail);
-    if (invalidationClass === "terminal" || invalidationClass === "media-boundary") {
+    if (
+      invalidationClass === "terminal" ||
+      invalidationClass === "media-boundary" ||
+      reason === "captions-disabled"
+    ) {
       captionHistory.reset();
     }
     const preserveOperation = captionLookupOperationSurvivesInvalidation(operation, reason, detail);

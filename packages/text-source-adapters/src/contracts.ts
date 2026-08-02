@@ -61,6 +61,8 @@ export type CaptionSourceHealth =
   | "unsupported-fullscreen-host"
   | "disposed";
 
+export type YouTubeCaptionToggleState = "enabled" | "disabled" | "unknown";
+
 export interface SourceSessionToken {
   readonly sourceId: "youtube-captions";
   readonly sourceSessionId: string;
@@ -140,6 +142,7 @@ export type TextSourceDelta =
         | "route-change"
         | "feature-disabled"
         | "site-disabled"
+        | "captions-disabled"
         | "page-hidden"
         | "ad-start"
         | "pip-start"
@@ -180,6 +183,7 @@ export interface YouTubeLocator {
   findPrimaryVideo(player: HTMLElement): HTMLVideoElement | null;
   findVisibleCaptionWindows(player: HTMLElement): readonly HTMLElement[];
   findVisualLines(window: HTMLElement): readonly HTMLElement[];
+  getCaptionToggleState?(player: HTMLElement): YouTubeCaptionToggleState;
   isAdShowing(player: HTMLElement): boolean;
   findFullscreenPortalHost(fullscreenElement: Element, player: HTMLElement): HTMLElement | null;
 }

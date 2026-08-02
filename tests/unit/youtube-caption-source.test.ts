@@ -27,18 +27,21 @@ class FakeNode {
 }
 
 class FakeElement extends FakeNode {
-  constructor(readonly captionSurface = false) {
+  constructor(
+    readonly captionSurface = false,
+    readonly captionToggle = false
+  ) {
     super(1);
   }
 
-  matches(): boolean {
-    return this.captionSurface;
+  matches(selector: string): boolean {
+    return selector === ".ytp-subtitles-button" ? this.captionToggle : this.captionSurface;
   }
 
-  closest(): FakeElement | null {
+  closest(selector: string): FakeElement | null {
     let current: FakeElement | null = this;
     while (current) {
-      if (current.captionSurface) {
+      if (current.matches(selector)) {
         return current;
       }
       current = current.parentElement;
@@ -57,13 +60,15 @@ function mutation(
   type: MutationRecordType,
   target: FakeNode,
   addedNodes: readonly FakeNode[] = [],
-  removedNodes: readonly FakeNode[] = []
+  removedNodes: readonly FakeNode[] = [],
+  attributeName: string | null = null
 ): MutationRecord {
   return {
     type,
     target: target as unknown as Node,
     addedNodes: addedNodes as unknown as NodeList,
-    removedNodes: removedNodes as unknown as NodeList
+    removedNodes: removedNodes as unknown as NodeList,
+    attributeName
   } as MutationRecord;
 }
 
@@ -118,6 +123,26 @@ describe("YouTube caption source mutation filtering", () => {
         []
       )
     ).toBe(false);
+  });
+
+  test("accepts native subtitles toggle mutations without scanning caption roots", () => {
+    const player = new FakeElement();
+    const toggle = new FakeElement(false, true);
+    player.append(toggle);
+    let visibleCaptionLookupCount = 0;
+
+    expect(
+      isYouTubeCaptionMutationRelevant(
+        [mutation("attributes", toggle, [], [], "aria-pressed")],
+        player as unknown as HTMLElement,
+        locatorWithRoots(() => {
+          visibleCaptionLookupCount += 1;
+          return [];
+        }),
+        []
+      )
+    ).toBe(true);
+    expect(visibleCaptionLookupCount).toBe(0);
   });
 
   test("accepts caption text mutations and caption-root replacement", () => {

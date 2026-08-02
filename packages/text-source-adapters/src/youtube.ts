@@ -16,6 +16,7 @@ import type {
   TextSourceDelta,
   TextSourceSession,
   YouTubeCaptionSource,
+  YouTubeCaptionToggleState,
   YouTubeLocator,
   YouTubeRouteClassification
 } from "./contracts.js";
@@ -182,6 +183,20 @@ export class ProductionYouTubeLocator implements YouTubeLocator {
     return queryElements<HTMLElement>(window, ".ytp-caption-segment").length > 0
       ? [window]
       : [];
+  }
+
+  getCaptionToggleState(player: HTMLElement): YouTubeCaptionToggleState {
+    let disabledControlFound = false;
+    for (const button of queryElements<HTMLElement>(player, ".ytp-subtitles-button")) {
+      const pressed = button.getAttribute("aria-pressed");
+      if (pressed === "true") {
+        return "enabled";
+      }
+      if (pressed === "false") {
+        disabledControlFound = true;
+      }
+    }
+    return disabledControlFound ? "disabled" : "unknown";
   }
 
   isAdShowing(player: HTMLElement): boolean {
@@ -626,6 +641,18 @@ export interface YouTubeCaptionSourceOptions {
   readonly hiddenGraceMs?: number;
 }
 
+function readCaptionToggleState(
+  locator: YouTubeLocator,
+  player: HTMLElement
+): YouTubeCaptionToggleState {
+  try {
+    const state = locator.getCaptionToggleState?.(player);
+    return state === "enabled" || state === "disabled" ? state : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
 class BrowserYouTubeCaptionSource implements YouTubeCaptionSource {
   constructor(
     private readonly context: AdapterRuntimeContext,
@@ -648,6 +675,7 @@ class BrowserYouTubeCaptionSource implements YouTubeCaptionSource {
     let claimedRoots: readonly HTMLElement[] = [];
     let hiddenTimer: number | null = null;
     let hiddenTicket: ReconcileTicket | null = null;
+    let captionsDisabled = false;
     let listenerCount = 0;
     let reconcileCount = 0;
     let mutationBatchCount = 0;
@@ -716,7 +744,7 @@ class BrowserYouTubeCaptionSource implements YouTubeCaptionSource {
         childList: true,
         characterData: true,
         attributes: true,
-        attributeFilter: ["class", "style", "hidden", "aria-hidden"],
+        attributeFilter: ["class", "style", "hidden", "aria-hidden", "aria-pressed"],
         subtree: true
       });
       observer = nextObserver;
@@ -794,6 +822,22 @@ class BrowserYouTubeCaptionSource implements YouTubeCaptionSource {
         emit({ type: "reset", session: token, sequence: ticket.sequence, reason: "ad-start" });
         return;
       }
+      if (readCaptionToggleState(context.locator, player) === "disabled") {
+        cancelHidden();
+        tracker.clear();
+        releaseClaims();
+        if (!captionsDisabled) {
+          captionsDisabled = true;
+          emit({
+            type: "reset",
+            session: token,
+            sequence: ticket.sequence,
+            reason: "captions-disabled"
+          });
+        }
+        return;
+      }
+      captionsDisabled = false;
       const parsed = parseCaptionFrame(player, context.locator);
       if (!parsed) {
         if (tracker.activeFrame) {
@@ -869,6 +913,9 @@ export function isYouTubeCaptionMutationRelevant(
   locator: YouTubeLocator,
   previousRoots: readonly HTMLElement[]
 ): boolean {
+  if (records.some((record) => mutationTouchesCaptionToggle(record, player))) {
+    return true;
+  }
   if (!records.some((record) => mutationTouchesCaption(record, previousRoots))) {
     return false;
   }
@@ -929,6 +976,27 @@ function mutationAffectsCaptionSurface(
       isCaptionSurfaceNode(node) ||
       roots.some((root) => containsNode(root, node) || containsNode(node, root))
   );
+}
+
+function mutationTouchesCaptionToggle(record: MutationRecord, player: HTMLElement): boolean {
+  if (
+    record.type !== "attributes" ||
+    record.attributeName !== "aria-pressed" ||
+    !containsNode(player, record.target)
+  ) {
+    return false;
+  }
+  const element = record.target.nodeType === ELEMENT_NODE
+    ? record.target as Element
+    : record.target.parentElement;
+  try {
+    return Boolean(
+      element?.matches(".ytp-subtitles-button") ||
+      element?.closest(".ytp-subtitles-button")
+    );
+  } catch {
+    return false;
+  }
 }
 
 function mutationTouchesCaption(record: MutationRecord, roots: readonly HTMLElement[]): boolean {

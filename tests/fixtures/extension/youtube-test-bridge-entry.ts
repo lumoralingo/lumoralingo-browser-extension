@@ -95,6 +95,14 @@ function createLocator(document: Document): YouTubeLocator {
     findVisualLines(captionWindow) {
       return Array.from(captionWindow.querySelectorAll<HTMLElement>(":scope .caption-visual-line"));
     },
+    getCaptionToggleState(player) {
+      if (player !== document.getElementById("movie_player")) {
+        return "unknown";
+      }
+      const button = player.querySelector<HTMLElement>(".ytp-subtitles-button");
+      const pressed = button?.getAttribute("aria-pressed");
+      return pressed === "true" ? "enabled" : pressed === "false" ? "disabled" : "unknown";
+    },
     isAdShowing() {
       return false;
     },

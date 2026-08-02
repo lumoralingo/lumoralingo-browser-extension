@@ -293,6 +293,45 @@ test("the last flashed caption can be recovered by hovering its former screen ar
   await page.close();
 });
 
+test("turning native captions off clears the retained hover history", async () => {
+  const page = await openYouTubeFixture();
+  const initialRevision = Number((await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0);
+
+  await page.locator("#next-caption").click();
+  await expect.poll(async () => Number(
+    (await readDiagnostics(page)).youtubeCaptions.frame.revision ?? 0
+  )).toBeGreaterThan(initialRevision);
+
+  const currentWord = page.getByRole("button", { name: "Look up studies", exact: true });
+  await currentWord.hover();
+  const historyWindow = page.locator("[data-owh-caption-history-window]");
+  await expect(historyWindow).toBeVisible();
+  await expect(historyWindow).toContainText("The resilient context starts here.");
+  const captionRect = await page.locator(".caption-window").boundingBox();
+  expect(captionRect).not.toBeNull();
+
+  const subtitlesToggle = page.locator("#fixture-subtitles-toggle");
+  await subtitlesToggle.click();
+  await expect(subtitlesToggle).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.segmentId)
+    .toBeNull();
+  await expect(historyWindow).toBeHidden();
+
+  await page.mouse.move(1, 1);
+  await page.mouse.move(
+    captionRect!.x + captionRect!.width / 2,
+    captionRect!.y + captionRect!.height / 2
+  );
+  await page.waitForTimeout(250);
+  await expect(historyWindow).toBeHidden();
+
+  await subtitlesToggle.click();
+  await expect(subtitlesToggle).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.frame.segmentId)
+    .not.toBeNull();
+  await page.close();
+});
+
 test("caption hover paints a stable highlight through a same-text rebuild", async () => {
   const page = await openYouTubeFixture();
   const video = page.locator("#fixture-video");
