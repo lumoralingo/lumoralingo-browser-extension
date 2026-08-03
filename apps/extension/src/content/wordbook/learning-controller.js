@@ -139,20 +139,27 @@ export function createLearningController(options) {
       button.disabled = true;
       button.textContent = "Adding...";
     }
-    const response = await sendMessage({
-      type: "OWH_ADD_UNKNOWN_WORD",
-      word: surface,
-      canonical: requestedCanonical,
-      definition: result,
-      context,
-      contextSentence: context,
-      pageUrl: location.href,
-      pageTitle: document.title,
-      sourceId: location.href,
-      sourceTitle: document.title,
-      operationId,
-      interactionOrigin
-    });
+    const releaseTargetRetention = retainTargetAcrossHighlightMutation(handle);
+    let response;
+    try {
+      response = await sendMessage({
+        type: "OWH_ADD_UNKNOWN_WORD",
+        word: surface,
+        canonical: requestedCanonical,
+        definition: result,
+        context,
+        contextSentence: context,
+        pageUrl: location.href,
+        pageTitle: document.title,
+        sourceId: location.href,
+        sourceTitle: document.title,
+        operationId,
+        interactionOrigin
+      });
+    } catch (error) {
+      releaseTargetRetention();
+      throw error;
+    }
 
     logLearningEvent("add:response", {
       operationId,
@@ -167,6 +174,7 @@ export function createLearningController(options) {
 
     if (!response.ok) {
       if (!canUpdateLearningUi(handle, button)) {
+        releaseTargetRetention();
         return false;
       }
       if (popupToggle) {
@@ -176,84 +184,89 @@ export function createLearningController(options) {
         button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry add";
       }
       button.title = response.error ?? "Unable to add this word to learning.";
+      releaseTargetRetention();
       return;
     }
 
-    if (response.mode === "lumoralingo") {
-      wordbook.setSource("lumoralingo");
-      const siteHighlightingEnabled = await enableSiteHighlightingForLearning(operationId);
-      const entry = response.entry ?? {
-        id: `unfamiliar:${requestedKind}:${requestedCanonical}`,
+    try {
+      if (response.mode === "lumoralingo") {
+        wordbook.setSource("lumoralingo");
+        const siteHighlightingEnabled = await enableSiteHighlightingForLearning(operationId);
+        const entry = response.entry ?? {
+          id: `unfamiliar:${requestedKind}:${requestedCanonical}`,
+          surface: surface || requestedCanonical,
+          canonical: requestedCanonical,
+          variants: [surface, requestedCanonical].filter(Boolean),
+          source: "unfamiliar",
+          kind: requestedKind
+        };
+        const canonical = normalize(entry.canonical ?? result.word ?? surface);
+        wordbook.pendingLearningMutations.set(canonical, {
+          state: "learning",
+          entry,
+          operationId,
+          opaqueWordbookKey: wordbook.opaqueWordbookKey
+        });
+        if (response.wordbook && !response.stale && !response.refreshError) {
+          await applyHighlightStateUpdate({
+            source: "lumoralingo",
+            wordbook: response.wordbook,
+            operationId,
+            opaqueWordbookKey: response.opaqueWordbookKey
+          });
+        }
+        wordbook.addVocabularyEntry(entry, operationId);
+        retainCaptionLearningSelection(captionLearningSelection, canonical);
+        await rescanForCanonical(canonical);
+        if (canUpdateLearningUi(handle, button)) {
+          setLearningActionButton(button, "mark-known", "Mark Known");
+        }
+        if (response.refreshError && button.isConnected) {
+          button.title = response.refreshError;
+        }
+        const finalHighlightCount = highlightCountForCanonical(canonical);
+        const completionDetails = {
+          operationId,
+          canonical,
+          revision: diagnostics.revision,
+          matcherHasCanonical:
+            wordbook.vocabulary.has(canonical) || wordbook.highlightMatcher.phrases.has(canonical),
+          highlightCount: finalHighlightCount,
+          pendingSnapshotConfirmation: wordbook.pendingLearningMutations.has(canonical),
+          highlightingDisabled: isHighlightingDisabled(),
+          siteHighlightingEnabled
+        };
+        logLearningEvent("add:complete", completionDetails);
+        if (finalHighlightCount === 0) {
+          console.warn("[LumoraLingo][learning] add:no-highlights", completionDetails);
+        }
+        return;
+      }
+      const localEntry = response.entry ?? {
+        id: `local:${requestedKind}:${requestedCanonical}`,
         surface: surface || requestedCanonical,
         canonical: requestedCanonical,
         variants: [surface, requestedCanonical].filter(Boolean),
-        source: "unfamiliar",
+        source: "local",
         kind: requestedKind
       };
-      const canonical = normalize(entry.canonical ?? result.word ?? surface);
-      wordbook.pendingLearningMutations.set(canonical, {
-        state: "learning",
-        entry,
-        operationId,
-        opaqueWordbookKey: wordbook.opaqueWordbookKey
-      });
-      if (response.wordbook && !response.stale && !response.refreshError) {
-        await applyHighlightStateUpdate({
-          source: "lumoralingo",
-          wordbook: response.wordbook,
-          operationId,
-          opaqueWordbookKey: response.opaqueWordbookKey
-        });
-      }
-      wordbook.addVocabularyEntry(entry, operationId);
-      retainCaptionLearningSelection(captionLearningSelection, canonical);
-      await rescanForCanonical(canonical);
+      wordbook.addVocabularyEntry(localEntry, operationId);
+      retainCaptionLearningSelection(
+        captionLearningSelection,
+        localEntry.canonical ?? requestedCanonical
+      );
+      await rescanForCanonical(localEntry.canonical ?? requestedCanonical);
       if (canUpdateLearningUi(handle, button)) {
-        setLearningActionButton(button, "mark-known", "Mark Known");
+        button.textContent = response.added ? "Added" : "Already added";
+        button.removeAttribute("title");
       }
       if (response.refreshError && button.isConnected) {
         button.title = response.refreshError;
       }
-      const finalHighlightCount = highlightCountForCanonical(canonical);
-      const completionDetails = {
-        operationId,
-        canonical,
-        revision: diagnostics.revision,
-        matcherHasCanonical:
-          wordbook.vocabulary.has(canonical) || wordbook.highlightMatcher.phrases.has(canonical),
-        highlightCount: finalHighlightCount,
-        pendingSnapshotConfirmation: wordbook.pendingLearningMutations.has(canonical),
-        highlightingDisabled: isHighlightingDisabled(),
-        siteHighlightingEnabled
-      };
-      logLearningEvent("add:complete", completionDetails);
-      if (finalHighlightCount === 0) {
-        console.warn("[LumoraLingo][learning] add:no-highlights", completionDetails);
-      }
-      return;
+      return true;
+    } finally {
+      releaseTargetRetention();
     }
-    const localEntry = response.entry ?? {
-      id: `local:${requestedKind}:${requestedCanonical}`,
-      surface: surface || requestedCanonical,
-      canonical: requestedCanonical,
-      variants: [surface, requestedCanonical].filter(Boolean),
-      source: "local",
-      kind: requestedKind
-    };
-    wordbook.addVocabularyEntry(localEntry, operationId);
-    retainCaptionLearningSelection(
-      captionLearningSelection,
-      localEntry.canonical ?? requestedCanonical
-    );
-    await rescanForCanonical(localEntry.canonical ?? requestedCanonical);
-    if (canUpdateLearningUi(handle, button)) {
-      button.textContent = response.added ? "Added" : "Already added";
-      button.removeAttribute("title");
-    }
-    if (response.refreshError && button.isConnected) {
-      button.title = response.refreshError;
-    }
-    return true;
   }
 
   async function markWordKnown(surface, canonical, button, options = {}) {
@@ -270,15 +283,23 @@ export function createLearningController(options) {
       button.disabled = true;
       button.textContent = "Saving...";
     }
-    const response = await sendMessage({
-      type: "OWH_MARK_KNOWN",
-      word: surface,
-      canonical: normalize(canonical ?? surface),
-      operationId,
-      interactionOrigin: options.interactionOrigin ?? "legacy-dom"
-    });
+    const releaseTargetRetention = retainTargetAcrossHighlightMutation(options.handle);
+    let response;
+    try {
+      response = await sendMessage({
+        type: "OWH_MARK_KNOWN",
+        word: surface,
+        canonical: normalize(canonical ?? surface),
+        operationId,
+        interactionOrigin: options.interactionOrigin ?? "legacy-dom"
+      });
+    } catch (error) {
+      releaseTargetRetention();
+      throw error;
+    }
     if (!response.ok) {
       if (!canUpdateLearningUi(options.handle, button)) {
+        releaseTargetRetention();
         return false;
       }
       button.disabled = false;
@@ -291,44 +312,49 @@ export function createLearningController(options) {
         button.textContent = retryLabel;
       }
       button.title = response.error ?? "Unable to mark this word as known.";
+      releaseTargetRetention();
       return false;
     }
-    const normalized = normalize(response.word || canonical || surface);
-    if (response.mode === "lumoralingo") {
-      wordbook.pendingLearningMutations.set(normalized, {
-        state: "mastered",
-        operationId,
-        opaqueWordbookKey: wordbook.opaqueWordbookKey
-      });
-      if (response.wordbook && !response.stale && !response.refreshError) {
-        await applyHighlightStateUpdate({
-          source: "lumoralingo",
-          wordbook: response.wordbook,
+    try {
+      const normalized = normalize(response.word || canonical || surface);
+      if (response.mode === "lumoralingo") {
+        wordbook.pendingLearningMutations.set(normalized, {
+          state: "mastered",
           operationId,
-          opaqueWordbookKey: response.opaqueWordbookKey
+          opaqueWordbookKey: wordbook.opaqueWordbookKey
         });
+        if (response.wordbook && !response.stale && !response.refreshError) {
+          await applyHighlightStateUpdate({
+            source: "lumoralingo",
+            wordbook: response.wordbook,
+            operationId,
+            opaqueWordbookKey: response.opaqueWordbookKey
+          });
+        }
+        wordbook.removeVocabularyEntry(normalized, operationId);
+        forgetCaptionLearningSelection(normalized);
+        unwrapHighlightsForCanonical(normalized);
+        if (!options.quickAction && canUpdateLearningUi(options.handle, button)) {
+          setLearningActionButton(button, "mark-learning", "Mark Learning");
+        }
+        if (response.refreshError && button.isConnected) {
+          button.title = response.refreshError;
+        }
+        return true;
       }
       wordbook.removeVocabularyEntry(normalized, operationId);
       forgetCaptionLearningSelection(normalized);
       unwrapHighlightsForCanonical(normalized);
       if (!options.quickAction && canUpdateLearningUi(options.handle, button)) {
-        setLearningActionButton(button, "mark-learning", "Mark Learning");
+        button.textContent = "Marked Known";
       }
       if (response.refreshError && button.isConnected) {
         button.title = response.refreshError;
       }
       return true;
+    } finally {
+      releaseTargetRetention();
     }
-    wordbook.removeVocabularyEntry(normalized, operationId);
-    forgetCaptionLearningSelection(normalized);
-    unwrapHighlightsForCanonical(normalized);
-    if (!options.quickAction && canUpdateLearningUi(options.handle, button)) {
-      button.textContent = "Marked Known";
-    }
-    if (response.refreshError && button.isConnected) {
-      button.title = response.refreshError;
-    }
-    return true;
   }
 
   async function markWordLearning(surface, canonical, button, options = {}) {
@@ -343,15 +369,23 @@ export function createLearningController(options) {
       button.disabled = true;
       button.textContent = "Saving...";
     }
-    const response = await sendMessage({
-      type: "OWH_MARK_LEARNING",
-      word: surface,
-      canonical: normalize(canonical ?? surface),
-      operationId,
-      interactionOrigin: options.interactionOrigin ?? "legacy-dom"
-    });
+    const releaseTargetRetention = retainTargetAcrossHighlightMutation(options.handle);
+    let response;
+    try {
+      response = await sendMessage({
+        type: "OWH_MARK_LEARNING",
+        word: surface,
+        canonical: normalize(canonical ?? surface),
+        operationId,
+        interactionOrigin: options.interactionOrigin ?? "legacy-dom"
+      });
+    } catch (error) {
+      releaseTargetRetention();
+      throw error;
+    }
     if (!response.ok) {
       if (!canUpdateLearningUi(options.handle, button)) {
+        releaseTargetRetention();
         return false;
       }
       if (popupToggle) {
@@ -361,40 +395,45 @@ export function createLearningController(options) {
         button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry Mark Learning";
       }
       button.title = response.error ?? "Unable to mark this word as learning.";
+      releaseTargetRetention();
       return;
     }
-    const normalized = normalize(response.word || canonical || surface);
-    const entry = response.entry ?? {
-      id: `unfamiliar:word:${normalized}`,
-      surface: surface || normalized,
-      canonical: normalized,
-      variants: [surface, normalized].filter(Boolean),
-      source: "unfamiliar"
-    };
-    wordbook.pendingLearningMutations.set(normalized, {
-      state: "learning",
-      entry,
-      operationId,
-      opaqueWordbookKey: wordbook.opaqueWordbookKey
-    });
-    if (response.wordbook && !response.stale && !response.refreshError) {
-      await applyHighlightStateUpdate({
-        source: "lumoralingo",
-        wordbook: response.wordbook,
+    try {
+      const normalized = normalize(response.word || canonical || surface);
+      const entry = response.entry ?? {
+        id: `unfamiliar:word:${normalized}`,
+        surface: surface || normalized,
+        canonical: normalized,
+        variants: [surface, normalized].filter(Boolean),
+        source: "unfamiliar"
+      };
+      wordbook.pendingLearningMutations.set(normalized, {
+        state: "learning",
+        entry,
         operationId,
-        opaqueWordbookKey: response.opaqueWordbookKey
+        opaqueWordbookKey: wordbook.opaqueWordbookKey
       });
+      if (response.wordbook && !response.stale && !response.refreshError) {
+        await applyHighlightStateUpdate({
+          source: "lumoralingo",
+          wordbook: response.wordbook,
+          operationId,
+          opaqueWordbookKey: response.opaqueWordbookKey
+        });
+      }
+      wordbook.addVocabularyEntry(entry, operationId);
+      retainCaptionLearningSelection(captionLearningSelection, normalized);
+      await rescanForCanonical(normalized);
+      if (canUpdateLearningUi(options.handle, button)) {
+        setLearningActionButton(button, "mark-known", "Mark Known");
+      }
+      if (response.refreshError && button.isConnected) {
+        button.title = response.refreshError;
+      }
+      return true;
+    } finally {
+      releaseTargetRetention();
     }
-    wordbook.addVocabularyEntry(entry, operationId);
-    retainCaptionLearningSelection(captionLearningSelection, normalized);
-    await rescanForCanonical(normalized);
-    if (canUpdateLearningUi(options.handle, button)) {
-      setLearningActionButton(button, "mark-known", "Mark Known");
-    }
-    if (response.refreshError && button.isConnected) {
-      button.title = response.refreshError;
-    }
-    return true;
   }
 
   function setQuickMarkKnownButtonState(button, label, state) {
@@ -427,6 +466,14 @@ export function createLearningController(options) {
     button.dataset.owhLearningAction = action;
     button.textContent = label;
     button.removeAttribute("title");
+  }
+
+  function retainTargetAcrossHighlightMutation(handle) {
+    if (typeof handle?.retainAcrossHighlightMutation !== "function") {
+      return () => {};
+    }
+    const release = handle.retainAcrossHighlightMutation();
+    return typeof release === "function" ? release : () => {};
   }
 
   function canUpdateLearningUi(handle, button) {

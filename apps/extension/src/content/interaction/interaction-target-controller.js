@@ -913,13 +913,150 @@ export function createInteractionTargetController(options) {
       : null;
     let disposed = false;
     let preferredRectAnchor = null;
+    let highlightMutationRetentionDepth = 0;
+    let highlightMutationAnchor = null;
+
+    function ownedRangeMatchesText() {
+      try {
+        return rangeBoundaryIsConnected(ownedRange) &&
+          normalizeSelectedText(ownedRange.toString()) === normalizedText;
+      } catch {
+        return false;
+      }
+    }
+
+    function replaceOwnedRange(rebound) {
+      const previousRange = ownedRange;
+      ownedRange = rebound;
+      try {
+        previousRange.detach();
+      } catch {
+        // Range.detach is optional.
+      }
+    }
+
+    function captureHighlightMutationAnchor() {
+      if (!ownedRangeMatchesText()) {
+        return null;
+      }
+      let root = ownedRange.commonAncestorContainer;
+      if (root.nodeType === Node.TEXT_NODE) {
+        root = root.parentNode;
+      }
+      while (root instanceof HTMLElement && root.classList.contains(HIGHLIGHT_CLASS)) {
+        root = root.parentNode;
+      }
+      if (!(root instanceof Element || root instanceof ShadowRoot) || !root.isConnected) {
+        return null;
+      }
+      const startPrefix = document.createRange();
+      const endPrefix = document.createRange();
+      try {
+        startPrefix.selectNodeContents(root);
+        startPrefix.setEnd(ownedRange.startContainer, ownedRange.startOffset);
+        endPrefix.selectNodeContents(root);
+        endPrefix.setEnd(ownedRange.endContainer, ownedRange.endOffset);
+        return {
+          root,
+          startOffset: startPrefix.toString().length,
+          endOffset: endPrefix.toString().length
+        };
+      } catch {
+        return null;
+      } finally {
+        startPrefix.detach?.();
+        endPrefix.detach?.();
+      }
+    }
+
+    function textPointAtOffset(root, targetOffset) {
+      if (!Number.isInteger(targetOffset) || targetOffset < 0) {
+        return null;
+      }
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let consumed = 0;
+      let lastText = null;
+      for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        const length = text.nodeValue?.length ?? 0;
+        if (targetOffset <= consumed + length) {
+          return { node: text, offset: targetOffset - consumed };
+        }
+        consumed += length;
+        lastText = text;
+      }
+      if (lastText && targetOffset === consumed) {
+        return { node: lastText, offset: lastText.nodeValue?.length ?? 0 };
+      }
+      return null;
+    }
+
+    function rebindManualRangeAcrossHighlightMutation() {
+      if (!highlightMutationAnchor?.root?.isConnected) {
+        return false;
+      }
+      const start = textPointAtOffset(
+        highlightMutationAnchor.root,
+        highlightMutationAnchor.startOffset
+      );
+      const end = textPointAtOffset(
+        highlightMutationAnchor.root,
+        highlightMutationAnchor.endOffset
+      );
+      if (!start || !end) {
+        return false;
+      }
+      const rebound = document.createRange();
+      try {
+        rebound.setStart(start.node, start.offset);
+        rebound.setEnd(end.node, end.offset);
+      } catch {
+        rebound.detach?.();
+        return false;
+      }
+      if (normalizeSelectedText(rebound.toString()) !== normalizedText) {
+        rebound.detach?.();
+        return false;
+      }
+      replaceOwnedRange(rebound);
+      highlightMutationAnchor = captureHighlightMutationAnchor() ?? highlightMutationAnchor;
+      return true;
+    }
+
+    function retainAcrossHighlightMutation() {
+      if (disposed || token.source !== "manual-page") {
+        return () => {};
+      }
+      const nextAnchor = captureHighlightMutationAnchor();
+      if (!nextAnchor) {
+        return () => {};
+      }
+      highlightMutationAnchor = nextAnchor;
+      highlightMutationRetentionDepth += 1;
+      let retained = true;
+      return () => {
+        if (!retained) {
+          return;
+        }
+        retained = false;
+        ensureOwnedRangeCurrent();
+        highlightMutationRetentionDepth = Math.max(0, highlightMutationRetentionDepth - 1);
+        if (highlightMutationRetentionDepth === 0) {
+          highlightMutationAnchor = null;
+        }
+      };
+    }
 
     function ensureOwnedRangeCurrent() {
       if (disposed) {
         return false;
       }
       if (token.source !== "youtube-caption") {
-        return true;
+        if (ownedRangeMatchesText()) {
+          return true;
+        }
+        return token.source === "manual-page" &&
+          highlightMutationRetentionDepth > 0 &&
+          rebindManualRangeAcrossHighlightMutation();
       }
       const currentSession = activeCaptionSessionForRange(ownedRange);
       if (
@@ -939,13 +1076,7 @@ export function createInteractionTargetController(options) {
       if (!rebound) {
         return false;
       }
-      const previousRange = ownedRange;
-      ownedRange = rebound;
-      try {
-        previousRange.detach();
-      } catch {
-        // Range.detach is optional.
-      }
+      replaceOwnedRange(rebound);
       return true;
     }
 
@@ -995,17 +1126,9 @@ export function createInteractionTargetController(options) {
       getActionPolicy() {
         return currentActionPolicy(handle);
       },
+      retainAcrossHighlightMutation,
       isValid() {
-        if (disposed) {
-          return false;
-        }
-        if (token.source === "youtube-caption") {
-          return ensureOwnedRangeCurrent() && anchor.isValid();
-        }
-        if (!rangeBoundaryIsConnected(ownedRange) || !anchor.isValid()) {
-          return false;
-        }
-        if (normalizeSelectedText(ownedRange.toString()) !== normalizedText) {
+        if (!ensureOwnedRangeCurrent() || !anchor.isValid()) {
           return false;
         }
         if (token.source === "reserved-player-selection") {
@@ -1022,6 +1145,8 @@ export function createInteractionTargetController(options) {
           return;
         }
         disposed = true;
+        highlightMutationRetentionDepth = 0;
+        highlightMutationAnchor = null;
         try {
           ownedRange.detach();
         } catch {
