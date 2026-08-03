@@ -54,8 +54,17 @@ test("History opens Settings without an intermediate toolbar menu", async () => 
   await expect(bookGroup.locator(".content-count")).toHaveText("4 lookups");
   await expect(bookGroup.locator(".activity-item")).toHaveCount(2);
   await expect(bookGroup.locator(".lookup-count-badge")).toHaveText("3 lookups");
+  const resilientContext = bookGroup
+    .locator(".activity-item", { hasText: "resilient" })
+    .locator(".activity-context");
+  await expect(resilientContext.locator("mark.activity-context-hit")).toHaveCount(1);
+  await expect(resilientContext.locator("mark.activity-context-hit")).toHaveText("resilient");
+  await expect(resilientContext).toContainText(
+    "A resilient system can recover after a difficult event."
+  );
   await expect(today.locator(".content-group").filter({ hasText: "The Language Lab · Episode 42" })).toHaveCount(1);
   await expect(yesterday).toContainText("A practical guide to studying");
+  await expect(yesterday.locator("mark.activity-context-hit")).toHaveText("study");
   await expect(historyPage.locator("#history-count")).toHaveText("6");
 
   await expect.poll(

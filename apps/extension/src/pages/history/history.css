@@ -447,6 +447,12 @@ h1 {
   -webkit-line-clamp: 2;
 }
 
+.activity-context-hit {
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+}
+
 .activity-chapter {
   color: var(--ink-faint);
   font-size: 10px;

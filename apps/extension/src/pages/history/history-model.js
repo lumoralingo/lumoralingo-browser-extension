@@ -130,6 +130,48 @@ export function canonicalHistoryContentKey(item) {
   return `${sourceType}:title:${title || "unknown"}`;
 }
 
+/**
+ * Splits a context sentence into plain and query-hit segments so the page
+ * can render the looked-up word or phrase in bold.
+ *
+ * Matching is case-insensitive and whole-word (Unicode letters, numbers, and
+ * underscores count as word characters), so "run" does not light up inside
+ * "running" or "rerun". Returns an empty array when there is no context.
+ */
+export function highlightContextSegments(context, query) {
+  const sentence = normalizedText(context);
+  const term = normalizedText(query);
+  if (!sentence || !term) {
+    return sentence ? [{ text: sentence, hit: false }] : [];
+  }
+  const segments = [];
+  const lowerSentence = sentence.toLocaleLowerCase("en-US");
+  const lowerTerm = term.toLocaleLowerCase("en-US");
+  let cursor = 0;
+  let searchFrom = 0;
+  let index = lowerSentence.indexOf(lowerTerm, searchFrom);
+  while (index !== -1) {
+    const after = index + term.length;
+    const boundaryBefore = index === 0 || !isWordCharacter(sentence[index - 1]);
+    const boundaryAfter = after >= sentence.length || !isWordCharacter(sentence[after]);
+    if (boundaryBefore && boundaryAfter) {
+      if (index > cursor) {
+        segments.push({ text: sentence.slice(cursor, index), hit: false });
+      }
+      segments.push({ text: sentence.slice(index, after), hit: true });
+      cursor = after;
+      searchFrom = after;
+    } else {
+      searchFrom = index + 1;
+    }
+    index = lowerSentence.indexOf(lowerTerm, searchFrom);
+  }
+  if (cursor < sentence.length) {
+    segments.push({ text: sentence.slice(cursor), hit: false });
+  }
+  return segments;
+}
+
 export function historySourceTypeLabel(sourceType) {
   const normalized = normalizedText(sourceType).toLowerCase();
   if (SOURCE_TYPE_LABELS[normalized]) {
@@ -243,6 +285,10 @@ function looksLikeHttpUrl(value) {
 
 function normalizedText(value) {
   return typeof value === "string" ? value.trim().replace(/\s+/gu, " ") : "";
+}
+
+function isWordCharacter(character) {
+  return /[\p{L}\p{N}_]/u.test(character);
 }
 
 function normalizedLookupCount(value) {

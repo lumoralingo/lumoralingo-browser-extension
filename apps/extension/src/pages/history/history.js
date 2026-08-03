@@ -1,4 +1,4 @@
-import { groupHistoryItems } from "./history-model.js";
+import { groupHistoryItems, highlightContextSegments } from "./history-model.js";
 
 const PAGE_SIZE = 100;
 const historyCountNode = byId("history-count");
@@ -212,7 +212,16 @@ function renderActivityItem(item, groupTitle) {
   if (context) {
     const contextNode = document.createElement("p");
     contextNode.className = "activity-context";
-    contextNode.textContent = context;
+    for (const segment of highlightContextSegments(context, item.word)) {
+      if (segment.hit) {
+        const mark = document.createElement("mark");
+        mark.className = "activity-context-hit";
+        mark.textContent = segment.text;
+        contextNode.append(mark);
+      } else {
+        contextNode.append(segment.text);
+      }
+    }
     row.append(contextNode);
   }
   return row;

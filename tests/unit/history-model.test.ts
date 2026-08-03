@@ -5,6 +5,7 @@ const historyModel = await import("../../apps/extension/src/pages/history/histor
 const {
   canonicalHistoryContentKey,
   groupHistoryItems,
+  highlightContextSegments,
   historyTimeBucketId
 } = historyModel;
 
@@ -48,6 +49,73 @@ function item(id: number, overrides: Partial<TestHistoryItem> = {}): TestHistory
     ...overrides
   };
 }
+
+describe("Context sentence highlighting", () => {
+  test("highlights every whole-word occurrence case-insensitively", () => {
+    expect(highlightContextSegments(
+      "The Resilient Reader is resilient, and resilience builds resilience.",
+      "Resilient"
+    )).toEqual([
+      { text: "The ", hit: false },
+      { text: "Resilient", hit: true },
+      { text: " Reader is ", hit: false },
+      { text: "resilient", hit: true },
+      { text: ", and resilience builds resilience.", hit: false }
+    ]);
+  });
+
+  test("does not match inside longer words", () => {
+    expect(highlightContextSegments("Running runners rerun the run.", "run")).toEqual([
+      { text: "Running runners rerun the ", hit: false },
+      { text: "run", hit: true },
+      { text: ".", hit: false }
+    ]);
+  });
+
+  test("supports multi-word phrases", () => {
+    expect(highlightContextSegments(
+      "Please take care of it and take care.",
+      "take  care"
+    )).toEqual([
+      { text: "Please ", hit: false },
+      { text: "take care", hit: true },
+      { text: " of it and ", hit: false },
+      { text: "take care", hit: true },
+      { text: ".", hit: false }
+    ]);
+  });
+
+  test("respects punctuation and apostrophe boundaries", () => {
+    expect(highlightContextSegments("Don't stop, don't give up.", "don't")).toEqual([
+      { text: "Don't", hit: true },
+      { text: " stop, ", hit: false },
+      { text: "don't", hit: true },
+      { text: " give up.", hit: false }
+    ]);
+    expect(highlightContextSegments("She said don't, then did.", "do")).toEqual([
+      { text: "She said don't, then did.", hit: false }
+    ]);
+  });
+
+  test("handles empty context and query", () => {
+    expect(highlightContextSegments("", "word")).toEqual([]);
+    expect(highlightContextSegments(null, "word")).toEqual([]);
+    expect(highlightContextSegments("Some context.", "  ")).toEqual([
+      { text: "Some context.", hit: false }
+    ]);
+    expect(highlightContextSegments("No match here.", "absent")).toEqual([
+      { text: "No match here.", hit: false }
+    ]);
+  });
+
+  test("normalizes surrounding whitespace before matching", () => {
+    expect(highlightContextSegments("  A   resilient   system. ", "resilient")).toEqual([
+      { text: "A ", hit: false },
+      { text: "resilient", hit: true },
+      { text: " system.", hit: false }
+    ]);
+  });
+});
 
 describe("History time and content aggregation", () => {
   test("creates non-overlapping local-time buckets", () => {
