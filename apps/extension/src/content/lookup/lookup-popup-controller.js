@@ -1146,6 +1146,7 @@ export function createLookupPopupController(options) {
       removePopupWordbookChoices(popup);
       group = null;
     }
+    const createdGroup = !group;
     if (!group) {
       group = createPopupWordbookChoiceGroup(popup, mainButton, options);
     }
@@ -1172,7 +1173,37 @@ export function createLookupPopupController(options) {
       setPopupWordbookToggleState(mainButton, originalAction);
     }
     setPopupWordbookToggleState(group.dictionaryButton, dictionaryAction.action);
-    setPopupWordbookChoiceExpanded(group, false);
+    if (createdGroup) {
+      setPopupWordbookChoiceExpanded(group, false);
+    }
+  }
+
+  function reconcilePopupLearningActions(popup, learningActions) {
+    const context = popupLearningContexts.get(popup);
+    if (!context || !popup?.isConnected || !context.learningActionOptions) {
+      return;
+    }
+    const existingGroup = popupWordbookChoiceGroups.get(popup);
+    const wasExpanded = existingGroup?.expanded === true;
+    const previousMainButton = existingGroup?.mainButton ?? null;
+    removePopupWordbookChoices(popup);
+    previousMainButton?.remove();
+    popup.querySelector("[data-owh-popup-wordbook-toggle]")?.remove();
+    popup.querySelector("[data-owh-final-actions]")?.remove();
+    const root = popup.querySelector("[data-owh-progressive-result]") ??
+      popup.querySelector("[data-owh-popup-content]") ?? popup;
+    const learningActionOptions = context.learningActionOptions;
+    learningActionOptions.learningActions = learningActions;
+    appendLearningActionButtons(root, learningActionOptions);
+    if (context.result) {
+      syncPopupWordbookChoices(popup, context.result, learningActionOptions, {
+        preserveExistingOnNoChoice: true
+      });
+      const group = popupWordbookChoiceGroups.get(popup);
+      if (wasExpanded && group) {
+        setPopupWordbookChoiceExpanded(group, true);
+      }
+    }
   }
 
   function createPopupWordbookChoiceGroup(popup, mainButton, options) {
@@ -1851,6 +1882,7 @@ export function createLookupPopupController(options) {
     learningContextForHandle,
     learningContextForPopup,
     nodeInsideReservedPlayer,
+    reconcilePopupLearningActions,
     promotePopupWordbookToggle,
     refreshActiveLookupPopupTheme,
     remountCaptionLookupOperationView,

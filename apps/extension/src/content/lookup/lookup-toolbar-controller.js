@@ -32,11 +32,10 @@ export function createLookupToolbarController(options) {
     validateTargetAction
   } = options.interactionTargets;
   const {
-    appendLearningActionButtons,
     closePopup,
     learningActionsFor,
-    learningContextForHandle,
     learningContextForPopup,
+    reconcilePopupLearningActions,
     showPopup
   } = options.lookupPopup;
   const { runLearningAction } = options.learning;
@@ -112,27 +111,7 @@ export function createLookupToolbarController(options) {
     if (!context) {
       return;
     }
-    popup.querySelector("[data-owh-popup-wordbook-toggle]")?.remove();
-    popup.querySelector("[data-owh-final-actions]")?.remove();
-    const root = popup.querySelector("[data-owh-progressive-result]") ??
-      popup.querySelector("[data-owh-popup-content]") ?? popup;
-    appendLearningActionButtons(root, {
-      popup,
-      learningActions: learningActionsFor(context.handle),
-      onLearningAction: async (action, button, capability) => runLearningAction(action, {
-        surface: context.surface,
-        canonical: context.canonical,
-        result: context.result,
-        context: learningContextForHandle(context.handle),
-        button,
-        handle: context.lookupOperation
-          ? currentCaptionLookupVisualHandle(context.lookupOperation)
-          : context.handle,
-        lookupOperation: context.lookupOperation ?? null,
-        interactionOrigin: interactionOriginForHandle(context.handle),
-        capability
-      })
-    });
+    reconcilePopupLearningActions(popup, learningActionsFor(context.handle));
   }
 
   function showLookupTrigger(handle, pointer) {

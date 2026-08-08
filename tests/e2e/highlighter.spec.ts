@@ -2370,6 +2370,16 @@ test("lookup wordbook toggle lets the user choose the queried or dictionary-norm
       .map((request) => (request.body as { word?: string }).word)
     ).toEqual(["pre-empt"]);
 
+    await page.mouse.move(1, 1);
+    await expect(choiceMenu).toBeHidden();
+    await originalButton.hover();
+    await expect(originalButton).toHaveAttribute("aria-expanded", "true");
+    await expect(dictionaryButton).toBeVisible();
+    await expect(originalButton.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
+    await expect(dictionaryButton.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+    await expect(originalButton).toHaveAccessibleName("Add “preempt” to wordbook");
+    await expect(dictionaryButton).toHaveAccessibleName("Remove “pre-empt” from wordbook");
+
     await page.keyboard.press("Escape");
     await expect(popup).toHaveCount(0);
 
