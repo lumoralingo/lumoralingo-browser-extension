@@ -1104,8 +1104,8 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     await expect.poll(() => readStoredBoolean(optionsPage, QUICK_MARK_KNOWN_USED_KEY)).toBe(true);
     expect(mockBackend.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(0);
     expect(
-      mockBackend.requests.find((request) => request.path === "/api/proficiency/word")?.body
-    ).toMatchObject({ word: "resilient", status: "mastered" });
+      mockBackend.requests.find((request) => request.path === "/api/vocabulary/mastery")?.body
+    ).toEqual({ text: "resilient", mastered: true });
 
     await contentPage.goto(`${benchSite.baseUrl}/cases/long-page-scroll.html`);
     const study = contentPage.locator("[data-owh-canonical='study']").first();
@@ -1210,6 +1210,14 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     await expect(wordbookToggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
     await expect(wordbookToggle).toHaveAttribute("aria-pressed", "true");
     await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(3);
+    await expect.poll(() =>
+      mockBackend.requests
+        .filter((request) => request.path === "/api/vocabulary/mastery")
+        .map((request) => request.body)
+    ).toEqual(expect.arrayContaining([
+      { text: "before", mastered: true },
+      { text: "before", mastered: false }
+    ]));
 
     await contentPage.keyboard.press("Escape");
     await expect(popup).toHaveCount(0);
@@ -1311,13 +1319,18 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
         };
       }).chrome;
       return new Promise<Record<string, unknown>>((resolve) => {
-        extensionChrome.storage.local.get(["siteAllowlist", "lumoraHighlightCache"], resolve);
+        extensionChrome.storage.local.get(
+          ["siteAllowlist", "lumoraHighlightCache", "lumoraHighlightCacheV2"],
+          resolve
+        );
       });
     });
     expect(activation.siteAllowlist).toEqual(["127.0.0.1"]);
-    expect(activation.lumoraHighlightCache).toMatchObject({
+    expect(activation.lumoraHighlightCache).toBeUndefined();
+    expect(activation.lumoraHighlightCacheV2).toMatchObject({
+      schemaVersion: 2,
       stale: true,
-      revision: expect.stringMatching(/^optimistic:/),
+      revision: expect.stringMatching(/^v2:optimistic:/),
       unfamiliar: { words: expect.arrayContaining(["before"]) }
     });
 

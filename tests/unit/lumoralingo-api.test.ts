@@ -453,7 +453,7 @@ describe("LumoraAuthClient", () => {
       .toThrow(/required fields/);
   });
 
-  test("logs vocabulary and updates proficiency", async () => {
+  test("logs vocabulary and updates explicit lexical mastery", async () => {
     const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/api/vocabulary/log")) {
@@ -470,18 +470,25 @@ describe("LumoraAuthClient", () => {
           last_looked_up_at: "2026-07-20T10:17:00Z"
         });
       }
-      if (url.endsWith("/api/proficiency/word")) {
+      if (url.endsWith("/api/vocabulary/mastery")) {
         expect(init?.method).toBe("PUT");
-        expect(JSON.parse(String(init?.body))).toEqual({
-          word: "apple",
-          status: "mastered"
-        });
+        const mastery = JSON.parse(String(init?.body)) as {
+          text: string;
+          mastered: boolean;
+        };
+        if (mastery.mastered) {
+          expect(mastery).toEqual({ text: "Apple", mastered: true });
+          return jsonResponse({
+            canonical_text: "apple",
+            item_type: "word",
+            mastered: true
+          });
+        }
+        expect(mastery).toEqual({ text: "Take Care", mastered: false });
         return jsonResponse({
-          status: "success",
-          word: "apple",
-          new_status: "mastered",
-          review_items_updated: 1,
-          review_items_removed: 0
+          canonical_text: "take care",
+          item_type: "phrase",
+          mastered: false
         });
       }
       throw new Error(`Unexpected url: ${url}`);
@@ -507,14 +514,24 @@ describe("LumoraAuthClient", () => {
       lastLookedUpAt: "2026-07-20T10:17:00Z"
     });
     await expect(
-      client.updateProficiency("access-1", {
-        word: "Apple",
-        status: "mastered"
+      client.setLexicalMastery("access-1", {
+        text: "Apple",
+        mastered: true
       })
-    ).resolves.toMatchObject({
-      status: "success",
-      word: "apple",
-      newStatus: "mastered"
+    ).resolves.toEqual({
+      canonicalText: "apple",
+      itemType: "word",
+      mastered: true
+    });
+    await expect(
+      client.setLexicalMastery("access-1", {
+        text: "Take Care",
+        mastered: false
+      })
+    ).resolves.toEqual({
+      canonicalText: "take care",
+      itemType: "phrase",
+      mastered: false
     });
   });
 
@@ -695,8 +712,8 @@ describe("LumoraAuthClient", () => {
 
   test("loads highlight-state and respects 304", async () => {
     const snapshotBody = {
-      schema_version: 1,
-      revision: "sha256:abc",
+      schema_version: 2,
+      revision: "v2:sha256:abc",
       generated_at: "2026-07-14T00:00:00Z",
       wordbook: { words: ["Apple"], phrases: ["take care"] },
       unfamiliar: { words: ["banana"], phrases: [] },
@@ -742,8 +759,8 @@ describe("LumoraAuthClient", () => {
 describe("highlight-state helpers", () => {
   test("parses snapshot and applies mastery precedence", () => {
     const snapshot = parseHighlightStateResponse({
-      schema_version: 1,
-      revision: "sha256:xyz",
+      schema_version: 2,
+      revision: "v2:sha256:xyz",
       generated_at: "2026-07-14T00:00:00Z",
       wordbook: { words: ["Book", "Learn"], phrases: ["take care"] },
       unfamiliar: { words: ["Learn"], phrases: ["figure out"] },
@@ -764,7 +781,7 @@ describe("highlight-state helpers", () => {
     });
     expect(publicHighlightCache(cache)).toMatchObject({
       identitySelected: true,
-      revision: "sha256:xyz",
+      revision: "v2:sha256:xyz",
       stale: false,
       counts: {
         effectiveHighlights: 3
@@ -777,16 +794,34 @@ describe("highlight-state helpers", () => {
     expect(() => parseHighlightStateResponse({})).toThrow(LumoraApiError);
     expect(() =>
       parseHighlightStateResponse({
-        schema_version: 1,
-        revision: "sha256:missing-mastered",
+        schema_version: 2,
+        revision: "v2:sha256:missing-mastered",
         wordbook: { words: [], phrases: [] },
         unfamiliar: { words: [], phrases: [] }
       })
     ).toThrow(/mastered/);
     expect(() =>
       parseHighlightStateResponse({
+        schema_version: 1,
+        revision: "sha256:legacy",
+        wordbook: { words: [], phrases: [] },
+        unfamiliar: { words: [], phrases: [] },
+        mastered: { words: [], phrases: [] }
+      })
+    ).toThrow(/unsupported/);
+    expect(() =>
+      parseHighlightStateResponse({
         schema_version: 2,
-        revision: "sha256:future",
+        revision: "sha256:missing-v2-namespace",
+        wordbook: { words: [], phrases: [] },
+        unfamiliar: { words: [], phrases: [] },
+        mastered: { words: [], phrases: [] }
+      })
+    ).toThrow(/unsupported/);
+    expect(() =>
+      parseHighlightStateResponse({
+        schema_version: 2,
+        revision: "v2:legacy-revision",
         wordbook: { words: [], phrases: [] },
         unfamiliar: { words: [], phrases: [] },
         mastered: { words: [], phrases: [] }
@@ -796,8 +831,8 @@ describe("highlight-state helpers", () => {
 
   test("builds content-script wordbook entries from snapshot", () => {
     const snapshot = parseHighlightStateResponse({
-      schema_version: 1,
-      revision: "sha256:feed",
+      schema_version: 2,
+      revision: "v2:sha256:feed",
       generated_at: "2026-07-14T00:00:00Z",
       wordbook: { words: ["book"], phrases: ["take care"] },
       unfamiliar: { words: ["learn"], phrases: [] },
@@ -808,7 +843,7 @@ describe("highlight-state helpers", () => {
       stale: false
     });
     expect(wordbook).toMatchObject({
-      revision: "sha256:feed",
+      revision: "v2:sha256:feed",
       source: "lumoralingo",
       stale: false
     });

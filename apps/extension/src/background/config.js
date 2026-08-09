@@ -19,7 +19,7 @@ const DEFAULT_CONFIG = {
   authToken: BUILD_CONFIG.authTokenDefault ?? "",
   authRefreshToken: BUILD_CONFIG.authRefreshTokenDefault ?? "",
   lumoraSession: null,
-  lumoraHighlightCache: null,
+  lumoraHighlightCacheV2: null,
   providerId: "free-dictionary-api",
   enabledDictionaryProviderIds: ["free-dictionary-api", "datamuse"],
   enabledTranslationProviderIds: BUILD_CONFIG.mode === "test" ? [] : ["mymemory-translate"],

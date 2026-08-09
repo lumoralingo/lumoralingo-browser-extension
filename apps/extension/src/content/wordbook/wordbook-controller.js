@@ -147,7 +147,9 @@ export function createWordbookController(options) {
       const active = activeCanonicals();
       const confirmed = pending.state === "learning"
         ? active.has(canonical) && !mastered.has(canonical)
-        : !active.has(canonical) && mastered.has(canonical);
+        : pending.state === "mastered"
+          ? !active.has(canonical) && mastered.has(canonical)
+          : !mastered.has(canonical);
       if (confirmed) {
         pendingLearningMutations.delete(canonical);
         logLearningEvent("pending-state:confirmed", {
@@ -159,9 +161,9 @@ export function createWordbookController(options) {
         continue;
       }
 
-      words = words.filter((entry) => entryCanonical(entry) !== canonical);
-      phrases = phrases.filter((entry) => entryCanonical(entry) !== canonical);
       if (pending.state === "learning" && pending.entry) {
+        words = words.filter((entry) => entryCanonical(entry) !== canonical);
+        phrases = phrases.filter((entry) => entryCanonical(entry) !== canonical);
         const entry = cloneWordbookEntry(pending.entry);
         if (canonical.includes(" ") || entry?.kind === "phrase") {
           phrases.push(entry);
@@ -169,8 +171,14 @@ export function createWordbookController(options) {
           words.push(entry);
         }
         mastered.delete(canonical);
-      } else {
+      } else if (pending.state === "mastered") {
+        words = words.filter((entry) => entryCanonical(entry) !== canonical);
+        phrases = phrases.filter((entry) => entryCanonical(entry) !== canonical);
         mastered.add(canonical);
+      } else {
+        // Clearing mastery may reveal server-projected evidence, but must not
+        // synthesize an unfamiliar entry when no evidence exists.
+        mastered.delete(canonical);
       }
       logLearningEvent("pending-state:overlaid", {
         operationId: pending.operationId,
@@ -259,6 +267,20 @@ export function createWordbookController(options) {
     return publishSelectedWordbook("mark-known", { force: true });
   }
 
+  function clearMasteryOverride(value, operationId) {
+    const canonical = normalize(value);
+    if (!canonical || !masteredEntries.has(canonical)) {
+      return false;
+    }
+    pendingLearningMutations.set(canonical, {
+      state: "unmastered",
+      operationId,
+      opaqueWordbookKey
+    });
+    invalidateMatcherRequests();
+    return publishSelectedWordbook("clear-mastered", { force: true });
+  }
+
   function actionPolicy(canonical, origin) {
     const normalized = normalize(canonical);
     const activeCanonicals = new Set([
@@ -290,6 +312,7 @@ export function createWordbookController(options) {
     actionPolicy,
     addVocabularyEntry,
     applyWordbookEntries,
+    clearMasteryOverride,
     beginMatcherRequest,
     clearActiveMatcherRequest,
     clearPendingLearningMutations: () => pendingLearningMutations.clear(),

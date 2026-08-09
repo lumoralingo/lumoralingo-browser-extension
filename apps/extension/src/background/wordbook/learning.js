@@ -146,7 +146,7 @@ export function createLearningService(options) {
         operationId: input.operationId,
         action: "add-learning",
         canonical,
-        state: "learning"
+        optimisticAction: "record-evidence"
       });
       if (input.definition) {
         const cacheKey = `${canonical}|${input.definition.source}|${hashString("")}`;
@@ -362,13 +362,13 @@ export function createLearningService(options) {
     }
   }
 
-  async function markLumoraProficiency(message, status) {
+  async function setLumoraLexicalMastery(message, mastered) {
     const surface = String(message.surface ?? message.word ?? message.canonical ?? "").trim();
     const canonical = normalizeWord(String(message.canonical ?? surface));
     const operationId = String(message.operationId ?? "") || null;
-    logLearningEvent("proficiency:mutation-start", {
+    logLearningEvent("mastery:mutation-start", {
       operationId,
-      action: status,
+      mastered,
       canonical,
       termLength: canonical.length
     });
@@ -389,48 +389,43 @@ export function createLearningService(options) {
 
     try {
       const request = await runLumoraAuthenticated(validSession, (session) =>
-        new LumoraAuthClient({ backendOrigin: session.backendOrigin }).updateProficiency(session.accessToken, {
-          word: surface || canonical,
-          status
-        })
+        new LumoraAuthClient({ backendOrigin: session.backendOrigin }).setLexicalMastery(
+          session.accessToken,
+          {
+            text: surface || canonical,
+            mastered
+          }
+        )
       );
       const result = request.value;
       const sync = await afterWordbookMutation(request.session, {
         operationId,
-        action: status === "mastered" ? "mark-known" : "mark-learning",
-        canonical: result.word || canonical,
-        state: status
+        action: mastered ? "mark-known" : "mark-learning",
+        canonical: result.canonicalText || canonical,
+        optimisticAction: mastered ? "set-mastered" : "clear-mastered"
       });
       const response = {
         ok: true,
         operationId,
         mode: "lumoralingo",
         opaqueWordbookKey,
-        word: result.word || canonical,
-        newStatus: result.newStatus,
-        entry: {
-          id: `unfamiliar:word:${result.word || canonical}`,
-          surface: surface || result.word || canonical,
-          canonical: result.word || canonical,
-          variants: [result.word || canonical],
-          status: "learning",
-          highlight: true,
-          source: "unfamiliar"
-        },
+        canonicalText: result.canonicalText || canonical,
+        itemType: result.itemType,
+        mastered: result.mastered,
         ...sync
       };
-      logLearningEvent("proficiency:mutation-complete", {
+      logLearningEvent("mastery:mutation-complete", {
         operationId,
-        action: status,
+        mastered,
         revision: response.revision,
         stale: response.stale,
         refreshError: response.refreshError
       });
       return response;
     } catch (error) {
-      warnLearningEvent("proficiency:mutation-failed", {
+      warnLearningEvent("mastery:mutation-failed", {
         operationId,
-        action: status,
+        mastered,
         category: error instanceof LumoraApiError ? error.category : "network",
         error: error instanceof Error ? error.message : String(error)
       });
@@ -450,7 +445,7 @@ export function createLearningService(options) {
     importLumoraWordbook,
     listLumoraHistory,
     listLumoraWordbooks,
-    markLumoraProficiency,
+    setLumoraLexicalMastery,
     setLumoraWordbookActive,
     validateAddUnknownWordInteractionOrigin
   });

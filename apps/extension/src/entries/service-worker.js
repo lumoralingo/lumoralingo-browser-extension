@@ -242,7 +242,7 @@ const {
   importLumoraWordbook,
   listLumoraHistory,
   listLumoraWordbooks,
-  markLumoraProficiency,
+  setLumoraLexicalMastery,
   setLumoraWordbookActive,
   validateAddUnknownWordInteractionOrigin
 } = createLearningService({
@@ -525,9 +525,9 @@ async function dispatchMessage(message, sender) {
     case "OWH_ADD_UNKNOWN_WORD":
       return addUnknownWord(message, sender);
     case "OWH_MARK_KNOWN":
-      return markLumoraProficiency(message, "mastered");
+      return setLumoraLexicalMastery(message, true);
     case "OWH_MARK_LEARNING":
-      return markLumoraProficiency(message, "learning");
+      return setLumoraLexicalMastery(message, false);
     case "OWH_LIST_LUMORA_WORDBOOKS":
       return listLumoraWordbooks();
     case "OWH_GET_LUMORA_HISTORY":

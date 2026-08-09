@@ -120,6 +120,10 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
   let lumoraHighlightVersion = 1;
   let lumoraHighlightState = createLumoraHighlightState(lumoraHighlightVersion);
   let lumoraVocabularyLogs = createLumoraVocabularyLogs();
+  let lumoraEvidence = createLumoraEvidence(
+    lumoraHighlightState,
+    lumoraVocabularyLogs
+  );
   let failLumoraHighlightState = false;
 
   const server = createServer(async (request, response) => {
@@ -154,6 +158,10 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       lumoraHighlightVersion = 1;
       lumoraHighlightState = createLumoraHighlightState(lumoraHighlightVersion);
       lumoraVocabularyLogs = createLumoraVocabularyLogs();
+      lumoraEvidence = createLumoraEvidence(
+        lumoraHighlightState,
+        lumoraVocabularyLogs
+      );
       failLumoraHighlightState = false;
       writeJson(response, 200, { ok: true });
       return;
@@ -228,7 +236,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         writeJson(response, 503, { detail: "Highlight state is temporarily unavailable" });
         return;
       }
-      const etag = `W/"mock-lumora-v${lumoraHighlightVersion}"`;
+      const etag = `W/"highlight-state-v2-mock-lumora-v${lumoraHighlightVersion}"`;
       if (request.headers["if-none-match"] === etag) {
         response.writeHead(304, { ETag: etag });
         response.end();
@@ -395,10 +403,10 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       }
       const kind = canonical.includes(" ") ? "phrases" : "words";
       const wasUnfamiliar = lumoraHighlightState.unfamiliar[kind].includes(canonical);
-      const wasMastered = lumoraHighlightState.mastered[kind].includes(canonical);
-      if (!wasUnfamiliar || wasMastered) {
+      const isMastered = lumoraHighlightState.mastered[kind].includes(canonical);
+      lumoraEvidence[kind].add(canonical);
+      if (!wasUnfamiliar && !isMastered) {
         addUnique(lumoraHighlightState.unfamiliar[kind], canonical);
-        removeValue(lumoraHighlightState.mastered[kind], canonical);
         lumoraHighlightVersion += 1;
         updateLumoraHighlightRevision(lumoraHighlightState, lumoraHighlightVersion);
       }
@@ -458,15 +466,15 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       return;
     }
 
-    if (requestUrl.pathname === "/api/proficiency/word" && request.method === "PUT") {
+    if (requestUrl.pathname === "/api/vocabulary/mastery" && request.method === "PUT") {
       if (!isLumoraAuthorized(request, lumoraAccessToken)) {
         writeJson(response, 401, { detail: "Not authenticated" });
         return;
       }
-      const mutationBody = body as { word?: string; status?: string };
-      const canonical = canonicalizeLumoraEntry(mutationBody.word);
-      if (!canonical || (mutationBody.status !== "mastered" && mutationBody.status !== "learning")) {
-        writeJson(response, 422, { detail: "Word and supported status are required" });
+      const mutationBody = body as { text?: string; mastered?: boolean };
+      const canonical = canonicalizeLumoraEntry(mutationBody.text);
+      if (!canonical || typeof mutationBody.mastered !== "boolean") {
+        writeJson(response, 422, { detail: "Text and mastered boolean are required" });
         return;
       }
       const kind = canonical.includes(" ") ? "phrases" : "words";
@@ -474,12 +482,19 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         unfamiliar: lumoraHighlightState.unfamiliar[kind],
         mastered: lumoraHighlightState.mastered[kind]
       });
-      if (mutationBody.status === "mastered") {
+      if (mutationBody.mastered) {
         removeValue(lumoraHighlightState.unfamiliar[kind], canonical);
         addUnique(lumoraHighlightState.mastered[kind], canonical);
       } else {
         removeValue(lumoraHighlightState.mastered[kind], canonical);
-        addUnique(lumoraHighlightState.unfamiliar[kind], canonical);
+        if (lumoraEvidence[kind].has(canonical)) {
+          addUnique(lumoraHighlightState.unfamiliar[kind], canonical);
+        }
+      }
+      for (const item of lumoraVocabularyLogs) {
+        if (item.word === canonical) {
+          item.is_mastered = mutationBody.mastered;
+        }
       }
       const after = JSON.stringify({
         unfamiliar: lumoraHighlightState.unfamiliar[kind],
@@ -490,11 +505,9 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         updateLumoraHighlightRevision(lumoraHighlightState, lumoraHighlightVersion);
       }
       writeJson(response, 200, {
-        status: "success",
-        word: canonical,
-        new_status: mutationBody.status,
-        review_items_updated: mutationBody.status === "learning" ? 1 : 0,
-        review_items_removed: mutationBody.status === "mastered" ? 1 : 0
+        canonical_text: canonical,
+        item_type: canonical.includes(" ") ? "phrase" : "word",
+        mastered: mutationBody.mastered
       });
       return;
     }
@@ -715,8 +728,8 @@ function createLumoraHighlightState(version: number): {
   mastered: { words: string[]; phrases: string[] };
 } {
   return {
-    schema_version: 1,
-    revision: `sha256:mock-lumora-v${version}`,
+    schema_version: 2,
+    revision: `v2:sha256:mock-lumora-v${version}`,
     generated_at: "2026-07-16T00:00:00Z",
     wordbook: { words: ["resilient"], phrases: ["take care"] },
     unfamiliar: { words: ["study"], phrases: [] },
@@ -728,8 +741,25 @@ function updateLumoraHighlightRevision(
   state: ReturnType<typeof createLumoraHighlightState>,
   version: number
 ): void {
-  state.revision = `sha256:mock-lumora-v${version}`;
+  state.revision = `v2:sha256:mock-lumora-v${version}`;
   state.generated_at = new Date().toISOString();
+}
+
+function createLumoraEvidence(
+  state: ReturnType<typeof createLumoraHighlightState>,
+  logs: MockVocabularyLog[]
+): { words: Set<string>; phrases: Set<string> } {
+  const evidence = {
+    words: new Set(state.unfamiliar.words),
+    phrases: new Set(state.unfamiliar.phrases)
+  };
+  for (const item of logs) {
+    const canonical = canonicalizeLumoraEntry(item.word);
+    if (canonical) {
+      evidence[canonical.includes(" ") ? "phrases" : "words"].add(canonical);
+    }
+  }
+  return evidence;
 }
 
 function canonicalizeLumoraEntry(value: unknown): string {

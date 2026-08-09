@@ -50,7 +50,7 @@ export interface HighlightEntries {
 }
 
 export interface HighlightStateSnapshot {
-  schemaVersion: number;
+  schemaVersion: 2;
   revision: string;
   generatedAt: string;
   wordbook: HighlightEntries;
@@ -70,7 +70,7 @@ export interface HighlightSnapshotCache {
   revision: string;
   fetchedAt: string;
   stale: boolean;
-  schemaVersion: number;
+  schemaVersion: 2;
   wordbook: HighlightEntries;
   unfamiliar: HighlightEntries;
   mastered: HighlightEntries;
@@ -138,6 +138,12 @@ export interface VocabularyLogListOptions {
   offset?: number;
   beforeCreatedAt?: string;
   beforeId?: number;
+}
+
+export interface LexicalMasteryResult {
+  canonicalText: string;
+  itemType: "word" | "phrase";
+  mastered: boolean;
 }
 
 export interface LumoraDictionaryDefinition {
@@ -380,7 +386,7 @@ export function parseHighlightStateResponse(body: unknown): HighlightStateSnapsh
   const schemaVersionRaw = record.schema_version ?? record.schemaVersion;
   const schemaVersion =
     typeof schemaVersionRaw === "number" ? schemaVersionRaw : Number(schemaVersionRaw);
-  if (schemaVersion !== 1) {
+  if (schemaVersion !== 2 || !revision.startsWith("v2:sha256:")) {
     throw new LumoraApiError("protocol", "Highlight state schema_version is unsupported.");
   }
   const generatedAt =
@@ -1090,42 +1096,37 @@ export class LumoraAuthClient {
     };
   }
 
-  async updateProficiency(
+  async setLexicalMastery(
     accessToken: string,
-    input: { word: string; status: "mastered" | "learning" }
-  ): Promise<{
-    status: string;
-    word: string;
-    newStatus: string;
-    reviewItemsUpdated: number;
-    reviewItemsRemoved: number;
-  }> {
-    const word = canonicalizeWordbookEntry(input.word);
-    if (word.length < 2) {
-      throw new LumoraApiError("protocol", "Word is required for proficiency update.");
+    input: { text: string; mastered: boolean }
+  ): Promise<LexicalMasteryResult> {
+    const text = String(input.text ?? "").trim();
+    if (!text) {
+      throw new LumoraApiError("protocol", "Text is required for lexical mastery update.");
     }
-    if (input.status !== "mastered" && input.status !== "learning") {
-      throw new LumoraApiError("protocol", "Unsupported proficiency status.");
+    if (typeof input.mastered !== "boolean") {
+      throw new LumoraApiError("protocol", "Mastered must be a boolean.");
     }
-    const response = await this.request("/api/proficiency/word", {
+    const response = await this.request("/api/vocabulary/mastery", {
       method: "PUT",
       headers: {
         authorization: `Bearer ${accessToken}`,
         "content-type": "application/json"
       },
-      body: JSON.stringify({
-        word,
-        status: input.status
-      })
+      body: JSON.stringify({ text, mastered: input.mastered })
     });
     const body = (await readJson(response)) as Record<string, unknown>;
-    return {
-      status: stringField(body, "status") ?? "success",
-      word: stringField(body, "word") ?? word,
-      newStatus: stringField(body, "new_status") ?? stringField(body, "newStatus") ?? input.status,
-      reviewItemsUpdated: numberField(body, "review_items_updated") ?? numberField(body, "reviewItemsUpdated") ?? 0,
-      reviewItemsRemoved: numberField(body, "review_items_removed") ?? numberField(body, "reviewItemsRemoved") ?? 0
-    };
+    const canonicalText = stringField(body, "canonical_text");
+    const itemType = stringField(body, "item_type");
+    const mastered = body.mastered;
+    if (
+      !canonicalText ||
+      (itemType !== "word" && itemType !== "phrase") ||
+      typeof mastered !== "boolean"
+    ) {
+      throw new LumoraApiError("protocol", "Lexical mastery response is malformed.");
+    }
+    return { canonicalText, itemType, mastered };
   }
 
   async listWordbooks(accessToken: string): Promise<WordbookSummary[]> {

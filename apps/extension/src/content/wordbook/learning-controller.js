@@ -316,7 +316,7 @@ export function createLearningController(options) {
       return false;
     }
     try {
-      const normalized = normalize(response.word || canonical || surface);
+      const normalized = normalize(response.canonicalText || canonical || surface);
       if (response.mode === "lumoralingo") {
         wordbook.pendingLearningMutations.set(normalized, {
           state: "mastered",
@@ -399,20 +399,8 @@ export function createLearningController(options) {
       return;
     }
     try {
-      const normalized = normalize(response.word || canonical || surface);
-      const entry = response.entry ?? {
-        id: `unfamiliar:word:${normalized}`,
-        surface: surface || normalized,
-        canonical: normalized,
-        variants: [surface, normalized].filter(Boolean),
-        source: "unfamiliar"
-      };
-      wordbook.pendingLearningMutations.set(normalized, {
-        state: "learning",
-        entry,
-        operationId,
-        opaqueWordbookKey: wordbook.opaqueWordbookKey
-      });
+      const normalized = normalize(response.canonicalText || canonical || surface);
+      wordbook.clearMasteryOverride(normalized, operationId);
       if (response.wordbook && !response.stale && !response.refreshError) {
         await applyHighlightStateUpdate({
           source: "lumoralingo",
@@ -421,9 +409,12 @@ export function createLearningController(options) {
           opaqueWordbookKey: response.opaqueWordbookKey
         });
       }
-      wordbook.addVocabularyEntry(entry, operationId);
-      retainCaptionLearningSelection(captionLearningSelection, normalized);
-      await rescanForCanonical(normalized);
+      if (wordbook.containsCanonical(normalized)) {
+        retainCaptionLearningSelection(captionLearningSelection, normalized);
+        await rescanForCanonical(normalized);
+      } else {
+        forgetCaptionLearningSelection(normalized);
+      }
       if (canUpdateLearningUi(options.handle, button)) {
         setLearningActionButton(button, "mark-known", "Mark Known");
       }

@@ -17,7 +17,8 @@ import { arrayOfStrings, hashString, uniqueStrings } from "../values.js";
 const LUMORA_SESSION_STORAGE_KEY = "lumoraSession";
 const LUMORA_ACCESS_TOKEN_SESSION_KEY = "lumoraAccessToken";
 const LUMORA_BACKEND_ORIGIN_KEY = "lumoraBackendOrigin";
-const LUMORA_HIGHLIGHT_CACHE_KEY = "lumoraHighlightCache";
+const LUMORA_HIGHLIGHT_CACHE_KEY = "lumoraHighlightCacheV2";
+const LEGACY_LUMORA_HIGHLIGHT_CACHE_KEY = "lumoraHighlightCache";
 const LUMORA_DICTIONARY_SELECTION_TTL_MS = 60_000;
 
 export function createLumoraSessionService(options) {
@@ -233,13 +234,17 @@ export function createLumoraSessionService(options) {
     };
     if (
       options.canonical &&
-      options.state &&
-      !wordbookConfirmsLearningState(result.wordbook, options.canonical, options.state)
+      options.optimisticAction &&
+      !wordbookConfirmsMutation(
+        result.wordbook,
+        options.canonical,
+        options.optimisticAction
+      )
     ) {
-      const optimisticCache = await writeOptimisticLearningCache(
+      const optimisticCache = await writeOptimisticMutationCache(
         session,
         options.canonical,
-        options.state
+        options.optimisticAction
       );
       if (optimisticCache) {
         result.revision = optimisticCache.revision;
@@ -264,7 +269,7 @@ export function createLumoraSessionService(options) {
     return result;
   }
 
-  function wordbookConfirmsLearningState(wordbook, canonicalValue, state) {
+  function wordbookConfirmsMutation(wordbook, canonicalValue, action) {
     const canonical = normalizeWord(canonicalValue);
     const key = canonical.includes(" ") ? "phrases" : "words";
     const highlighted = Array.isArray(wordbook?.[key]) && wordbook[key].some(
@@ -273,10 +278,16 @@ export function createLumoraSessionService(options) {
     const mastered = Array.isArray(wordbook?.mastered?.[key]) && wordbook.mastered[key].some(
       (entry) => normalizeWord(entry) === canonical
     );
-    return state === "learning" ? highlighted && !mastered : !highlighted && mastered;
+    if (action === "record-evidence") {
+      return highlighted || mastered;
+    }
+    if (action === "clear-mastered") {
+      return !mastered;
+    }
+    return !highlighted && mastered;
   }
 
-  async function writeOptimisticLearningCache(session, canonicalValue, state) {
+  async function writeOptimisticMutationCache(session, canonicalValue, action) {
     let identity;
     try {
       identity = sessionIdentity(session.backendOrigin, session.userId);
@@ -289,16 +300,20 @@ export function createLumoraSessionService(options) {
     const cache = {
       identity,
       etag: null,
-      revision: `optimistic:${Date.now().toString(36)}:${hashString(`${state}:${canonical}`)}`,
+      revision: `v2:optimistic:${Date.now().toString(36)}:${hashString(`${action}:${canonical}`)}`,
       fetchedAt: new Date().toISOString(),
       stale: true,
-      schemaVersion: existing?.schemaVersion ?? 1,
+      schemaVersion: 2,
       wordbook: cloneHighlightEntries(existing?.wordbook),
       unfamiliar: cloneHighlightEntries(existing?.unfamiliar),
       mastered: cloneHighlightEntries(existing?.mastered)
     };
-    if (state === "learning") {
+    if (action === "record-evidence") {
+      if (cache.mastered[key].includes(canonical)) {
+        return null;
+      }
       cache.unfamiliar[key] = uniqueStrings([...cache.unfamiliar[key], canonical]).sort();
+    } else if (action === "clear-mastered") {
       cache.mastered[key] = cache.mastered[key].filter((entry) => entry !== canonical);
     } else {
       cache.unfamiliar[key] = cache.unfamiliar[key].filter((entry) => entry !== canonical);
@@ -603,7 +618,10 @@ export function createLumoraSessionService(options) {
     lumoraHighlightRefreshPromises.clear();
     lumoraDictionarySelectionCache.clear();
     return serializeLumoraHighlightCacheCommit(async () => {
-      await chrome.storage.local.remove(LUMORA_HIGHLIGHT_CACHE_KEY);
+      await chrome.storage.local.remove([
+        LUMORA_HIGHLIGHT_CACHE_KEY,
+        LEGACY_LUMORA_HIGHLIGHT_CACHE_KEY
+      ]);
       return broadcastEffectiveHighlightStateUpdate("lumora-session-cleared", { forceReset: true });
     });
   }
@@ -908,7 +926,13 @@ export function createLumoraSessionService(options) {
   }
 
   async function readLumoraHighlightCache(identity) {
-    const stored = await chrome.storage.local.get(LUMORA_HIGHLIGHT_CACHE_KEY);
+    const stored = await chrome.storage.local.get([
+      LUMORA_HIGHLIGHT_CACHE_KEY,
+      LEGACY_LUMORA_HIGHLIGHT_CACHE_KEY
+    ]);
+    if (stored[LEGACY_LUMORA_HIGHLIGHT_CACHE_KEY] !== undefined) {
+      await chrome.storage.local.remove(LEGACY_LUMORA_HIGHLIGHT_CACHE_KEY);
+    }
     const cache = stored[LUMORA_HIGHLIGHT_CACHE_KEY];
     if (!cache || typeof cache !== "object") {
       return null;
@@ -916,7 +940,14 @@ export function createLumoraSessionService(options) {
     if (identity && cache.identity !== identity) {
       return null;
     }
-    if (!cache.revision || !cache.wordbook || !cache.unfamiliar || !cache.mastered) {
+    if (
+      cache.schemaVersion !== 2 ||
+      typeof cache.revision !== "string" ||
+      !cache.revision.startsWith("v2:") ||
+      !cache.wordbook ||
+      !cache.unfamiliar ||
+      !cache.mastered
+    ) {
       return null;
     }
     return cache;
