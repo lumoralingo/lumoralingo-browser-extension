@@ -16,6 +16,7 @@ export function createLearningController(options) {
     captionLookupOperationIsActive,
     isPopupWordbookAction,
     promotePopupWordbookToggle,
+    setPopupWordbookToggleError,
     setPopupWordbookTogglePending,
     setPopupWordbookToggleState
   } = options.lookupPopup;
@@ -140,6 +141,19 @@ export function createLearningController(options) {
       button.textContent = "Adding...";
     }
     const releaseTargetRetention = retainTargetAcrossHighlightMutation(handle);
+    const showAddFailure = (message) => {
+      if (!canUpdateLearningUi(handle, button)) {
+        return false;
+      }
+      if (popupToggle) {
+        setPopupWordbookToggleError(button, previousAction, message);
+      } else {
+        button.disabled = false;
+        button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry add";
+        button.title = message;
+      }
+      return false;
+    };
     let response;
     try {
       response = await sendMessage({
@@ -157,8 +171,13 @@ export function createLearningController(options) {
         interactionOrigin
       });
     } catch (error) {
+      showAddFailure(
+        error instanceof Error
+          ? error.message
+          : "Unable to add this word to learning."
+      );
       releaseTargetRetention();
-      throw error;
+      return false;
     }
 
     logLearningEvent("add:response", {
@@ -172,20 +191,12 @@ export function createLearningController(options) {
       hasWordbook: Boolean(response?.wordbook)
     });
 
-    if (!response.ok) {
-      if (!canUpdateLearningUi(handle, button)) {
-        releaseTargetRetention();
-        return false;
-      }
-      if (popupToggle) {
-        setPopupWordbookToggleState(button, previousAction);
-      } else {
-        button.disabled = false;
-        button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry add";
-      }
-      button.title = response.error ?? "Unable to add this word to learning.";
+    if (!response?.ok) {
+      showAddFailure(
+        response?.error ?? "Unable to add this word to learning."
+      );
       releaseTargetRetention();
-      return;
+      return false;
     }
 
     try {

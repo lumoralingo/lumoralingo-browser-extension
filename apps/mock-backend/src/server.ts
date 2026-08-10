@@ -125,6 +125,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     lumoraVocabularyLogs
   );
   let failLumoraHighlightState = false;
+  let failNextLumoraVocabularyMutation = false;
 
   const server = createServer(async (request, response) => {
     const requestUrl = new URL(request.url ?? "/", `http://${host}`);
@@ -163,12 +164,22 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         lumoraVocabularyLogs
       );
       failLumoraHighlightState = false;
+      failNextLumoraVocabularyMutation = false;
       writeJson(response, 200, { ok: true });
       return;
     }
 
     if (requestUrl.pathname === "/__fail-lumora-highlight" && request.method === "POST") {
       failLumoraHighlightState = true;
+      writeJson(response, 200, { ok: true });
+      return;
+    }
+
+    if (
+      requestUrl.pathname === "/__fail-next-lumora-vocabulary" &&
+      request.method === "POST"
+    ) {
+      failNextLumoraVocabularyMutation = true;
       writeJson(response, 200, { ok: true });
       return;
     }
@@ -386,6 +397,13 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     if (requestUrl.pathname === "/api/vocabulary/log" && request.method === "POST") {
       if (!isLumoraAuthorized(request, lumoraAccessToken)) {
         writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      if (failNextLumoraVocabularyMutation) {
+        failNextLumoraVocabularyMutation = false;
+        writeJson(response, 503, {
+          detail: "Vocabulary service is temporarily unavailable"
+        });
         return;
       }
       const mutationBody = body as {

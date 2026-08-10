@@ -28,6 +28,7 @@ export function createLookupViewStyles(options) {
           "--owh-popup-button-border": "rgba(255, 255, 255, 0.18)",
           "--owh-popup-highlight": "rgba(255, 255, 255, 0.13)",
           "--owh-popup-accent": "#c5cdd1",
+          "--owh-popup-error": "#ff8a8a",
           "--owh-popup-warning": "#b8c0c4",
           "--owh-popup-warning-surface": "rgba(255, 255, 255, 0.055)"
         }
@@ -42,6 +43,7 @@ export function createLookupViewStyles(options) {
           "--owh-popup-button-border": "rgba(72, 82, 88, 0.22)",
           "--owh-popup-highlight": "rgba(255, 255, 255, 0.68)",
           "--owh-popup-accent": "#58646a",
+          "--owh-popup-error": "#b42318",
           "--owh-popup-warning": "#687278",
           "--owh-popup-warning-surface": "rgba(80, 90, 96, 0.065)"
         };

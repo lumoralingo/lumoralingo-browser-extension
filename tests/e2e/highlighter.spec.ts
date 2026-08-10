@@ -1249,6 +1249,64 @@ test("Lumora learning actions update page highlights and subsequent lookup state
   }
 });
 
+test("failed wordbook adds show lightweight inline feedback and remain retryable", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await saveOptions({
+    providerId: "backend",
+    enableLocalhostByDefault: false,
+    siteAllowlist: TEST_SITE_ALLOWLIST,
+    siteBlocklist: []
+  });
+  const extensionId = await getExtensionId(context);
+  const optionsPage = await context.newPage();
+  let contentPage: Page | null = null;
+  let signedIn = false;
+
+  try {
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
+    await optionsPage.locator("#lumoraPassword").fill("secret");
+    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    signedIn = true;
+    await fetch(`${mockBackend.baseUrl}/__fail-next-lumora-vocabulary`, {
+      method: "POST"
+    });
+
+    contentPage = await context.newPage();
+    await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await doubleClickWord(contentPage, "before");
+    await contentPage.locator("[data-owh-lookup-trigger]").click();
+
+    const popup = contentPage.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    const toggle = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
+    await expect(toggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
+
+    await toggle.click();
+
+    await expect(toggle.locator("[data-owh-wordbook-icon='error']")).toBeVisible();
+    await expect(toggle).toHaveAttribute("data-owh-state", "error");
+    await expect(toggle).toHaveAccessibleName("Retry adding to wordbook");
+    await expect(toggle).toHaveAttribute(
+      "title",
+      /vocabulary service is temporarily unavailable/i
+    );
+    await expect(toggle).toBeEnabled();
+
+    await toggle.click();
+    await expect(toggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    await contentPage?.close();
+    if (signedIn) {
+      await optionsPage.locator("#lumora-logout").click().catch(() => undefined);
+    }
+    await optionsPage.close();
+  }
+});
+
 test("Add to Learning enables an inactive site and survives highlight-state failure", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await saveOptions({

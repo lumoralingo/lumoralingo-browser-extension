@@ -1389,6 +1389,7 @@ export function createLookupPopupController(options) {
     button.disabled = false;
     button.dataset.owhLearningAction = action;
     button.dataset.owhState = "ready";
+    button.removeAttribute("aria-live");
     button.setAttribute("aria-pressed", String(added));
     button.setAttribute("aria-label", label);
     button.title = label;
@@ -1412,9 +1413,38 @@ export function createLookupPopupController(options) {
       button.disabled = true;
     }
     button.dataset.owhState = "saving";
+    button.removeAttribute("aria-live");
     button.setAttribute("aria-label", label);
     button.title = label;
+    button.style.setProperty("color", "var(--owh-popup-muted)", "important");
     renderPopupWordbookToggle(button, "saving");
+  }
+
+  function setPopupWordbookToggleError(button, action, errorMessage) {
+    const removing = action === "mark-known";
+    const target = popupWordbookChoiceTargets.get(button);
+    const retryLabel = target
+      ? removing
+        ? `Retry removing “${target.surface}” from wordbook`
+        : `Retry adding “${target.surface}” to wordbook`
+      : removing
+        ? "Retry removing from wordbook"
+        : "Retry adding to wordbook";
+    const group = popupWordbookChoiceGroupByButton.get(button);
+    if (group?.busyButton === button) {
+      group.busyButton = null;
+      group.mainButton.disabled = false;
+      group.dictionaryButton.disabled = false;
+    }
+    button.disabled = false;
+    button.dataset.owhLearningAction = action;
+    button.dataset.owhState = "error";
+    button.setAttribute("aria-live", "polite");
+    button.setAttribute("aria-pressed", String(removing));
+    button.setAttribute("aria-label", retryLabel);
+    button.title = errorMessage ? `${errorMessage}. ${retryLabel}.` : retryLabel;
+    button.style.setProperty("color", "var(--owh-popup-error)", "important");
+    renderPopupWordbookToggle(button, "error");
   }
 
   function promotePopupWordbookToggle(button, action) {
@@ -1464,7 +1494,9 @@ export function createLookupPopupController(options) {
         ? "M19.4 8.5A8 8 0 1 0 20 12"
         : state === "added"
           ? "m5.5 12.5 4 4 9-10"
-          : "M12 5v14M5 12h14"
+          : state === "error"
+            ? "M12 8v5m0 3h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0"
+            : "M12 5v14M5 12h14"
     );
     svg.append(path);
     applyPopupWordbookToggleIconStyle(svg);
@@ -1886,6 +1918,7 @@ export function createLookupPopupController(options) {
     promotePopupWordbookToggle,
     refreshActiveLookupPopupTheme,
     remountCaptionLookupOperationView,
+    setPopupWordbookToggleError,
     setPopupWordbookTogglePending,
     setPopupWordbookToggleState,
     showPopup,
