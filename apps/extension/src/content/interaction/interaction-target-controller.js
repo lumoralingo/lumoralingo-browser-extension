@@ -669,6 +669,24 @@ export function createInteractionTargetController(options) {
     );
 
     document.addEventListener(
+      "click",
+      (event) => {
+        if (!event.isTrusted || event.detail < 3) {
+          return;
+        }
+        if (isLookupUiEvent(event)) {
+          window.clearTimeout(state.selectionLookupTimer);
+          return;
+        }
+        // Some pages and Chromium builds finalize a triple-click selection only
+        // after mouseup. Re-read it from the settled click event so a stale
+        // double-click word trigger cannot mask the paragraph selection.
+        scheduleSelectionLookupTrigger({ x: event.clientX, y: event.clientY });
+      },
+      true
+    );
+
+    document.addEventListener(
       "keydown",
       (event) => {
         if (!event.isTrusted) {

@@ -460,6 +460,55 @@ test("selection lookup trigger waits for mouseup", async () => {
   await page.close();
 });
 
+test("triple-click selection shows a lookup trigger after selection settles", async () => {
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.addEventListener(
+      "mouseup",
+      (event) => {
+        if (event.detail === 3) {
+          window.getSelection()?.removeAllRanges();
+        }
+      },
+      true
+    );
+    window.addEventListener(
+      "click",
+      (event) => {
+        if (event.detail !== 3) {
+          return;
+        }
+        const target = document.querySelector("[data-owh-container-id='basic-p1']");
+        if (!target) {
+          return;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(target);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      },
+      true
+    );
+  });
+  await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+  await readDiagnostics(page);
+
+  await tripleClickWord(page, "resilient");
+
+  await expect
+    .poll(() => page.evaluate(() => window.getSelection()?.toString().trim() ?? ""))
+    .not.toBe("");
+  const trigger = page.locator("[data-owh-lookup-trigger]");
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAttribute("aria-label", "Translate selection");
+  const triggerHandle = await trigger.elementHandle();
+  await page.waitForTimeout(160);
+  expect(await triggerHandle!.evaluate((node) => node.isConnected)).toBe(true);
+  await expect(trigger).toBeVisible();
+  await page.close();
+});
+
 test("lookup trigger hides while starting a new drag after double-click", async () => {
   const page = await context.newPage();
   await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
@@ -2968,6 +3017,40 @@ async function doubleClickWord(
     throw new Error(`Unable to find word: ${targetWord}`);
   }, word);
   await page.mouse.dblclick(point.x, point.y, { delay: 20 });
+}
+
+async function tripleClickWord(page: Page, word: string): Promise<void> {
+  const point = await page.evaluate((targetWord) => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest("script, style, noscript, textarea, input, select, option, code, pre, #__owh_diagnostics__")) {
+        continue;
+      }
+      const index = node.nodeValue?.indexOf(targetWord) ?? -1;
+      if (index < 0) {
+        continue;
+      }
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + targetWord.length);
+      const rect = range.getBoundingClientRect();
+      if (!rect.width && !rect.height) {
+        continue;
+      }
+      return {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2
+      };
+    }
+    throw new Error(`Unable to find word: ${targetWord}`);
+  }, word);
+  await page.mouse.move(point.x, point.y);
+  for (let clickCount = 1; clickCount <= 3; clickCount += 1) {
+    await page.mouse.down({ clickCount });
+    await page.mouse.up({ clickCount });
+    await page.waitForTimeout(20);
+  }
 }
 
 async function pointerDownOnWord(page: Page, word: string): Promise<void> {
