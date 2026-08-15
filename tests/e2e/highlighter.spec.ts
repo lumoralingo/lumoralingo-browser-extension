@@ -1004,10 +1004,18 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
     const usAudioButton = ecdictPanel.getByRole("button", { name: "Play US audio" });
     await expect(ukAudioButton).toHaveCount(1);
     await expect(usAudioButton).toHaveCount(1);
+    await contentPage.evaluate(() => {
+      const policy = document.createElement("meta");
+      policy.httpEquiv = "Content-Security-Policy";
+      policy.content = "media-src 'none'";
+      document.head.append(policy);
+    });
     await ukAudioButton.click();
     await expect.poll(() => mockBackend.requests.filter((request) =>
       request.path === "/api/dictionary/sources/free_ecdict/assets/audio/take-care-uk.wav"
     ).length).toBeGreaterThan(0);
+    await expect.poll(() => ukAudioButton.getAttribute("aria-busy")).toBeNull();
+    await expect(ukAudioButton).not.toHaveAttribute("data-owh-audio-state", "error");
     const firstTranslation = ecdictPanel
       .locator("[data-owh-dictionary-sense='1'] [data-owh-dictionary-translation]")
       .first();

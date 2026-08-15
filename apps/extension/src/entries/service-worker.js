@@ -14,6 +14,10 @@ import {
   CONTEXT_MENU_DISABLE_SITE_ID,
   createSiteAccessService
 } from "../background/site/site-access.js";
+import {
+  fetchDictionaryAudioPayload,
+  resolveDictionaryAudioRequestUrl
+} from "../background/lookup/dictionary-audio.js";
 import { createLookupCacheService } from "../background/lookup/lookup-cache.js";
 import { createProviderLookupService } from "../background/lookup/provider-lookup.js";
 import { createLumoraSessionService } from "../background/session/lumora-session.js";
@@ -467,6 +471,12 @@ async function dispatchMessage(message, sender) {
     });
     return { ok: true };
   }
+  if (
+    message?.type === "OWH_FETCH_DICTIONARY_AUDIO" &&
+    !isAllowedDiagnosticContentSender(sender, chrome.runtime.id)
+  ) {
+    return { ok: false, status: "sender-not-allowed", error: "Dictionary audio sender is not allowed." };
+  }
   if (OPTIONS_ONLY_MESSAGE_TYPES.has(message?.type) && !isOptionsPageSender(sender)) {
     return {
       ok: false,
@@ -522,6 +532,8 @@ async function dispatchMessage(message, sender) {
       return toggleHighlightingForSite(httpPageUrlForSender(sender), sender?.tab?.id);
     case "OWH_LOOKUP":
       return lookupWord(message);
+    case "OWH_FETCH_DICTIONARY_AUDIO":
+      return fetchDictionaryAudio(message);
     case "OWH_ADD_UNKNOWN_WORD":
       return addUnknownWord(message, sender);
     case "OWH_MARK_KNOWN":
@@ -566,6 +578,27 @@ async function dispatchMessage(message, sender) {
       return { ok: false, error: `Unknown message type: ${message?.type}` };
   }
 }
+
+async function fetchDictionaryAudio(message) {
+  const url = resolveDictionaryAudioRequestUrl(message?.url);
+  if (!url) {
+    return { ok: false, status: "invalid-url", error: "Dictionary audio URL is invalid." };
+  }
+  if (chrome.permissions?.contains) {
+    const granted = await chrome.permissions.contains({
+      origins: [`${url.origin}/*`]
+    }).catch(() => false);
+    if (!granted) {
+      return {
+        ok: false,
+        status: "permission-denied",
+        error: "Host permission is required to load dictionary audio."
+      };
+    }
+  }
+  return fetchDictionaryAudioPayload(url.href);
+}
+
 function syncRuntimeDiagnosticRecording(value, options = {}) {
   const operation = runtimeDiagnosticStateMutation.then(async () => {
     const next = runtimeDiagnosticJournal.available && value === true;

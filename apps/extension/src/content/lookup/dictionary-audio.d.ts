@@ -13,14 +13,21 @@ export interface DictionaryAudioGroups {
   other: DictionaryAudioRef[];
 }
 
-export interface DictionaryAudioElement {
-  pause(): void;
-  play(): Promise<void> | void;
-  addEventListener?(
-    type: string,
-    listener: () => void,
-    options?: { once?: boolean }
-  ): void;
+export interface DictionaryAudioBufferSource {
+  buffer: unknown;
+  onended: (() => void) | null;
+  connect(destination: unknown): void;
+  disconnect(): void;
+  start(when?: number): void;
+  stop(): void;
+}
+
+export interface DictionaryAudioContext {
+  readonly destination: unknown;
+  readonly state: string;
+  resume(): Promise<void> | void;
+  decodeAudioData(audioData: ArrayBuffer): Promise<unknown>;
+  createBufferSource(): DictionaryAudioBufferSource;
 }
 
 export interface DictionaryAudioPlayer {
@@ -37,5 +44,6 @@ export function normalizeDictionaryEntryAudio(
 export function resolveDictionaryAudioUrl(audio?: DictionaryAudioRef): string | undefined;
 
 export function createDictionaryAudioPlayer(options?: {
-  AudioConstructor?: new (src: string) => DictionaryAudioElement;
+  AudioContextConstructor?: new () => DictionaryAudioContext;
+  loadAudioData?: (url: string) => Promise<ArrayBuffer> | ArrayBuffer;
 }): DictionaryAudioPlayer;

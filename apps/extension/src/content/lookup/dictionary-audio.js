@@ -1,3 +1,7 @@
+import { sendMessage } from "./lookup-transport.js";
+
+const MAX_DICTIONARY_AUDIO_BYTES = 5 * 1024 * 1024;
+
 function audioRecord(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
@@ -145,51 +149,131 @@ export function resolveDictionaryAudioUrl(audio) {
 }
 
 export function createDictionaryAudioPlayer(options = {}) {
-  let activeAudio = null;
+  const loadAudioData = options.loadAudioData ?? requestDictionaryAudioData;
+  let audioContext = null;
+  let activeSource = null;
+  let requestGeneration = 0;
 
   function stop() {
-    const audio = activeAudio;
-    activeAudio = null;
-    if (!audio) {
+    requestGeneration += 1;
+    const source = activeSource;
+    activeSource = null;
+    if (!source) {
       return;
     }
+    source.onended = null;
     try {
-      audio.pause();
+      source.stop();
     } catch {
       // A short clip can finish while another click is stopping it.
+    }
+    try {
+      source.disconnect();
+    } catch {
+      // The source can already be disconnected after playback completes.
     }
   }
 
   function play(audioRef) {
     const url = resolveDictionaryAudioUrl(audioRef);
-    const AudioConstructor = options.AudioConstructor ?? globalThis.Audio;
-    if (!url || typeof AudioConstructor !== "function") {
+    const AudioContextConstructor = options.AudioContextConstructor ?? globalThis.AudioContext;
+    if (!url || typeof AudioContextConstructor !== "function") {
       return Promise.reject(new Error("Dictionary audio is unavailable."));
     }
 
     stop();
-    let audio;
+    const generation = requestGeneration;
     try {
-      audio = new AudioConstructor(url);
-      activeAudio = audio;
-      const release = () => {
-        if (activeAudio === audio) {
-          activeAudio = null;
-        }
-      };
-      audio.addEventListener?.("ended", release, { once: true });
-      audio.addEventListener?.("error", release, { once: true });
-      return Promise.resolve(audio.play()).catch((error) => {
-        release();
-        throw error;
-      });
-    } catch (error) {
-      if (activeAudio === audio) {
-        activeAudio = null;
+      if (!audioContext || audioContext.state === "closed") {
+        audioContext = new AudioContextConstructor();
       }
+      const context = audioContext;
+      const resume = context.state === "running"
+        ? Promise.resolve()
+        : Promise.resolve(context.resume());
+      return startDecodedAudio(url, context, generation, resume);
+    } catch (error) {
       return Promise.reject(error);
     }
   }
 
+  async function startDecodedAudio(url, context, generation, resume) {
+    try {
+      const [audioData] = await Promise.all([loadAudioData(url), resume.then(() => null)]);
+      if (generation !== requestGeneration) {
+        return;
+      }
+      if (!(audioData instanceof ArrayBuffer) || audioData.byteLength === 0) {
+        throw new Error("Dictionary audio returned invalid data.");
+      }
+      const decoded = await context.decodeAudioData(audioData);
+      if (generation !== requestGeneration) {
+        return;
+      }
+
+      const source = context.createBufferSource();
+      source.buffer = decoded;
+      source.connect(context.destination);
+      source.onended = () => releaseSource(source);
+      activeSource = source;
+      try {
+        source.start(0);
+      } catch (error) {
+        releaseSource(source);
+        throw error;
+      }
+    } catch (error) {
+      if (generation !== requestGeneration) {
+        return;
+      }
+      throw error;
+    }
+  }
+
+  function releaseSource(source) {
+    if (activeSource === source) {
+      activeSource = null;
+    }
+    source.onended = null;
+    try {
+      source.disconnect();
+    } catch {
+      // The audio graph can already be disconnected during page teardown.
+    }
+  }
+
   return Object.freeze({ play, stop });
+}
+
+async function requestDictionaryAudioData(url) {
+  const response = await sendMessage({
+    type: "OWH_FETCH_DICTIONARY_AUDIO",
+    url
+  });
+  if (
+    !response?.ok ||
+    typeof response.base64 !== "string" ||
+    !Number.isSafeInteger(response.byteLength) ||
+    response.byteLength <= 0 ||
+    response.byteLength > MAX_DICTIONARY_AUDIO_BYTES
+  ) {
+    throw new Error(
+      typeof response?.error === "string" ? response.error : "Dictionary audio is unavailable."
+    );
+  }
+
+  let binary;
+  try {
+    binary = globalThis.atob(response.base64);
+  } catch {
+    throw new Error("Dictionary audio returned invalid data.");
+  }
+  if (binary.length !== response.byteLength) {
+    throw new Error("Dictionary audio returned invalid data.");
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes.buffer;
 }
