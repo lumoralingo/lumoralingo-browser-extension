@@ -2532,6 +2532,37 @@ test("lookup wordbook toggle lets the user choose the queried or dictionary-norm
   }
 });
 
+test("bare preformatted mailing-list prose can be added and highlighted immediately", async () => {
+  await resetLocalWordbook();
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  let page: Page | null = null;
+  try {
+    await saveOptions({ providerId: "backend", sendContext: true });
+    page = await context.newPage();
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+    await page.evaluate(() => {
+      const message = document.createElement("pre");
+      message.dataset.testid = "mailing-list-message";
+      message.textContent = "Preamble\n--------\nThis archived proposal remains readable prose.";
+      document.body.append(message);
+    });
+
+    await doubleClickWord(page, "Preamble");
+    await page.locator("[data-owh-lookup-trigger]").click();
+
+    const popup = page.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    await popup.locator("[data-owh-learning-action='add-learning']").click();
+    await expect(
+      page.locator("[data-testid='mailing-list-message'] [data-owh-canonical='preamble']")
+    ).toHaveCount(1);
+  } finally {
+    await page?.close();
+    await resetLocalWordbook();
+  }
+});
+
 test("double-click lookup can add a word to unknown list and highlight it immediately", async () => {
   await resetLocalWordbook();
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
@@ -3003,7 +3034,7 @@ async function doubleClickWord(
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
-      if (!parent || parent.closest("script, style, noscript, textarea, input, select, option, code, pre, #__owh_diagnostics__")) {
+      if (!parent || parent.closest("script, style, noscript, textarea, input, select, option, code, #__owh_diagnostics__")) {
         continue;
       }
       const index = node.nodeValue?.indexOf(targetWord) ?? -1;
@@ -3032,7 +3063,7 @@ async function tripleClickWord(page: Page, word: string): Promise<void> {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
-      if (!parent || parent.closest("script, style, noscript, textarea, input, select, option, code, pre, #__owh_diagnostics__")) {
+      if (!parent || parent.closest("script, style, noscript, textarea, input, select, option, code, #__owh_diagnostics__")) {
         continue;
       }
       const index = node.nodeValue?.indexOf(targetWord) ?? -1;
@@ -3066,7 +3097,7 @@ async function pointerDownOnWord(page: Page, word: string): Promise<void> {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
-      if (!parent || parent.closest("script, style, noscript, textarea, input, select, option, code, pre, #__owh_diagnostics__")) {
+      if (!parent || parent.closest("script, style, noscript, textarea, input, select, option, code, #__owh_diagnostics__")) {
         continue;
       }
       const index = node.nodeValue?.indexOf(targetWord) ?? -1;

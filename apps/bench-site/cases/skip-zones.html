@@ -10,12 +10,13 @@
         "caseId": "skip-zones",
         "expectedHighlights": [
           { "canonical": "context", "text": "context", "containerTestId": "visible-zone" },
-          { "canonical": "resilient", "text": "resilient", "containerTestId": "visible-zone" }
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "visible-zone" },
+          { "canonical": "art", "text": "art", "containerTestId": "pre-prose-zone" }
         ],
         "mustNotHighlight": [
           { "canonical": "context", "containerTestId": "code-zone" },
           { "canonical": "resilient", "containerTestId": "code-zone" },
-          { "canonical": "art", "containerTestId": "pre-zone" },
+          { "canonical": "art", "containerTestId": "pre-code-zone" },
           { "canonical": "run", "containerTestId": "textarea-zone" },
           { "canonical": "study", "containerTestId": "editable-zone" }
         ]
@@ -24,7 +25,8 @@
     <main>
       <p data-owh-container-id="visible-zone">Visible context stays resilient.</p>
       <code data-owh-container-id="code-zone">context resilient</code>
-      <pre data-owh-container-id="pre-zone">art</pre>
+      <pre data-owh-container-id="pre-prose-zone">Archived prose treats art as part of the message.</pre>
+      <pre><code data-owh-container-id="pre-code-zone">art</code></pre>
       <textarea data-owh-container-id="textarea-zone">run</textarea>
       <div data-owh-container-id="editable-zone" contenteditable="true">study</div>
     </main>

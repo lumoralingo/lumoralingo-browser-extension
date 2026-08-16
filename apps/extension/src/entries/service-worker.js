@@ -1,5 +1,5 @@
 import "../build-config.js";
-import { LumoraAuthClient } from "../lumoralingo-api.js";
+import { LumoraAuthClient, buildWordbookFromHighlightSnapshot } from "../lumoralingo-api.js";
 import { createYoutubeActivityService } from "../background/activity/youtube-activity.js";
 import {
   createRuntimeDiagnosticJournal,

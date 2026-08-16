@@ -81,6 +81,16 @@ describe("service worker v3 config and protocol contracts", () => {
     }
   });
 
+  test("imports the signed-in wordbook snapshot builder", () => {
+    const imports = serviceWorkerSource.slice(0, serviceWorkerSource.indexOf("const LOOKUP_STREAM_PORT_NAME"));
+    expect(imports).toMatch(
+      /import\s*{[^}]*\bbuildWordbookFromHighlightSnapshot\b[^}]*}\s*from\s*"\.\.\/lumoralingo-api\.js";/s
+    );
+    expect(
+      section(serviceWorkerSource, "async function getWordbook(site)", "async function getBackendWordbook")
+    ).toContain("buildWordbookFromHighlightSnapshot(highlight.cache)");
+  });
+
   test("opens History directly from the toolbar action", () => {
     const toolbarAction = section(
       serviceWorkerSource,

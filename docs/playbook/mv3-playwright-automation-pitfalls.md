@@ -87,7 +87,7 @@ Symptoms:
 
 Mitigation:
 
-- Skip `script`, `style`, `noscript`, form controls, code/pre blocks, and `#__owh_diagnostics__`.
+- Skip `script`, `style`, `noscript`, form controls, `code` elements, and `#__owh_diagnostics__`; bare `pre` can contain normal mailing-list prose.
 - Require the selected range to have a visible client rect before dispatching mouse events.
 
 ## Selection Trigger Stability

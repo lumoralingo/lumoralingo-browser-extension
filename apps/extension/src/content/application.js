@@ -163,7 +163,7 @@ export function startContentApplication() {
   const SHADOW_STYLE_ID = "__owh_shadow_style__";
   const QUICK_MARK_KNOWN_USED_KEY = "quickMarkKnownUsed";
   const TOKEN_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
-  const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION", "CODE", "PRE"]);
+  const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION", "CODE"]);
   const MUTATION_DEBOUNCE_MS = 40;
   const SELECTION_LOOKUP_DEBOUNCE_MS = 80;
   const CAPTION_HOVER_INTENT_MS = 150;
