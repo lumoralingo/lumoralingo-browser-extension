@@ -144,6 +144,16 @@ function warnLearningEvent(event, details = {}) {
   console.warn(`[LumoraLingo][learning-worker] ${event}`, details);
 }
 
+function logSessionEvent(event, context = {}, level = "info") {
+  void runtimeDiagnosticJournal.record({
+    source: "service-worker",
+    category: "session",
+    event,
+    level,
+    context
+  });
+}
+
 const LOOKUP_CACHE_INVALIDATION_KEYS = new Set([
   "backendBaseUrl",
   "authToken",
@@ -202,6 +212,7 @@ lumoraSessionService = createLumoraSessionService({
   getConfig,
   localWordbookService,
   logLearningEvent,
+  logSessionEvent,
   shouldUseLocalWordbookOnly: (...args) => providerLookupService.shouldUseLocalWordbookOnly(...args)
 });
 const youtubeActivityService = createYoutubeActivityService({

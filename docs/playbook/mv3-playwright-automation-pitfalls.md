@@ -118,6 +118,17 @@ Mitigation:
 - Do not treat service notices as extension network failures.
 - Verify the endpoint and key separately before debugging extension fetch behavior.
 
+## Account Session Refresh Persistence
+
+The Lumora access token is intentionally kept in `chrome.storage.session`, which is in-memory and is not persisted to disk. A browser or extension restart therefore requires the persisted refresh token to restore account access.
+
+Guidance:
+
+- Clear the persisted account session only when the refresh endpoint explicitly rejects the credentials (`401` or `403`).
+- Preserve the refresh token on timeout, network failure, `5xx`, or a temporary protocol error. Keep using a stale highlight snapshot when one is available.
+- Record redacted `session.refresh-*` diagnostics with the normalized error category, HTTP status, duration, and whether the session was preserved or cleared.
+- Regression coverage should remove `lumoraAccessToken` from `chrome.storage.session`, fail one refresh request, verify that the account stays signed in, and then verify recovery on the next refresh.
+
 ## Mock Backend Boundary
 
 The deterministic mock backend is required by E2E, benchmark, provider, token refresh, and report-redaction coverage. It should remain an internal validation fixture, not a user-facing provider option.

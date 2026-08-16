@@ -1110,6 +1110,162 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
   }
 });
 
+test("transient Lumora token refresh failure preserves the signed-in session", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await saveOptions({ providerId: "backend", sendContext: true });
+  const extensionId = await getExtensionId(context);
+  const page = await context.newPage();
+  let signedIn = false;
+  let diagnosticsEnabled = false;
+
+  try {
+    await page.goto(`chrome-extension://${extensionId}/options.html`);
+    await page.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await page.locator("#lumoraEmail").fill("learner@example.com");
+    await page.locator("#lumoraPassword").fill("secret");
+    await page.locator("#lumoraPassword").press("Enter");
+    await expect(page.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    await expect(page.locator("#lumora-login")).toBeEnabled();
+    signedIn = true;
+
+    const diagnosticStatus = await sendExtensionRuntimeMessage<{ ok: boolean }>(page, {
+      type: "OWH_SET_RUNTIME_DIAGNOSTICS_ENABLED",
+      enabled: true
+    });
+    expect(diagnosticStatus.ok).toBe(true);
+    diagnosticsEnabled = true;
+
+    await page.evaluate(async () => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: {
+          storage: {
+            session: { remove: (key: string) => Promise<void> };
+          };
+        };
+      }).chrome;
+      await extensionChrome.storage.session.remove("lumoraAccessToken");
+    });
+    await fetch(`${mockBackend.baseUrl}/__fail-next-lumora-refresh`, { method: "POST" });
+
+    const failedRefresh = await sendExtensionRuntimeMessage<{
+      ok: boolean;
+      stale?: boolean;
+      category?: string;
+    }>(page, { type: "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE" });
+    expect(failedRefresh).toEqual(expect.objectContaining({
+      ok: true,
+      stale: true,
+      category: "network"
+    }));
+
+    const preservedSession = await sendExtensionRuntimeMessage<{
+      ok: boolean;
+      session: { signedIn?: boolean } | null;
+    }>(page, { type: "OWH_GET_LUMORA_SESSION" });
+    expect(preservedSession).toEqual(expect.objectContaining({
+      ok: true,
+      session: expect.objectContaining({ signedIn: true })
+    }));
+
+    const recoveredRefresh = await sendExtensionRuntimeMessage<{
+      ok: boolean;
+      stale?: boolean;
+    }>(page, { type: "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE" });
+    expect(recoveredRefresh).toEqual(expect.objectContaining({
+      ok: true,
+      stale: false
+    }));
+    expect(
+      mockBackend.requests.filter((request) => request.path === "/api/auth/refresh")
+    ).toHaveLength(2);
+
+    await page.evaluate(async () => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: {
+          storage: {
+            local: {
+              get: (key: string) => Promise<Record<string, unknown>>;
+              set: (values: Record<string, unknown>) => Promise<void>;
+            };
+            session: { remove: (key: string) => Promise<void> };
+          };
+        };
+      }).chrome;
+      const stored = await extensionChrome.storage.local.get("lumoraSession");
+      await extensionChrome.storage.local.set({
+        lumoraSession: {
+          ...(stored.lumoraSession as Record<string, unknown>),
+          refreshToken: "invalid-refresh-token"
+        }
+      });
+      await extensionChrome.storage.session.remove("lumoraAccessToken");
+    });
+
+    const rejectedRefresh = await sendExtensionRuntimeMessage<{
+      ok: boolean;
+      category?: string;
+    }>(page, { type: "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE" });
+    expect(rejectedRefresh).toEqual(expect.objectContaining({
+      ok: false,
+      category: "signed_out"
+    }));
+    const clearedSession = await sendExtensionRuntimeMessage<{
+      ok: boolean;
+      session: { signedIn?: boolean } | null;
+    }>(page, { type: "OWH_GET_LUMORA_SESSION" });
+    expect(clearedSession).toEqual(expect.objectContaining({
+      ok: true,
+      session: null
+    }));
+    signedIn = false;
+
+    const diagnosticExport = await sendExtensionRuntimeMessage<{
+      ok: boolean;
+      bundle: {
+        events: Array<{
+          category: string;
+          event: string;
+          context?: Record<string, unknown>;
+        }>;
+      };
+    }>(page, { type: "OWH_EXPORT_RUNTIME_DIAGNOSTICS" });
+    expect(diagnosticExport.ok).toBe(true);
+    expect(diagnosticExport.bundle.events).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        category: "session",
+        event: "refresh-failed-session-preserved",
+        context: expect.objectContaining({
+          reasonCode: "network",
+          statusCode: "503"
+        })
+      }),
+      expect.objectContaining({
+        category: "session",
+        event: "refresh-complete"
+      }),
+      expect.objectContaining({
+        category: "session",
+        event: "refresh-rejected-session-cleared",
+        context: expect.objectContaining({
+          reasonCode: "auth_failed",
+          statusCode: "401"
+        })
+      })
+    ]));
+  } finally {
+    if (diagnosticsEnabled) {
+      await sendExtensionRuntimeMessage(page, {
+        type: "OWH_SET_RUNTIME_DIAGNOSTICS_ENABLED",
+        enabled: false
+      }).catch(() => undefined);
+    }
+    if (signedIn) {
+      await page.locator("#lumora-logout").click().catch(() => undefined);
+    }
+    await page.close();
+  }
+});
+
 test("Lumora learning actions update page highlights and subsequent lookup state", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await setExtensionStorage(context, { [QUICK_MARK_KNOWN_USED_KEY]: false });
@@ -2659,6 +2815,22 @@ test("unknown words export as txt and json with definitions and metadata", async
     await resetLocalWordbook();
   }
 });
+
+async function sendExtensionRuntimeMessage<T = unknown>(
+  page: Page,
+  message: Record<string, unknown>
+): Promise<T> {
+  return await page.evaluate(async (payload) => {
+    const extensionChrome = (globalThis as typeof globalThis & {
+      chrome: {
+        runtime: {
+          sendMessage: (message: unknown) => Promise<unknown>;
+        };
+      };
+    }).chrome;
+    return extensionChrome.runtime.sendMessage(payload);
+  }, message) as T;
+}
 
 function mockLlmProfile(model: string): Record<string, unknown> & { id: string } {
   return {

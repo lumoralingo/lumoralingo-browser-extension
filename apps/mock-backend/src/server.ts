@@ -125,6 +125,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     lumoraVocabularyLogs
   );
   let failLumoraHighlightState = false;
+  let failNextLumoraRefresh = false;
   let failNextLumoraVocabularyMutation = false;
 
   const server = createServer(async (request, response) => {
@@ -164,6 +165,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         lumoraVocabularyLogs
       );
       failLumoraHighlightState = false;
+      failNextLumoraRefresh = false;
       failNextLumoraVocabularyMutation = false;
       writeJson(response, 200, { ok: true });
       return;
@@ -180,6 +182,12 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       request.method === "POST"
     ) {
       failNextLumoraVocabularyMutation = true;
+      writeJson(response, 200, { ok: true });
+      return;
+    }
+
+    if (requestUrl.pathname === "/__fail-next-lumora-refresh" && request.method === "POST") {
+      failNextLumoraRefresh = true;
       writeJson(response, 200, { ok: true });
       return;
     }
@@ -208,6 +216,11 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     }
 
     if (requestUrl.pathname === "/api/auth/refresh" && request.method === "POST") {
+      if (failNextLumoraRefresh) {
+        failNextLumoraRefresh = false;
+        writeJson(response, 503, { detail: "Session refresh is temporarily unavailable" });
+        return;
+      }
       const refreshBody = body as { refresh_token?: string };
       if (refreshBody.refresh_token !== LUMORA_REFRESH_TOKEN) {
         writeJson(response, 401, { detail: "Refresh token is invalid" });

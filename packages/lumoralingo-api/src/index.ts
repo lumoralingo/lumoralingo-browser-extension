@@ -204,6 +204,11 @@ export class LumoraApiError extends Error {
   }
 }
 
+export function isTerminalLumoraRefreshError(error: unknown): boolean {
+  return error instanceof LumoraApiError &&
+    (error.category === "auth_failed" || error.category === "account_unavailable");
+}
+
 export interface FetchLike {
   (input: string, init?: RequestInit): Promise<Response>;
 }
