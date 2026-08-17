@@ -18,6 +18,7 @@ export function createLearningController(options) {
     promotePopupWordbookToggle,
     setPopupWordbookToggleError,
     setPopupWordbookTogglePending,
+    setPopupWordbookToggleSaved,
     setPopupWordbookToggleState
   } = options.lookupPopup;
   const { closeInvalidInteractionTargets } = options.captionInteraction;
@@ -84,7 +85,8 @@ export function createLearningController(options) {
         input.button,
         input.context,
         interactionOrigin,
-        handle
+        handle,
+        lookupOperation
       );
     }
     if (action === "mark-known") {
@@ -116,7 +118,8 @@ export function createLearningController(options) {
     button,
     context = "",
     interactionOrigin = "manual-page",
-    handle = null
+    handle = null,
+    lookupOperation = null
   ) {
     const operationId = nextLearningOperationId();
     const requestedCanonical = normalize(
@@ -140,9 +143,10 @@ export function createLearningController(options) {
       button.disabled = true;
       button.textContent = "Adding...";
     }
+    retainCaptionLearningSelection(captionLearningSelection, requestedCanonical);
     const releaseTargetRetention = retainTargetAcrossHighlightMutation(handle);
     const showAddFailure = (message) => {
-      if (!canUpdateLearningUi(handle, button)) {
+      if (!canUpdateLearningUi(handle, button, lookupOperation)) {
         return false;
       }
       if (popupToggle) {
@@ -171,6 +175,7 @@ export function createLearningController(options) {
         interactionOrigin
       });
     } catch (error) {
+      forgetCaptionLearningSelection(requestedCanonical);
       showAddFailure(
         error instanceof Error
           ? error.message
@@ -185,6 +190,7 @@ export function createLearningController(options) {
       ok: Boolean(response?.ok),
       mode: response?.mode ?? null,
       status: response?.status ?? response?.category ?? null,
+      syncStatus: response?.syncStatus ?? null,
       responseRevision: response?.revision ?? null,
       stale: Boolean(response?.stale),
       refreshError: response?.refreshError ?? null,
@@ -192,6 +198,7 @@ export function createLearningController(options) {
     });
 
     if (!response?.ok) {
+      forgetCaptionLearningSelection(requestedCanonical);
       showAddFailure(
         response?.error ?? "Unable to add this word to learning."
       );
@@ -199,10 +206,18 @@ export function createLearningController(options) {
       return false;
     }
 
+    if (
+      response.mode !== "lumoralingo" &&
+      popupToggle &&
+      canUpdateLearningUi(handle, button, lookupOperation)
+    ) {
+      setPopupWordbookToggleSaved(button, response.syncStatus);
+    }
+
     try {
+      const siteHighlightingEnabled = await enableSiteHighlightingForLearning(operationId);
       if (response.mode === "lumoralingo") {
         wordbook.setSource("lumoralingo");
-        const siteHighlightingEnabled = await enableSiteHighlightingForLearning(operationId);
         const entry = response.entry ?? {
           id: `unfamiliar:${requestedKind}:${requestedCanonical}`,
           surface: surface || requestedCanonical,
@@ -229,7 +244,7 @@ export function createLearningController(options) {
         wordbook.addVocabularyEntry(entry, operationId);
         retainCaptionLearningSelection(captionLearningSelection, canonical);
         await rescanForCanonical(canonical);
-        if (canUpdateLearningUi(handle, button)) {
+        if (canUpdateLearningUi(handle, button, lookupOperation)) {
           setLearningActionButton(button, "mark-known", "Mark Known");
         }
         if (response.refreshError && button.isConnected) {
@@ -267,13 +282,22 @@ export function createLearningController(options) {
         localEntry.canonical ?? requestedCanonical
       );
       await rescanForCanonical(localEntry.canonical ?? requestedCanonical);
-      if (canUpdateLearningUi(handle, button)) {
+      if (!popupToggle && canUpdateLearningUi(handle, button, lookupOperation)) {
         button.textContent = response.added ? "Added" : "Already added";
         button.removeAttribute("title");
       }
       if (response.refreshError && button.isConnected) {
         button.title = response.refreshError;
       }
+      logLearningEvent("add:complete", {
+        operationId,
+        canonical: normalize(localEntry.canonical ?? requestedCanonical),
+        revision: diagnostics.revision,
+        highlightCount: highlightCountForCanonical(localEntry.canonical ?? requestedCanonical),
+        highlightingDisabled: isHighlightingDisabled(),
+        siteHighlightingEnabled,
+        syncStatus: response.syncStatus ?? "local"
+      });
       return true;
     } finally {
       releaseTargetRetention();
@@ -478,8 +502,15 @@ export function createLearningController(options) {
     return typeof release === "function" ? release : () => {};
   }
 
-  function canUpdateLearningUi(handle, button) {
-    return Boolean(button?.isConnected && interactionHandleIsCurrent(handle));
+  function canUpdateLearningUi(handle, button, lookupOperation = null) {
+    return Boolean(
+      button?.isConnected &&
+      (
+        lookupOperation
+          ? captionLookupOperationIsActive(lookupOperation)
+          : interactionHandleIsCurrent(handle)
+      )
+    );
   }
 
   function unwrapHighlightsForCanonical(value) {

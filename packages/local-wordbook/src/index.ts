@@ -65,6 +65,38 @@ export interface UnknownWordList {
   phrases?: LocalWordEntry[];
 }
 
+export type PendingWordbookSyncPhase = "pending" | "uploaded";
+
+export interface PendingWordbookSyncItem {
+  id: string;
+  ownerIdentity: string | null;
+  surface: string;
+  canonical: string;
+  retainLocal: boolean;
+  sourceId?: string;
+  sourceTitle?: string;
+  contextSentence?: string;
+  createdAt: string;
+  updatedAt: string;
+  phase: PendingWordbookSyncPhase;
+  remoteCanonical?: string;
+  attemptCount: number;
+  nextAttemptAt: number;
+  lastErrorCategory?: string;
+  lastErrorMessage?: string;
+}
+
+export interface PendingWordbookSyncQueue {
+  schemaVersion: number;
+  revision: string;
+  items: PendingWordbookSyncItem[];
+}
+
+export interface NormalizedPendingWordbookSyncQueue {
+  queue: PendingWordbookSyncQueue;
+  changed: boolean;
+}
+
 export interface Wordbook {
   revision: string;
   lang: "en";
@@ -85,6 +117,9 @@ export const LOCAL_WORDBOOK_ID = "local-wordbook";
 export const LOOKUP_CACHE_SCHEMA_VERSION = 3;
 export const LOOKUP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const LOOKUP_CACHE_MAX_ENTRIES = 500;
+export const PENDING_WORDBOOK_SYNC_SCHEMA_VERSION = 1;
+export const PENDING_WORDBOOK_SYNC_INITIAL_RETRY_MS = 30 * 1000;
+export const PENDING_WORDBOOK_SYNC_MAX_RETRY_MS = 6 * 60 * 60 * 1000;
 
 const WORD_RE = /^[A-Za-z]+(?:['’\-][A-Za-z]+)*$/;
 const LOOKUP_CACHE_CLOCK_SKEW_MS = 5 * 60 * 1000;
@@ -94,6 +129,267 @@ export function createEmptyLookupCacheStore<T = unknown>(): LookupCacheStore<T> 
     schemaVersion: LOOKUP_CACHE_SCHEMA_VERSION,
     entries: {}
   };
+}
+
+export function createEmptyPendingWordbookSyncQueue(
+  now = new Date().toISOString()
+): PendingWordbookSyncQueue {
+  return {
+    schemaVersion: PENDING_WORDBOOK_SYNC_SCHEMA_VERSION,
+    revision: revisionFor("pending-sync", now),
+    items: []
+  };
+}
+
+export function normalizePendingWordbookSyncQueue(
+  value: unknown,
+  now = Date.now()
+): NormalizedPendingWordbookSyncQueue {
+  if (
+    !isRecord(value) ||
+    value.schemaVersion !== PENDING_WORDBOOK_SYNC_SCHEMA_VERSION ||
+    !Array.isArray(value.items)
+  ) {
+    return {
+      queue: createEmptyPendingWordbookSyncQueue(new Date(now).toISOString()),
+      changed: true
+    };
+  }
+
+  let changed = false;
+  const byOwnerAndCanonical = new Map<string, PendingWordbookSyncItem>();
+  for (const rawItem of value.items) {
+    const item = normalizePendingWordbookSyncItem(rawItem, now);
+    if (!item) {
+      changed = true;
+      continue;
+    }
+    const key = pendingWordbookSyncItemKey(item.ownerIdentity, item.canonical);
+    const existing = byOwnerAndCanonical.get(key);
+    if (!existing || Date.parse(item.updatedAt) >= Date.parse(existing.updatedAt)) {
+      if (existing) {
+        changed = true;
+      }
+      byOwnerAndCanonical.set(key, item);
+    } else {
+      changed = true;
+    }
+    if (JSON.stringify(rawItem) !== JSON.stringify(item)) {
+      changed = true;
+    }
+  }
+
+  const items = Array.from(byOwnerAndCanonical.values()).sort(comparePendingWordbookSyncItems);
+  const revision = typeof value.revision === "string" && value.revision
+    ? value.revision
+    : revisionFor("pending-sync", new Date(now).toISOString());
+  if (revision !== value.revision || items.length !== value.items.length) {
+    changed = true;
+  }
+  return {
+    queue: {
+      schemaVersion: PENDING_WORDBOOK_SYNC_SCHEMA_VERSION,
+      revision,
+      items
+    },
+    changed
+  };
+}
+
+export function enqueuePendingWordbookSync(
+  value: unknown,
+  input: {
+    id: string;
+    ownerIdentity?: string | null;
+    surface: string;
+    canonical?: string;
+    retainLocal?: boolean;
+    sourceId?: string | null;
+    sourceTitle?: string | null;
+    contextSentence?: string | null;
+    now?: number;
+  }
+): { queue: PendingWordbookSyncQueue; item: PendingWordbookSyncItem; added: boolean } {
+  const now = finiteNonNegativeNumber(input.now, Date.now());
+  const nowIso = new Date(now).toISOString();
+  const surface = String(input.surface ?? "").trim();
+  const canonical = normalizeWord(input.canonical ?? surface);
+  if (!isValidWordSurface(canonical) && !isValidPhraseSurface(canonical)) {
+    throw new Error(`Invalid word: ${input.surface}`);
+  }
+  const ownerIdentity = optionalOwnerIdentity(input.ownerIdentity);
+  const normalized = normalizePendingWordbookSyncQueue(value, now).queue;
+  const matching = normalized.items.filter((item) =>
+    item.canonical === canonical &&
+    (item.ownerIdentity === ownerIdentity || (ownerIdentity !== null && item.ownerIdentity === null))
+  );
+  const existing = matching.find((item) => item.ownerIdentity === ownerIdentity) ?? matching[0];
+  const retained = normalized.items.filter((item) => !matching.includes(item));
+  const item: PendingWordbookSyncItem = {
+    id: existing?.id ?? String(input.id || "").trim(),
+    ownerIdentity,
+    surface: surface || existing?.surface || canonical,
+    canonical,
+    retainLocal: existing?.retainLocal ?? Boolean(input.retainLocal),
+    ...optionalPendingSourceFields(input, existing),
+    createdAt: existing?.createdAt ?? nowIso,
+    updatedAt: nowIso,
+    phase: "pending",
+    attemptCount: 0,
+    nextAttemptAt: now
+  };
+  if (!item.id) {
+    throw new Error("Pending wordbook sync item id is required.");
+  }
+  return {
+    queue: pendingWordbookSyncQueueWithItems([...retained, item], now),
+    item,
+    added: !existing
+  };
+}
+
+export function claimAnonymousPendingWordbookSyncItems(
+  value: unknown,
+  ownerIdentityValue: string,
+  now = Date.now()
+): { queue: PendingWordbookSyncQueue; claimedCount: number } {
+  const ownerIdentity = optionalOwnerIdentity(ownerIdentityValue);
+  if (!ownerIdentity) {
+    throw new Error("Pending wordbook sync owner identity is required.");
+  }
+  const normalized = normalizePendingWordbookSyncQueue(value, now).queue;
+  const anonymous = normalized.items.filter((item) => item.ownerIdentity === null);
+  if (anonymous.length === 0) {
+    return { queue: normalized, claimedCount: 0 };
+  }
+
+  const byKey = new Map<string, PendingWordbookSyncItem>();
+  for (const item of normalized.items.filter((candidate) => candidate.ownerIdentity !== null)) {
+    byKey.set(pendingWordbookSyncItemKey(item.ownerIdentity, item.canonical), item);
+  }
+  const nowIso = new Date(now).toISOString();
+  for (const item of anonymous) {
+    const key = pendingWordbookSyncItemKey(ownerIdentity, item.canonical);
+    const existing = byKey.get(key);
+    const claimed: PendingWordbookSyncItem = {
+      ...(existing ?? item),
+      ...item,
+      id: existing?.id ?? item.id,
+      ownerIdentity,
+      createdAt: earliestIsoTimestamp(existing?.createdAt, item.createdAt),
+      updatedAt: nowIso,
+      phase: item.phase === "pending" ? "pending" : existing?.phase ?? item.phase,
+      attemptCount: item.phase === "pending" ? item.attemptCount : existing?.attemptCount ?? item.attemptCount,
+      nextAttemptAt: Math.min(existing?.nextAttemptAt ?? item.nextAttemptAt, item.nextAttemptAt)
+    };
+    byKey.set(key, claimed);
+  }
+  return {
+    queue: pendingWordbookSyncQueueWithItems(Array.from(byKey.values()), now),
+    claimedCount: anonymous.length
+  };
+}
+
+export function pendingWordbookSyncItemsForOwner(
+  value: unknown,
+  ownerIdentityValue: string,
+  options: { now?: number; dueOnly?: boolean } = {}
+): PendingWordbookSyncItem[] {
+  const now = finiteNonNegativeNumber(options.now, Date.now());
+  const ownerIdentity = optionalOwnerIdentity(ownerIdentityValue);
+  if (!ownerIdentity) {
+    return [];
+  }
+  return normalizePendingWordbookSyncQueue(value, now).queue.items.filter((item) =>
+    (item.ownerIdentity === null || item.ownerIdentity === ownerIdentity) &&
+    (!options.dueOnly || item.nextAttemptAt <= now)
+  );
+}
+
+export function markPendingWordbookSyncUploaded(
+  value: unknown,
+  input: { id: string; expectedUpdatedAt: string; remoteCanonical?: string; now?: number }
+): { queue: PendingWordbookSyncQueue; item: PendingWordbookSyncItem | null } {
+  const now = finiteNonNegativeNumber(input.now, Date.now());
+  const normalized = normalizePendingWordbookSyncQueue(value, now).queue;
+  let updated: PendingWordbookSyncItem | null = null;
+  const items = normalized.items.map((item) => {
+    if (item.id !== input.id || item.updatedAt !== input.expectedUpdatedAt || item.phase !== "pending") {
+      return item;
+    }
+    updated = {
+      ...withoutPendingWordbookSyncError(item),
+      phase: "uploaded",
+      remoteCanonical: normalizeWord(input.remoteCanonical ?? item.canonical),
+      updatedAt: new Date(now).toISOString(),
+      nextAttemptAt: now
+    };
+    return updated;
+  });
+  return {
+    queue: updated ? pendingWordbookSyncQueueWithItems(items, now) : normalized,
+    item: updated
+  };
+}
+
+export function markPendingWordbookSyncFailed(
+  value: unknown,
+  input: {
+    id: string;
+    expectedUpdatedAt?: string;
+    category?: string;
+    message?: string;
+    now?: number;
+  }
+): { queue: PendingWordbookSyncQueue; item: PendingWordbookSyncItem | null } {
+  const now = finiteNonNegativeNumber(input.now, Date.now());
+  const normalized = normalizePendingWordbookSyncQueue(value, now).queue;
+  let updated: PendingWordbookSyncItem | null = null;
+  const items = normalized.items.map((item) => {
+    if (
+      item.id !== input.id ||
+      (input.expectedUpdatedAt !== undefined && item.updatedAt !== input.expectedUpdatedAt)
+    ) {
+      return item;
+    }
+    const attemptCount = item.attemptCount + 1;
+    updated = {
+      ...item,
+      updatedAt: new Date(now).toISOString(),
+      attemptCount,
+      nextAttemptAt: now + pendingWordbookSyncRetryDelayMs(attemptCount),
+      lastErrorCategory: boundedOptionalString(input.category, 64) ?? "network",
+      lastErrorMessage: boundedOptionalString(input.message, 512) ?? "Remote wordbook sync failed."
+    };
+    return updated;
+  });
+  return {
+    queue: updated ? pendingWordbookSyncQueueWithItems(items, now) : normalized,
+    item: updated
+  };
+}
+
+export function removeConfirmedPendingWordbookSyncItems(
+  value: unknown,
+  itemIds: Iterable<string>,
+  now = Date.now()
+): { queue: PendingWordbookSyncQueue; removedCount: number } {
+  const normalized = normalizePendingWordbookSyncQueue(value, now).queue;
+  const ids = new Set(itemIds);
+  const items = normalized.items.filter((item) => !(item.phase === "uploaded" && ids.has(item.id)));
+  const removedCount = normalized.items.length - items.length;
+  return {
+    queue: removedCount > 0 ? pendingWordbookSyncQueueWithItems(items, now) : normalized,
+    removedCount
+  };
+}
+
+export function pendingWordbookSyncRetryDelayMs(attemptCount: number): number {
+  const exponent = Math.max(0, Math.min(16, Math.trunc(attemptCount) - 1));
+  return Math.min(
+    PENDING_WORDBOOK_SYNC_MAX_RETRY_MS,
+    PENDING_WORDBOOK_SYNC_INITIAL_RETRY_MS * (2 ** exponent)
+  );
 }
 
 export function isLookupCacheEntryFresh<T = unknown>(
@@ -433,12 +729,131 @@ function readFirstCsvCell(line: string): string {
   return cell;
 }
 
+function normalizePendingWordbookSyncItem(
+  value: unknown,
+  now: number
+): PendingWordbookSyncItem | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const id = typeof value.id === "string" ? value.id.trim() : "";
+  const surface = typeof value.surface === "string" ? value.surface.trim() : "";
+  const canonical = normalizeWord(typeof value.canonical === "string" ? value.canonical : surface);
+  if (
+    !id ||
+    !surface ||
+    (!isValidWordSurface(canonical) && !isValidPhraseSurface(canonical))
+  ) {
+    return null;
+  }
+  const createdAt = validIsoTimestamp(value.createdAt) ?? new Date(now).toISOString();
+  const updatedAt = validIsoTimestamp(value.updatedAt) ?? createdAt;
+  const phase: PendingWordbookSyncPhase = value.phase === "uploaded" ? "uploaded" : "pending";
+  const remoteCanonical = boundedOptionalString(value.remoteCanonical, 512);
+  return {
+    id,
+    ownerIdentity: optionalOwnerIdentity(value.ownerIdentity),
+    surface,
+    canonical,
+    retainLocal: value.retainLocal === true,
+    ...optionalPendingSourceFields(value),
+    createdAt,
+    updatedAt,
+    phase,
+    ...(phase === "uploaded" && remoteCanonical
+      ? { remoteCanonical: normalizeWord(remoteCanonical) }
+      : {}),
+    attemptCount: finiteNonNegativeInteger(value.attemptCount, 0),
+    nextAttemptAt: finiteNonNegativeNumber(value.nextAttemptAt, now),
+    ...(boundedOptionalString(value.lastErrorCategory, 64)
+      ? { lastErrorCategory: boundedOptionalString(value.lastErrorCategory, 64) }
+      : {}),
+    ...(boundedOptionalString(value.lastErrorMessage, 512)
+      ? { lastErrorMessage: boundedOptionalString(value.lastErrorMessage, 512) }
+      : {})
+  };
+}
+
+function optionalPendingSourceFields(
+  value: {
+    sourceId?: unknown;
+    sourceTitle?: unknown;
+    contextSentence?: unknown;
+  },
+  fallback?: PendingWordbookSyncItem
+): Pick<PendingWordbookSyncItem, "sourceId" | "sourceTitle" | "contextSentence"> {
+  const sourceId = boundedOptionalString(value.sourceId, 4096) ?? fallback?.sourceId;
+  const sourceTitle = boundedOptionalString(value.sourceTitle, 512) ?? fallback?.sourceTitle;
+  const contextSentence = boundedOptionalString(value.contextSentence, 4000) ?? fallback?.contextSentence;
+  return {
+    ...(sourceId ? { sourceId } : {}),
+    ...(sourceTitle ? { sourceTitle } : {}),
+    ...(contextSentence ? { contextSentence } : {})
+  };
+}
+
+function pendingWordbookSyncQueueWithItems(
+  items: PendingWordbookSyncItem[],
+  now: number
+): PendingWordbookSyncQueue {
+  return {
+    schemaVersion: PENDING_WORDBOOK_SYNC_SCHEMA_VERSION,
+    revision: revisionFor("pending-sync", new Date(now).toISOString()),
+    items: [...items].sort(comparePendingWordbookSyncItems)
+  };
+}
+
+function pendingWordbookSyncItemKey(ownerIdentity: string | null, canonical: string): string {
+  return `${ownerIdentity ?? "anonymous"}\u0000${canonical}`;
+}
+
+function comparePendingWordbookSyncItems(
+  left: PendingWordbookSyncItem,
+  right: PendingWordbookSyncItem
+): number {
+  return Date.parse(left.createdAt) - Date.parse(right.createdAt) || left.id.localeCompare(right.id);
+}
+
+function withoutPendingWordbookSyncError(
+  item: PendingWordbookSyncItem
+): PendingWordbookSyncItem {
+  const next = { ...item };
+  delete next.lastErrorCategory;
+  delete next.lastErrorMessage;
+  return next;
+}
+
+function optionalOwnerIdentity(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function boundedOptionalString(value: unknown, maxLength: number): string | undefined {
+  return typeof value === "string" && value.trim()
+    ? value.trim().slice(0, maxLength)
+    : undefined;
+}
+
+function validIsoTimestamp(value: unknown): string | undefined {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : undefined;
+}
+
+function earliestIsoTimestamp(left: string | undefined, right: string): string {
+  if (!left) {
+    return right;
+  }
+  return Date.parse(left) <= Date.parse(right) ? left : right;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
 function finitePositiveNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+function finiteNonNegativeNumber(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
 function finiteNonNegativeInteger(value: unknown, fallback: number): number {

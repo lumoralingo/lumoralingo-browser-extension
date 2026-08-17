@@ -425,9 +425,12 @@ test("selected clean phrase can be added to unknown words on a regular page", as
 
     const popup = page.locator("[data-owh-popup]");
     await expect(popup).toHaveAttribute("data-state", "success");
-    const addButton = popup.getByRole("button", { name: "Add to unknown words" });
-    await expect(addButton).toBeVisible();
+    const addButton = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
+    await expect(addButton.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
+    await expect(addButton).toHaveAccessibleName("Add to wordbook");
     await addButton.click();
+    await expect(addButton.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+    await expect(addButton).toHaveAccessibleName("Saved locally. Sign in to sync.");
     await expect(page.locator("[data-owh-canonical='look beyond limits']")).toHaveCount(1);
 
     await page.reload();
@@ -440,6 +443,134 @@ test("selected clean phrase can be added to unknown words on a regular page", as
     await expect(page.locator("[data-owh-canonical='look beyond limits']")).toHaveCount(1);
   } finally {
     await page.close();
+    await resetLocalWordbook();
+  }
+});
+
+test("a signed-out local add syncs automatically after login", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await resetLocalWordbook();
+  await saveOptions({ providerId: "backend", sendContext: true });
+  const extensionId = await getExtensionId(context);
+  const contentPage = await context.newPage();
+  const optionsPage = await context.newPage();
+  let signedIn = false;
+
+  try {
+    await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await doubleClickWord(contentPage, "before");
+    await contentPage.locator("[data-owh-lookup-trigger]").click();
+    const popup = contentPage.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    const toggle = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
+    await expect(toggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
+    await toggle.click();
+    await expect(toggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+    await expect(toggle).toHaveAccessibleName("Saved locally. Sign in to sync.");
+    await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(1);
+    await expect.poll(async () => (await getWordListStatus()).sync.pendingCount).toBe(1);
+    expect(mockBackend.requests.filter((request) => request.path === "/api/vocabulary/log")).toHaveLength(0);
+
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await expect(optionsPage.locator("#wordbook-sync-status")).toContainText(
+      "Saved locally. Sign in to sync 1 item"
+    );
+    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
+    await optionsPage.locator("#lumoraPassword").fill("secret");
+    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    signedIn = true;
+
+    await expect.poll(() =>
+      mockBackend.requests
+        .filter((request) => request.path === "/api/vocabulary/log")
+        .map((request) => (request.body as { word?: string }).word)
+    ).toEqual(["before"]);
+    await expect.poll(async () => (await getWordListStatus()).sync.pendingCount).toBe(0);
+    await expect.poll(async () => (await getWordListStatus()).unknown.wordCount).toBe(0);
+    await expect(optionsPage.locator("#wordbook-sync-status")).toHaveText("Up to date");
+  } finally {
+    await contentPage.close();
+    if (signedIn) {
+      await optionsPage.locator("#lumora-logout").click().catch(() => undefined);
+    }
+    await optionsPage.close();
+    await resetLocalWordbook();
+  }
+});
+
+test("transient account refresh failure keeps an add local until retry", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await resetLocalWordbook();
+  await saveOptions({ providerId: "backend", sendContext: true });
+  const extensionId = await getExtensionId(context);
+  const optionsPage = await context.newPage();
+  let contentPage: Page | null = null;
+  let signedIn = false;
+
+  try {
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
+    await optionsPage.locator("#lumoraPassword").fill("secret");
+    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    signedIn = true;
+
+    contentPage = await context.newPage();
+    await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await doubleClickWord(contentPage, "before");
+    await contentPage.locator("[data-owh-lookup-trigger]").click();
+    const popup = contentPage.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    await optionsPage.evaluate(async () => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: { runtime: { sendMessage: (message: unknown) => Promise<unknown> } };
+      }).chrome;
+      await extensionChrome.runtime.sendMessage({ type: "OWH_SYNC_PENDING_WORDS" });
+    });
+    await optionsPage.evaluate(async () => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: { storage: { session: { remove: (key: string) => Promise<void> } } };
+      }).chrome;
+      await extensionChrome.storage.session.remove("lumoraAccessToken");
+    });
+    await fetch(`${mockBackend.baseUrl}/__fail-lumora-refresh`, { method: "POST" });
+    const toggle = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
+    await toggle.click();
+
+    await expect(toggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(1);
+    await expect.poll(async () => (await getWordListStatus()).sync.pendingCount).toBe(1);
+    await expect.poll(async () => (await getWordListStatus()).sync.lastErrorMessage ?? "").toMatch(
+      /session refresh is temporarily unavailable/i
+    );
+    await fetch(`${mockBackend.baseUrl}/__restore-lumora-refresh`, { method: "POST" });
+
+    await expect.poll(async () => {
+      const response = await optionsPage.evaluate(async () => {
+        const extensionChrome = (globalThis as typeof globalThis & {
+          chrome: { runtime: { sendMessage: (message: unknown) => Promise<{
+            ok: boolean;
+            pendingCount: number;
+          }> } };
+        }).chrome;
+        return extensionChrome.runtime.sendMessage({ type: "OWH_SYNC_PENDING_WORDS" });
+      });
+      return response.ok ? response.pendingCount : -1;
+    }).toBe(0);
+    await expect.poll(() =>
+      mockBackend.requests.filter((request) => request.path === "/api/vocabulary/log").length
+    ).toBe(1);
+  } finally {
+    await contentPage?.close();
+    await fetch(`${mockBackend.baseUrl}/__restore-lumora-refresh`, { method: "POST" }).catch(() => undefined);
+    if (signedIn) {
+      await optionsPage.locator("#lumora-logout").click().catch(() => undefined);
+    }
+    await optionsPage.close();
     await resetLocalWordbook();
   }
 });
@@ -1145,7 +1276,10 @@ test("transient Lumora token refresh failure preserves the signed-in session", a
       }).chrome;
       await extensionChrome.storage.session.remove("lumoraAccessToken");
     });
-    await fetch(`${mockBackend.baseUrl}/__fail-next-lumora-refresh`, { method: "POST" });
+    const refreshCountBeforeFailure = mockBackend.requests.filter(
+      (request) => request.path === "/api/auth/refresh"
+    ).length;
+    await fetch(`${mockBackend.baseUrl}/__fail-lumora-refresh`, { method: "POST" });
 
     const failedRefresh = await sendExtensionRuntimeMessage<{
       ok: boolean;
@@ -1167,6 +1301,7 @@ test("transient Lumora token refresh failure preserves the signed-in session", a
       session: expect.objectContaining({ signedIn: true })
     }));
 
+    await fetch(`${mockBackend.baseUrl}/__restore-lumora-refresh`, { method: "POST" });
     const recoveredRefresh = await sendExtensionRuntimeMessage<{
       ok: boolean;
       stale?: boolean;
@@ -1176,8 +1311,8 @@ test("transient Lumora token refresh failure preserves the signed-in session", a
       stale: false
     }));
     expect(
-      mockBackend.requests.filter((request) => request.path === "/api/auth/refresh")
-    ).toHaveLength(2);
+      mockBackend.requests.filter((request) => request.path === "/api/auth/refresh").length
+    ).toBeGreaterThanOrEqual(refreshCountBeforeFailure + 2);
 
     await page.evaluate(async () => {
       const extensionChrome = (globalThis as typeof globalThis & {
@@ -1253,6 +1388,7 @@ test("transient Lumora token refresh failure preserves the signed-in session", a
       })
     ]));
   } finally {
+    await fetch(`${mockBackend.baseUrl}/__restore-lumora-refresh`, { method: "POST" }).catch(() => undefined);
     if (diagnosticsEnabled) {
       await sendExtensionRuntimeMessage(page, {
         type: "OWH_SET_RUNTIME_DIAGNOSTICS_ENABLED",
@@ -1462,7 +1598,7 @@ test("Lumora learning actions update page highlights and subsequent lookup state
   }
 });
 
-test("failed wordbook adds show lightweight inline feedback and remain retryable", async () => {
+test("failed remote adds stay local and sync on a later retry", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await saveOptions({
     providerId: "backend",
@@ -1499,24 +1635,35 @@ test("failed wordbook adds show lightweight inline feedback and remain retryable
 
     await toggle.click();
 
-    await expect(toggle.locator("[data-owh-wordbook-icon='error']")).toBeVisible();
-    await expect(toggle).toHaveAttribute("data-owh-state", "error");
-    await expect(toggle).toHaveAccessibleName("Retry adding to wordbook");
-    await expect(toggle).toHaveAttribute(
-      "title",
-      /vocabulary service is temporarily unavailable/i
-    );
-    await expect(toggle).toBeEnabled();
-
-    await toggle.click();
     await expect(toggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(1);
+    await expect.poll(async () => (await getWordListStatus()).sync.pendingCount).toBe(1);
+    await expect.poll(async () => (await getWordListStatus()).sync.lastErrorMessage ?? "").toMatch(
+      /vocabulary service is temporarily unavailable/i
+    );
+
+    const syncResponse = await optionsPage.evaluate(async () => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: { runtime: { sendMessage: (message: unknown) => Promise<{
+          ok: boolean;
+          pendingCount: number;
+        }> } };
+      }).chrome;
+      return extensionChrome.runtime.sendMessage({ type: "OWH_SYNC_PENDING_WORDS" });
+    });
+    expect(syncResponse).toMatchObject({ ok: true, pendingCount: 0 });
+    await expect.poll(() =>
+      mockBackend.requests.filter((request) => request.path === "/api/vocabulary/log").length
+    ).toBe(2);
+    await expect.poll(async () => (await getWordListStatus()).unknown.wordCount).toBe(0);
   } finally {
     await contentPage?.close();
     if (signedIn) {
       await optionsPage.locator("#lumora-logout").click().catch(() => undefined);
     }
     await optionsPage.close();
+    await resetLocalWordbook();
   }
 });
 
@@ -1563,14 +1710,11 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
     const addLearning = popup.locator("[data-owh-learning-action='add-learning']");
     await expect(addLearning).toBeVisible();
     await addLearning.click();
-    await expect(popup).toBeVisible();
-    await expect(
-      popup.locator(":scope > [data-owh-popup-wordbook-toggle] [data-owh-wordbook-icon='added']")
-    ).toBeVisible();
     await expect.poll(
       () => contentPage?.locator("[data-owh-canonical='before']").count(),
       { message: learningLogs.join("\n") }
     ).toBe(1);
+    await expect.poll(async () => (await getWordListStatus()).sync.pendingCount).toBe(1);
 
     await contentPage.keyboard.press("Escape");
     await openHighlightLookup(contentPage, contentPage.locator("[data-owh-canonical='before']"));
@@ -1591,7 +1735,13 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
       }).chrome;
       return new Promise<Record<string, unknown>>((resolve) => {
         extensionChrome.storage.local.get(
-          ["siteAllowlist", "lumoraHighlightCache", "lumoraHighlightCacheV2"],
+          [
+            "siteAllowlist",
+            "lumoraHighlightCache",
+            "lumoraHighlightCacheV2",
+            "unknownWordList",
+            "pendingWordbookSyncQueueV1"
+          ],
           resolve
         );
       });
@@ -1600,9 +1750,13 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
     expect(activation.lumoraHighlightCache).toBeUndefined();
     expect(activation.lumoraHighlightCacheV2).toMatchObject({
       schemaVersion: 2,
-      stale: true,
-      revision: expect.stringMatching(/^v2:optimistic:/),
-      unfamiliar: { words: expect.arrayContaining(["before"]) }
+      stale: true
+    });
+    expect(activation.unknownWordList).toMatchObject({
+      words: [expect.objectContaining({ canonical: "before" })]
+    });
+    expect(activation.pendingWordbookSyncQueueV1).toMatchObject({
+      items: [expect.objectContaining({ canonical: "before", phase: "uploaded" })]
     });
 
     await contentPage.reload();
@@ -1620,6 +1774,7 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
       siteAllowlist: [],
       siteBlocklist: []
     });
+    await resetLocalWordbook();
   }
 });
 
@@ -2737,11 +2892,13 @@ test("double-click lookup can add a word to unknown list and highlight it immedi
     await expect(popup).toHaveAttribute("data-state", "success");
     await expect(popup).toContainText("mock definition for before");
     const addUnknown = popup.locator("[data-owh-learning-action='add-learning']");
-    await expect(addUnknown).toHaveAccessibleName("Add to unknown words");
+    await expect(addUnknown).toHaveAccessibleName("Add to wordbook");
     await addUnknown.click();
     await expect(page.locator("[data-owh-canonical='before']")).toHaveText("before");
     await expect(popup).toBeVisible();
-    await expect(popup.locator("[data-owh-learning-action='add-learning']")).toHaveCount(0);
+    await expect(
+      popup.locator(":scope > [data-owh-popup-wordbook-toggle] [data-owh-wordbook-icon='added']")
+    ).toBeVisible();
 
     await page.keyboard.press("Escape");
     await expect(popup).toHaveCount(0);
@@ -2768,11 +2925,9 @@ test("unknown words export as txt and json with definitions and metadata", async
     const popup = page.locator("[data-owh-popup]");
     await expect(popup).toHaveAttribute("data-state", "success");
     const addUnknown = popup.locator("[data-owh-learning-action='add-learning']");
-    await expect(addUnknown).toHaveAccessibleName("Add to unknown words");
+    await expect(addUnknown).toHaveAccessibleName("Add to wordbook");
     await addUnknown.click();
     await expect(page.locator("[data-owh-canonical='before']")).toHaveText("before");
-    await expect(popup).toBeVisible();
-    await expect(popup.locator("[data-owh-learning-action='add-learning']")).toHaveCount(0);
     await page.close();
 
     const extensionId = await getExtensionId(context);
@@ -3115,7 +3270,13 @@ async function resetLocalWordbook(): Promise<void> {
       };
     }).chrome;
     return new Promise<void>((resolve, reject) => {
-      extensionChrome.storage.local.remove(["importedWordList", "unknownWordList", "lookupCacheByWord", "wordbookRevision"], () => {
+      extensionChrome.storage.local.remove([
+        "importedWordList",
+        "unknownWordList",
+        "lookupCacheByWord",
+        "pendingWordbookSyncQueueV1",
+        "wordbookRevision"
+      ], () => {
         extensionChrome.runtime.sendMessage({ type: "OWH_CLEAR_LOOKUP_CACHE" }, (response) => {
           const error = extensionChrome.runtime.lastError;
           if (error) {
@@ -3146,6 +3307,7 @@ async function importWordListFile(page: Page, name: string, mimeType: string, co
 async function getWordListStatus(): Promise<{
   imported: null | { name: string; wordCount: number };
   unknown: { wordCount: number };
+  sync: { pendingCount: number; lastErrorMessage: string | null };
 }> {
   const extensionId = await getExtensionId(context);
   const page = await context.newPage();
@@ -3161,6 +3323,7 @@ async function getWordListStatus(): Promise<{
               ok: boolean;
               imported: null | { name: string; wordCount: number };
               unknown: { wordCount: number };
+              sync: { pendingCount: number; lastErrorMessage: string | null };
             }) => void
           ) => void;
         };
@@ -3170,6 +3333,7 @@ async function getWordListStatus(): Promise<{
       ok: boolean;
       imported: null | { name: string; wordCount: number };
       unknown: { wordCount: number };
+      sync: { pendingCount: number; lastErrorMessage: string | null };
     }>((resolve, reject) => {
       extensionChrome.runtime.sendMessage({ type: "OWH_GET_WORDLIST_STATUS" }, (messageResponse) => {
         const error = extensionChrome.runtime.lastError;
@@ -3185,7 +3349,8 @@ async function getWordListStatus(): Promise<{
   expect(response.ok).toBe(true);
   return {
     imported: response.imported,
-    unknown: response.unknown
+    unknown: response.unknown,
+    sync: response.sync
   };
 }
 

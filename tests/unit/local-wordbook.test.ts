@@ -1,15 +1,24 @@
 import { describe, expect, test } from "vitest";
 import {
   addUnknownWordToList,
+  claimAnonymousPendingWordbookSyncItems,
   createEmptyLookupCacheStore,
+  createEmptyPendingWordbookSyncQueue,
+  enqueuePendingWordbookSync,
   exportUnknownWordsJson,
   exportUnknownWordsTxt,
   LOOKUP_CACHE_MAX_ENTRIES,
   LOOKUP_CACHE_SCHEMA_VERSION,
   LOOKUP_CACHE_TTL_MS,
+  markPendingWordbookSyncFailed,
+  markPendingWordbookSyncUploaded,
   mergeWordbooks,
   normalizeLookupCacheStore,
+  normalizePendingWordbookSyncQueue,
+  pendingWordbookSyncItemsForOwner,
+  PENDING_WORDBOOK_SYNC_INITIAL_RETRY_MS,
   putLookupCacheEntry,
+  removeConfirmedPendingWordbookSyncItems,
   parseWordListText
 } from "../../packages/local-wordbook/src/index.js";
 
@@ -96,6 +105,105 @@ describe("local wordbook operations", () => {
         definition: expect.objectContaining({ source: "free-dictionary-api" })
       })
     ]);
+  });
+});
+
+describe("pending wordbook synchronization", () => {
+  const now = Date.parse(NOW);
+  const ownerA = '["https://api.example.test","user-a"]';
+  const ownerB = '["https://api.example.test","user-b"]';
+
+  test("queues signed-out additions and lets the first signed-in account claim them", () => {
+    const queued = enqueuePendingWordbookSync(createEmptyPendingWordbookSyncQueue(NOW), {
+      id: "sync-1",
+      surface: "Resilient",
+      sourceId: "https://example.test/article",
+      sourceTitle: "Example article",
+      contextSentence: "A resilient system keeps local work.",
+      now
+    });
+
+    expect(queued.item).toMatchObject({
+      ownerIdentity: null,
+      canonical: "resilient",
+      phase: "pending",
+      attemptCount: 0,
+      nextAttemptAt: now
+    });
+    expect(pendingWordbookSyncItemsForOwner(queued.queue, ownerA)).toHaveLength(1);
+
+    const claimed = claimAnonymousPendingWordbookSyncItems(queued.queue, ownerA, now + 1);
+    expect(claimed.claimedCount).toBe(1);
+    expect(pendingWordbookSyncItemsForOwner(claimed.queue, ownerA)).toHaveLength(1);
+    expect(pendingWordbookSyncItemsForOwner(claimed.queue, ownerB)).toHaveLength(0);
+  });
+
+  test("backs off failures and removes only uploaded items after snapshot confirmation", () => {
+    const queued = enqueuePendingWordbookSync(null, {
+      id: "sync-2",
+      ownerIdentity: ownerA,
+      surface: "Context",
+      now
+    });
+    const failed = markPendingWordbookSyncFailed(queued.queue, {
+      id: queued.item.id,
+      expectedUpdatedAt: queued.item.updatedAt,
+      category: "network",
+      message: "Backend unavailable",
+      now: now + 10
+    });
+
+    expect(failed.item).toMatchObject({
+      phase: "pending",
+      attemptCount: 1,
+      nextAttemptAt: now + 10 + PENDING_WORDBOOK_SYNC_INITIAL_RETRY_MS,
+      lastErrorCategory: "network"
+    });
+    expect(pendingWordbookSyncItemsForOwner(failed.queue, ownerA, {
+      now: now + 11,
+      dueOnly: true
+    })).toHaveLength(0);
+
+    const uploaded = markPendingWordbookSyncUploaded(failed.queue, {
+      id: failed.item!.id,
+      expectedUpdatedAt: failed.item!.updatedAt,
+      remoteCanonical: "context",
+      now: now + 20
+    });
+    expect(uploaded.item).toMatchObject({
+      phase: "uploaded",
+      remoteCanonical: "context"
+    });
+    expect(uploaded.item).not.toHaveProperty("lastErrorMessage");
+
+    const removed = removeConfirmedPendingWordbookSyncItems(uploaded.queue, [uploaded.item!.id], now + 30);
+    expect(removed.removedCount).toBe(1);
+    expect(removed.queue.items).toEqual([]);
+  });
+
+  test("normalizes malformed queue data without leaking it into synchronization", () => {
+    const normalized = normalizePendingWordbookSyncQueue({
+      schemaVersion: 1,
+      revision: "pending-test",
+      items: [
+        { id: "", surface: "invalid" },
+        {
+          id: "sync-valid",
+          ownerIdentity: ownerA,
+          surface: "Study",
+          canonical: "STUDY",
+          createdAt: NOW,
+          updatedAt: NOW,
+          phase: "pending",
+          attemptCount: 0,
+          nextAttemptAt: now
+        }
+      ]
+    }, now);
+
+    expect(normalized.changed).toBe(true);
+    expect(normalized.queue.items).toHaveLength(1);
+    expect(normalized.queue.items[0].canonical).toBe("study");
   });
 });
 

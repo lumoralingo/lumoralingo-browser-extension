@@ -34,6 +34,7 @@ export function createLumoraSessionService(options) {
     buildLocalWordbook,
     getLocalWordbookState,
     localWordbookHasEntries,
+    mergePendingLocalWordbook,
     mockBackendOpaqueWordbookKey
   } = localWordbookService;
   const lumoraRefreshPromises = new Map();
@@ -228,11 +229,13 @@ export function createLumoraSessionService(options) {
       bypassEtag: true,
       session
     });
+    let remoteWordbook = highlight.cache ? buildWordbookFromHighlightSnapshot(highlight.cache) : null;
     const result = {
       opaqueWordbookKey: lumoraOpaqueWordbookKey(session, highlight.cache?.identity),
       revision: highlight.cache?.revision ?? null,
       highlight: publicHighlightCache(highlight.cache),
-      wordbook: highlight.cache ? buildWordbookFromHighlightSnapshot(highlight.cache) : null,
+      remoteWordbook,
+      wordbook: remoteWordbook ? await effectiveLumoraWordbook(remoteWordbook, session) : null,
       stale: Boolean(highlight.stale),
       refreshError: highlight.ok && !highlight.stale ? null : highlight.error ?? "Highlight state refresh failed."
     };
@@ -240,7 +243,7 @@ export function createLumoraSessionService(options) {
       options.canonical &&
       options.optimisticAction &&
       !wordbookConfirmsMutation(
-        result.wordbook,
+        result.remoteWordbook,
         options.canonical,
         options.optimisticAction
       )
@@ -253,7 +256,9 @@ export function createLumoraSessionService(options) {
       if (optimisticCache) {
         result.revision = optimisticCache.revision;
         result.highlight = publicHighlightCache(optimisticCache);
-        result.wordbook = buildWordbookFromHighlightSnapshot(optimisticCache);
+        remoteWordbook = buildWordbookFromHighlightSnapshot(optimisticCache);
+        result.remoteWordbook = remoteWordbook;
+        result.wordbook = await effectiveLumoraWordbook(remoteWordbook, session);
         result.stale = true;
         result.optimistic = true;
         result.refreshError = result.refreshError ?? "Highlight snapshot has not confirmed the learning change yet.";
@@ -325,6 +330,23 @@ export function createLumoraSessionService(options) {
     }
     const written = await writeLumoraHighlightCache(cache, { generation: lumoraSessionGeneration });
     return written ? cache : null;
+  }
+
+  async function effectiveLumoraWordbook(remoteWordbook, session) {
+    if (!remoteWordbook || !session?.backendOrigin || !session?.userId) {
+      return remoteWordbook;
+    }
+    let identity;
+    try {
+      identity = sessionIdentity(session.backendOrigin, session.userId);
+    } catch {
+      return remoteWordbook;
+    }
+    return mergePendingLocalWordbook(
+      remoteWordbook,
+      await getLocalWordbookState(),
+      identity
+    );
   }
 
   function cloneHighlightEntries(entries) {
@@ -1032,12 +1054,13 @@ export function createLumoraSessionService(options) {
         return false;
       }
       const session = await readLumoraSession();
+      const remoteWordbook = buildWordbookFromHighlightSnapshot(cache);
       await broadcastHighlightStateUpdate({
         source: "lumoralingo",
         opaqueWordbookKey: lumoraOpaqueWordbookKey(session, cache.identity),
         revision: cache.revision,
         stale: Boolean(cache.stale),
-        wordbook: buildWordbookFromHighlightSnapshot(cache),
+        wordbook: await effectiveLumoraWordbook(remoteWordbook, session),
         reason: "remote-refresh"
       });
       return true;
@@ -1071,13 +1094,28 @@ export function createLumoraSessionService(options) {
         // A reset event is sufficient when a corrupt session cannot select a cache.
       }
       const cache = identity ? await readLumoraHighlightCache(identity) : null;
+      if (cache) {
+        const remoteWordbook = buildWordbookFromHighlightSnapshot(cache);
+        return broadcastHighlightStateUpdate({
+          source: "lumoralingo",
+          opaqueWordbookKey: lumoraOpaqueWordbookKey(session, cache.identity),
+          revision: cache.revision,
+          stale: Boolean(cache.stale),
+          wordbook: !options.forceReset
+            ? await effectiveLumoraWordbook(remoteWordbook, session)
+            : null,
+          reset: Boolean(options.forceReset),
+          reason
+        });
+      }
+      const localWordbook = buildLocalWordbook(await getLocalWordbookState());
       return broadcastHighlightStateUpdate({
-        source: "lumoralingo",
-        opaqueWordbookKey: lumoraOpaqueWordbookKey(session, cache?.identity),
-        revision: cache?.revision ?? null,
-        stale: Boolean(cache?.stale),
-        wordbook: !options.forceReset && cache ? buildWordbookFromHighlightSnapshot(cache) : null,
-        reset: Boolean(options.forceReset || !cache),
+        source: "local",
+        opaqueWordbookKey: LOCAL_OPAQUE_WORDBOOK_KEY,
+        revision: localWordbook.revision ?? null,
+        stale: true,
+        wordbook: !options.forceReset ? localWordbook : null,
+        reset: Boolean(options.forceReset),
         reason
       });
     }

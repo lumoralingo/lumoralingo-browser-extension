@@ -125,6 +125,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     lumoraVocabularyLogs
   );
   let failLumoraHighlightState = false;
+  let failLumoraRefresh = false;
   let failNextLumoraRefresh = false;
   let failNextLumoraVocabularyMutation = false;
 
@@ -165,6 +166,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         lumoraVocabularyLogs
       );
       failLumoraHighlightState = false;
+      failLumoraRefresh = false;
       failNextLumoraRefresh = false;
       failNextLumoraVocabularyMutation = false;
       writeJson(response, 200, { ok: true });
@@ -188,6 +190,18 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
 
     if (requestUrl.pathname === "/__fail-next-lumora-refresh" && request.method === "POST") {
       failNextLumoraRefresh = true;
+      writeJson(response, 200, { ok: true });
+      return;
+    }
+
+    if (requestUrl.pathname === "/__fail-lumora-refresh" && request.method === "POST") {
+      failLumoraRefresh = true;
+      writeJson(response, 200, { ok: true });
+      return;
+    }
+
+    if (requestUrl.pathname === "/__restore-lumora-refresh" && request.method === "POST") {
+      failLumoraRefresh = false;
       writeJson(response, 200, { ok: true });
       return;
     }
@@ -216,7 +230,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     }
 
     if (requestUrl.pathname === "/api/auth/refresh" && request.method === "POST") {
-      if (failNextLumoraRefresh) {
+      if (failLumoraRefresh || failNextLumoraRefresh) {
         failNextLumoraRefresh = false;
         writeJson(response, 503, { detail: "Session refresh is temporarily unavailable" });
         return;

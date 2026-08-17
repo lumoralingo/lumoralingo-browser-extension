@@ -931,7 +931,6 @@ export function createInteractionTargetController(options) {
       : null;
     let disposed = false;
     let preferredRectAnchor = null;
-    let highlightMutationRetentionDepth = 0;
     let highlightMutationAnchor = null;
 
     function ownedRangeMatchesText() {
@@ -1049,7 +1048,6 @@ export function createInteractionTargetController(options) {
         return () => {};
       }
       highlightMutationAnchor = nextAnchor;
-      highlightMutationRetentionDepth += 1;
       let retained = true;
       return () => {
         if (!retained) {
@@ -1057,10 +1055,8 @@ export function createInteractionTargetController(options) {
         }
         retained = false;
         ensureOwnedRangeCurrent();
-        highlightMutationRetentionDepth = Math.max(0, highlightMutationRetentionDepth - 1);
-        if (highlightMutationRetentionDepth === 0) {
-          highlightMutationAnchor = null;
-        }
+        // Delayed matcher broadcasts may rewrite this selection after the add response returns,
+        // so the last anchor remains available until the interaction handle is disposed.
       };
     }
 
@@ -1073,7 +1069,7 @@ export function createInteractionTargetController(options) {
           return true;
         }
         return token.source === "manual-page" &&
-          highlightMutationRetentionDepth > 0 &&
+          Boolean(highlightMutationAnchor) &&
           rebindManualRangeAcrossHighlightMutation();
       }
       const currentSession = activeCaptionSessionForRange(ownedRange);
@@ -1163,7 +1159,6 @@ export function createInteractionTargetController(options) {
           return;
         }
         disposed = true;
-        highlightMutationRetentionDepth = 0;
         highlightMutationAnchor = null;
         try {
           ownedRange.detach();

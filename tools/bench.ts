@@ -778,12 +778,13 @@ async function runDoubleClickLookupAdd(page: Page): Promise<void> {
   const popup = page.locator("[data-owh-popup]");
   await popup.waitFor({ state: "visible", timeout: 5000 });
   await page.locator("[data-owh-popup][data-state='success']").waitFor({ state: "visible", timeout: 5000 });
-  const addButton = page.locator("[data-owh-popup] button", { hasText: "Add to unknown words" });
+  const addButton = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
   try {
+    await addButton.locator("[data-owh-wordbook-icon='add']").waitFor({ state: "visible", timeout: 5000 });
     await addButton.click({ timeout: 5000 });
   } catch (error) {
     const popupText = await popup.textContent().catch(() => "<unavailable>");
-    throw new Error(`Unable to click Add to unknown words in lookup popup. popup=${popupText}; ${String(error)}`);
+    throw new Error(`Unable to click Add to wordbook in lookup popup. popup=${popupText}; ${String(error)}`);
   }
   try {
     await page.locator("[data-owh-canonical='before']").waitFor({ state: "visible", timeout: 5000 });

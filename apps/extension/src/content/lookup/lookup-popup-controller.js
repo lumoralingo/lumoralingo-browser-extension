@@ -1117,7 +1117,7 @@ export function createLookupPopupController(options) {
   }
 
   function isPopupWordbookAction(action) {
-    return action === "mark-known" || action === "mark-learning" || (action === "add-learning" && isLumoraWordbook());
+    return action === "mark-known" || action === "mark-learning" || action === "add-learning";
   }
 
   function syncPopupWordbookChoices(popup, result, options = {}, settings = {}) {
@@ -1181,6 +1181,16 @@ export function createLookupPopupController(options) {
   function reconcilePopupLearningActions(popup, learningActions) {
     const context = popupLearningContexts.get(popup);
     if (!context || !popup?.isConnected || !context.learningActionOptions) {
+      return;
+    }
+    const currentToggle = popup.querySelector(":scope > [data-owh-popup-wordbook-toggle]");
+    if (
+      currentToggle?.dataset.owhState === "saving" ||
+      (
+        learningActions.length === 0 &&
+        ["pending-sync", "waiting-for-sign-in"].includes(currentToggle?.dataset.owhState)
+      )
+    ) {
       return;
     }
     const existingGroup = popupWordbookChoiceGroups.get(popup);
@@ -1271,6 +1281,16 @@ export function createLookupPopupController(options) {
     const focusOut = () => schedulePopupWordbookChoiceCollapse(group, 0);
     group.mainButton.addEventListener("blur", focusOut);
     group.menu.addEventListener("focusout", focusOut);
+    const collapseFromExternalPointerMove = (event) => {
+      if (group.expanded && !popupWordbookChoiceContains(group, event.target)) {
+        cancelPopupWordbookChoiceCollapse(group);
+        setPopupWordbookChoiceExpanded(group, false);
+      }
+    };
+    window.addEventListener("pointermove", collapseFromExternalPointerMove, true);
+    group.removeExternalPointerMoveListener = () => {
+      window.removeEventListener("pointermove", collapseFromExternalPointerMove, true);
+    };
   }
 
   function popupWordbookChoiceContains(group, node) {
@@ -1321,6 +1341,7 @@ export function createLookupPopupController(options) {
       return;
     }
     cancelPopupWordbookChoiceCollapse(group);
+    group.removeExternalPointerMoveListener?.();
     popupWordbookChoiceGroups.delete(popup);
     popupWordbookChoiceGroupByButton.delete(group.mainButton);
     popupWordbookChoiceGroupByButton.delete(group.dictionaryButton);
@@ -1418,6 +1439,28 @@ export function createLookupPopupController(options) {
     button.title = label;
     button.style.setProperty("color", "var(--owh-popup-muted)", "important");
     renderPopupWordbookToggle(button, "saving");
+  }
+
+  function setPopupWordbookToggleSaved(button, syncStatus) {
+    const group = popupWordbookChoiceGroupByButton.get(button);
+    if (group?.busyButton === button) {
+      group.busyButton = null;
+      group.mainButton.disabled = false;
+      group.dictionaryButton.disabled = false;
+    }
+    const waitingForSignIn = syncStatus === "waiting-for-sign-in";
+    const label = waitingForSignIn
+      ? "Saved locally. Sign in to sync."
+      : "Saved locally. Sync pending.";
+    button.disabled = false;
+    delete button.dataset.owhLearningAction;
+    button.dataset.owhState = waitingForSignIn ? "waiting-for-sign-in" : "pending-sync";
+    button.setAttribute("aria-live", "polite");
+    button.setAttribute("aria-pressed", "true");
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    button.style.setProperty("color", "var(--owh-popup-accent)", "important");
+    renderPopupWordbookToggle(button, "added");
   }
 
   function setPopupWordbookToggleError(button, action, errorMessage) {
@@ -1920,6 +1963,7 @@ export function createLookupPopupController(options) {
     remountCaptionLookupOperationView,
     setPopupWordbookToggleError,
     setPopupWordbookTogglePending,
+    setPopupWordbookToggleSaved,
     setPopupWordbookToggleState,
     showPopup,
     startCaptionLookupOperation

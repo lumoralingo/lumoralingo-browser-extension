@@ -181,6 +181,20 @@ function registerEventHandlers() {
     }
   });
   window.addEventListener("pagehide", flushScheduledAutoSave);
+  chrome.storage.onChanged?.addListener((changes, areaName) => {
+    if (
+      !optionsReady ||
+      areaName !== "local" ||
+      !["unknownWordList", "pendingWordbookSyncQueueV1", "wordbookRevision"].some(
+        (key) => Object.hasOwn(changes, key)
+      )
+    ) {
+      return;
+    }
+    void refreshWordListStatus().catch(() => {
+      // The next foreground action will retry if the extension page is closing.
+    });
+  });
 
   llmProfileList.addEventListener("click", async (event) => {
     const button = event.target.closest?.("[data-llm-profile-id]");
@@ -271,6 +285,7 @@ function registerEventHandlers() {
   byId("import-wordlist").addEventListener("click", importSelectedWordList);
   byId("export-unknown-txt").addEventListener("click", () => exportUnknownWords("txt"));
   byId("export-unknown-json").addEventListener("click", () => exportUnknownWords("json"));
+  byId("sync-pending-words").addEventListener("click", syncPendingWords);
   byId("clear-unknown").addEventListener("click", async () => {
     const response = await chrome.runtime.sendMessage({ type: "OWH_CLEAR_UNKNOWN_WORDS" });
     setStatus(response.ok ? "Collected words cleared." : response.error ?? "Unable to clear collected words.", {
@@ -1006,7 +1021,49 @@ async function refreshWordListStatus() {
   }${
     response.unknown.updatedAt ? `, updated ${formatDate(response.unknown.updatedAt)}` : ""
   }`;
+  const pendingCount = Number(response.sync?.pendingCount ?? 0);
+  const pendingUploadCount = Number(response.sync?.pendingUploadCount ?? 0);
+  const awaitingConfirmationCount = Number(response.sync?.awaitingConfirmationCount ?? 0);
+  const syncStatus = byId("wordbook-sync-status");
+  if (pendingCount === 0) {
+    syncStatus.textContent = "Up to date";
+  } else {
+    const phases = [
+      pendingUploadCount ? `${pendingUploadCount} waiting to upload` : "",
+      awaitingConfirmationCount ? `${awaitingConfirmationCount} awaiting confirmation` : ""
+    ].filter(Boolean).join(", ");
+    const lastError = response.sync?.lastErrorMessage
+      ? ` · Last attempt: ${response.sync.lastErrorMessage}`
+      : "";
+    const prefix = response.sync?.signedIn
+      ? `${pendingCount} pending`
+      : `Saved locally. Sign in to sync ${pendingCount} ${pendingCount === 1 ? "item" : "items"}`;
+    syncStatus.textContent = `${prefix}${phases ? ` (${phases})` : ""}${lastError}`;
+  }
+  byId("sync-pending-words").disabled = pendingCount === 0;
   byId("revision-status").textContent = response.wordbookRevision ?? "None";
+}
+
+async function syncPendingWords() {
+  const button = byId("sync-pending-words");
+  button.disabled = true;
+  setStatus("Syncing locally saved words…", { state: "pending", dismissAfterMs: 0 });
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "OWH_SYNC_PENDING_WORDS" });
+    await refreshWordListStatus();
+    if (response?.ok && Number(response.pendingCount ?? 0) === 0) {
+      setStatus("Locally saved words are synced.", { state: "success" });
+      return;
+    }
+    setStatus(response?.error ?? `${Number(response?.pendingCount ?? 0)} words are still waiting to sync.`, {
+      state: "warning",
+      dismissAfterMs: 0
+    });
+  } catch (error) {
+    setStatus(`Word sync failed: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+  } finally {
+    await refreshWordListStatus();
+  }
 }
 
 async function refreshLumoraSessionStatus() {
@@ -1411,7 +1468,7 @@ async function signInLumoraAccount() {
       return;
     }
     setStatus(`Signed in as ${response.session?.email ?? email}.`, { state: "success" });
-    await refreshLumoraSessionStatus();
+    await Promise.all([refreshLumoraSessionStatus(), refreshWordListStatus()]);
   } catch (error) {
     byId("lumoraPassword").value = "";
     setStatus(`Sign in failed: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
@@ -1431,7 +1488,7 @@ async function signOutLumoraAccount() {
       return;
     }
     setStatus("Signed out.", { state: "success" });
-    await refreshLumoraSessionStatus();
+    await Promise.all([refreshLumoraSessionStatus(), refreshWordListStatus()]);
   } catch (error) {
     setStatus(`Sign out failed: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
   } finally {

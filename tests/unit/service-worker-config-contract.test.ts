@@ -160,7 +160,7 @@ describe("service worker v3 config and protocol contracts", () => {
       messages.indexOf("await ensureConfigReady()")
     );
 
-    const add = section(learningSource, "async function addUnknownWord(message, sender)", "async function addLumoraLearningWord(input)");
+    const add = section(learningSource, "async function addUnknownWord(message, sender)", "async function syncPendingLearningWords(options = {})");
     expect(add.indexOf("validateAddUnknownWordInteractionOrigin(message)")).toBeLessThan(
       add.indexOf("await ensureConfigReady()")
     );
@@ -195,15 +195,19 @@ describe("service worker v3 config and protocol contracts", () => {
     expect(senderUrl).toContain("validHttpPageUrl(sender?.url) || validHttpPageUrl(sender?.tab?.url)");
     expect(senderUrl).toContain('url.protocol === "http:" || url.protocol === "https:"');
 
-    const add = section(learningSource, "async function addUnknownWord(message, sender)", "async function addLumoraLearningWord(input)");
-    expect(add).toContain("sourceId: httpPageUrlForSender(sender)");
-    expect(add).toContain("sourceTitle: tabTitleForSender(sender)");
-    expect(add).toContain("contextSentence: message.contextSentence ?? message.context ?? null");
+    const add = section(learningSource, "async function addUnknownWord(message, sender)", "async function syncPendingLearningWords(options = {})");
+    expect(add).toContain("const sourceId = httpPageUrlForSender(sender)");
+    expect(add).toContain("const sourceTitle = tabTitleForSender(sender)");
+    expect(add).toContain("const contextSentence = message.contextSentence ?? message.context ?? null");
     expect(add).not.toContain("captionScoped");
   });
 
   test("allows only the exact options page to invoke an options-only command", () => {
-    const allowlist = section(serviceWorkerSource, "const OPTIONS_ONLY_MESSAGE_TYPES", "function logLearningEvent");
+    const allowlist = section(
+      serviceWorkerSource,
+      "const OPTIONS_ONLY_MESSAGE_TYPES",
+      "const HISTORY_ONLY_MESSAGE_TYPES"
+    );
     const optionsOnlyTypes = [
       "OWH_ENSURE_CONFIG_READY",
       "OWH_LIST_LUMORA_WORDBOOKS",
@@ -215,6 +219,7 @@ describe("service worker v3 config and protocol contracts", () => {
       "OWH_EXPORT_UNKNOWN_WORDS",
       "OWH_CLEAR_LOOKUP_CACHE",
       "OWH_CLEAR_UNKNOWN_WORDS",
+      "OWH_SYNC_PENDING_WORDS",
       "OWH_TEST_LLM_PROVIDER",
       "OWH_GET_LUMORA_SESSION",
       "OWH_LUMORA_LOGIN",
@@ -312,6 +317,6 @@ describe("service worker v3 config and protocol contracts", () => {
 
     expect(localWordbookSource).toContain('broadcastEffectiveHighlightStateUpdate("local-import")');
     expect(localWordbookSource).toContain('broadcastEffectiveHighlightStateUpdate("local-clear")');
-    expect(learningSource).toContain('broadcastEffectiveHighlightStateUpdate("add-learning")');
+    expect(learningSource).toContain('broadcastEffectiveHighlightStateUpdate("add-learning-local-commit")');
   });
 });

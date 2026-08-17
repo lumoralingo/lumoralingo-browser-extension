@@ -1,5 +1,9 @@
 import "../build-config.js";
-import { LumoraAuthClient, buildWordbookFromHighlightSnapshot } from "../lumoralingo-api.js";
+import {
+  LumoraAuthClient,
+  buildWordbookFromHighlightSnapshot,
+  sessionIdentity
+} from "../lumoralingo-api.js";
 import { createYoutubeActivityService } from "../background/activity/youtube-activity.js";
 import {
   createRuntimeDiagnosticJournal,
@@ -21,7 +25,10 @@ import {
 import { createLookupCacheService } from "../background/lookup/lookup-cache.js";
 import { createProviderLookupService } from "../background/lookup/provider-lookup.js";
 import { createLumoraSessionService } from "../background/session/lumora-session.js";
-import { createLearningService } from "../background/wordbook/learning.js";
+import {
+  PENDING_WORDBOOK_SYNC_ALARM,
+  createLearningService
+} from "../background/wordbook/learning.js";
 import { LOCAL_OPAQUE_WORDBOOK_KEY, createLocalWordbookService } from "../background/wordbook/local-wordbook.js";
 import { safeJson, trimTrailingSlash } from "../background/values.js";
 
@@ -44,6 +51,7 @@ const OPTIONS_ONLY_MESSAGE_TYPES = new Set([
   "OWH_EXPORT_UNKNOWN_WORDS",
   "OWH_CLEAR_LOOKUP_CACHE",
   "OWH_CLEAR_UNKNOWN_WORDS",
+  "OWH_SYNC_PENDING_WORDS",
   "OWH_TEST_LLM_PROVIDER",
   "OWH_GET_LUMORA_SESSION",
   "OWH_LUMORA_LOGIN",
@@ -63,6 +71,11 @@ const DIAGNOSTIC_CONTROL_MESSAGE_TYPES = new Set([
   "OWH_OPEN_RUNTIME_DIAGNOSTICS",
   "OWH_EXPORT_RUNTIME_DIAGNOSTICS",
   "OWH_CLEAR_RUNTIME_DIAGNOSTICS"
+]);
+const LATENCY_SENSITIVE_MESSAGE_TYPES = new Set([
+  "OWH_ADD_UNKNOWN_WORD",
+  "OWH_GET_CONFIG",
+  "OWH_ENABLE_HIGHLIGHTING_FOR_SITE"
 ]);
 const DIAGNOSTIC_CONFIG_CHANGE_KEYS = new Map([
   ["enableAllSites", "enable-all-sites"],
@@ -88,6 +101,7 @@ const DIAGNOSTIC_CONFIG_CHANGE_KEYS = new Map([
   ["lookupTimeoutMs", "lookup-timeout"],
   ["importedWordList", "offline-wordlist"],
   ["unknownWordList", "unknown-wordlist"],
+  ["pendingWordbookSyncQueueV1", "pending-wordbook-sync"],
   ["wordbookRevision", "wordbook-revision"]
 ]);
 const runtimeDiagnosticJournal = createRuntimeDiagnosticJournal({
@@ -205,6 +219,7 @@ const {
   getWordListStatus,
   importWordList,
   localWordbookHasEntries,
+  mergePendingLocalWordbook,
   mockBackendOpaqueWordbookKey
 } = localWordbookService;
 let providerLookupService;
@@ -257,8 +272,10 @@ const {
   importLumoraWordbook,
   listLumoraHistory,
   listLumoraWordbooks,
+  schedulePendingLearningSyncAlarm,
   setLumoraLexicalMastery,
   setLumoraWordbookActive,
+  syncPendingLearningWords,
   validateAddUnknownWordInteractionOrigin
 } = createLearningService({
   ensureConfigReady,
@@ -287,12 +304,23 @@ const {
 chrome.runtime.onInstalled.addListener(async () => {
   await ensureConfigReady();
   registerContextMenus();
+  void syncPendingLearningWords({ trigger: "extension-installed" });
 });
 
 chrome.runtime.onStartup?.addListener(() => {
-  void ensureConfigReady().then(registerContextMenus).catch(() => {
+  void ensureConfigReady().then(() => {
+    registerContextMenus();
+    return syncPendingLearningWords({ trigger: "browser-startup" });
+  }).catch(() => {
     // A later config-backed operation will surface initialization failures.
   });
+});
+
+chrome.alarms?.onAlarm.addListener((alarm) => {
+  if (alarm.name !== PENDING_WORDBOOK_SYNC_ALARM) {
+    return;
+  }
+  void syncPendingLearningWords({ trigger: "retry-alarm" });
 });
 
 chrome.action.onClicked.addListener(() => {
@@ -338,6 +366,11 @@ chrome.storage.onChanged?.addListener((changes, areaName) => {
       context: { changedKeys }
     }));
   }
+  if (changes.lumoraSession?.newValue) {
+    void syncPendingLearningWords({ trigger: "session-storage-change", force: true });
+  } else if (changes.lumoraSession && !changes.lumoraSession.newValue) {
+    void schedulePendingLearningSyncAlarm();
+  }
   if (!Object.keys(changes).some((key) => LOOKUP_CACHE_INVALIDATION_KEYS.has(key))) {
     return;
   }
@@ -352,6 +385,12 @@ void ensureConfigReady()
   .then(maintainStoredLookupCache)
   .catch(() => {
     // Lookup reads also perform migration and pruning, so startup maintenance is best-effort.
+  });
+
+void ensureConfigReady()
+  .then(() => syncPendingLearningWords({ trigger: "worker-start" }))
+  .catch(() => {
+    // A later wordbook read or retry alarm will resume pending synchronization.
   });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -385,22 +424,27 @@ chrome.runtime.onConnect.addListener((port) => {
 });
 
 async function handleMessage(message, sender) {
-  await runtimeDiagnosticStateReady;
+  const bestEffortDiagnostics = LATENCY_SENSITIVE_MESSAGE_TYPES.has(message?.type);
+  if (bestEffortDiagnostics) {
+    void runtimeDiagnosticStateReady;
+  } else {
+    await runtimeDiagnosticStateReady;
+  }
   if (DIAGNOSTIC_CONTROL_MESSAGE_TYPES.has(message?.type)) {
     return dispatchMessage(message, sender);
   }
   const startedAt = performance.now();
   const category = diagnosticMessageCategory(message?.type);
   const context = diagnosticMessageContext(message, sender);
-  await runtimeDiagnosticJournal.record({
+  await recordMessageDiagnostic({
     source: "service-worker",
     category,
     event: "message-start",
     context
-  });
+  }, bestEffortDiagnostics);
   try {
     const response = await dispatchMessage(message, sender);
-    await runtimeDiagnosticJournal.record({
+    await recordMessageDiagnostic({
       source: "service-worker",
       category,
       event: "message-complete",
@@ -410,10 +454,10 @@ async function handleMessage(message, sender) {
         ...diagnosticResponseContext(response),
         durationMs: performance.now() - startedAt
       }
-    });
+    }, bestEffortDiagnostics);
     return response;
   } catch (error) {
-    await runtimeDiagnosticJournal.record({
+    await recordMessageDiagnostic({
       source: "service-worker",
       category,
       event: "message-error",
@@ -423,9 +467,20 @@ async function handleMessage(message, sender) {
         durationMs: performance.now() - startedAt,
         reasonCode: error instanceof Error ? error.name : "unknown-error"
       }
-    });
+    }, bestEffortDiagnostics);
     throw error;
   }
+}
+
+function recordMessageDiagnostic(event, bestEffort) {
+  const task = runtimeDiagnosticJournal.record(event);
+  if (!bestEffort) {
+    return task;
+  }
+  void task.catch(() => {
+    // Diagnostics must not delay or fail a local-first wordbook commit.
+  });
+  return Promise.resolve();
 }
 
 async function dispatchMessage(message, sender) {
@@ -563,22 +618,46 @@ async function dispatchMessage(message, sender) {
       return deleteLumoraWordbook(message);
     case "OWH_IMPORT_WORDLIST":
       return importWordList(message);
-    case "OWH_GET_WORDLIST_STATUS":
-      return getWordListStatus();
+    case "OWH_GET_WORDLIST_STATUS": {
+      const [status, session] = await Promise.all([
+        getWordListStatus(),
+        readLumoraSession()
+      ]);
+      return {
+        ...status,
+        sync: {
+          ...status.sync,
+          signedIn: Boolean(session)
+        }
+      };
+    }
     case "OWH_EXPORT_UNKNOWN_WORDS":
       return exportUnknownWords(message);
     case "OWH_CLEAR_LOOKUP_CACHE":
       return clearLookupCache();
-    case "OWH_CLEAR_UNKNOWN_WORDS":
-      return clearUnknownWords();
+    case "OWH_CLEAR_UNKNOWN_WORDS": {
+      const response = await clearUnknownWords();
+      await schedulePendingLearningSyncAlarm();
+      return response;
+    }
+    case "OWH_SYNC_PENDING_WORDS":
+      return syncPendingLearningWords({ trigger: "manual", force: true });
     case "OWH_TEST_LLM_PROVIDER":
       return testLlmProvider(message);
     case "OWH_GET_LUMORA_SESSION":
       return getLumoraSessionPublic();
-    case "OWH_LUMORA_LOGIN":
-      return loginLumoraAccount(message);
-    case "OWH_LUMORA_LOGOUT":
-      return logoutLumoraAccount();
+    case "OWH_LUMORA_LOGIN": {
+      const response = await loginLumoraAccount(message);
+      if (response.ok) {
+        void syncPendingLearningWords({ trigger: "login", force: true });
+      }
+      return response;
+    }
+    case "OWH_LUMORA_LOGOUT": {
+      const response = await logoutLumoraAccount();
+      await schedulePendingLearningSyncAlarm();
+      return response;
+    }
     case "OWH_GET_LUMORA_DICTIONARY_SOURCES":
       return getLumoraDictionarySourcesPublic(message);
     case "OWH_GET_LUMORA_HIGHLIGHT_STATE":
@@ -798,6 +877,9 @@ async function getWordbook(site) {
   const config = await getConfig();
   const startedAt = performance.now();
   const lumoraSession = await readLumoraSession();
+  if (lumoraSession) {
+    void syncPendingLearningWords({ trigger: "wordbook-read" });
+  }
   let localWordbook = null;
   let source = "lumoralingo";
   let opaqueWordbookKey = lumoraSession
@@ -823,6 +905,12 @@ async function getWordbook(site) {
   if (lumoraSession) {
     const highlight = await getLumoraHighlightState();
     if (highlight.cache) {
+      const remoteWordbook = buildWordbookFromHighlightSnapshot(highlight.cache);
+      const effectiveWordbook = mergePendingLocalWordbook(
+        remoteWordbook,
+        await getLocalWordbookState(),
+        sessionIdentity(lumoraSession.backendOrigin, lumoraSession.userId)
+      );
       return {
         ok: true,
         diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
@@ -830,17 +918,20 @@ async function getWordbook(site) {
         source: "lumoralingo",
         opaqueWordbookKey,
         stale: Boolean(highlight.stale),
-        wordbook: buildWordbookFromHighlightSnapshot(highlight.cache)
+        wordbook: effectiveWordbook
       };
     }
+    localWordbook = buildLocalWordbook(await getLocalWordbookState());
     return {
-      ok: false,
+      ok: true,
       diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
       wordbookFetchMs: performance.now() - startedAt,
-      source: "lumoralingo",
-      opaqueWordbookKey,
-      category: highlight.category ?? "network",
-      error: highlight.error ?? "Highlight state is unavailable."
+      source: "local",
+      opaqueWordbookKey: LOCAL_OPAQUE_WORDBOOK_KEY,
+      stale: true,
+      fallbackCategory: highlight.category ?? "network",
+      fallbackError: highlight.error ?? "Highlight state is unavailable.",
+      wordbook: localWordbook
     };
   }
 

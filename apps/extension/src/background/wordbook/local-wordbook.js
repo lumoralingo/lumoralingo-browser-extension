@@ -1,14 +1,23 @@
 import {
+  createEmptyPendingWordbookSyncQueue,
   createEmptyUnknownWordList,
   exportUnknownWordsJson,
   exportUnknownWordsTxt,
   mergeWordbooks,
+  normalizePendingWordbookSyncQueue,
+  normalizeWord,
   parseWordListText
 } from "../../local-wordbook.js";
 import { hashString, trimTrailingSlash } from "../values.js";
 
 export const LOCAL_OPAQUE_WORDBOOK_KEY = "local";
-const LOCAL_WORDLIST_STORAGE_KEYS = ["importedWordList", "unknownWordList", "wordbookRevision"];
+export const PENDING_WORDBOOK_SYNC_STORAGE_KEY = "pendingWordbookSyncQueueV1";
+const LOCAL_WORDLIST_STORAGE_KEYS = [
+  "importedWordList",
+  "unknownWordList",
+  "wordbookRevision",
+  PENDING_WORDBOOK_SYNC_STORAGE_KEY
+];
 
 export function createLocalWordbookService(options) {
   const { broadcastEffectiveHighlightStateUpdate } = options;
@@ -58,6 +67,7 @@ export function createLocalWordbookService(options) {
         entryCount: unknown.words.length + (unknown.phrases?.length ?? 0),
         updatedAt: latestWordAddedAt(unknown)
       },
+      sync: pendingSyncStatus(localState.pendingWordbookSyncQueue),
       wordbookRevision: localState.wordbookRevision ?? unknown.revision ?? imported?.revision ?? null
     };
   }
@@ -88,7 +98,8 @@ export function createLocalWordbookService(options) {
     const list = createEmptyUnknownWordList();
     await chrome.storage.local.set({
       unknownWordList: list,
-      wordbookRevision: list.revision
+      wordbookRevision: list.revision,
+      [PENDING_WORDBOOK_SYNC_STORAGE_KEY]: createEmptyPendingWordbookSyncQueue()
     });
     const update = await broadcastEffectiveHighlightStateUpdate("local-clear");
     return {
@@ -103,6 +114,9 @@ export function createLocalWordbookService(options) {
     return {
       importedWordList: isLocalWordList(stored.importedWordList) ? stored.importedWordList : null,
       unknownWordList: isLocalWordList(stored.unknownWordList) ? stored.unknownWordList : null,
+      pendingWordbookSyncQueue: normalizePendingWordbookSyncQueue(
+        stored[PENDING_WORDBOOK_SYNC_STORAGE_KEY]
+      ).queue,
       wordbookRevision: typeof stored.wordbookRevision === "string" ? stored.wordbookRevision : undefined
     };
   }
@@ -115,20 +129,97 @@ export function createLocalWordbookService(options) {
     });
   }
 
+  function buildPendingLocalWordbook(localState, ownerIdentity) {
+    const pendingItems = localState.pendingWordbookSyncQueue?.items?.filter((item) =>
+      item.ownerIdentity === null || item.ownerIdentity === ownerIdentity
+    ) ?? [];
+    const pendingCanonicals = new Set(pendingItems.map((item) => item.canonical));
+    if (pendingCanonicals.size === 0) {
+      return mergeWordbooks({ revision: localState.pendingWordbookSyncQueue?.revision });
+    }
+    const unknown = localState.unknownWordList ?? createEmptyUnknownWordList();
+    return mergeWordbooks({
+      unknownWordList: {
+        ...unknown,
+        words: (unknown.words ?? []).filter((entry) => pendingCanonicals.has(entry.canonical)),
+        phrases: (unknown.phrases ?? []).filter((entry) => pendingCanonicals.has(entry.canonical))
+      },
+      revision: localState.pendingWordbookSyncQueue?.revision
+    });
+  }
+
+  function mergePendingLocalWordbook(remoteWordbook, localState, ownerIdentity) {
+    const pending = buildPendingLocalWordbook(localState, ownerIdentity);
+    if (!localWordbookHasEntries(pending)) {
+      return remoteWordbook;
+    }
+    const pendingCanonicals = new Set(
+      [...pending.words, ...pending.phrases].map((entry) => normalizeWord(entry.canonical ?? entry.surface))
+    );
+    const words = (remoteWordbook?.words ?? []).filter(
+      (entry) => !pendingCanonicals.has(wordbookEntryCanonical(entry))
+    );
+    const phrases = (remoteWordbook?.phrases ?? []).filter(
+      (entry) => !pendingCanonicals.has(wordbookEntryCanonical(entry))
+    );
+    const masteredWords = (remoteWordbook?.mastered?.words ?? []).filter(
+      (entry) => !pendingCanonicals.has(normalizeWord(entry))
+    );
+    const masteredPhrases = (remoteWordbook?.mastered?.phrases ?? []).filter(
+      (entry) => !pendingCanonicals.has(normalizeWord(entry))
+    );
+    return {
+      ...remoteWordbook,
+      revision: `${remoteWordbook?.revision ?? "remote"}|${pending.revision}`,
+      words: [...words, ...pending.words],
+      phrases: [...phrases, ...pending.phrases],
+      mastered: {
+        words: masteredWords,
+        phrases: masteredPhrases
+      }
+    };
+  }
+
   function localWordbookHasEntries(wordbook) {
     return (wordbook?.words?.length ?? 0) > 0 || (wordbook?.phrases?.length ?? 0) > 0;
   }
 
   return Object.freeze({
     buildLocalWordbook,
+    buildPendingLocalWordbook,
     clearUnknownWords,
     exportUnknownWords,
     getLocalWordbookState,
     getWordListStatus,
     importWordList,
     localWordbookHasEntries,
+    mergePendingLocalWordbook,
     mockBackendOpaqueWordbookKey
   });
+}
+
+function pendingSyncStatus(queue) {
+  const items = Array.isArray(queue?.items) ? queue.items : [];
+  const pendingUploadCount = items.filter((item) => item.phase === "pending").length;
+  const awaitingConfirmationCount = items.filter((item) => item.phase === "uploaded").length;
+  const nextAttemptAt = items.length > 0
+    ? Math.min(...items.map((item) => Number(item.nextAttemptAt) || 0))
+    : null;
+  const latestError = [...items]
+    .filter((item) => item.lastErrorMessage)
+    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))[0];
+  return {
+    pendingCount: items.length,
+    pendingUploadCount,
+    awaitingConfirmationCount,
+    nextAttemptAt,
+    lastErrorCategory: latestError?.lastErrorCategory ?? null,
+    lastErrorMessage: latestError?.lastErrorMessage ?? null
+  };
+}
+
+function wordbookEntryCanonical(entry) {
+  return normalizeWord(typeof entry === "string" ? entry : entry?.canonical ?? entry?.surface ?? "");
 }
 
 function mockBackendOpaqueWordbookKey(config) {

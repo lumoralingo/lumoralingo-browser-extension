@@ -79,7 +79,7 @@
                   <button class="button soft" id="lumora-logout" type="button">Sign out</button>
                 </div>
                 <p class="field-hint" id="lumora-password-hint">Password is used only for the current login request and is not stored by this extension. Registration is not available in this version.</p>
-                <p class="field-hint">When signed in, word and highlighted-phrase lookups concurrently query the dictionaries enabled for the LumoraLingo account. Add to Learning also sends the selected term, page URL and title, and its sentence context.</p>
+                <p class="field-hint">When signed in, word and highlighted-phrase lookups concurrently query the dictionaries enabled for the LumoraLingo account. Add to Learning saves locally first, then syncs the selected term, page URL and title, and its sentence context.</p>
               </form>
 
               <div class="subsection" id="lumora-wordbooks-panel">
@@ -117,6 +117,8 @@
                 <dd id="imported-status">None</dd>
                 <dt>Unknown words</dt>
                 <dd id="unknown-status">0 words</dd>
+                <dt>Cloud sync</dt>
+                <dd id="wordbook-sync-status">Up to date</dd>
                 <dt>Revision</dt>
                 <dd id="revision-status">None</dd>
               </dl>
@@ -129,6 +131,7 @@
                 <button class="button soft" id="import-wordlist" type="button">Import list</button>
                 <button class="button" id="export-unknown-txt" type="button">Export TXT</button>
                 <button class="button" id="export-unknown-json" type="button">Export JSON</button>
+                <button class="button soft" id="sync-pending-words" type="button" disabled>Sync now</button>
                 <button class="button danger" id="clear-unknown" type="button">Clear collected words</button>
               </div>
             </div>
