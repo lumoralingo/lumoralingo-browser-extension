@@ -1268,7 +1268,10 @@ export function createLookupPopupController(options) {
       setPopupWordbookChoiceExpanded(group, true);
     };
     const leave = (event) => {
-      if (!popupWordbookChoiceContains(group, event.relatedTarget)) {
+      if (
+        !popupWordbookChoiceContains(group, event.relatedTarget) &&
+        !popupWordbookChoiceBridgeContainsPointer(group, event)
+      ) {
         schedulePopupWordbookChoiceCollapse(group);
       }
     };
@@ -1282,10 +1285,18 @@ export function createLookupPopupController(options) {
     group.mainButton.addEventListener("blur", focusOut);
     group.menu.addEventListener("focusout", focusOut);
     const collapseFromExternalPointerMove = (event) => {
-      if (group.expanded && !popupWordbookChoiceContains(group, event.target)) {
-        cancelPopupWordbookChoiceCollapse(group);
-        setPopupWordbookChoiceExpanded(group, false);
+      if (!group.expanded) {
+        return;
       }
+      if (
+        popupWordbookChoiceContains(group, event.target) ||
+        popupWordbookChoiceBridgeContainsPointer(group, event)
+      ) {
+        cancelPopupWordbookChoiceCollapse(group);
+        return;
+      }
+      cancelPopupWordbookChoiceCollapse(group);
+      setPopupWordbookChoiceExpanded(group, false);
     };
     window.addEventListener("pointermove", collapseFromExternalPointerMove, true);
     group.removeExternalPointerMoveListener = () => {
@@ -1302,6 +1313,29 @@ export function createLookupPopupController(options) {
       node === group.menu ||
       group.mainButton.contains(node) ||
       group.menu.contains(node)
+    );
+  }
+
+  function popupWordbookChoiceBridgeContainsPointer(group, event) {
+    if (
+      !group.expanded ||
+      !Number.isFinite(event?.clientX) ||
+      !Number.isFinite(event?.clientY)
+    ) {
+      return false;
+    }
+    const mainRect = group.mainButton.getBoundingClientRect();
+    const menuRect = group.menu.getBoundingClientRect();
+    const bridgeTop = mainRect.bottom;
+    const bridgeBottom = menuRect.top;
+    if (bridgeBottom < bridgeTop) {
+      return false;
+    }
+    return (
+      event.clientX >= Math.min(mainRect.left, menuRect.left) &&
+      event.clientX <= Math.max(mainRect.right, menuRect.right) &&
+      event.clientY >= bridgeTop &&
+      event.clientY <= bridgeBottom
     );
   }
 

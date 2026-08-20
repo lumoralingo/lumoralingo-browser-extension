@@ -2798,6 +2798,23 @@ test("lookup wordbook toggle lets the user choose the queried or dictionary-norm
     expect(Math.abs(expandedBox!.x + expandedBox!.width - (collapsedBox!.x + collapsedBox!.width)))
       .toBeLessThan(2);
 
+    const choiceMenuBox = await choiceMenu.boundingBox();
+    expect(choiceMenuBox).not.toBeNull();
+    const sharedLeft = Math.max(expandedBox!.x, choiceMenuBox!.x);
+    const sharedRight = Math.min(
+      expandedBox!.x + expandedBox!.width,
+      choiceMenuBox!.x + choiceMenuBox!.width
+    );
+    const choiceGapTop = expandedBox!.y + expandedBox!.height;
+    const choiceGapBottom = choiceMenuBox!.y;
+    expect(choiceGapBottom).toBeGreaterThan(choiceGapTop);
+    await page.mouse.move(
+      (sharedLeft + sharedRight) / 2,
+      (choiceGapTop + choiceGapBottom) / 2
+    );
+    await page.waitForTimeout(180);
+    await expect(dictionaryButton).toBeVisible();
+
     await page.mouse.move(1, 1);
     await expect(choiceMenu).toBeHidden();
     await originalButton.focus();
