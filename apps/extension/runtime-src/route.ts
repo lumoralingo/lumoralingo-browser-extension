@@ -1,6 +1,7 @@
 import {
   ProductionYouTubeLocator,
   classifyYouTubeRoute,
+  isLiveYouTubeRoute,
   parseCaptionFrame,
   type ClaimOwner,
   type ClaimResult,
@@ -259,6 +260,8 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
     if (!route.isWwwYouTube && !this.syntheticBoundaryEligible) {
       return { skip: false };
     }
+    // This guard runs once per scanned DOM node. Keep global player discovery in
+    // lifecycle refreshes so a player-less YouTube page cannot force layout per node.
     const enclosingPlayer = enclosingYouTubePlayer(node);
     if (enclosingPlayer) {
       if (!this.reservedPlayers.has(enclosingPlayer)) {
@@ -266,13 +269,13 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
       }
       return { skip: true, reason: "reserved-player" };
     }
-    this.refreshPlayer(route, false);
     for (const player of this.reservedPlayers) {
       if (contains(player, node)) {
         return { skip: true, reason: "reserved-player" };
       }
     }
-    if ((route.isTopFrame && route.isExactWatchRoute && !this.currentPlayer) || (this.syntheticBoundaryEligible && !this.currentPlayer)) {
+    const playerDiscoveryPending = !this.currentPlayer || this.currentPlayer.isConnected === false;
+    if ((isLiveYouTubeRoute(route) || this.syntheticBoundaryEligible) && playerDiscoveryPending) {
       return { skip: true, reason: "watch-boundary-pending" };
     }
     return { skip: false };
@@ -347,18 +350,18 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
     this.onPlayerChange?.(previousPlayer, player);
   }
 
-  private refreshPlayer(route: YouTubeRouteClassification, forceDiscovery = true): void {
+  private refreshPlayer(route: YouTubeRouteClassification): void {
     for (const reserved of this.reservedPlayers) {
       if (reserved.isConnected === false) {
         this.reservedPlayers.delete(reserved);
       }
     }
-    if (this.disposed || (!route.isWwwYouTube && !this.syntheticBoundaryEligible)) {
+    // Non-watch routes protect any encountered mini/preloaded player subtree lazily
+    // in shouldSkip(), but never need a document-wide primary-player search.
+    const discoveryEligible = this.syntheticBoundaryEligible || isLiveYouTubeRoute(route);
+    if (this.disposed || !discoveryEligible) {
       this.setCurrentPlayer(null);
       this.publishBoundaryState();
-      return;
-    }
-    if (!forceDiscovery && this.currentPlayer && this.currentPlayer.isConnected !== false) {
       return;
     }
     const player = this.locator.findPrimaryPlayer(this.document);

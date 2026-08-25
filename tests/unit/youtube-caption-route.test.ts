@@ -141,7 +141,7 @@ function fakeWindow(): Window {
 }
 
 describe("YouTubeRouteBoundaryController", () => {
-  test("suppresses watch scans synchronously until a player boundary is reserved", () => {
+  test("suppresses watch scans synchronously until lifecycle discovery reserves a player", () => {
     const locator = new MutableLocator();
     const window = fakeWindow();
     const document = { defaultView: window, documentElement: {} } as unknown as Document;
@@ -164,11 +164,16 @@ describe("YouTubeRouteBoundaryController", () => {
       skip: true,
       reason: "watch-boundary-pending"
     });
+    const lookupCountWhilePending = locator.playerLookupCount;
+    boundary.shouldSkip(outside as unknown as Node);
+    boundary.shouldSkip(outside as unknown as Node);
+    expect(locator.playerLookupCount).toBe(lookupCountWhilePending);
 
     const player = new FakeNode();
     const caption = new FakeNode();
     player.append(caption);
     locator.player = player as unknown as HTMLElement;
+    boundary.refreshSynchronously();
 
     expect(boundary.shouldSkip(caption as unknown as Node)).toEqual({
       skip: true,
@@ -180,6 +185,30 @@ describe("YouTubeRouteBoundaryController", () => {
     boundary.shouldSkip(caption as unknown as Node);
     expect(locator.playerLookupCount).toBe(lookupCountAfterReservation);
     expect(boundary.boundaryState).toBe("reserved");
+  });
+
+  test("does not discover players while scanning non-watch YouTube routes", () => {
+    const locator = new MutableLocator();
+    const window = fakeWindow();
+    const boundary = new YouTubeRouteBoundaryController({
+      document: { defaultView: window, documentElement: {} } as unknown as Document,
+      window,
+      locator,
+      isTopFrame: true,
+      getLocation: () => ({
+        protocol: "https:",
+        hostname: "www.youtube.com",
+        pathname: "/playlist",
+        search: "?list=WL"
+      })
+    });
+    const outside = new FakeNode() as unknown as Node;
+
+    expect(locator.playerLookupCount).toBe(0);
+    for (let index = 0; index < 1_000; index += 1) {
+      expect(boundary.shouldSkip(outside)).toEqual({ skip: false });
+    }
+    expect(locator.playerLookupCount).toBe(0);
   });
 
   test("protects a hidden player subtree during the pre-watch SPA transition", () => {
@@ -212,7 +241,7 @@ describe("YouTubeRouteBoundaryController", () => {
 
   test("keeps passive player reservation outside the live /watch route", () => {
     const locator = new MutableLocator();
-    const player = new FakeNode();
+    const player = new FakeYouTubePlayer();
     const child = new FakeNode();
     player.append(child);
     locator.player = player as unknown as HTMLElement;

@@ -1,3 +1,41 @@
+// A scan already traverses light DOM and open shadow roots, so nested mutation
+// roots only repeat work. Keep the shallowest connected roots in stable order.
+export function compactMutationScanRoots(roots) {
+  const candidates = Array.from(new Set(roots))
+    .filter((root) => root && root.isConnected !== false)
+    .map((root, index) => ({ root, index, depth: scanTreeDepth(root) }))
+    .sort((left, right) => left.depth - right.depth || left.index - right.index);
+
+  const selected = [];
+  const selectedRoots = new Set();
+  for (const { root } of candidates) {
+    let covered = false;
+    for (let current = root; current; current = scanTreeParent(current)) {
+      if (selectedRoots.has(current)) {
+        covered = true;
+        break;
+      }
+    }
+    if (!covered) {
+      selected.push(root);
+      selectedRoots.add(root);
+    }
+  }
+  return selected;
+}
+
+function scanTreeDepth(node) {
+  let depth = 0;
+  for (let current = node; current; current = scanTreeParent(current)) {
+    depth += 1;
+  }
+  return depth;
+}
+
+function scanTreeParent(node) {
+  return node?.parentNode ?? node?.host ?? null;
+}
+
 export function createDomHighlighter(options) {
   const {
     applyHighlightStyle,
@@ -165,7 +203,7 @@ export function createDomHighlighter(options) {
         scheduleMutationScan();
         return;
       }
-      const roots = Array.from(pendingMutationRoots);
+      const roots = compactMutationScanRoots(pendingMutationRoots);
       pendingMutationRoots.clear();
       const force = forceDocumentRescanPending;
       forceDocumentRescanPending = false;
