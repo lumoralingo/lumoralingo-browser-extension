@@ -420,7 +420,7 @@ describe("provider-sdk authenticated providers", () => {
                   content: JSON.stringify({
                     english: "In this sentence, resilient means able to recover under pressure.",
                     simple_english: "It can get better after a problem.",
-                    chinese: "Here it means the system can recover under pressure."
+                    localized: "Here it means the system can recover under pressure."
                   })
                 }
               }
@@ -433,7 +433,7 @@ describe("provider-sdk authenticated providers", () => {
         apiKey: "llm-key",
         baseUrl: "https://llm.example/v1",
         model: "test-model",
-        targetLang: "zh-Hans"
+        explanationLang: "zh-CN"
       }
     );
 
@@ -450,14 +450,14 @@ describe("provider-sdk authenticated providers", () => {
     expect(body.max_tokens).toBe(700);
     expect(body.messages[0].content).toContain("## EN");
     expect(body.messages[0].content).toContain("## SE");
-    expect(body.messages[0].content).toContain("## ZH");
+    expect(body.messages[0].content).toContain("## LOCAL");
     expect(body.messages[0].content).not.toContain("Return strictly valid JSON");
     expect(body.messages[1].content).toContain("Word: resilient");
     expect(body.messages[1].content).toContain("Context: The system is resilient under load.");
     expect(result).toMatchObject({
       english: "In this sentence, resilient means able to recover under pressure.",
       simpleEnglish: "It can get better after a problem.",
-      chinese: "Here it means the system can recover under pressure.",
+      localized: "Here it means the system can recover under pressure.",
       source: "openai-compatible",
       model: "test-model"
     });
@@ -475,10 +475,10 @@ describe("provider-sdk authenticated providers", () => {
         lang: "en"
       },
       {
-        id: "chinese",
-        label: "中文",
+        id: "localized",
+        label: "Localized explanation",
         text: "Here it means the system can recover under pressure.",
-        lang: "zh"
+        lang: "zh-CN"
       }
     ]);
   });
@@ -492,7 +492,7 @@ describe("provider-sdk authenticated providers", () => {
           JSON.stringify({
             choices: [{
               message: {
-                content: "## EN\nComplete selection explanation.\n## SE\nSimple paraphrase.\n## ZH\n完整选句解释。"
+                content: "## EN\nComplete selection explanation.\n## SE\nSimple paraphrase.\n## LOCAL\n完整选句解释。"
               }
             }]
           }),
@@ -503,7 +503,7 @@ describe("provider-sdk authenticated providers", () => {
         apiKey: "llm-key",
         baseUrl: "https://llm.example/v1",
         model: "selection-model",
-        targetLang: "zh-Hans"
+        explanationLang: "zh-CN"
       }
     );
 
@@ -539,7 +539,7 @@ describe("provider-sdk authenticated providers", () => {
                     "In this sentence, steady means continuing without interruption.",
                     "## SE",
                     "It keeps going and does not stop.",
-                    "## ZH",
+                    "## LOCAL",
                     "这里表示持续进行而不中断。"
                   ].join("\n")
                 }
@@ -563,7 +563,7 @@ describe("provider-sdk authenticated providers", () => {
     expect(result).toMatchObject({
       english: "In this sentence, steady means continuing without interruption.",
       simpleEnglish: "It keeps going and does not stop.",
-      chinese: "这里表示持续进行而不中断。",
+      localized: "这里表示持续进行而不中断。",
       source: "openai-compatible",
       model: "marker-model"
     });
@@ -578,7 +578,7 @@ describe("provider-sdk authenticated providers", () => {
         return eventStreamResponse([
           { choices: [{ delta: { content: '{"english":"In this context' } }] },
           { choices: [{ delta: { content: ', resilient means able to recover.","simple_english":"It gets better' } }] },
-          { choices: [{ delta: { content: ' after a problem.","chinese":"这里表示能够恢复。"}' } }] },
+          { choices: [{ delta: { content: ' after a problem.","localized":"这里表示能够恢复。"}' } }] },
           "[DONE]"
         ]);
       },
@@ -588,7 +588,7 @@ describe("provider-sdk authenticated providers", () => {
         model: "stream-model"
       }
     );
-    const progress: Array<{ english?: string; simpleEnglish?: string; chinese?: string }> = [];
+    const progress: Array<{ english?: string; simpleEnglish?: string; localized?: string }> = [];
 
     const result = await provider.explainStream(
       { word: "resilient", lang: "en", context: "The learner is resilient." },
@@ -606,12 +606,12 @@ describe("provider-sdk authenticated providers", () => {
     expect(progress.at(-1)).toMatchObject({
       english: "In this context, resilient means able to recover.",
       simpleEnglish: "It gets better after a problem.",
-      chinese: "这里表示能够恢复。"
+      localized: "这里表示能够恢复。"
     });
     expect(result).toMatchObject({
       english: "In this context, resilient means able to recover.",
       simpleEnglish: "It gets better after a problem.",
-      chinese: "这里表示能够恢复。",
+      localized: "这里表示能够恢复。",
       source: "openai-compatible",
       model: "stream-model"
     });
@@ -643,7 +643,7 @@ describe("provider-sdk authenticated providers", () => {
           {
             type: "content_block_delta",
             index: 0,
-            delta: { type: "text_delta", text: "\n## ZH\nClaude 中文" }
+            delta: { type: "text_delta", text: "\n## LOCAL\nClaude 中文" }
           },
           { type: "content_block_stop", index: 0 },
           {
@@ -682,7 +682,7 @@ describe("provider-sdk authenticated providers", () => {
     expect(result).toMatchObject({
       english: "Anthropic context",
       simpleEnglish: "Simple Claude",
-      chinese: "Claude 中文",
+      localized: "Claude 中文",
       source: "anthropic",
       model: "claude-haiku-4-5"
     });
@@ -697,7 +697,7 @@ describe("provider-sdk authenticated providers", () => {
           {
             id: "deepseek-stream",
             model: "deepseek-v4-flash",
-            choices: [{ delta: { content: "## EN\nContext answer\n## SE\nSimple answer\n## ZH\n中文解释" }, finish_reason: null }]
+            choices: [{ delta: { content: "## EN\nContext answer\n## SE\nSimple answer\n## LOCAL\n中文解释" }, finish_reason: null }]
           },
           {
             id: "deepseek-stream",
@@ -731,7 +731,7 @@ describe("provider-sdk authenticated providers", () => {
     expect(result).toMatchObject({
       english: "Context answer",
       simpleEnglish: "Simple answer",
-      chinese: "中文解释",
+      localized: "中文解释",
       source: "deepseek",
       model: "deepseek-v4-flash"
     });
@@ -778,8 +778,8 @@ describe("provider-sdk authenticated providers", () => {
           { choices: [{ delta: { content: "## E" } }] },
           { choices: [{ delta: { content: "N\nA durable process keeps wor" } }] },
           { choices: [{ delta: { content: "king under pressure.\n## S" } }] },
-          { choices: [{ delta: { content: "E\nIt keeps working.\n## Z" } }] },
-          { choices: [{ delta: { content: "H\n即使有压力，它仍能运行。" } }] },
+          { choices: [{ delta: { content: "E\nIt keeps working.\n## LOC" } }] },
+          { choices: [{ delta: { content: "AL\n即使有压力，它仍能运行。" } }] },
           "[DONE]"
         ]),
       {
@@ -787,7 +787,7 @@ describe("provider-sdk authenticated providers", () => {
         model: "marker-stream-model"
       }
     );
-    const progress: Array<{ text: string; english?: string; simpleEnglish?: string; chinese?: string }> = [];
+    const progress: Array<{ text: string; english?: string; simpleEnglish?: string; localized?: string }> = [];
 
     const result = await provider.explainStream(
       { word: "durable", lang: "en", context: "The durable process kept working under pressure." },
@@ -799,12 +799,12 @@ describe("provider-sdk authenticated providers", () => {
     expect(progress.at(-1)).toMatchObject({
       english: "A durable process keeps working under pressure.",
       simpleEnglish: "It keeps working.",
-      chinese: "即使有压力，它仍能运行。"
+      localized: "即使有压力，它仍能运行。"
     });
     expect(result).toMatchObject({
       english: "A durable process keeps working under pressure.",
       simpleEnglish: "It keeps working.",
-      chinese: "即使有压力，它仍能运行。",
+      localized: "即使有压力，它仍能运行。",
       source: "openai-compatible",
       model: "marker-stream-model"
     });
@@ -815,7 +815,7 @@ describe("provider-sdk authenticated providers", () => {
     const events = [
       { choices: [{ delta: { content: '{"english":"Active stream' } }] },
       { choices: [{ delta: { content: '","simple_english":"Still active' } }] },
-      { choices: [{ delta: { content: '","chinese":"持续返回"}' } }] },
+      { choices: [{ delta: { content: '","localized":"持续返回"}' } }] },
       "[DONE]"
     ];
     const provider = createOpenAICompatibleContextProvider(
@@ -863,7 +863,7 @@ describe("provider-sdk authenticated providers", () => {
     expect(result).toMatchObject({
       english: "Active stream",
       simpleEnglish: "Still active",
-      chinese: "持续返回"
+      localized: "持续返回"
     });
   });
 
@@ -919,7 +919,7 @@ describe("provider-sdk authenticated providers", () => {
           { candidates: [{ content: { parts: [{ text: '{"english":"Gemini context' }] } }] },
           {
             candidates: [
-              { content: { parts: [{ text: '","simple_english":"Simple Gemini","chinese":"Gemini 中文"}' }] } }
+              { content: { parts: [{ text: '","simple_english":"Simple Gemini","localized":"Gemini 中文"}' }] } }
             ]
           }
         ]);
@@ -943,7 +943,7 @@ describe("provider-sdk authenticated providers", () => {
       generationConfig: { thinkingConfig: { thinkingBudget: 0 } }
     });
     expect(geminiProgress[0]).toContain("Gemini context");
-    expect(geminiResult).toMatchObject({ english: "Gemini context", chinese: "Gemini 中文" });
+    expect(geminiResult).toMatchObject({ english: "Gemini context", localized: "Gemini 中文" });
   });
 
   test("supports Azure-style endpoint paths, API-key headers, custom headers, and modern token fields", async () => {
@@ -956,7 +956,7 @@ describe("provider-sdk authenticated providers", () => {
             choices: [
               {
                 message: {
-                  content: [{ type: "text", text: '{"english":"Contextual","simple_english":"Simple","chinese":"中文"}' }]
+                  content: [{ type: "text", text: '{"english":"Contextual","simple_english":"Simple","localized":"中文"}' }]
                 }
               }
             ]
@@ -990,7 +990,7 @@ describe("provider-sdk authenticated providers", () => {
       model: "deployment-model",
       max_completion_tokens: 450
     });
-    expect(result).toMatchObject({ english: "Contextual", simpleEnglish: "Simple", chinese: "中文" });
+    expect(result).toMatchObject({ english: "Contextual", simpleEnglish: "Simple", localized: "中文" });
   });
 
   test("supports unauthenticated local OpenAI-compatible runtimes", async () => {

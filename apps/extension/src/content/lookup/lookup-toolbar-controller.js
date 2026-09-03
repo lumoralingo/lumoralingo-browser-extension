@@ -1,3 +1,7 @@
+import { extensionI18n } from "../../i18n.js";
+
+const t = (key, values) => extensionI18n.t(key, values);
+
 export function createLookupToolbarController(options) {
   const state = options.state;
   const { captionLookup, recordLookupTimeline, textSourceRuntime, wordbook } = options;
@@ -168,8 +172,9 @@ export function createLookupToolbarController(options) {
     const glassFilterId = ensureLiquidGlassFilter(glassWidth);
     const actions = document.createElement("div");
     actions.setAttribute("data-owh-quick-actions", "");
+    actions.setAttribute("dir", extensionI18n.direction);
     actions.setAttribute("role", "toolbar");
-    actions.setAttribute("aria-label", "Word actions");
+    actions.setAttribute("aria-label", t("lookup.actions"));
     const glassTone = lookupSurfaceTone(handle, rect);
     actions.dataset.owhGlassTone = glassTone;
     actions.dataset.owhMarkKnownLabel = showMarkKnown
@@ -188,7 +193,9 @@ export function createLookupToolbarController(options) {
     button.replaceChildren(lookupTriggerIcon());
     button.setAttribute("data-owh-lookup-trigger", "");
     button.dataset.owhLookupKind = handle.matchKind ?? "word";
-    const label = handle.matchKind === "selection" ? "Translate selection" : `Look up ${handle.matchedText}`;
+    const label = handle.matchKind === "selection"
+      ? t("lookup.translateSelection")
+      : t("lookup.lookUp", { term: handle.matchedText });
     button.setAttribute("aria-label", label);
     button.title = label;
     applyLookupTriggerStyle(button);
@@ -277,11 +284,12 @@ export function createLookupToolbarController(options) {
       markKnownButton.dataset.owhState = "ready";
       const markKnownLabel = document.createElement("span");
       markKnownLabel.setAttribute("data-owh-quick-action-label", "");
-      markKnownLabel.textContent = "Mark Known";
+      markKnownLabel.textContent = t("lookup.markKnown");
       applyQuickActionLabelStyle(markKnownLabel, showMarkKnownLabel);
       markKnownButton.replaceChildren(markKnownTriggerIcon(), markKnownLabel);
-      markKnownButton.setAttribute("aria-label", `Mark ${handle.matchedText} as known`);
-      markKnownButton.title = `Mark ${handle.matchedText} as known`;
+      const markKnownAriaLabel = t("lookup.markKnownTerm", { term: handle.matchedText });
+      markKnownButton.setAttribute("aria-label", markKnownAriaLabel);
+      markKnownButton.title = markKnownAriaLabel;
       applyQuickMarkKnownStyle(markKnownButton, showMarkKnownLabel);
       markKnownButton.addEventListener("click", async (event) => {
         const capability = issueTrustedOperationCapability(event, "learning");

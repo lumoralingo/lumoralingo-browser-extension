@@ -2,6 +2,8 @@
 
 LumoraLingo can keep multiple independent LLM configurations and switch the active configuration without overwriting another provider's API key, endpoint, model, timeout, or prompt.
 
+The Options page stores the interface locale and detailed-explanation locale independently. The interface locale controls extension UI only; the explanation locale controls the `## LOCAL` AI stage; translation providers continue to use their separate translation-language setting. New installations resolve both locale defaults once from the browser language and then persist them.
+
 ## Quick setup
 
 1. Open the extension Options page and expand **AI context explanations**.
@@ -34,7 +36,7 @@ Reasoning defaults to **Off**. AI SDK maps this portable setting to `thinking.ty
 
 The AI SDK and provider adapters are bundled into the MV3 extension. Requests still go directly from the service worker to the configured provider; this integration does not route traffic through Vercel AI Gateway, load remote scripts, or enable AI SDK telemetry.
 
-Context explanations use three fixed Markdown headings: `## EN`, `## SE`, and `## ZH`. Each heading is five ASCII characters, so streaming adapters need to retain at most a four-character marker prefix when a heading crosses response chunks. Valid JSON and unstructured text responses remain supported as compatibility fallbacks.
+Context explanations use three fixed Markdown headings: `## EN`, `## SE`, and `## LOCAL`. Streaming adapters retain only the longest possible marker prefix when a heading crosses response chunks. The `LOCAL` stage uses the independently stored explanation locale. Valid JSON and unstructured text responses remain supported as compatibility fallbacks.
 
 Most third-party and self-hosted providers implement the OpenAI-compatible protocol. Choose that protocol even when the provider itself is not OpenAI.
 

@@ -347,9 +347,21 @@ test("lookup cache invalidates automatically when lookup configuration changes",
 
     await openHighlightLookup(page, resilient);
     await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+    await expect.poll(() => readLookupCacheEntryCount(optionsPage)).toBe(1);
+
+    await page.locator("body").hover({ position: { x: 1, y: 1 } });
+    await saveOptions({
+      providerId: "backend",
+      targetLanguage: "fr",
+      explanationLocale: "en-US"
+    });
+    await expect.poll(() => readLookupCacheEntryCount(optionsPage)).toBe(0);
+
+    await openHighlightLookup(page, resilient);
+    await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
     const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
     const log = (await logResponse.json()) as { requests: Array<{ path: string }> };
-    expect(log.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(2);
+    expect(log.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(3);
   } finally {
     await page.close();
     await optionsPage.close();
@@ -924,6 +936,72 @@ test("options page automatically saves backend configuration", async () => {
     lookupPopupTheme: "light",
     lookupTimeoutMs: 5000
   });
+});
+
+test("keeps interface and detailed-explanation locales independent across extension pages", async () => {
+  await saveOptions({
+    providerId: "backend",
+    uiLocale: "en-US",
+    explanationLocale: "zh-CN"
+  });
+  const extensionId = await getExtensionId(context);
+  const optionsPage = await context.newPage();
+  const historyPage = await context.newPage();
+  const contentPage = await context.newPage();
+
+  try {
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await expect(optionsPage.locator("html")).toHaveAttribute("lang", "en-US");
+    await expect(optionsPage.locator("h1")).toHaveText("Settings");
+
+    await optionsPage.locator("#uiLocale").selectOption("zh-CN");
+    await expect(optionsPage.locator("html")).toHaveAttribute("lang", "zh-CN");
+    await expect(optionsPage.locator("html")).toHaveAttribute("dir", "ltr");
+    await expect(optionsPage.locator("h1")).toHaveText("设置");
+    await expect(optionsPage.locator("[data-section-id='language'] .section-title")).toHaveText("语言");
+
+    await optionsPage.locator("#explanationLocale").selectOption("en-US");
+    await expect.poll(() => optionsPage.evaluate(() => {
+      const extensionChrome = (globalThis as typeof globalThis & {
+        chrome: {
+          storage: {
+            local: {
+              get: (keys: string[], callback: (values: Record<string, unknown>) => void) => void;
+            };
+          };
+        };
+      }).chrome;
+      return new Promise<Record<string, unknown>>((resolve) => {
+        extensionChrome.storage.local.get(["uiLocale", "explanationLocale"], resolve);
+      });
+    })).toEqual({
+      uiLocale: "zh-CN",
+      explanationLocale: "en-US"
+    });
+
+    await historyPage.goto(`chrome-extension://${extensionId}/history.html`);
+    await expect(historyPage.locator("html")).toHaveAttribute("lang", "zh-CN");
+    await expect(historyPage.locator("h1")).toHaveText("学习记录");
+
+    await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(contentPage);
+    await doubleClickWord(contentPage, "resilient");
+    await expect(contentPage.locator("[data-owh-lookup-trigger]")).toHaveAttribute(
+      "aria-label",
+      "查询 resilient"
+    );
+    await contentPage.locator("[data-owh-lookup-trigger]").click();
+    await expect(contentPage.locator("[data-owh-popup]")).toContainText("词典");
+  } finally {
+    await optionsPage.close();
+    await historyPage.close();
+    await contentPage.close();
+    await saveOptions({
+      providerId: "backend",
+      uiLocale: "en-US",
+      explanationLocale: "zh-CN"
+    });
+  }
 });
 
 test("options signs in through the MV3 worker and revalidates highlight state", async () => {
@@ -1932,7 +2010,7 @@ test("options page keeps a clear neutral top-level hierarchy", async () => {
   );
 
   const navLinks = page.locator("[data-section-nav]");
-  await expect(navLinks).toHaveCount(6);
+  await expect(navLinks).toHaveCount(7);
   const desktopNav = await page.locator(".settings-nav").boundingBox();
   const desktopPanel = await page.locator("#section-wordlists").boundingBox();
   expect(desktopNav).toBeTruthy();
@@ -2208,27 +2286,27 @@ test("active LLM profile drives contextual explanations through its custom endpo
     await expect(englishMarkdown.locator("a")).toHaveAttribute("rel", "noopener noreferrer");
     await expect(englishMarkdown).toContainText("blocked guidance");
     await expect(englishMarkdown).not.toContainText("**resilient**");
-    const chineseStage = contextSlot.locator("[data-owh-context-stage='chinese']");
+    const localizedStage = contextSlot.locator("[data-owh-context-stage='localized']");
     const simpleStage = contextSlot.locator("[data-owh-context-stage='simple-english']");
     const simpleToggle = contextSlot.locator("[data-owh-context-simple-toggle]");
-    const chineseToggle = contextSlot.locator("[data-owh-context-chinese-toggle]");
+    const localizedToggle = contextSlot.locator("[data-owh-context-localized-toggle]");
     await expect(simpleStage).toBeHidden();
-    await expect(chineseStage).toBeHidden();
+    await expect(localizedStage).toBeHidden();
     await expect(simpleToggle).toBeVisible();
-    await expect(chineseToggle).toBeVisible();
+    await expect(localizedToggle).toBeVisible();
     await expect(simpleToggle).toHaveAttribute("aria-expanded", "false");
-    await expect(chineseToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(localizedToggle).toHaveAttribute("aria-expanded", "false");
     await expect(simpleToggle).toContainText("Simple English");
-    await expect(chineseToggle).toContainText("中文解释");
-    await expect(chineseToggle.locator("svg[aria-hidden='true']")).toBeVisible();
+    await expect(localizedToggle).toContainText("Detailed explanation");
+    await expect(localizedToggle.locator("svg[aria-hidden='true']")).toBeVisible();
     expect(await simpleToggle.evaluate((button) => button.parentElement === button.nextElementSibling?.parentElement)).toBe(true);
     await simpleToggle.click();
     await expect(simpleToggle).toHaveAttribute("aria-expanded", "true");
     await expect(simpleStage).toBeVisible();
-    await chineseToggle.click();
-    await expect(chineseToggle).toHaveAttribute("aria-expanded", "true");
-    await expect(chineseStage).toBeVisible();
-    await expect(chineseStage).toContainText("遇到困难后能够恢复");
+    await localizedToggle.click();
+    await expect(localizedToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(localizedStage).toBeVisible();
+    await expect(localizedStage).toContainText("遇到困难后能够恢复");
     await expect(popup).toContainText("mock-context-model");
 
     const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
@@ -2241,6 +2319,8 @@ test("active LLM profile drives contextual explanations through its custom endpo
     expect(llmRequest?.headers.authorization).toBe("Bearer llm-profile-key");
     expect(llmRequest?.headers["x-client"]).toBe("LumoraLingo-E2E");
     expect(llmRequest?.body).toMatchObject({ model: "mock-context-model", max_tokens: 500, stream: true });
+    expect(JSON.stringify(llmRequest?.body)).toContain("## LOCAL");
+    expect(JSON.stringify(llmRequest?.body)).toContain("in zh-CN");
     expect(llmRequest?.body).not.toHaveProperty("reasoning_effort");
     await page.close();
   } finally {
@@ -2320,7 +2400,7 @@ test("stream idle timeout preserves partial context and is not cached", async ()
     await expect(contextSlot).toHaveAttribute("data-state", "partial");
     await expect(contextSlot).toContainText("Started");
     await expect(contextSlot).toContainText("Response incomplete: no new stream data arrived before the timeout.");
-    await expect(contextSlot).toContainText("Provider lookup timed out after 500 ms.");
+    await expect(contextSlot).not.toContainText("Provider lookup timed out after 500 ms.");
     await expect(contextSlot).not.toContainText("Provider issues");
     await expect(popup).not.toContainText("BodyStreamBuffer was aborted");
     await expect(popup).toHaveAttribute("data-state", "success");
@@ -2381,7 +2461,7 @@ test("an LLM-only idle timeout keeps the partial streamed response", async () =>
     await expect(popup).toHaveAttribute("data-state", "partial");
     await expect(popup).toContainText("Started");
     await expect(popup).toContainText("Response incomplete: no new stream data arrived before the timeout.");
-    await expect(popup).toContainText("Provider lookup timed out after 500 ms.");
+    await expect(popup).not.toContainText("Provider lookup timed out after 500 ms.");
     await expect(popup).not.toContainText("BodyStreamBuffer was aborted");
   } finally {
     await page?.close();
@@ -2717,7 +2797,7 @@ test("csv import replaces the existing imported word list", async () => {
     await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
 
     await importWordListFile(optionsPage, "first-words.txt", "text/plain", "art\n");
-    await expect(optionsPage.locator("#imported-status")).toContainText("first-words.txt (1 words");
+    await expect(optionsPage.locator("#imported-status")).toContainText("first-words.txt (1 word");
 
     await importWordListFile(
       optionsPage,
@@ -3035,6 +3115,8 @@ async function saveOptions(overrides: {
   backendBaseUrl?: string;
   providerId?: string;
   targetLanguage?: string;
+  uiLocale?: "en-US" | "zh-CN";
+  explanationLocale?: "en-US" | "zh-CN";
   customHttpProviderConfig?: string;
   sendContext?: boolean;
   lookupPopupTheme?: "light" | "dark";
@@ -3064,6 +3146,8 @@ async function saveOptions(overrides: {
     enabledTranslationProviderIds: overrides.enabledTranslationProviderIds ?? [],
     customHttpProviderConfig: overrides.customHttpProviderConfig ?? "",
     targetLanguage: overrides.targetLanguage ?? "zh-Hans",
+    uiLocale: overrides.uiLocale ?? "en-US",
+    explanationLocale: overrides.explanationLocale ?? "zh-CN",
     myMemoryEmail: "",
     googleTranslateApiKey: "",
     microsoftTranslatorApiKey: "",

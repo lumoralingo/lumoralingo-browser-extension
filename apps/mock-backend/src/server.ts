@@ -642,7 +642,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         content: [
           {
             type: "text",
-            text: "## EN\nAnthropic context explanation\n## SE\nSimple Anthropic explanation\n## ZH\nAnthropic 中文解释"
+            text: "## EN\nAnthropic context explanation\n## SE\nSimple Anthropic explanation\n## LOCAL\nAnthropic 中文解释"
           }
         ],
         stop_reason: "end_turn",
@@ -681,7 +681,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
                 "See [usage guidance](https://example.com/vocabulary) and [blocked guidance](javascript:alert).",
                 "## SE",
                 "It can become **strong again** after a problem.",
-                "## ZH",
+                "## LOCAL",
                 "在这里，**resilient** 表示遇到困难后能够恢复。"
               ].join("\n")
             }
@@ -1394,7 +1394,7 @@ async function writeAnthropicStream(
       index: 0,
       delta: {
         type: "text_delta",
-        text: "## EN\nAnthropic context explanation\n## SE\nSimple Anthropic explanation\n## ZH\nAnthropic 中文解释"
+        text: "## EN\nAnthropic context explanation\n## SE\nSimple Anthropic explanation\n## LOCAL\nAnthropic 中文解释"
       }
     },
     { type: "content_block_stop", index: 0 },
@@ -1452,7 +1452,7 @@ async function writeOpenAIStream(
   const contentChunks = [
     "## EN\nIn this context, **resilient** means able to `recover`",
     " after difficulty.\n\n- It describes recovery after pressure.\n- It is the meaning that fits this sentence.\n\nSee [usage guidance](https://example.com/vocabulary) and [blocked guidance](javascript:alert).\n## SE\nIt can become **strong again** after a problem.",
-    "\n## ZH\n在这里，**resilient** 表示遇到困难后能够恢复。"
+    "\n## LOCAL\n在这里，**resilient** 表示遇到困难后能够恢复。"
   ];
   for (let index = 0; index < contentChunks.length; index += 1) {
     if (response.destroyed || response.writableEnded) {

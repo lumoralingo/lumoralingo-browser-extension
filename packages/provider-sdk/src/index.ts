@@ -31,12 +31,12 @@ export interface NormalizedContextExplanation {
   model?: string;
   english?: string;
   simpleEnglish?: string;
-  chinese?: string;
+  localized?: string;
   stages?: NormalizedContextExplanationStage[];
 }
 
 export interface NormalizedContextExplanationStage {
-  id: "english" | "simple-english" | "chinese" | string;
+  id: "english" | "simple-english" | "localized" | string;
   label: string;
   text: string;
   lang?: string;
@@ -95,7 +95,7 @@ export interface DeepLXProviderOptions extends TranslationProviderOptions {
 
 export interface ContextExplanationInput extends LookupInput {
   lookupKind?: string;
-  targetLang?: string;
+  explanationLang?: string;
 }
 
 export interface ContextExplanationProvider {
@@ -122,7 +122,7 @@ export interface LlmProviderOptions {
   endpointPath?: string;
   model?: string;
   prompt?: string;
-  targetLang?: string;
+  explanationLang?: string;
   timeoutMs?: number;
   temperature?: number;
   maxTokens?: number;
@@ -575,9 +575,10 @@ export function createAiSdkContextProvider(
         provider,
         model
       });
+      const explanationLang = normalizeExplanationLang(input.explanationLang ?? options.explanationLang);
       const callOptions = {
         model: languageModel,
-        instructions: contextSystemPrompt(options.targetLang, input.lookupKind),
+        instructions: contextSystemPrompt(explanationLang, input.lookupKind),
         prompt: renderContextPrompt(input, options.prompt),
         maxOutputTokens: options.maxTokens ?? 700,
         temperature: options.temperature ?? 0.2,
@@ -597,7 +598,7 @@ export function createAiSdkContextProvider(
           throw noAiSdkTextError(source, false, result.finishReason, Boolean(result.reasoningText));
         }
         return {
-          ...normalizeContextExplanation(rawText),
+          ...normalizeContextExplanation(rawText, explanationLang),
           source,
           model
         };
@@ -606,7 +607,7 @@ export function createAiSdkContextProvider(
       let rawText = "";
       let finishReason: string | undefined;
       let reasoningSeen = false;
-      const sectionStream = createContextExplanationSectionStream();
+      const sectionStream = createContextExplanationSectionStream(explanationLang);
       const result = streamText({
         ...callOptions,
         timeout: normalizedAiSdkStreamTimeout(options.timeoutMs),
@@ -641,7 +642,7 @@ export function createAiSdkContextProvider(
           ? sectionProgress
           : sectionStream.buffer
             ? null
-            : normalizePartialContextExplanation(rawText);
+            : normalizePartialContextExplanation(rawText, explanationLang);
         if (progress) {
           onProgress?.({
             ...progress,
@@ -656,7 +657,7 @@ export function createAiSdkContextProvider(
       }
       const sectionResult = appendContextExplanationSectionChunk(sectionStream, "", true);
       return {
-        ...(sectionResult ?? normalizeContextExplanation(rawText)),
+        ...(sectionResult ?? normalizeContextExplanation(rawText, explanationLang)),
         source,
         model
       };
@@ -1131,11 +1132,12 @@ function missingAiSdkApiKeyMessage(provider: AiSdkProviderKind): string {
   return "LLM API key is required.";
 }
 
-type ContextExplanationSectionField = "english" | "simpleEnglish" | "chinese";
+type ContextExplanationSectionField = "english" | "simpleEnglish" | "localized";
 
 interface ContextExplanationSectionStream {
   activeField?: ContextExplanationSectionField;
   buffer: string;
+  explanationLang: string;
   fields: Record<ContextExplanationSectionField, string>;
   markerFound: boolean;
 }
@@ -1146,10 +1148,10 @@ const CONTEXT_EXPLANATION_SECTION_MARKERS: ReadonlyArray<{
 }> = [
   { marker: "## EN", field: "english" },
   { marker: "## SE", field: "simpleEnglish" },
-  { marker: "## ZH", field: "chinese" }
+  { marker: "## LOCAL", field: "localized" }
 ];
-const CONTEXT_EXPLANATION_SECTION_MARKER_LENGTH = 5;
-const CONTEXT_EXPLANATION_SECTION_BUFFER_LIMIT = CONTEXT_EXPLANATION_SECTION_MARKER_LENGTH - 1;
+const CONTEXT_EXPLANATION_SECTION_BUFFER_LIMIT =
+  Math.max(...CONTEXT_EXPLANATION_SECTION_MARKERS.map(({ marker }) => marker.length)) - 1;
 
 function llmEndpointUrl(baseUrl: string, endpointPath: string, model: string): URL {
   const renderedEndpoint = endpointPath.replaceAll("{model}", encodeURIComponent(model));
@@ -1554,19 +1556,23 @@ function deepLXTranslateUrl(baseUrl: string, endpoint: string): URL {
   return new URL(endpointPath, ensureTrailingSlash(baseUrl));
 }
 
-function contextSystemPrompt(targetLang = "zh-Hans", lookupKind = "word"): string {
+function normalizeExplanationLang(value: string | undefined): string {
+  return optionalString(value) ?? "en-US";
+}
+
+function contextSystemPrompt(explanationLang = "en-US", lookupKind = "word"): string {
   if (lookupKind === "selection") {
     return [
       "You explain selected English text in its surrounding context for a learner.",
       "Treat the entire selected text as the target; do not choose one vocabulary word as the target.",
       "Use the surrounding context only to resolve references, tone, and intended meaning.",
-      "Return only three sections using these exact five-character Markdown headings:",
+      "Return only three sections using these exact Markdown headings:",
       "## EN",
       "## SE",
-      "## ZH",
+      "## LOCAL",
       "EN section: explain the complete selected text naturally in English and clarify its contextual meaning.",
       "SE section: paraphrase the complete selected text in easier English using short sentences.",
-      `ZH section: explain and naturally translate the complete selected text in ${targetLang}.`,
+      `LOCAL section: explain and naturally translate the complete selected text in ${explanationLang}.`,
       "Keep each heading on its own line and use the order shown above.",
       "Do not include JSON, markdown fences, a preamble, or explanations of unrelated context."
     ].join("\n");
@@ -1574,13 +1580,13 @@ function contextSystemPrompt(targetLang = "zh-Hans", lookupKind = "word"): strin
   return [
     "You explain English vocabulary in context for a learner.",
     "Choose only the meaning that fits the sentence.",
-    "Return only three sections using these exact five-character Markdown headings:",
+    "Return only three sections using these exact Markdown headings:",
     "## EN",
     "## SE",
-    "## ZH",
+    "## LOCAL",
     "EN section: natural English explanation with the contextual meaning and one short usage note.",
     "SE section: easier English using common words and short sentences.",
-    `ZH section: ${targetLang} explanation that clarifies why this meaning fits the context.`,
+    `LOCAL section: explain in ${explanationLang} why this meaning fits the context.`,
     "Keep each heading on its own line and use the order shown above.",
     "Do not include JSON, markdown fences, a preamble, or unrelated dictionary meanings."
   ].join("\n");
@@ -1594,8 +1600,11 @@ function renderContextPrompt(input: ContextExplanationInput, overridePrompt?: st
   return basePrompt ? `${basePrompt}\n\n${fields}` : fields;
 }
 
-function normalizeContextExplanation(rawText: string): Omit<NormalizedContextExplanation, "source" | "model"> {
-  const sectionExplanation = parseContextExplanationSections(rawText);
+function normalizeContextExplanation(
+  rawText: string,
+  explanationLang: string
+): Omit<NormalizedContextExplanation, "source" | "model"> {
+  const sectionExplanation = parseContextExplanationSections(rawText, explanationLang);
   if (sectionExplanation) {
     return sectionExplanation;
   }
@@ -1603,16 +1612,20 @@ function normalizeContextExplanation(rawText: string): Omit<NormalizedContextExp
   const english = optionalString(parsed?.english) ?? rawText.trim();
   const simpleEnglish =
     optionalString(parsed?.simple_english) ?? optionalString(parsed?.simpleEnglish) ?? optionalString(parsed?.simple);
-  const chinese = optionalString(parsed?.chinese) ?? optionalString(parsed?.zh) ?? optionalString(parsed?.translation);
-  return contextExplanationFromFields(english, simpleEnglish, chinese);
+  const localized =
+    optionalString(parsed?.localized) ??
+    optionalString(parsed?.localized_explanation) ??
+    optionalString(parsed?.local);
+  return contextExplanationFromFields(english, simpleEnglish, localized, explanationLang);
 }
 
 function normalizePartialContextExplanation(
-  rawText: string
+  rawText: string,
+  explanationLang: string
 ): Omit<NormalizedContextExplanation, "source" | "model"> | null {
   const parsed = parseContextExplanationJson(rawText);
   if (parsed) {
-    return normalizeContextExplanation(rawText);
+    return normalizeContextExplanation(rawText, explanationLang);
   }
 
   const english =
@@ -1621,12 +1634,12 @@ function normalizePartialContextExplanation(
     readPartialJsonStringField(rawText, "simple_english") ??
     readPartialJsonStringField(rawText, "simpleEnglish") ??
     readPartialJsonStringField(rawText, "simple");
-  const chinese =
-    readPartialJsonStringField(rawText, "chinese") ??
-    readPartialJsonStringField(rawText, "zh") ??
-    readPartialJsonStringField(rawText, "translation");
-  if (english || simpleEnglish || chinese) {
-    return contextExplanationFromFields(english, simpleEnglish, chinese);
+  const localized =
+    readPartialJsonStringField(rawText, "localized") ??
+    readPartialJsonStringField(rawText, "localized_explanation") ??
+    readPartialJsonStringField(rawText, "local");
+  if (english || simpleEnglish || localized) {
+    return contextExplanationFromFields(english, simpleEnglish, localized, explanationLang);
   }
 
   const plainText = rawText
@@ -1637,16 +1650,17 @@ function normalizePartialContextExplanation(
   if (!plainText || plainText.startsWith("{")) {
     return null;
   }
-  return contextExplanationFromFields(plainText, undefined, undefined);
+  return contextExplanationFromFields(plainText, undefined, undefined, explanationLang);
 }
 
-function createContextExplanationSectionStream(): ContextExplanationSectionStream {
+function createContextExplanationSectionStream(explanationLang: string): ContextExplanationSectionStream {
   return {
     buffer: "",
+    explanationLang,
     fields: {
       english: "",
       simpleEnglish: "",
-      chinese: ""
+      localized: ""
     },
     markerFound: false
   };
@@ -1662,7 +1676,7 @@ function appendContextExplanationSectionChunk(
     const marker = firstContextExplanationSectionMarker(state.buffer);
     if (marker) {
       appendContextExplanationSectionText(state, state.buffer.slice(0, marker.index));
-      state.buffer = state.buffer.slice(marker.index + CONTEXT_EXPLANATION_SECTION_MARKER_LENGTH);
+      state.buffer = state.buffer.slice(marker.index + marker.marker.length);
       state.activeField = marker.field;
       state.markerFound = true;
       continue;
@@ -1682,12 +1696,12 @@ function appendContextExplanationSectionChunk(
 
 function firstContextExplanationSectionMarker(
   value: string
-): { index: number; field: ContextExplanationSectionField } | null {
-  let first: { index: number; field: ContextExplanationSectionField } | null = null;
+): { index: number; marker: string; field: ContextExplanationSectionField } | null {
+  let first: { index: number; marker: string; field: ContextExplanationSectionField } | null = null;
   for (const { marker, field } of CONTEXT_EXPLANATION_SECTION_MARKERS) {
     const index = value.indexOf(marker);
     if (index >= 0 && (!first || index < first.index)) {
-      first = { index, field };
+      first = { index, marker, field };
     }
   }
   return first;
@@ -1719,24 +1733,26 @@ function contextExplanationFromSectionStream(
   }
   const english = optionalString(state.fields.english.trim());
   const simpleEnglish = optionalString(state.fields.simpleEnglish.trim());
-  const chinese = optionalString(state.fields.chinese.trim());
-  if (!english && !simpleEnglish && !chinese) {
+  const localized = optionalString(state.fields.localized.trim());
+  if (!english && !simpleEnglish && !localized) {
     return null;
   }
-  return contextExplanationFromFields(english, simpleEnglish, chinese);
+  return contextExplanationFromFields(english, simpleEnglish, localized, state.explanationLang);
 }
 
 function parseContextExplanationSections(
-  rawText: string
+  rawText: string,
+  explanationLang: string
 ): Omit<NormalizedContextExplanation, "source" | "model"> | null {
-  const state = createContextExplanationSectionStream();
+  const state = createContextExplanationSectionStream(explanationLang);
   return appendContextExplanationSectionChunk(state, rawText, true);
 }
 
 function contextExplanationFromFields(
-  english?: string,
-  simpleEnglish?: string,
-  chinese?: string
+  english: string | undefined,
+  simpleEnglish: string | undefined,
+  localized: string | undefined,
+  explanationLang: string
 ): Omit<NormalizedContextExplanation, "source" | "model"> {
   const stages: NormalizedContextExplanationStage[] = [
     ...(english
@@ -1756,12 +1772,12 @@ function contextExplanationFromFields(
       lang: "en"
     });
   }
-  if (chinese) {
+  if (localized) {
     stages.push({
-      id: "chinese",
-      label: "中文",
-      text: chinese,
-      lang: "zh"
+      id: "localized",
+      label: "Localized explanation",
+      text: localized,
+      lang: explanationLang
     });
   }
 
@@ -1769,7 +1785,7 @@ function contextExplanationFromFields(
     text: stages.map((stage) => `${stage.label}: ${stage.text}`).join("\n\n"),
     english,
     simpleEnglish,
-    chinese,
+    localized,
     stages
   };
 }

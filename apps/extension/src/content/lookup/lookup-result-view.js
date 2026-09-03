@@ -1,8 +1,11 @@
+import { extensionI18n } from "../../i18n.js";
 import {
   createDictionaryAudioPlayer,
   normalizeDictionaryEntryAudio,
   resolveDictionaryAudioUrl
 } from "./dictionary-audio.js";
+
+const t = (key, values) => extensionI18n.t(key, values);
 
 export function createLookupResultView(options) {
   const { appendLearningActionButtons, issueTrustedOperationCapability, popupAnchorRects, positionPopup } = options;
@@ -52,7 +55,7 @@ export function createLookupResultView(options) {
       section.setAttribute("data-owh-streaming", "");
     }
     const title = document.createElement("strong");
-    title.textContent = "Context";
+    title.textContent = t("lookup.context.title");
     if (options.showTitle !== false) {
       section.append(title);
     }
@@ -65,7 +68,7 @@ export function createLookupResultView(options) {
         stageNode.setAttribute("data-owh-context-stage", stage.id ?? "stage");
         const supplementalKind = supplementalContextStageKind(stage);
         const stageTitle = document.createElement("b");
-        stageTitle.textContent = stage.label;
+        stageTitle.textContent = contextStageDisplayName(stage);
         const stageText = popupMarkdownNode(stage.text);
         stageNode.append(...(supplementalKind ? [stageText] : [stageTitle, stageText]));
         applyPopupStageStyle(stageNode);
@@ -73,8 +76,8 @@ export function createLookupResultView(options) {
           contextExplanationInstance += 1;
           stageNode.id = `owh-context-${supplementalKind}-${contextExplanationInstance}`;
           stageNode.setAttribute("data-owh-context-supplemental", supplementalKind);
-          if (supplementalKind === "chinese") {
-            stageNode.setAttribute("data-owh-context-chinese", "");
+          if (supplementalKind === "localized") {
+            stageNode.setAttribute("data-owh-context-localized", "");
           }
           setContextStageExpanded(stageNode, expandedStageIds.has(supplementalKind));
           supplementalStages.push({ kind: supplementalKind, node: stageNode });
@@ -88,16 +91,22 @@ export function createLookupResultView(options) {
     }
     const source = document.createElement("small");
     source.setAttribute("data-owh-context-status", "");
-    source.textContent = `source: ${explanation.source}${explanation.model ? ` / ${explanation.model}` : ""}${
-      options.streaming ? " · generating…" : explanation.incomplete ? " · incomplete" : ""
-    }`;
+    source.textContent = t("lookup.context.source", {
+      source: explanation.source || t("common.unknown"),
+      model: explanation.model ? ` / ${explanation.model}` : "",
+      status: options.streaming
+        ? t("lookup.context.generating")
+        : explanation.incomplete
+          ? t("lookup.context.incomplete")
+          : ""
+    });
     if (explanation.incomplete) {
       const warning = document.createElement("p");
       warning.setAttribute("data-owh-context-incomplete", "");
       warning.setAttribute("data-owh-progress-error", "");
       warning.textContent = explanation.errorStatus === "timeout"
-        ? `Response incomplete: no new stream data arrived before the timeout. ${explanation.errorMessage ?? ""}`.trim()
-        : `Response incomplete. ${explanation.errorMessage ?? ""}`.trim();
+        ? t("lookup.context.incompleteTimeout")
+        : t("lookup.context.incompleteGeneric");
       warning.style.setProperty("margin", "2px 0", "important");
       warning.style.setProperty("color", "var(--owh-popup-warning)", "important");
       section.append(warning);
@@ -118,14 +127,26 @@ export function createLookupResultView(options) {
 
   function supplementalContextStageKind(stage) {
     const id = String(stage?.id ?? "").toLowerCase();
-    const lang = String(stage?.lang ?? "").toLowerCase();
     if (id === "simple-english" || id === "simple_english" || id === "simple") {
       return "simple-english";
     }
-    if (id === "chinese" || lang === "zh" || lang.startsWith("zh-")) {
-      return "chinese";
+    if (id === "localized" || id === "local" || id === "explanation-locale") {
+      return "localized";
     }
     return null;
+  }
+
+  function contextStageDisplayName(stage) {
+    const kind = supplementalContextStageKind(stage);
+    if (kind === "simple-english") {
+      return t("lookup.context.simpleEnglish");
+    }
+    if (kind === "localized") {
+      return t("lookup.context.localized");
+    }
+    return String(stage?.id ?? "").toLowerCase() === "english"
+      ? t("lookup.context.english")
+      : t("lookup.context.title");
   }
 
   function expandedContextStageIds(container) {
@@ -152,8 +173,8 @@ export function createLookupResultView(options) {
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("data-owh-context-stage-toggle", kind);
-    if (kind === "chinese") {
-      button.setAttribute("data-owh-context-chinese-toggle", "");
+    if (kind === "localized") {
+      button.setAttribute("data-owh-context-localized-toggle", "");
     } else {
       button.setAttribute("data-owh-context-simple-toggle", "");
     }
@@ -161,16 +182,22 @@ export function createLookupResultView(options) {
     button.setAttribute("aria-expanded", String(expanded));
 
     const label = document.createElement("span");
-    label.textContent = kind === "chinese" ? "中文解释" : "Simple English";
+    const name = kind === "localized"
+      ? t("lookup.context.localized")
+      : t("lookup.context.simpleEnglish");
+    label.textContent = name;
     const updateState = (nextExpanded) => {
       button.setAttribute("aria-expanded", String(nextExpanded));
-      const name = kind === "chinese" ? "中文解释" : "Simple English";
-      button.setAttribute("aria-label", `${nextExpanded ? "Hide" : "Show"} ${name}`);
-      button.title = `${nextExpanded ? "Hide" : "Show"} ${name}`;
+      const actionLabel = t(
+        nextExpanded ? "lookup.context.hideStage" : "lookup.context.showStage",
+        { name }
+      );
+      button.setAttribute("aria-label", actionLabel);
+      button.title = actionLabel;
       setContextStageExpanded(stage, nextExpanded);
     };
 
-    button.append(kind === "chinese" ? contextChineseToggleIcon() : contextSimpleEnglishToggleIcon(), label);
+    button.append(kind === "localized" ? contextLocalizedToggleIcon() : contextSimpleEnglishToggleIcon(), label);
     applyContextStageToggleStyle(button);
     updateState(expanded);
     button.addEventListener("click", (event) => {
@@ -201,7 +228,7 @@ export function createLookupResultView(options) {
     return svg;
   }
 
-  function contextChineseToggleIcon() {
+  function contextLocalizedToggleIcon() {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("aria-hidden", "true");
@@ -341,9 +368,9 @@ export function createLookupResultView(options) {
     const names = {
       "free-dictionary-api": "Free Dictionary API",
       datamuse: "Datamuse",
-      backend: "Backend Dictionary",
-      mock: "Mock Dictionary",
-      "custom-http": "Custom Dictionary",
+      backend: t("lookup.provider.backendDictionary"),
+      mock: t("lookup.provider.mockDictionary"),
+      "custom-http": t("lookup.provider.customDictionary"),
       "mymemory-translate": "MyMemory",
       "google-translate": "Google Translate",
       "microsoft-translator": "Microsoft Translator",
@@ -1109,9 +1136,9 @@ export function createLookupResultView(options) {
       "min-width": "0"
     });
     entry.senses.forEach((sense) => body.append(dictionarySenseNode(sense)));
-    appendDictionaryPhraseSection(body, "Phrasal Verbs", entry.phrasalVerbs);
-    appendDictionaryPhraseSection(body, "Phrases", entry.phrases);
-    appendDictionaryPhraseSection(body, "Idioms", entry.idioms);
+    appendDictionaryPhraseSection(body, t("lookup.dictionary.phrasalVerbs"), entry.phrasalVerbs);
+    appendDictionaryPhraseSection(body, t("lookup.dictionary.phrases"), entry.phrases);
+    appendDictionaryPhraseSection(body, t("lookup.dictionary.idioms"), entry.idioms);
     appendDictionaryExtendedSections(body, entry);
     if (body.childNodes.length > 0) {
       card.append(body);
@@ -1154,7 +1181,7 @@ export function createLookupResultView(options) {
       row.append(dictionaryMetaText(`#${entry.homnum}`));
     }
     if (entry.frequency !== undefined) {
-      row.append(dictionaryChip(`Frequency ${entry.frequency}/5`, true));
+      row.append(dictionaryChip(t("lookup.dictionary.frequency", { value: entry.frequency }), true));
     }
     if (entry.partOfSpeech) {
       row.append(dictionaryChip(entry.partOfSpeech, true));
@@ -1191,10 +1218,10 @@ export function createLookupResultView(options) {
     const items = [];
     if (hasRegionalPronunciation) {
       if (entry.pronunciationUk || audio.uk) {
-        items.push({ marker: "UK", value: entry.pronunciationUk, audio: audio.uk, audioLabel: "UK audio" });
+        items.push({ marker: "UK", value: entry.pronunciationUk, audio: audio.uk, audioLabel: t("lookup.dictionary.ukAudio") });
       }
       if (entry.pronunciationUs || audio.us) {
-        items.push({ marker: "US", value: entry.pronunciationUs, audio: audio.us, audioLabel: "US audio" });
+        items.push({ marker: "US", value: entry.pronunciationUs, audio: audio.us, audioLabel: t("lookup.dictionary.usAudio") });
       }
       if (standalonePrimary) {
         items.push({ marker: "IPA", value: standalonePrimary });
@@ -1204,7 +1231,7 @@ export function createLookupResultView(options) {
         marker: "",
         value: primary,
         audio: audio.other[0],
-        audioLabel: audio.other[0]?.label ?? "Pronunciation audio"
+        audioLabel: audio.other[0]?.label ?? t("lookup.dictionary.pronunciationAudio")
       });
     }
     const extraAudio = hasRegionalPronunciation ? audio.other : audio.other.slice(1);
@@ -1254,9 +1281,12 @@ export function createLookupResultView(options) {
         gap: "5px",
         margin: "0"
       });
-      extras.append(dictionaryAudioMarker("Audio"));
+      extras.append(dictionaryAudioMarker(t("lookup.dictionary.audio")));
       extraAudio.forEach((audioRef, index) => {
-        const button = dictionaryAudioButton(audioRef, audioRef.label ?? `Audio ${index + 1}`);
+        const button = dictionaryAudioButton(
+          audioRef,
+          audioRef.label ?? t("lookup.dictionary.audioNumber", { number: index + 1 })
+        );
         if (button) {
           extras.append(button);
         }
@@ -1285,12 +1315,12 @@ export function createLookupResultView(options) {
     if (!resolveDictionaryAudioUrl(audio)) {
       return null;
     }
-    const label = dictionaryText(audio?.label) ?? fallbackLabel ?? "pronunciation audio";
+    const label = dictionaryText(audio?.label) ?? fallbackLabel ?? t("lookup.dictionary.pronunciationAudio");
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("data-owh-dictionary-audio", "");
-    button.setAttribute("aria-label", `Play ${label}`);
-    button.title = `Play ${label}`;
+    button.setAttribute("aria-label", t("lookup.dictionary.playAudio", { label }));
+    button.title = t("lookup.dictionary.playAudio", { label });
     applyImportantStyles(button, {
       display: "inline-flex",
       "align-items": "center",
@@ -1315,7 +1345,7 @@ export function createLookupResultView(options) {
       }
       event.preventDefault();
       event.stopPropagation();
-      button.title = `Play ${label}`;
+      button.title = t("lookup.dictionary.playAudio", { label });
       button.setAttribute("aria-busy", "true");
       button.setAttribute("data-owh-audio-state", "loading");
       void dictionaryAudioPlayer.play(audio).then(() => {
@@ -1324,7 +1354,7 @@ export function createLookupResultView(options) {
       }).catch(() => {
         button.removeAttribute("aria-busy");
         button.setAttribute("data-owh-audio-state", "error");
-        button.title = `${label} is unavailable`;
+        button.title = t("lookup.dictionary.audioUnavailable", { label });
       });
     });
     return button;
@@ -1382,7 +1412,7 @@ export function createLookupResultView(options) {
       color: "var(--owh-popup-muted)",
       font: "11px/1.4 system-ui, sans-serif"
     });
-    const title = dictionaryMetaText("Forms");
+    const title = dictionaryMetaText(t("lookup.dictionary.forms"));
     title.style.setProperty("font-weight", "700", "important");
     title.style.setProperty("text-transform", "uppercase", "important");
     title.style.setProperty("letter-spacing", "0.06em", "important");
@@ -1600,7 +1630,7 @@ export function createLookupResultView(options) {
     button.type = "button";
     button.setAttribute("data-owh-dictionary-control", "translation");
     button.setAttribute("aria-expanded", "false");
-    button.textContent = "Translate";
+    button.textContent = t("lookup.dictionary.translate");
     applyDictionaryControlStyle(button, "link");
     const translation = dictionaryParagraphNode(text);
     translation.setAttribute("data-owh-dictionary-translation", "");
@@ -1616,7 +1646,9 @@ export function createLookupResultView(options) {
       }
       const expanded = button.getAttribute("aria-expanded") !== "true";
       button.setAttribute("aria-expanded", String(expanded));
-      button.textContent = expanded ? "Hide translation" : "Translate";
+      button.textContent = expanded
+        ? t("lookup.dictionary.hideTranslation")
+        : t("lookup.dictionary.translate");
       translation.hidden = !expanded;
       translation.style.setProperty("display", expanded ? "block" : "none", "important");
       repositionDictionaryPopup(button);
@@ -1680,15 +1712,15 @@ export function createLookupResultView(options) {
   function appendDictionaryExtendedSections(parent, entry) {
     const etymology = dictionaryEtymologyNode(entry.etymology);
     if (etymology) {
-      parent.append(dictionaryCollapsibleSectionNode("Word Origin", etymology));
+      parent.append(dictionaryCollapsibleSectionNode(t("lookup.dictionary.wordOrigin"), etymology));
     }
     const verbTable = dictionaryVerbTableNode(entry.verbTable);
     if (verbTable) {
-      parent.append(dictionaryCollapsibleSectionNode("Verb Table", verbTable));
+      parent.append(dictionaryCollapsibleSectionNode(t("lookup.dictionary.verbTable"), verbTable));
     }
     const thesaurus = dictionaryThesaurusNode(entry.thesaurus);
     if (thesaurus) {
-      parent.append(dictionaryCollapsibleSectionNode("Thesaurus", thesaurus));
+      parent.append(dictionaryCollapsibleSectionNode(t("lookup.dictionary.thesaurus"), thesaurus));
     }
     if (entry.collocations.length > 0) {
       const content = document.createElement("div");
@@ -1706,13 +1738,13 @@ export function createLookupResultView(options) {
         }
       });
       parent.append(
-        dictionaryCollapsibleSectionNode("Collocations", content, entry.collocations.length)
+        dictionaryCollapsibleSectionNode(t("lookup.dictionary.collocations"), content, entry.collocations.length)
       );
     }
     if (entry.extraExamples.length > 0) {
       parent.append(
         dictionaryCollapsibleSectionNode(
-          "Extra Examples",
+          t("lookup.dictionary.extraExamples"),
           dictionaryExamplesNode(entry.extraExamples.slice(0, 8)),
           entry.extraExamples.length
         )
@@ -1749,10 +1781,10 @@ export function createLookupResultView(options) {
       content.append(dictionaryParagraphNode(`Base form: ${lemma}`));
     }
     if (simpleForms.length > 0) {
-      content.append(dictionaryVerbFormsNode("Simple Forms", simpleForms));
+      content.append(dictionaryVerbFormsNode(t("lookup.dictionary.simpleForms"), simpleForms));
     }
     if (continuousForms.length > 0) {
-      content.append(dictionaryVerbFormsNode("Continuous Forms", continuousForms));
+      content.append(dictionaryVerbFormsNode(t("lookup.dictionary.continuousForms"), continuousForms));
     }
     return content;
   }
@@ -2025,11 +2057,13 @@ export function createLookupResultView(options) {
     const section = document.createElement("section");
     section.setAttribute("data-owh-provider-errors", "");
     const title = document.createElement("strong");
-    title.textContent = "Provider issues";
+    title.textContent = t("lookup.providerIssues");
     const list = document.createElement("ul");
     for (const error of errors.slice(0, 3)) {
       const item = document.createElement("li");
-      item.textContent = `${error.source}: ${error.message}`;
+      item.textContent = t("lookup.providerIssue", {
+        source: error.source || t("common.unknown")
+      });
       list.append(item);
     }
     section.append(title, list);
@@ -2065,17 +2099,17 @@ export function createLookupResultView(options) {
     applyPopupContentStyle(wrapper);
     const message = document.createElement("p");
     if (response.status === 401) {
-      message.textContent = "Authentication required.";
+      message.textContent = t("lookup.authRequired");
     } else if (response.status === "timeout") {
-      message.textContent = "Lookup timed out.";
+      message.textContent = t("lookup.timedOut");
     } else if (response.status === "extension-context") {
-      message.textContent = "Extension was reloaded. Refresh this page.";
+      message.textContent = t("lookup.reloaded");
     } else {
-      message.textContent = response.error ?? "Lookup failed.";
+      message.textContent = t("lookup.failed");
     }
     const retry = document.createElement("button");
     retry.type = "button";
-    retry.textContent = "Retry";
+    retry.textContent = t("lookup.retry");
     applyButtonStyle(retry);
     retry.addEventListener("click", (event) => {
       const capability = issueTrustedOperationCapability(event, "lookup");

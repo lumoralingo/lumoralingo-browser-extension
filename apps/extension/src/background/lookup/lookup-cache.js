@@ -252,7 +252,7 @@ export function createLookupCacheService() {
     const stages = normalizeCachedContextStages(value.stages);
     const english = optionalString(value.english) ?? stages.find((stage) => stage.id === "english")?.text;
     const simpleEnglish = optionalString(value.simpleEnglish) ?? stages.find((stage) => stage.id === "simple-english")?.text;
-    const chinese = optionalString(value.chinese) ?? stages.find((stage) => stage.id === "chinese")?.text;
+    const localized = optionalString(value.localized) ?? stages.find((stage) => stage.id === "localized")?.text;
     const text = optionalString(value.text) ?? stages.map((stage) => `${stage.label}: ${stage.text}`).join("\n\n");
     if (!text) {
       return undefined;
@@ -261,7 +261,7 @@ export function createLookupCacheService() {
       text,
       english,
       simpleEnglish,
-      chinese,
+      localized,
       stages,
       source: optionalString(value.source) ?? "llm",
       model: optionalString(value.model),

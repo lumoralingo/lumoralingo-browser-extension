@@ -1,6 +1,9 @@
+import { extensionI18n } from "../../i18n.js";
 import { lookupTokensEqual } from "./lookup-transport.js";
 import { resolveDictionaryWordChoice } from "./lookup-word-choice.js";
 import { isExactTextSourceTestFixture } from "../state/runtime-diagnostics.js";
+
+const t = (key, values) => extensionI18n.t(key, values);
 
 export function createLookupPopupController(options) {
   const state = options.state;
@@ -719,15 +722,15 @@ export function createLookupPopupController(options) {
 
   function learningActionsForPolicy(policy) {
     if (policy.allowMarkLearning) {
-      return [{ action: "mark-learning", label: "Mark Learning" }];
+      return [{ action: "mark-learning", label: t("lookup.markLearning") }];
     }
     if (policy.allowMarkKnown) {
-      return [{ action: "mark-known", label: "Mark Known" }];
+      return [{ action: "mark-known", label: t("lookup.markKnown") }];
     }
     if (policy.allowAddLearning) {
       return [{
         action: "add-learning",
-        label: isLumoraWordbook() ? "Add to Learning" : "Add to unknown words"
+        label: isLumoraWordbook() ? t("lookup.addLearning") : t("lookup.addUnknown")
       }];
     }
     return [];
@@ -780,8 +783,8 @@ export function createLookupPopupController(options) {
     wrapper.setAttribute("aria-live", "polite");
     applyPopupContentStyle(wrapper);
     wrapper.append(
-      lookupProgressSlot("context", "AI Context", "Loading context explanation…"),
-      lookupProgressSlot("providers", "Dictionary", "Loading dictionary…")
+      lookupProgressSlot("context", t("lookup.context.ai"), t("lookup.context.loading")),
+      lookupProgressSlot("providers", t("lookup.dictionary"), t("lookup.dictionary.loading"))
     );
     return wrapper;
   }
@@ -873,17 +876,17 @@ export function createLookupPopupController(options) {
         if (title) {
           title.textContent =
             dictionaryProviderIds.length > 0 && translationProviderIds.length > 0
-              ? "Dictionary & Translation"
+              ? t("lookup.dictionaryAndTranslation")
               : translationProviderIds.length > 0
-                ? "Translation"
-                : "Dictionary";
+                ? t("lookup.translation")
+                : t("lookup.dictionary");
         }
         const loading = providerSlot.querySelector("[data-owh-slot-loading]");
         if (loading) {
           loading.textContent =
             translationProviderIds.length > 0 && dictionaryProviderIds.length === 0
-              ? "Loading translation…"
-              : "Loading dictionary…";
+              ? t("lookup.translation.loading")
+              : t("lookup.dictionary.loading");
         }
       }
     }
@@ -988,7 +991,7 @@ export function createLookupPopupController(options) {
           ...response.partialResult,
           incomplete: true,
           errorStatus: response.status,
-          errorMessage: response.error ?? "Context explanation did not finish."
+          errorMessage: t("lookup.context.didNotFinish")
         }, {
           showTitle: false,
           expandedStageIds: expandedContextStageIds(body)
@@ -999,9 +1002,9 @@ export function createLookupPopupController(options) {
     } else {
       const issue = providerErrorsNode([
         {
-          source: "AI context",
+          source: t("lookup.context.ai"),
           status: response.status,
-          message: response.error ?? "Context explanation failed."
+          message: t("lookup.context.failed")
         }
       ]);
       issue.setAttribute("data-owh-progress-error", "");
@@ -1220,7 +1223,7 @@ export function createLookupPopupController(options) {
     const menu = document.createElement("div");
     menu.setAttribute("data-owh-wordbook-choice-menu", "");
     menu.setAttribute("role", "group");
-    menu.setAttribute("aria-label", "Choose wordbook term");
+    menu.setAttribute("aria-label", t("lookup.chooseWordbookTerm"));
     const dictionaryButton = document.createElement("button");
     dictionaryButton.type = "button";
     dictionaryButton.setAttribute("data-owh-wordbook-choice-toggle", "");
@@ -1397,18 +1400,20 @@ export function createLookupPopupController(options) {
     const target = popupWordbookChoiceTargets.get(button);
     if (!target) {
       if (pending) {
-        return removing ? "Removing from wordbook" : "Adding to wordbook";
+        return t(removing ? "lookup.wordbook.removing" : "lookup.wordbook.adding");
       }
-      return removing ? "Remove from wordbook" : "Add to wordbook";
+      return t(removing ? "lookup.wordbook.remove" : "lookup.wordbook.add");
     }
     if (pending) {
-      return removing
-        ? `Removing “${target.surface}” from wordbook`
-        : `Adding “${target.surface}” to wordbook`;
+      return t(
+        removing ? "lookup.wordbook.removingTerm" : "lookup.wordbook.addingTerm",
+        { term: target.surface }
+      );
     }
-    return removing
-      ? `Remove “${target.surface}” from wordbook`
-      : `Add “${target.surface}” to wordbook`;
+    return t(
+      removing ? "lookup.wordbook.removeTerm" : "lookup.wordbook.addTerm",
+      { term: target.surface }
+    );
   }
 
   function renderPopupWordbookToggle(button, iconState) {
@@ -1484,8 +1489,8 @@ export function createLookupPopupController(options) {
     }
     const waitingForSignIn = syncStatus === "waiting-for-sign-in";
     const label = waitingForSignIn
-      ? "Saved locally. Sign in to sync."
-      : "Saved locally. Sync pending.";
+      ? t("lookup.wordbook.savedSignIn")
+      : t("lookup.wordbook.savedPending");
     button.disabled = false;
     delete button.dataset.owhLearningAction;
     button.dataset.owhState = waitingForSignIn ? "waiting-for-sign-in" : "pending-sync";
@@ -1497,16 +1502,15 @@ export function createLookupPopupController(options) {
     renderPopupWordbookToggle(button, "added");
   }
 
-  function setPopupWordbookToggleError(button, action, errorMessage) {
+  function setPopupWordbookToggleError(button, action, _errorMessage) {
     const removing = action === "mark-known";
     const target = popupWordbookChoiceTargets.get(button);
     const retryLabel = target
-      ? removing
-        ? `Retry removing “${target.surface}” from wordbook`
-        : `Retry adding “${target.surface}” to wordbook`
-      : removing
-        ? "Retry removing from wordbook"
-        : "Retry adding to wordbook";
+      ? t(
+        removing ? "lookup.wordbook.retryRemoveTerm" : "lookup.wordbook.retryAddTerm",
+        { term: target.surface }
+      )
+      : t(removing ? "lookup.wordbook.retryRemove" : "lookup.wordbook.retryAdd");
     const group = popupWordbookChoiceGroupByButton.get(button);
     if (group?.busyButton === button) {
       group.busyButton = null;
@@ -1519,7 +1523,7 @@ export function createLookupPopupController(options) {
     button.setAttribute("aria-live", "polite");
     button.setAttribute("aria-pressed", String(removing));
     button.setAttribute("aria-label", retryLabel);
-    button.title = errorMessage ? `${errorMessage}. ${retryLabel}.` : retryLabel;
+    button.title = retryLabel;
     button.style.setProperty("color", "var(--owh-popup-error)", "important");
     renderPopupWordbookToggle(button, "error");
   }
@@ -1633,7 +1637,7 @@ export function createLookupPopupController(options) {
       popup.dataset.providerState = "error";
     } else {
       const message = document.createElement("p");
-      message.textContent = "No definition found.";
+      message.textContent = t("lookup.noDefinition");
       body.replaceChildren(message);
       slot.dataset.state = "error";
       popup.dataset.providerState = "error";
@@ -1776,6 +1780,7 @@ export function createLookupPopupController(options) {
         targetConnected: popup.isConnected
       });
     }
+    popup.setAttribute("dir", extensionI18n.direction);
     installPopupInteractionHolds(popup);
     applyConfiguredLookupPopupTheme(popup);
     return popup;

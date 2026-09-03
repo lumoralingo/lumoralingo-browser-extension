@@ -289,7 +289,7 @@ export function createProviderLookupService(options) {
         lang: input.lang,
         context: input.context,
         lookupKind: input.lookupKind,
-        targetLang: config.targetLanguage,
+        explanationLang: config.explanationLocale,
         signal: options.signal
       };
       let result;
@@ -464,7 +464,7 @@ export function createProviderLookupService(options) {
       endpointPath: profile.endpointPath,
       model: profile.model,
       prompt: profile.prompt,
-      targetLang: config.targetLanguage,
+      explanationLang: config.explanationLocale,
       timeoutMs: Number(profile.timeoutMs || 5_000),
       temperature: Number(profile.temperature),
       maxTokens: Number(profile.maxTokens),
@@ -787,6 +787,7 @@ export function createProviderLookupService(options) {
         ? hashString(arrayOfStrings(input.lumoraSourceIds).join("\u0000"))
         : "",
       input.config.targetLanguage ?? "",
+      input.config.explanationLocale ?? "",
       hashString(input.config.customHttpProviderConfig ?? ""),
       hashString(
         JSON.stringify({
