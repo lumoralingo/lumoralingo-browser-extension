@@ -1,9 +1,11 @@
+import { extensionI18n } from "./i18n.js";
+
 const HISTORY_TIME_BUCKETS = Object.freeze([
-  { id: "today", label: "Today" },
-  { id: "yesterday", label: "Yesterday" },
-  { id: "last-7-days", label: "Last 7 days" },
-  { id: "last-30-days", label: "Last 30 days" },
-  { id: "earlier", label: "Earlier" }
+  { id: "today", labelKey: "history.today" },
+  { id: "yesterday", labelKey: "history.yesterday" },
+  { id: "last-7-days", labelKey: "history.last7Days" },
+  { id: "last-30-days", labelKey: "history.last30Days" },
+  { id: "earlier", labelKey: "history.earlier" }
 ]);
 
 const STRUCTURED_CONTENT_TYPES = new Set([
@@ -23,16 +25,16 @@ const TRACKING_QUERY_KEYS = new Set([
   "ref_src"
 ]);
 
-const SOURCE_TYPE_LABELS = Object.freeze({
-  audiobook: "Audiobook",
-  browser_extension: "Web page",
-  epub: "Book",
-  plain_text: "Reading",
-  podcast: "Podcast",
-  reading: "Reading",
-  rss: "Article",
-  sentence_study: "Sentence study",
-  youtube: "YouTube"
+const SOURCE_TYPE_LABEL_KEYS = Object.freeze({
+  audiobook: "history.source.audiobook",
+  browser_extension: "history.source.webPage",
+  epub: "history.source.book",
+  plain_text: "history.source.reading",
+  podcast: "history.source.podcast",
+  reading: "history.source.reading",
+  rss: "history.source.article",
+  sentence_study: "history.source.sentenceStudy",
+  youtube: "history.source.youtube"
 });
 
 export function groupHistoryItems(items, options = {}) {
@@ -40,6 +42,7 @@ export function groupHistoryItems(items, options = {}) {
   const buckets = new Map(
     HISTORY_TIME_BUCKETS.map((definition) => [definition.id, {
       ...definition,
+      label: extensionI18n.t(definition.labelKey),
       count: 0,
       groups: [],
       groupMap: new Map()
@@ -73,7 +76,7 @@ export function groupHistoryItems(items, options = {}) {
   return HISTORY_TIME_BUCKETS
     .map(({ id }) => buckets.get(id))
     .filter((bucket) => bucket.count > 0)
-    .map(({ groupMap: _groupMap, ...bucket }) => ({
+    .map(({ groupMap: _groupMap, labelKey: _labelKey, ...bucket }) => ({
       ...bucket,
       groups: bucket.groups.sort(
         (left, right) => Date.parse(right.latestAt) - Date.parse(left.latestAt)
@@ -174,11 +177,11 @@ export function highlightContextSegments(context, query) {
 
 export function historySourceTypeLabel(sourceType) {
   const normalized = normalizedText(sourceType).toLowerCase();
-  if (SOURCE_TYPE_LABELS[normalized]) {
-    return SOURCE_TYPE_LABELS[normalized];
+  if (SOURCE_TYPE_LABEL_KEYS[normalized]) {
+    return extensionI18n.t(SOURCE_TYPE_LABEL_KEYS[normalized]);
   }
   if (!normalized || normalized === "unknown") {
-    return "Other";
+    return extensionI18n.t("history.source.other");
   }
   return normalized
     .split(/[_-]+/u)

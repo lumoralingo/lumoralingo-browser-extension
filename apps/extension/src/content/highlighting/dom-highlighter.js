@@ -1,3 +1,5 @@
+import { extensionI18n } from "../../i18n.js";
+
 // A scan already traverses light DOM and open shadow roots, so nested mutation
 // roots only repeat work. Keep the shallowest connected roots in stable order.
 export function compactMutationScanRoots(roots) {
@@ -451,7 +453,7 @@ export function createDomHighlighter(options) {
           highlight.dataset.owhMatchKind = match.kind ?? "word";
           highlight.tabIndex = 0;
           highlight.setAttribute("role", "button");
-          highlight.setAttribute("aria-label", `Look up ${match.text}`);
+          highlight.setAttribute("aria-label", extensionI18n.t("lookup.lookUp", { term: match.text }));
           applyHighlightStyle(highlight);
           fragment.append(highlight);
           insertedHighlights.push(highlight);

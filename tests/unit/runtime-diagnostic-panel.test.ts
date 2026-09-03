@@ -163,7 +163,7 @@ describe("runtime diagnostic floating panel", () => {
       expect(sendMessage).toHaveBeenCalledWith({ type: "OWH_GET_RUNTIME_DIAGNOSTIC_STATUS" });
     });
     const summary = document.created.find((node) => node.className === "summary");
-    expect(summary?.textContent).toContain("12/2500 events");
+    expect(summary?.textContent).toContain("12/2,500 events");
     expect(summary?.textContent).toContain("2 rotated");
 
     document.created.find((node) => node.textContent === "Mark issue now")?.click();

@@ -1,3 +1,5 @@
+import { extensionI18n, resolveSupportedLocale } from "../../i18n.js";
+
 export function createConfigurationController(options) {
   const state = options.state;
   let generation = 0;
@@ -135,6 +137,10 @@ export function createConfigurationController(options) {
         ""
       ),
       sendContext: options.firstBoolean(payload?.sendContext, config.sendContext, state.sendContext) ?? true,
+      uiLocale: resolveSupportedLocale(payload?.uiLocale ?? config.uiLocale ?? state.uiLocale),
+      explanationLocale: resolveSupportedLocale(
+        payload?.explanationLocale ?? config.explanationLocale ?? state.explanationLocale
+      ),
       lookupPopupTheme: options.firstLookupPopupTheme(
         payload?.lookupPopupTheme,
         config.lookupPopupTheme,
@@ -191,6 +197,8 @@ export function createConfigurationController(options) {
       next.lumoraSignedIn !== previous.lumoraSignedIn ||
       next.lumoraSessionVersion !== previous.lumoraSessionVersion ||
       next.sendContext !== previous.sendContext ||
+      next.uiLocale !== previous.uiLocale ||
+      next.explanationLocale !== previous.explanationLocale ||
       next.lookupPopupTheme !== previous.lookupPopupTheme ||
       next.diagnosticsEnabled !== previous.diagnosticsEnabled ||
       next.runtimeDiagnosticsEnabled !== previous.runtimeDiagnosticsEnabled ||
@@ -202,12 +210,14 @@ export function createConfigurationController(options) {
       next.lumoraSignedIn !== previous.lumoraSignedIn ||
       next.lumoraSessionVersion !== previous.lumoraSessionVersion;
     const popupThemeChanged = next.lookupPopupTheme !== previous.lookupPopupTheme;
+    const localeChanged = next.uiLocale !== previous.uiLocale;
     const scopeChanged = Boolean(
       next.opaqueWordbookKey &&
       previous.opaqueWordbookKey &&
       next.opaqueWordbookKey !== previous.opaqueWordbookKey
     );
     Object.assign(state, next, { initialized: true });
+    extensionI18n.setLocale(next.uiLocale);
     options.setDiagnosticsEnabled(next.diagnosticsEnabled);
     if (popupThemeChanged) {
       options.refreshActiveLookupPopupTheme();
@@ -234,7 +244,14 @@ export function createConfigurationController(options) {
       options.invalidateCaptionInteractions(reason);
     }
     options.syncYouTubeRuntimeDiagnostics(reason);
-    const transition = { changed, siteChanged, featureChanged, activityScopeChanged, scopeChanged };
+    const transition = {
+      changed,
+      siteChanged,
+      featureChanged,
+      activityScopeChanged,
+      localeChanged,
+      scopeChanged
+    };
     options.onApplied?.(next, reason, transition);
     return transition;
   }

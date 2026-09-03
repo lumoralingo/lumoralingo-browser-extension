@@ -3,11 +3,11 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>LumoraLingo settings</title>
+    <title data-i18n="options.documentTitle">LumoraLingo settings</title>
     <link rel="stylesheet" href="options.css">
   </head>
   <body>
-    <a class="skip-link" href="#settings">Skip to settings</a>
+    <a class="skip-link" href="#settings" data-i18n="options.skip">Skip to settings</a>
     <div class="page-shell">
       <header class="page-header">
         <div class="brand">
@@ -15,87 +15,120 @@
             <img src="icons/lumoralingo-extension-icon.svg" alt="">
           </span>
           <div>
-            <p class="eyebrow">LumoraLingo extension</p>
-            <h1>Settings</h1>
-            <p class="page-subtitle">Manage highlighting, lookup, and AI providers. Your configuration stays in extension storage.</p>
+            <p class="eyebrow" data-i18n="brand.extension">LumoraLingo extension</p>
+            <h1 data-i18n="common.settings">Settings</h1>
+            <p class="page-subtitle" data-i18n="options.subtitle">Manage highlighting, lookup, and AI providers. Your configuration stays in extension storage.</p>
           </div>
         </div>
-        <span class="header-badge">Settings stored locally</span>
+        <span class="header-badge" data-i18n="options.localBadge">Settings stored locally</span>
       </header>
 
       <main class="settings-layout" id="settings">
-        <nav class="settings-nav" aria-label="Settings sections">
-          <p class="settings-nav-label">Sections</p>
+        <nav class="settings-nav" aria-label="Settings sections" data-i18n-aria-label="options.sections.aria">
+          <p class="settings-nav-label" data-i18n="options.sections.label">Sections</p>
           <div class="settings-nav-list">
-            <a class="settings-nav-link" href="#section-account" data-section-nav="account" aria-current="location">Account</a>
-            <a class="settings-nav-link" href="#section-wordlists" data-section-nav="wordlists">Word lists</a>
-            <a class="settings-nav-link" href="#section-sites" data-section-nav="sites">Site access</a>
-            <a class="settings-nav-link" href="#section-providers" data-section-nav="providers">Lookup providers</a>
-            <a class="settings-nav-link" href="#section-llm" data-section-nav="llm">AI explanations</a>
-            <a class="settings-nav-link" href="#section-diagnostics" data-section-nav="diagnostics" hidden>Diagnostics</a>
+            <a class="settings-nav-link" href="#section-language" data-section-nav="language" aria-current="location" data-i18n="localization.heading">Language</a>
+            <a class="settings-nav-link" href="#section-account" data-section-nav="account" data-i18n="common.account">Account</a>
+            <a class="settings-nav-link" href="#section-wordlists" data-section-nav="wordlists" data-i18n="options.nav.wordLists">Word lists</a>
+            <a class="settings-nav-link" href="#section-sites" data-section-nav="sites" data-i18n="options.nav.siteAccess">Site access</a>
+            <a class="settings-nav-link" href="#section-providers" data-section-nav="providers" data-i18n="options.nav.lookupProviders">Lookup providers</a>
+            <a class="settings-nav-link" href="#section-llm" data-section-nav="llm" data-i18n="options.nav.aiExplanations">AI explanations</a>
+            <a class="settings-nav-link" href="#section-diagnostics" data-section-nav="diagnostics" hidden data-i18n="common.diagnostics">Diagnostics</a>
           </div>
         </nav>
         <div id="options-form">
+          <section class="panel" id="section-language" aria-labelledby="language-heading" data-section-id="language">
+            <h2 class="section-heading" id="language-heading">
+              <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
+                <span class="section-title-group">
+                  <span class="section-title" data-i18n="localization.heading">Language</span>
+                  <span class="section-description" data-i18n="localization.description">Choose the interface language and the language used for detailed explanations.</span>
+                </span>
+                <span class="section-chevron" aria-hidden="true"></span>
+              </button>
+            </h2>
+            <div data-section-body>
+              <div class="field-grid">
+                <label class="field">
+                  <span class="field-label" data-i18n="localization.uiLocale">Interface language</span>
+                  <select id="uiLocale" name="uiLocale">
+                    <option value="en-US" data-i18n="localization.english">English (United States)</option>
+                    <option value="zh-CN" data-i18n="localization.chineseSimplified">简体中文</option>
+                  </select>
+                  <span class="field-hint" data-i18n="localization.uiLocaleHint">Changes extension pages, menus, and lookup controls. Your first choice is resolved from the browser language and then stored.</span>
+                </label>
+                <label class="field">
+                  <span class="field-label" data-i18n="localization.explanationLocale">Detailed explanation language</span>
+                  <select id="explanationLocale" name="explanationLocale">
+                    <option value="en-US" data-i18n="localization.english">English (United States)</option>
+                    <option value="zh-CN" data-i18n="localization.chineseSimplified">简体中文</option>
+                  </select>
+                  <span class="field-hint" data-i18n="localization.explanationLocaleHint">Used only for the final AI explanation stage. English and Simple English stages remain in English.</span>
+                </label>
+              </div>
+            </div>
+          </section>
+
           <section class="panel" id="section-account" aria-labelledby="account-heading" data-section-id="account">
             <h2 class="section-heading" id="account-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
                 <span class="section-title-group">
-                  <span class="section-title">LumoraLingo account</span>
-                  <span class="section-description">Connect a Cloud or self-hosted backend with an existing account.</span>
+                  <span class="section-title" data-i18n="options.account.title">LumoraLingo account</span>
+                  <span class="section-description" data-i18n="options.account.description">Connect a Cloud or self-hosted backend with an existing account.</span>
                 </span>
                 <span class="section-chevron" aria-hidden="true"></span>
               </button>
             </h2>
             <div data-section-body>
               <dl class="status-grid" id="lumora-session-status">
-                <dt>Status</dt>
-                <dd id="lumora-signed-in-status">Signed out</dd>
-                <dt>Backend</dt>
-                <dd id="lumora-backend-status">Not set</dd>
-                <dt>Account</dt>
+                <dt data-i18n="options.account.status">Status</dt>
+                <dd id="lumora-signed-in-status" data-i18n="common.signedOut">Signed out</dd>
+                <dt data-i18n="common.backend">Backend</dt>
+                <dd id="lumora-backend-status" data-i18n="common.notSet">Not set</dd>
+                <dt data-i18n="common.account">Account</dt>
                 <dd id="lumora-account-status">—</dd>
-                <dt>Highlight sync</dt>
+                <dt data-i18n="options.account.highlightSync">Highlight sync</dt>
                 <dd id="lumora-highlight-status">—</dd>
               </dl>
               <form id="lumora-login-form">
                 <div class="field-grid">
                   <label class="field span-2">
-                    <span class="field-label">Backend origin</span>
+                    <span class="field-label" data-i18n="options.account.backendOrigin">Backend origin</span>
                     <input id="lumoraBackendOrigin" name="lumoraBackendOrigin" type="url" autocomplete="off" spellcheck="false" placeholder="https://app.example.com" required data-no-autosave>
-                    <span class="field-hint">Origin only. Production backends require HTTPS. Localhost may use HTTP.</span>
+                    <span class="field-hint" data-i18n="options.account.backendOriginHint">Origin only. Production backends require HTTPS. Localhost may use HTTP.</span>
                   </label>
                   <label class="field">
-                    <span class="field-label">Email</span>
+                    <span class="field-label" data-i18n="common.email">Email</span>
                     <input id="lumoraEmail" name="lumoraEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required data-no-autosave>
                   </label>
                   <label class="field">
-                    <span class="field-label">Password</span>
+                    <span class="field-label" data-i18n="common.password">Password</span>
                     <input id="lumoraPassword" name="lumoraPassword" type="password" autocomplete="current-password" aria-describedby="lumora-password-hint" required data-no-autosave>
                   </label>
                 </div>
                 <div class="button-row">
-                  <button class="button" id="lumora-login" type="submit">Sign in</button>
-                  <button class="button soft" id="lumora-refresh-highlight" type="button">Refresh highlight state</button>
-                  <button class="button soft" id="lumora-logout" type="button">Sign out</button>
+                  <button class="button" id="lumora-login" type="submit" data-i18n="options.account.signIn">Sign in</button>
+                  <button class="button soft" id="lumora-refresh-highlight" type="button" data-i18n="options.account.refreshHighlight">Refresh highlight state</button>
+                  <button class="button soft" id="lumora-logout" type="button" data-i18n="options.account.signOut">Sign out</button>
                 </div>
-                <p class="field-hint" id="lumora-password-hint">Password is used only for the current login request and is not stored by this extension. Registration is not available in this version.</p>
-                <p class="field-hint">When signed in, word and highlighted-phrase lookups concurrently query the dictionaries enabled for the LumoraLingo account. Add to Learning saves locally first, then syncs the selected term, page URL and title, and its sentence context.</p>
+                <p class="field-hint" id="lumora-password-hint" data-i18n="options.account.passwordHint">Password is used only for the current login request and is not stored by this extension. Registration is not available in this version.</p>
+                <p class="field-hint" data-i18n="options.account.syncHint">When signed in, word and highlighted-phrase lookups concurrently query the dictionaries enabled for the LumoraLingo account. Add to Learning saves locally first, then syncs the selected term, page URL and title, and its sentence context.</p>
               </form>
 
               <div class="subsection" id="lumora-wordbooks-panel">
-                <h3 class="subsection-title">Shared Wordbooks</h3>
-                <p class="field-hint">Manage Active Wordbooks on the connected LumoraLingo account. Changes apply to all clients after highlight revalidation.</p>
+                <h3 class="subsection-title" data-i18n="options.account.wordbooks">Shared Wordbooks</h3>
+                <p class="field-hint" data-i18n="options.account.wordbooksHint">Manage Active Wordbooks on the connected LumoraLingo account. Changes apply to all clients after highlight revalidation.</p>
                 <div id="lumora-wordbook-list" class="wordbook-list" aria-live="polite">
-                  <p class="field-hint" id="lumora-wordbook-empty">Sign in to manage Shared Wordbooks.</p>
+                  <p class="field-hint" id="lumora-wordbook-empty" data-i18n="options.account.wordbooksSignedOut">Sign in to manage Shared Wordbooks.</p>
                 </div>
                 <label class="field">
-                  <span class="field-label">Upload TXT or CSV wordbook</span>
+                  <span class="field-label" data-i18n="options.account.uploadWordbook">Upload TXT or CSV wordbook</span>
                   <input id="lumoraWordbookFile" name="lumoraWordbookFile" type="file" accept=".txt,.csv,text/plain,text/csv" data-no-autosave>
-                  <span class="field-hint">One entry per line for TXT. CSV uses the word/term/phrase column or the first column. File name becomes the wordbook name.</span>
+                  <span class="field-hint" data-i18n="options.account.uploadWordbookHint">One entry per line for TXT. CSV uses the word/term/phrase column or the first column. File name becomes the wordbook name.</span>
                 </label>
                 <div class="button-row">
-                  <button class="button soft" id="lumora-import-wordbook" type="button">Upload wordbook</button>
-                  <button class="button soft" id="lumora-refresh-wordbooks" type="button">Refresh list</button>
+                  <button class="button soft" id="lumora-import-wordbook" type="button" data-i18n="options.account.upload">Upload wordbook</button>
+                  <button class="button soft" id="lumora-refresh-wordbooks" type="button" data-i18n="options.account.refreshList">Refresh list</button>
                 </div>
               </div>
             </div>
@@ -105,34 +138,34 @@
             <h2 class="section-heading" id="wordlist-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
                 <span class="section-title-group">
-                  <span class="section-title">Offline word lists</span>
-                  <span class="section-description">Import learning words and export words you have collected.</span>
+                  <span class="section-title" data-i18n="options.wordLists.title">Offline word lists</span>
+                  <span class="section-description" data-i18n="options.wordLists.description">Import learning words and export words you have collected.</span>
                 </span>
                 <span class="section-chevron" aria-hidden="true"></span>
               </button>
             </h2>
             <div data-section-body>
               <dl class="status-grid" id="wordlist-status">
-                <dt>Imported list</dt>
-                <dd id="imported-status">None</dd>
-                <dt>Unknown words</dt>
-                <dd id="unknown-status">0 words</dd>
-                <dt>Cloud sync</dt>
-                <dd id="wordbook-sync-status">Up to date</dd>
-                <dt>Revision</dt>
-                <dd id="revision-status">None</dd>
+                <dt data-i18n="options.wordLists.imported">Imported list</dt>
+                <dd id="imported-status" data-i18n="common.none">None</dd>
+                <dt data-i18n="options.wordLists.unknown">Unknown words</dt>
+                <dd id="unknown-status" data-i18n="options.status.zeroWords">0 words</dd>
+                <dt data-i18n="options.wordLists.cloudSync">Cloud sync</dt>
+                <dd id="wordbook-sync-status" data-i18n="options.status.upToDate">Up to date</dd>
+                <dt data-i18n="options.wordLists.revision">Revision</dt>
+                <dd id="revision-status" data-i18n="common.none">None</dd>
               </dl>
               <label class="field">
-                <span class="field-label">Import a TXT or CSV word list</span>
+                <span class="field-label" data-i18n="options.wordLists.import">Import a TXT or CSV word list</span>
                 <input id="wordListFile" name="wordListFile" type="file" accept=".txt,.csv,text/plain,text/csv">
-                <span class="field-hint">One word per line. Importing a new list replaces the current imported list.</span>
+                <span class="field-hint" data-i18n="options.wordLists.importHint">One word per line. Importing a new list replaces the current imported list.</span>
               </label>
               <div class="button-row">
-                <button class="button soft" id="import-wordlist" type="button">Import list</button>
-                <button class="button" id="export-unknown-txt" type="button">Export TXT</button>
-                <button class="button" id="export-unknown-json" type="button">Export JSON</button>
-                <button class="button soft" id="sync-pending-words" type="button" disabled>Sync now</button>
-                <button class="button danger" id="clear-unknown" type="button">Clear collected words</button>
+                <button class="button soft" id="import-wordlist" type="button" data-i18n="options.wordLists.importButton">Import list</button>
+                <button class="button" id="export-unknown-txt" type="button" data-i18n="options.wordLists.exportTxt">Export TXT</button>
+                <button class="button" id="export-unknown-json" type="button" data-i18n="options.wordLists.exportJson">Export JSON</button>
+                <button class="button soft" id="sync-pending-words" type="button" disabled data-i18n="options.wordLists.syncNow">Sync now</button>
+                <button class="button danger" id="clear-unknown" type="button" data-i18n="options.wordLists.clear">Clear collected words</button>
               </div>
             </div>
           </section>
@@ -141,8 +174,8 @@
             <h2 class="section-heading" id="site-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
                 <span class="section-title-group">
-                  <span class="section-title">Site activation</span>
-                  <span class="section-description">Choose where highlighting can run.</span>
+                  <span class="section-title" data-i18n="options.sites.title">Site activation</span>
+                  <span class="section-description" data-i18n="options.sites.description">Choose where highlighting can run.</span>
                 </span>
                 <span class="section-chevron" aria-hidden="true"></span>
               </button>
@@ -150,34 +183,34 @@
             <div data-section-body>
               <div class="field-grid">
                 <label class="field">
-                  <span class="field-label">Allowed hosts</span>
+                  <span class="field-label" data-i18n="options.sites.allowed">Allowed hosts</span>
                   <textarea id="siteAllowlist" name="siteAllowlist" rows="4" spellcheck="false" placeholder="example.com&#10;learning.example"></textarea>
-                  <span class="field-hint">One hostname per line.</span>
+                  <span class="field-hint" data-i18n="options.sites.onePerLine">One hostname per line.</span>
                 </label>
                 <label class="field">
-                  <span class="field-label">Blocked hosts</span>
+                  <span class="field-label" data-i18n="options.sites.blocked">Blocked hosts</span>
                   <textarea id="siteBlocklist" name="siteBlocklist" rows="4" spellcheck="false" placeholder="mail.example.com"></textarea>
-                  <span class="field-hint">Blocked hosts take priority over allowed hosts.</span>
+                  <span class="field-hint" data-i18n="options.sites.blockedHint">Blocked hosts take priority over allowed hosts.</span>
                 </label>
               </div>
               <label class="inline-check">
                 <input id="enableAllSites" name="enableAllSites" type="checkbox" aria-describedby="global-access-reconfirmation">
-                <span>Enable highlighting on all sites</span>
+                <span data-i18n="options.sites.all">Enable highlighting on all sites</span>
               </label>
-              <p class="field-hint" id="global-access-reconfirmation" role="status" hidden>Site access settings were upgraded, so the previous all-sites setting was turned off. Choose allowed hosts or actively enable all-sites access again.</p>
+              <p class="field-hint" id="global-access-reconfirmation" role="status" hidden data-i18n="options.sites.reconfirmation">Site access settings were upgraded, so the previous all-sites setting was turned off. Choose allowed hosts or actively enable all-sites access again.</p>
               <label class="inline-check">
                 <input id="enableLocalhostByDefault" name="enableLocalhostByDefault" type="checkbox">
-                <span>Enable localhost automatically</span>
+                <span data-i18n="options.sites.localhost">Enable localhost automatically</span>
               </label>
               <label class="inline-check">
                 <input id="youtubeCaptionsEnabled" name="youtubeCaptionsEnabled" type="checkbox">
-                <span>Enable highlighting in YouTube captions</span>
+                <span data-i18n="options.sites.youtubeCaptions">Enable highlighting in YouTube captions</span>
               </label>
               <label class="inline-check">
                 <input id="youtubePlaybackTrackingEnabled" name="youtubePlaybackTrackingEnabled" type="checkbox" aria-describedby="youtube-playback-tracking-disclosure">
-                <span>Count active YouTube playback as study time</span>
+                <span data-i18n="options.sites.youtubeTracking">Count active YouTube playback as study time</span>
               </label>
-              <p class="field-hint" id="youtube-playback-tracking-disclosure">Playback study-time tracking is enabled by default for new installs and can be disabled at any time. While enabled and signed in, the extension sends aggregated active seconds and your local date to the connected LumoraLingo backend. It does not send video identity, title, URL, or captions.</p>
+              <p class="field-hint" id="youtube-playback-tracking-disclosure" data-i18n="options.sites.youtubeTrackingHint">Playback study-time tracking is enabled by default for new installs and can be disabled at any time. While enabled and signed in, the extension sends aggregated active seconds and your local date to the connected LumoraLingo backend. It does not send video identity, title, URL, or captions.</p>
             </div>
           </section>
 
@@ -185,8 +218,8 @@
             <h2 class="section-heading" id="provider-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
                 <span class="section-title-group">
-                  <span class="section-title">Dictionary &amp; translation providers</span>
-                  <span class="section-description">Combine multiple sources in each lookup result.</span>
+                  <span class="section-title" data-i18n="options.providers.title">Dictionary &amp; translation providers</span>
+                  <span class="section-description" data-i18n="options.providers.description">Combine multiple sources in each lookup result.</span>
                 </span>
                 <span class="section-chevron" aria-hidden="true"></span>
               </button>
@@ -194,8 +227,8 @@
             <div data-section-body>
               <div class="choice-groups">
                 <div class="choice-group">
-                  <h3>Dictionaries</h3>
-                  <p>Definitions and examples. Account-enabled LumoraLingo dictionaries are included automatically.</p>
+                  <h3 data-i18n="options.providers.dictionaries">Dictionaries</h3>
+                  <p data-i18n="options.providers.dictionariesHint">Definitions and examples. Account-enabled LumoraLingo dictionaries are included automatically.</p>
                   <div class="check-grid">
                     <label class="check-card">
                       <input name="dictionaryProvider" type="checkbox" value="free-dictionary-api">
@@ -212,17 +245,17 @@
                   </div>
                   <div class="account-dictionary-sources" aria-labelledby="lumora-dictionary-heading">
                     <div class="account-dictionary-heading">
-                      <span id="lumora-dictionary-heading">LumoraLingo account</span>
-                      <span id="lumora-dictionary-summary">Signed out</span>
+                      <span id="lumora-dictionary-heading" data-i18n="options.providers.account">LumoraLingo account</span>
+                      <span id="lumora-dictionary-summary" data-i18n="common.signedOut">Signed out</span>
                     </div>
                     <div id="lumora-dictionary-list" class="account-dictionary-list" aria-live="polite">
-                      <p class="field-hint">Sign in to view registered dictionaries.</p>
+                      <p class="field-hint" data-i18n="options.providers.accountSignedOut">Sign in to view registered dictionaries.</p>
                     </div>
                   </div>
                 </div>
                 <div class="choice-group">
-                  <h3>Translations</h3>
-                  <p>Optional translated text</p>
+                  <h3 data-i18n="options.providers.translations">Translations</h3>
+                  <p data-i18n="options.providers.translationsHint">Optional translated text</p>
                   <div class="check-grid">
                     <label class="check-card">
                       <input name="translationProvider" type="checkbox" value="mymemory-translate">
@@ -250,89 +283,89 @@
 
               <div class="field-grid">
                 <label class="field">
-                  <span class="field-label">Primary provider ID</span>
+                  <span class="field-label" data-i18n="options.providers.primaryId">Primary provider ID</span>
                   <input id="providerId" name="providerId" type="text" autocomplete="off">
-                  <span class="field-hint">Used as the legacy/fallback dictionary provider.</span>
+                  <span class="field-hint" data-i18n="options.providers.primaryIdHint">Used as the legacy/fallback dictionary provider.</span>
                 </label>
                 <label class="field">
-                  <span class="field-label">Target language</span>
+                  <span class="field-label" data-i18n="options.providers.targetLanguage">Translation language</span>
                   <input id="targetLanguage" name="targetLanguage" type="text" autocomplete="off" placeholder="zh-Hans">
-                  <span class="field-hint">BCP 47 language tag used by translation and AI providers.</span>
+                  <span class="field-hint" data-i18n="options.providers.targetLanguageHint">BCP 47 language tag used by translation providers.</span>
                 </label>
                 <label class="field span-2">
-                  <span class="field-label">Backend URL</span>
+                  <span class="field-label" data-i18n="options.providers.backendUrl">Backend URL</span>
                   <input id="backendBaseUrl" name="backendBaseUrl" type="url" autocomplete="off">
                 </label>
                 <label class="field">
-                  <span class="field-label">Lookup popup appearance</span>
+                  <span class="field-label" data-i18n="options.providers.popupAppearance">Lookup popup appearance</span>
                   <select id="lookupPopupTheme" name="lookupPopupTheme">
-                    <option value="light">Translucent light (default)</option>
-                    <option value="dark">Dark gray</option>
+                    <option value="light" data-i18n="options.providers.popupLight">Translucent light (default)</option>
+                    <option value="dark" data-i18n="options.providers.popupDark">Dark gray</option>
                   </select>
-                  <span class="field-hint">Controls result popups. The small word-action toolbar still adapts to the page behind it.</span>
+                  <span class="field-hint" data-i18n="options.providers.popupHint">Controls result popups. The small word-action toolbar still adapts to the page behind it.</span>
                 </label>
               </div>
 
               <details class="details-card">
-                <summary>Provider credentials and advanced settings</summary>
+                <summary data-i18n="options.providers.advanced">Provider credentials and advanced settings</summary>
                 <div class="details-content">
                   <div class="field-grid">
                     <label class="field">
-                      <span class="field-label">Backend bearer token</span>
+                      <span class="field-label" data-i18n="options.providers.backendToken">Backend bearer token</span>
                       <input id="authToken" name="authToken" type="password" autocomplete="off">
                     </label>
                     <label class="field">
-                      <span class="field-label">Backend refresh token</span>
+                      <span class="field-label" data-i18n="options.providers.refreshToken">Backend refresh token</span>
                       <input id="authRefreshToken" name="authRefreshToken" type="password" autocomplete="off">
                     </label>
                     <label class="field span-2">
-                      <span class="field-label">Custom HTTP provider JSON</span>
+                      <span class="field-label" data-i18n="options.providers.customJson">Custom HTTP provider JSON</span>
                       <textarea id="customHttpProviderConfig" name="customHttpProviderConfig" rows="8" spellcheck="false"></textarea>
                     </label>
                     <label class="field">
-                      <span class="field-label">MyMemory email</span>
+                      <span class="field-label" data-i18n="options.providers.myMemoryEmail">MyMemory email</span>
                       <input id="myMemoryEmail" name="myMemoryEmail" type="email" autocomplete="off" autocapitalize="none" spellcheck="false">
                     </label>
                     <label class="field">
-                      <span class="field-label">Google Translate API key</span>
+                      <span class="field-label" data-i18n="options.providers.googleKey">Google Translate API key</span>
                       <input id="googleTranslateApiKey" name="googleTranslateApiKey" type="password" autocomplete="off">
                     </label>
                     <label class="field">
-                      <span class="field-label">Microsoft Translator API key</span>
+                      <span class="field-label" data-i18n="options.providers.microsoftKey">Microsoft Translator API key</span>
                       <input id="microsoftTranslatorApiKey" name="microsoftTranslatorApiKey" type="password" autocomplete="off">
                     </label>
                     <label class="field">
-                      <span class="field-label">Microsoft region</span>
+                      <span class="field-label" data-i18n="options.providers.microsoftRegion">Microsoft region</span>
                       <input id="microsoftTranslatorRegion" name="microsoftTranslatorRegion" type="text" autocomplete="off">
                     </label>
                     <label class="field">
-                      <span class="field-label">DeepL API key</span>
+                      <span class="field-label" data-i18n="options.providers.deepLKey">DeepL API key</span>
                       <input id="deepLApiKey" name="deepLApiKey" type="password" autocomplete="off">
                     </label>
                     <label class="field">
-                      <span class="field-label">DeepL API URL</span>
+                      <span class="field-label" data-i18n="options.providers.deepLUrl">DeepL API URL</span>
                       <input id="deepLApiBaseUrl" name="deepLApiBaseUrl" type="url" autocomplete="off">
                     </label>
                     <label class="field">
-                      <span class="field-label">DeepLX URL</span>
+                      <span class="field-label" data-i18n="options.providers.deepLXUrl">DeepLX URL</span>
                       <input id="deepLXBaseUrl" name="deepLXBaseUrl" type="url" autocomplete="off">
                     </label>
                     <label class="field">
-                      <span class="field-label">DeepLX API key</span>
+                      <span class="field-label" data-i18n="options.providers.deepLXKey">DeepLX API key</span>
                       <input id="deepLXApiKey" name="deepLXApiKey" type="password" autocomplete="off">
                     </label>
                     <label class="field">
-                      <span class="field-label">Lookup timeout (ms)</span>
+                      <span class="field-label" data-i18n="options.providers.timeout">Lookup timeout (ms)</span>
                       <input id="lookupTimeoutMs" name="lookupTimeoutMs" type="number" min="500" max="120000" step="100">
                     </label>
                   </div>
                   <label class="inline-check">
                     <input id="sendContext" name="sendContext" type="checkbox">
-                    <span>Send sentence context on lookup</span>
+                    <span data-i18n="options.providers.sendContext">Send sentence context on lookup</span>
                   </label>
                   <label class="inline-check">
                     <input id="diagnosticsEnabled" name="diagnosticsEnabled" type="checkbox">
-                    <span>Publish in-page fixture diagnostics for Playwright</span>
+                    <span data-i18n="options.providers.fixtureDiagnostics">Publish in-page fixture diagnostics for Playwright</span>
                   </label>
                 </div>
               </details>
@@ -343,8 +376,8 @@
             <h2 class="section-heading" id="llm-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
                 <span class="section-title-group">
-                  <span class="section-title">AI context explanations</span>
-                  <span class="section-description">Keep multiple LLM configurations and switch between them in one click.</span>
+                  <span class="section-title" data-i18n="options.llm.title">AI context explanations</span>
+                  <span class="section-description" data-i18n="options.llm.description">Keep multiple LLM configurations and switch between them in one click.</span>
                 </span>
                 <span class="section-chevron" aria-hidden="true"></span>
               </button>
@@ -352,57 +385,57 @@
             <div data-section-body>
               <div class="llm-enable-card">
                 <div class="llm-enable-copy">
-                  <h3>Explain the selected meaning in context</h3>
-                  <p id="llm-enabled-description">AI runs only when a sentence has context and the active profile is ready.</p>
+                  <h3 data-i18n="options.llm.explain">Explain the selected meaning in context</h3>
+                  <p id="llm-enabled-description" data-i18n="options.llm.enabledHint">AI runs only when a sentence has context and the active profile is ready.</p>
                 </div>
-                <label class="switch" title="Enable AI context explanations">
+                <label class="switch" title="Enable AI context explanations" data-i18n-title="options.llm.enableTitle">
                   <input id="llmEnabled" name="llmEnabled" type="checkbox" aria-describedby="llm-enabled-description">
                   <span class="switch-track" aria-hidden="true"></span>
                 </label>
               </div>
 
               <div class="llm-workspace">
-                <aside class="profile-sidebar" aria-label="LLM profiles">
+                <aside class="profile-sidebar" aria-label="LLM profiles" data-i18n-aria-label="options.llm.profilesAria">
                   <div class="preset-add">
-                    <label for="llm-new-preset" class="sidebar-label">Add from preset</label>
-                    <select id="llm-new-preset" data-no-autosave aria-label="Provider preset"></select>
-                    <button class="button soft compact" id="add-llm-profile" type="button">+ Add provider</button>
+                    <label for="llm-new-preset" class="sidebar-label" data-i18n="options.llm.addPreset">Add from preset</label>
+                    <select id="llm-new-preset" data-no-autosave aria-label="Provider preset" data-i18n-aria-label="options.llm.presetAria"></select>
+                    <button class="button soft compact" id="add-llm-profile" type="button" data-i18n="options.llm.addProvider">+ Add provider</button>
                   </div>
-                  <span class="sidebar-label">Saved providers</span>
-                  <div class="profile-list" id="llm-profile-list" aria-label="Saved LLM providers"></div>
-                  <p class="profile-empty-note" id="llm-profile-empty" hidden>Add a preset to get started.</p>
+                  <span class="sidebar-label" data-i18n="options.llm.savedProviders">Saved providers</span>
+                  <div class="profile-list" id="llm-profile-list" aria-label="Saved LLM providers" data-i18n-aria-label="options.llm.savedAria"></div>
+                  <p class="profile-empty-note" id="llm-profile-empty" hidden data-i18n="options.llm.empty">Add a preset to get started.</p>
                 </aside>
 
                 <div class="profile-editor-empty" id="llm-profile-editor-empty" hidden>
-                  <p><strong>No provider selected</strong>Choose a preset on the left to create a configuration.</p>
+                  <p><strong data-i18n="options.llm.noneSelected">No provider selected</strong><span data-i18n="options.llm.noneSelectedHint">Choose a preset on the left to create a configuration.</span></p>
                 </div>
 
                 <div class="profile-editor" id="llm-profile-editor">
                   <div class="profile-editor-header">
                     <div class="profile-editor-title">
-                      <h3 id="llm-editor-title">Provider configuration</h3>
-                      <p id="llm-editor-subtitle">Each profile keeps its own endpoint, key, model, and prompt.</p>
+                      <h3 id="llm-editor-title" data-i18n="options.llm.configuration">Provider configuration</h3>
+                      <p id="llm-editor-subtitle" data-i18n="options.llm.configurationHint">Each profile keeps its own endpoint, key, model, and prompt.</p>
                     </div>
                     <div class="profile-actions">
-                      <button class="button compact" id="duplicate-llm-profile" type="button">Duplicate</button>
-                      <button class="button danger compact" id="delete-llm-profile" type="button">Delete</button>
+                      <button class="button compact" id="duplicate-llm-profile" type="button" data-i18n="common.duplicate">Duplicate</button>
+                      <button class="button danger compact" id="delete-llm-profile" type="button" data-i18n="common.delete">Delete</button>
                     </div>
                   </div>
 
                   <div class="provider-summary">
-                    <span class="provider-summary-badge" id="llm-preset-name">Custom</span>
-                    <p id="llm-preset-description">Configure an API compatible with one of the supported request protocols.</p>
+                    <span class="provider-summary-badge" id="llm-preset-name" data-i18n="common.custom">Custom</span>
+                    <p id="llm-preset-description" data-i18n="options.llm.customHint">Configure an API compatible with one of the supported request protocols.</p>
                   </div>
 
                   <div class="validation-box" id="llm-profile-validation" role="status"></div>
 
                   <div class="field-grid">
                     <label class="field">
-                      <span class="field-label">Profile name</span>
+                      <span class="field-label" data-i18n="options.llm.profileName">Profile name</span>
                       <input id="llmProfileName" type="text" autocomplete="off" placeholder="My provider">
                     </label>
                     <label class="field">
-                      <span class="field-label">Request protocol</span>
+                      <span class="field-label" data-i18n="options.llm.requestProtocol">Request protocol</span>
                       <select id="llmProviderType" name="llmProviderType">
                         <option value="openai-compatible">OpenAI Chat Completions</option>
                         <option value="anthropic">Anthropic Messages</option>
@@ -410,107 +443,107 @@
                       </select>
                     </label>
                     <label class="field span-2">
-                      <span class="field-label">Base URL</span>
+                      <span class="field-label" data-i18n="options.llm.baseUrl">Base URL</span>
                       <input id="llmBaseUrl" name="llmBaseUrl" type="url" autocomplete="off" placeholder="https://api.example.com/v1">
                     </label>
                     <label class="field">
-                      <span class="field-label">Model ID</span>
+                      <span class="field-label" data-i18n="options.llm.modelId">Model ID</span>
                       <input id="llmModel" name="llmModel" type="text" autocomplete="off" list="llm-model-suggestions" placeholder="model-id">
                       <datalist id="llm-model-suggestions"></datalist>
                     </label>
                     <label class="field">
-                      <span class="field-label">API key <span id="llm-api-key-optional"></span></span>
+                      <span class="field-label"><span data-i18n="options.llm.apiKey">API key</span> <span id="llm-api-key-optional"></span></span>
                       <span class="input-action">
-                        <input id="llmApiKey" name="llmApiKey" type="password" autocomplete="off" placeholder="Stored only in extension storage">
-                        <button id="toggle-llm-api-key" type="button" aria-pressed="false">Show</button>
+                        <input id="llmApiKey" name="llmApiKey" type="password" autocomplete="off" placeholder="Stored only in extension storage" data-i18n-placeholder="options.llm.apiKeyPlaceholder">
+                        <button id="toggle-llm-api-key" type="button" aria-pressed="false" data-i18n="common.show">Show</button>
                       </span>
                     </label>
                   </div>
 
                   <details class="details-card" id="llm-advanced-settings">
-                    <summary>Advanced compatibility settings</summary>
+                    <summary data-i18n="options.llm.advanced">Advanced compatibility settings</summary>
                     <div class="details-content advanced-grid">
                       <div class="field-grid">
                         <label class="field span-2">
-                          <span class="field-label">Endpoint path</span>
+                          <span class="field-label" data-i18n="options.llm.endpointPath">Endpoint path</span>
                           <input id="llmEndpointPath" type="text" autocomplete="off" placeholder="chat/completions">
-                          <span class="field-hint">Relative to the base URL, or an absolute URL. Use <code>{model}</code> in Gemini paths.</span>
+                          <span class="field-hint"><span data-i18n="options.llm.endpointHintBefore">Relative to the base URL, or an absolute URL. Use</span> <code>{model}</code> <span data-i18n="options.llm.endpointHintAfter">in Gemini paths.</span></span>
                         </label>
                         <label class="field">
-                          <span class="field-label">API key placement</span>
+                          <span class="field-label" data-i18n="options.llm.keyPlacement">API key placement</span>
                           <select id="llmApiKeyPlacement">
-                            <option value="bearer">Authorization: Bearer</option>
-                            <option value="header">Custom header</option>
-                            <option value="query">Query parameter</option>
-                            <option value="none">None (local server)</option>
+                            <option value="bearer" data-i18n="options.llm.bearer">Authorization: Bearer</option>
+                            <option value="header" data-i18n="options.llm.customHeader">Custom header</option>
+                            <option value="query" data-i18n="options.llm.queryParameter">Query parameter</option>
+                            <option value="none" data-i18n="options.llm.noAuth">None (local server)</option>
                           </select>
                         </label>
                         <label class="field" id="llm-api-key-header-row">
-                          <span class="field-label">API key header</span>
+                          <span class="field-label" data-i18n="options.llm.keyHeader">API key header</span>
                           <input id="llmApiKeyHeader" type="text" autocomplete="off" placeholder="x-api-key">
                         </label>
                         <label class="field" id="llm-api-key-prefix-row">
-                          <span class="field-label">Header value prefix</span>
+                          <span class="field-label" data-i18n="options.llm.headerPrefix">Header value prefix</span>
                           <input id="llmApiKeyPrefix" type="text" autocomplete="off" placeholder="Bearer ">
                         </label>
                         <label class="field" id="llm-api-key-query-row">
-                          <span class="field-label">Query parameter</span>
+                          <span class="field-label" data-i18n="options.llm.queryParameter">Query parameter</span>
                           <input id="llmApiKeyQueryParam" type="text" autocomplete="off" placeholder="key">
                         </label>
                         <label class="field">
-                          <span class="field-label">Initial / idle timeout (ms)</span>
+                          <span class="field-label" data-i18n="options.llm.initialTimeout">Initial / idle timeout (ms)</span>
                           <input id="llmTimeoutMs" name="llmTimeoutMs" type="number" min="500" max="120000" step="100">
                         </label>
                         <label class="field">
-                          <span class="field-label">Temperature</span>
+                          <span class="field-label" data-i18n="options.llm.temperature">Temperature</span>
                           <input id="llmTemperature" type="number" min="0" max="2" step="0.1">
                         </label>
                         <label class="field">
-                          <span class="field-label">Maximum output tokens</span>
+                          <span class="field-label" data-i18n="options.llm.maxTokens">Maximum output tokens</span>
                           <input id="llmMaxTokens" type="number" min="1" max="32768" step="1">
                         </label>
                         <label class="field" id="llm-max-tokens-field-row">
-                          <span class="field-label">OpenAI token field</span>
+                          <span class="field-label" data-i18n="options.llm.tokenField">OpenAI token field</span>
                           <select id="llmMaxTokensField">
                             <option value="max_tokens">max_tokens</option>
                             <option value="max_completion_tokens">max_completion_tokens</option>
                           </select>
                         </label>
                         <label class="field">
-                          <span class="field-label">Reasoning</span>
+                          <span class="field-label" data-i18n="options.llm.reasoning">Reasoning</span>
                           <select id="llmReasoning">
-                            <option value="none">Off (default)</option>
-                            <option value="provider-default">Provider default</option>
-                            <option value="minimal">Minimal</option>
-                            <option value="low">Low</option>
-                            <option value="medium">Medium</option>
-                            <option value="high">High</option>
-                            <option value="xhigh">Extra high</option>
+                            <option value="none" data-i18n="options.llm.reasoningOff">Off (default)</option>
+                            <option value="provider-default" data-i18n="options.llm.providerDefault">Provider default</option>
+                            <option value="minimal" data-i18n="options.llm.minimal">Minimal</option>
+                            <option value="low" data-i18n="options.llm.low">Low</option>
+                            <option value="medium" data-i18n="options.llm.medium">Medium</option>
+                            <option value="high" data-i18n="options.llm.high">High</option>
+                            <option value="xhigh" data-i18n="options.llm.extraHigh">Extra high</option>
                           </select>
-                          <span class="field-hint">Vercel AI SDK maps this setting to each provider. Providers may coerce unsupported levels.</span>
+                          <span class="field-hint" data-i18n="options.llm.reasoningHint">Vercel AI SDK maps this setting to each provider. Providers may coerce unsupported levels.</span>
                         </label>
                         <label class="inline-check field">
                           <input id="llmApiKeyRequired" type="checkbox">
-                          <span>Require an API key before this profile can run</span>
+                          <span data-i18n="options.llm.requireKey">Require an API key before this profile can run</span>
                         </label>
                         <label class="field span-2">
-                          <span class="field-label">Additional request headers</span>
+                          <span class="field-label" data-i18n="options.llm.headers">Additional request headers</span>
                           <textarea id="llmCustomHeaders" rows="4" spellcheck="false" placeholder="X-Title: LumoraLingo&#10;X-Custom-Header: value"></textarea>
-                          <span class="field-hint">Use one <code>Header: value</code> pair per line or a JSON object. Forbidden browser headers are rejected.</span>
+                          <span class="field-hint"><span data-i18n="options.llm.headersHintBefore">Use one</span> <code>Header: value</code> <span data-i18n="options.llm.headersHintAfter">pair per line or a JSON object. Forbidden browser headers are rejected.</span></span>
                         </label>
                       </div>
                     </div>
                   </details>
 
                   <label class="field llm-prompt-field">
-                    <span class="field-label">Custom explanation instruction <span class="field-hint">Optional</span></span>
-                    <textarea id="llmPrompt" name="llmPrompt" rows="4" spellcheck="false" placeholder="Add extra instructions for tone, level, or terminology. The word and sentence are appended automatically."></textarea>
+                    <span class="field-label"><span data-i18n="options.llm.customInstruction">Custom explanation instruction</span> <span class="field-hint" data-i18n="common.optional">Optional</span></span>
+                    <textarea id="llmPrompt" name="llmPrompt" rows="4" spellcheck="false" placeholder="Add extra instructions for tone, level, or terminology. The word and sentence are appended automatically." data-i18n-placeholder="options.llm.promptPlaceholder"></textarea>
                   </label>
 
                   <div class="connection-result" id="llm-connection-result" hidden aria-live="polite"></div>
                   <div class="llm-test-row">
-                    <p class="help-text">Testing sends one short sample explanation request to this provider and may consume a small amount of quota.</p>
-                    <button class="button soft" id="test-llm-connection" type="button">Test active provider</button>
+                    <p class="help-text" data-i18n="options.llm.testHint">Testing sends one short sample explanation request to this provider and may consume a small amount of quota.</p>
+                    <button class="button soft" id="test-llm-connection" type="button" data-i18n="options.llm.test">Test active provider</button>
                   </div>
                 </div>
               </div>
@@ -521,8 +554,8 @@
             <h2 class="section-heading" id="diagnostics-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
                 <span class="section-title-group">
-                  <span class="section-title">Runtime diagnostics</span>
-                  <span class="section-description">Export a bounded, redacted trace after a real-use incident.</span>
+                  <span class="section-title" data-i18n="options.diagnostics.title">Runtime diagnostics</span>
+                  <span class="section-description" data-i18n="options.diagnostics.description">Export a bounded, redacted trace after a real-use incident.</span>
                 </span>
                 <span class="section-chevron" aria-hidden="true"></span>
               </button>
@@ -530,29 +563,29 @@
             <div data-section-body>
               <label class="inline-check diagnostics-enable-control">
                 <input id="runtimeDiagnosticsEnabled" name="runtimeDiagnosticsEnabled" type="checkbox">
-                <span>Enable Diagnose recording and the on-page debug drawer</span>
+                <span data-i18n="options.diagnostics.enable">Enable Diagnose recording and the on-page debug drawer</span>
               </label>
-              <p class="field-hint diagnostics-enable-hint">Off by default. Turn it on before reproducing a real-use problem.</p>
+              <p class="field-hint diagnostics-enable-hint" data-i18n="options.diagnostics.enableHint">Off by default. Turn it on before reproducing a real-use problem.</p>
               <dl class="status-grid" id="runtime-diagnostics-status">
-                <dt>Recording</dt>
-                <dd id="runtime-diagnostics-recording">Checking…</dd>
-                <dt>Build</dt>
+                <dt data-i18n="options.diagnostics.recording">Recording</dt>
+                <dd id="runtime-diagnostics-recording" data-i18n="common.checking">Checking…</dd>
+                <dt data-i18n="options.diagnostics.build">Build</dt>
                 <dd id="runtime-diagnostics-build">—</dd>
-                <dt>Events</dt>
+                <dt data-i18n="options.diagnostics.events">Events</dt>
                 <dd id="runtime-diagnostics-events">—</dd>
-                <dt>Last update</dt>
+                <dt data-i18n="options.diagnostics.lastUpdate">Last update</dt>
                 <dd id="runtime-diagnostics-updated">—</dd>
               </dl>
               <div class="diagnostics-note">
-                <strong>Capture before retrying.</strong>
-                <p>After a failure, export immediately so the decisive event tail is not mixed with a successful retry. The bundle excludes page text, URLs, titles, captions, account identity, media identity, and credentials.</p>
+                <strong data-i18n="options.diagnostics.capture">Capture before retrying.</strong>
+                <p data-i18n="options.diagnostics.captureHint">After a failure, export immediately so the decisive event tail is not mixed with a successful retry. The bundle excludes page text, URLs, titles, captions, account identity, media identity, and credentials.</p>
               </div>
               <div class="button-row">
-                <button class="button" id="export-runtime-diagnostics" type="button">Export diagnostic bundle</button>
-                <button class="button soft" id="refresh-runtime-diagnostics" type="button">Refresh status</button>
-                <button class="button danger" id="clear-runtime-diagnostics" type="button">Clear diagnostic log</button>
+                <button class="button" id="export-runtime-diagnostics" type="button" data-i18n="options.diagnostics.export">Export diagnostic bundle</button>
+                <button class="button soft" id="refresh-runtime-diagnostics" type="button" data-i18n="options.diagnostics.refresh">Refresh status</button>
+                <button class="button danger" id="clear-runtime-diagnostics" type="button" data-i18n="options.diagnostics.clear">Clear diagnostic log</button>
               </div>
-              <p class="field-hint">Available only in development and test builds. Oldest events rotate out when the log reaches 24 hours, 2,500 events, or approximately 1.5 MB.</p>
+              <p class="field-hint" data-i18n="options.diagnostics.retention">Available only in development and test builds. Oldest events rotate out when the log reaches 24 hours, 2,500 events, or approximately 1.5 MB.</p>
             </div>
           </section>
         </div>

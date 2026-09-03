@@ -37,10 +37,10 @@ function section(source: string, start: string, end: string): string {
   return source.slice(startIndex, endIndex);
 }
 
-describe("service worker v3 config and protocol contracts", () => {
+describe("service worker v4 config and protocol contracts", () => {
   test("uses the shared mode defaults and applies migration phases before app defaults", () => {
     expect(configSource).toContain('from "../extension-config.js"');
-    expect(configSource).toContain("extensionConfigDefaultsForMode(CONFIG_MODE)");
+    expect(configSource).toContain("extensionConfigDefaultsForMode(CONFIG_MODE, LOCALE_DEFAULTS)");
     expect(configSource).toContain('lookupPopupTheme: "light"');
 
     const migration = section(
@@ -49,7 +49,7 @@ describe("service worker v3 config and protocol contracts", () => {
       "export async function getConfig()"
     );
     const rawRead = migration.indexOf("chrome.storage.local.get(null)");
-    const plan = migration.indexOf("createConfigMigrationPlan(rawStored, CONFIG_MODE)");
+    const plan = migration.indexOf("createConfigMigrationPlan(rawStored, CONFIG_MODE, LOCALE_DEFAULTS)");
     const phasedWrites = migration.indexOf('for (const phase of ["migration", "defaults"])');
     const missingDefaults = migration.indexOf("const missingDefaults = {}");
     expect(rawRead).toBeGreaterThanOrEqual(0);
@@ -101,10 +101,12 @@ describe("service worker v3 config and protocol contracts", () => {
     expect(toolbarAction).toContain("chrome.tabs.create");
   });
 
-  test("exposes the v3 public flags without exposing credentials", () => {
+  test("exposes the v4 public flags without exposing credentials", () => {
     const publicConfig = section(configSource, "export function publicConfig(config)", "function arrayOfStrings(value)");
     for (const field of [
       "configSchemaVersion",
+      "uiLocale",
+      "explanationLocale",
       "youtubeCaptionsEnabled",
       "youtubePlaybackTrackingEnabled",
       "runtimeDiagnosticsEnabled",

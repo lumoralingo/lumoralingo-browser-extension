@@ -1,3 +1,5 @@
+import { extensionI18n, translate } from "../../i18n.js";
+
 export const CONTEXT_MENU_DISABLE_SITE_ID = "owh-disable-highlighting-site";
 
 export function createSiteAccessService(options) {
@@ -11,7 +13,7 @@ export function createSiteAccessService(options) {
       chrome.contextMenus.create(
         {
           id: CONTEXT_MENU_DISABLE_SITE_ID,
-          title: "Disable highlighting on this site",
+          title: extensionI18n.t("contextMenu.disable"),
           enabled: true,
           contexts: ["page"]
         },
@@ -27,11 +29,12 @@ export function createSiteAccessService(options) {
     if (!chrome.contextMenus?.update) {
       return;
     }
+    const config = await getConfig();
     const hostname = hostnameForSite(site);
     if (!hostname) {
       chrome.contextMenus.update(
         CONTEXT_MENU_DISABLE_SITE_ID,
-        { title: "Disable highlighting on this site", enabled: false },
+        { title: translate(config.uiLocale, "contextMenu.disable"), enabled: false },
         () => {
           void chrome.runtime.lastError;
           chrome.contextMenus?.refresh?.();
@@ -40,12 +43,14 @@ export function createSiteAccessService(options) {
       return;
     }
 
-    const config = await getConfig();
     const isBlocked = arrayOfStrings(config.siteBlocklist).includes(hostname);
     chrome.contextMenus.update(
       CONTEXT_MENU_DISABLE_SITE_ID,
       {
-        title: isBlocked ? "Enable highlighting on this site" : "Disable highlighting on this site",
+        title: translate(
+          config.uiLocale,
+          isBlocked ? "contextMenu.enable" : "contextMenu.disable"
+        ),
         enabled: true
       },
       () => {
@@ -59,7 +64,7 @@ export function createSiteAccessService(options) {
     await ensureConfigReady();
     const hostname = hostnameForSite(site);
     if (!hostname) {
-      return { ok: false, error: "Unable to identify the current site." };
+      return { ok: false, status: "site-unavailable" };
     }
     const config = await getConfig();
     return arrayOfStrings(config.siteBlocklist).includes(hostname)
@@ -71,7 +76,7 @@ export function createSiteAccessService(options) {
     await ensureConfigReady();
     const hostname = hostnameForSite(site);
     if (!hostname) {
-      return { ok: false, error: "Unable to identify the current site." };
+      return { ok: false, status: "site-unavailable" };
     }
     const config = await getConfig();
     const siteBlocklist = uniqueStrings([...arrayOfStrings(config.siteBlocklist), hostname]).sort();
@@ -90,7 +95,7 @@ export function createSiteAccessService(options) {
     await ensureConfigReady();
     const hostname = hostnameForSite(site);
     if (!hostname) {
-      return { ok: false, error: "Unable to identify the current site." };
+      return { ok: false, status: "site-unavailable" };
     }
     const config = await getConfig();
     const siteBlocklist = arrayOfStrings(config.siteBlocklist).filter((host) => host !== hostname).sort();

@@ -73,6 +73,8 @@ describe("extension build modes", () => {
     expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "content/state/runtime-diagnostics.js"))).toBe(false);
     expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "background/config.js"))).toBe(false);
     expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "pages/history/history.html"))).toBe(false);
+    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "i18n.js"))).toBe(true);
+    expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "_locales/en/messages.json"))).toBe(true);
     expect(shouldCopyStaticExtensionSource(resolve(extensionSourceDir, "manifest.json"))).toBe(true);
   });
 
@@ -97,6 +99,7 @@ describe("extension build modes", () => {
     const sourceText = await readFile(sourceManifestPath, "utf8");
     const sourceManifest = JSON.parse(sourceText) as {
       version: string;
+      default_locale: string;
       action: { default_title: string; default_popup?: string };
       content_scripts: Array<{ js: string[] }>;
     };
@@ -107,8 +110,9 @@ describe("extension build modes", () => {
     };
 
     expect(sourceManifest.version).toBe("0.3.0");
+    expect(sourceManifest.default_locale).toBe("en");
     expect(generated.version).toBe("0.3.0");
-    expect(sourceManifest.action.default_title).toBe("Open LumoraLingo history");
+    expect(sourceManifest.action.default_title).toBe("__MSG_extensionActionTitle__");
     expect(sourceManifest.action.default_popup).toBeUndefined();
     expect(generated.action.default_popup).toBeUndefined();
     expect(generated.content_scripts[0]?.js).toEqual(contentScriptFilesForMode("test"));
@@ -140,7 +144,18 @@ describe("extension build modes", () => {
       const testBuildConfig = await readFile(resolve(extensionDistDir, "build-config.js"), "utf8");
       await expect(access(resolve(extensionDistDir, "text-source-test-bridge.js"))).resolves.toBeUndefined();
       await Promise.all(
-        ["history.html", "history.css", "history.js", "history-model.js", "options.html", "options.css", "options.js"].map(
+        [
+          "history.html",
+          "history.css",
+          "history.js",
+          "history-model.js",
+          "i18n.js",
+          "_locales/en/messages.json",
+          "_locales/zh_CN/messages.json",
+          "options.html",
+          "options.css",
+          "options.js"
+        ].map(
           (fileName) => expect(access(resolve(extensionDistDir, fileName))).resolves.toBeUndefined()
         )
       );

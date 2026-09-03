@@ -1,4 +1,7 @@
+import { extensionI18n } from "../../i18n.js";
+
 const PANEL_ID = "__owh_runtime_diagnostics_panel__";
+const t = (key, values) => extensionI18n.t(key, values);
 const STATUS_REFRESH_MS = 5000;
 
 export function createRuntimeDiagnosticPanel(options = {}) {
@@ -41,6 +44,7 @@ export function createRuntimeDiagnosticPanel(options = {}) {
     host = documentObject.createElement("div");
     host.id = PANEL_ID;
     host.setAttribute("data-owh-owned-ui", "runtime-diagnostics");
+    host.setAttribute("dir", extensionI18n.direction);
     setImportantHostStyle(host);
     const shadow = host.attachShadow({ mode: "closed" });
     const style = documentObject.createElement("style");
@@ -48,8 +52,8 @@ export function createRuntimeDiagnosticPanel(options = {}) {
     shadow.append(style);
 
     drawer = element("aside", "drawer");
-    drawer.setAttribute("aria-label", "Lumora Diagnose controls");
-    toggleButton = element("button", "rail-button", "Diagnose");
+    drawer.setAttribute("aria-label", t("diagnostic.drawerAria"));
+    toggleButton = element("button", "rail-button", t("diagnostic.toggle"));
     toggleButton.type = "button";
     toggleButton.setAttribute("aria-expanded", "false");
     toggleButton.addEventListener("click", () => setExpanded(!expanded));
@@ -57,38 +61,38 @@ export function createRuntimeDiagnosticPanel(options = {}) {
     const card = element("div", "card");
     const header = element("div", "header");
     const headingGroup = element("div", "heading-group");
-    const eyebrow = element("span", "eyebrow", "LUMORA DEBUG");
-    const heading = element("strong", "heading", "Diagnose recording");
+    const eyebrow = element("span", "eyebrow", t("diagnostic.eyebrow"));
+    const heading = element("strong", "heading", t("diagnostic.heading"));
     headingGroup.append(eyebrow, heading);
     const closeButton = element("button", "icon-button", "×");
     closeButton.type = "button";
-    closeButton.title = "Collapse Diagnose drawer";
-    closeButton.setAttribute("aria-label", "Collapse Diagnose drawer");
+    closeButton.title = t("diagnostic.collapse");
+    closeButton.setAttribute("aria-label", t("diagnostic.collapse"));
     closeButton.addEventListener("click", () => setExpanded(false));
     header.append(headingGroup, closeButton);
 
     const stateLine = element("div", "state-line");
     const stateDot = element("span", "state-dot");
     stateDot.setAttribute("aria-hidden", "true");
-    summaryNode = element("span", "summary", "Reading capture status…");
+    summaryNode = element("span", "summary", t("diagnostic.readingStatus"));
     stateLine.append(stateDot, summaryNode);
 
     const rotation = element(
       "p",
       "rotation",
-      "Rotates at 24 hours, 2,500 events, or about 1.5 MB. Oldest events are removed first."
+      t("diagnostic.rotation")
     );
-    messageNode = element("p", "message", "Reproduce once, then mark the issue before retrying.");
+    messageNode = element("p", "message", t("diagnostic.reproduce"));
     messageNode.setAttribute("aria-live", "polite");
 
     const actions = element("div", "actions");
-    const markButton = element("button", "button primary", "Mark issue now");
+    const markButton = element("button", "button primary", t("diagnostic.mark"));
     markButton.type = "button";
     markButton.addEventListener("click", () => runPanelAction(markButton, markIncident));
-    const exportButton = element("button", "button", "Open export page");
+    const exportButton = element("button", "button", t("diagnostic.export"));
     exportButton.type = "button";
     exportButton.addEventListener("click", () => runPanelAction(exportButton, openExportPage));
-    const stopButton = element("button", "button danger", "Stop Diagnose");
+    const stopButton = element("button", "button danger", t("diagnostic.stop"));
     stopButton.type = "button";
     stopButton.addEventListener("click", () => runPanelAction(stopButton, stopDiagnose));
     actions.append(markButton, exportButton, stopButton);
@@ -159,7 +163,7 @@ export function createRuntimeDiagnosticPanel(options = {}) {
       }
     } catch {
       if (summaryNode) {
-        summaryNode.textContent = "Recording · status temporarily unavailable";
+        summaryNode.textContent = t("diagnostic.statusUnavailable");
       }
     }
   }
@@ -170,7 +174,9 @@ export function createRuntimeDiagnosticPanel(options = {}) {
       throw new Error(response?.status ?? "mark-failed");
     }
     if (messageNode) {
-      messageNode.textContent = `Issue marked at ${new Date().toLocaleTimeString()}. Export before retrying.`;
+      messageNode.textContent = t("diagnostic.issueMarked", {
+        time: extensionI18n.date(new Date(), { hour: "numeric", minute: "2-digit", second: "2-digit" })
+      });
     }
     await refreshStatus();
   }
@@ -181,7 +187,7 @@ export function createRuntimeDiagnosticPanel(options = {}) {
       throw new Error(response?.status ?? "open-failed");
     }
     if (messageNode) {
-      messageNode.textContent = "Diagnostic export page opened.";
+      messageNode.textContent = t("diagnostic.exportOpened");
     }
   }
 
@@ -202,13 +208,23 @@ export function createRuntimeDiagnosticPanel(options = {}) {
       await action();
     } catch {
       if (messageNode) {
-        messageNode.textContent = "The diagnostic action failed. Open extension settings and try again.";
+        messageNode.textContent = t("diagnostic.actionFailed");
       }
     } finally {
       if (button.isConnected) {
         button.disabled = false;
       }
     }
+  }
+
+  function refreshLocale() {
+    if (!enabled) {
+      return;
+    }
+    const restoreExpanded = expanded;
+    unmount();
+    mount();
+    setExpanded(restoreExpanded);
   }
 
   return Object.freeze({
@@ -219,6 +235,7 @@ export function createRuntimeDiagnosticPanel(options = {}) {
       return enabled;
     },
     dispose: unmount,
+    refreshLocale,
     refreshStatus,
     setEnabled
   });
@@ -262,9 +279,15 @@ function statusSummary(status) {
   const bytes = formatBytes(status?.approximateBytes);
   const maxBytes = formatBytes(status?.maxBytes ?? 1_500_000);
   const rotated = Number(status?.droppedEventCount ?? 0);
-  return `Recording · ${events}/${maxEvents} events · ${bytes}/${maxBytes}${rotated > 0
-    ? ` · ${rotated} rotated`
-    : ""}`;
+  return t("diagnostic.summary", {
+    events: extensionI18n.number(events),
+    maxEvents: extensionI18n.number(maxEvents),
+    bytes,
+    maxBytes,
+    rotated: rotated > 0
+      ? t("diagnostic.rotated", { count: extensionI18n.number(rotated) })
+      : ""
+  });
 }
 
 function formatBytes(value) {
@@ -273,9 +296,11 @@ function formatBytes(value) {
     return "0 KB";
   }
   if (bytes < 1_000_000) {
-    return `${Math.max(1, Math.round(bytes / 1000))} KB`;
+    return `${extensionI18n.number(Math.max(1, Math.round(bytes / 1000)))} KB`;
   }
-  return `${Math.round((bytes / 1_000_000) * 10) / 10} MB`;
+  return `${extensionI18n.number(Math.round((bytes / 1_000_000) * 10) / 10, {
+    maximumFractionDigits: 1
+  })} MB`;
 }
 
 function camelToKebab(value) {

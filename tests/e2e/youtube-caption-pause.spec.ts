@@ -841,7 +841,8 @@ test("transport start failure leaves a visible error view instead of empty UI", 
   const popup = page.locator("[data-owh-popup]");
   await expect(popup).toBeVisible();
   await expect(popup).toHaveAttribute("data-state", "runtime-error");
-  await expect(popup).toContainText("Forced lookup transport start failure");
+  await expect(popup).toContainText("Lookup failed.");
+  await expect(popup).not.toContainText("Forced lookup transport start failure");
   expect(lookupRequestCount()).toBe(0);
   const timeline = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline.events;
   expect(timeline).toEqual(expect.arrayContaining([

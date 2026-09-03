@@ -13,11 +13,22 @@ import {
   extensionConfigDefaultsForMode
 } from "./extension-config.js";
 import { normalizeBackendOrigin } from "./lumoralingo-api.js";
+import {
+  extensionI18n,
+  extensionLocaleDefaults,
+  localizeDocument,
+  pluralKey,
+  resolveSupportedLocale
+} from "./i18n.js";
 
 const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
 const BUILD_MODE = ["test", "dev", "prod"].includes(BUILD_CONFIG.mode) ? BUILD_CONFIG.mode : "prod";
-const EXTENSION_CONFIG_DEFAULTS = extensionConfigDefaultsForMode(BUILD_MODE);
+const LOCALE_DEFAULTS = extensionLocaleDefaults();
+const EXTENSION_CONFIG_DEFAULTS = extensionConfigDefaultsForMode(BUILD_MODE, LOCALE_DEFAULTS);
 const RUNTIME_DIAGNOSTICS_AVAILABLE = BUILD_MODE === "dev" || BUILD_MODE === "test";
+const t = (key, values) => extensionI18n.t(key, values);
+
+localizeDocument(document);
 
 const DEFAULTS = {
   backendBaseUrl: "http://127.0.0.1:5123/v1",
@@ -106,8 +117,8 @@ initializeSectionToggles();
 initializeSectionNavigation();
 initializeRuntimeDiagnosticsSection();
 registerEventHandlers();
-void loadOptions().catch((error) =>
-  setStatus(`Unable to load settings: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 })
+void loadOptions().catch(() =>
+  setStatus(t("options.status.loadFailed"), { state: "error", dismissAfterMs: 0 })
 );
 
 function registerEventHandlers() {
@@ -120,6 +131,7 @@ function registerEventHandlers() {
     if (!optionsReady || event.target === wordListFileInput || event.target?.matches?.("[data-no-autosave]")) {
       return;
     }
+    const uiLocaleChanged = event.target.id === "uiLocale";
     if (event.target?.id === "enableAllSites" && event.target.checked) {
       userConfirmedEnableAllSitesAt = Date.now();
       globalAccessNeedsReconfirmation = false;
@@ -133,8 +145,17 @@ function registerEventHandlers() {
     if (event.target.id === "llmEnabled") {
       updateLlmEditorHeadings();
     }
+    if (uiLocaleChanged) {
+      extensionI18n.setLocale(resolveSupportedLocale(event.target.value));
+      localizeDocument(document);
+      populateLlmPresetSelect();
+      renderLlmWorkspace();
+    }
     try {
       await saveOptions({ requestPermissions: shouldRequestPermissionsForChange(event.target) });
+      if (uiLocaleChanged) {
+        await refreshLocalizedDynamicContent();
+      }
       if (event.target.id === "runtimeDiagnosticsEnabled") {
         const response = await chrome.runtime.sendMessage({
           type: "OWH_SET_RUNTIME_DIAGNOSTICS_ENABLED",
@@ -147,7 +168,7 @@ function registerEventHandlers() {
       }
     } catch (error) {
       if (event.target.id === "runtimeDiagnosticsEnabled") {
-        setStatus(`Unable to update Diagnose mode: ${errorMessage(error)}`, {
+        setStatus(t("options.status.diagnoseUpdateFailed"), {
           state: "error",
           dismissAfterMs: 0
         });
@@ -207,7 +228,9 @@ function registerEventHandlers() {
     renderLlmWorkspace();
     await saveOptions({
       requestPermissions: byId("llmEnabled").checked,
-      statusMessage: `Switched to ${activeLlmProfile()?.name ?? "provider"}.`
+      statusMessage: t("options.status.switchedProfile", {
+        name: activeLlmProfile()?.name ?? t("options.status.untitledProvider")
+      })
     });
   });
 
@@ -220,7 +243,7 @@ function registerEventHandlers() {
     resetDeleteConfirmation();
     renderLlmWorkspace();
     byId("llmProfileName").focus();
-    await saveOptions({ statusMessage: `${profile.name} profile added.` });
+    await saveOptions({ statusMessage: t("options.status.profileAdded", { name: profile.name }) });
   });
 
   byId("duplicate-llm-profile").addEventListener("click", async () => {
@@ -235,15 +258,15 @@ function registerEventHandlers() {
     resetDeleteConfirmation();
     renderLlmWorkspace();
     byId("llmProfileName").select();
-    await saveOptions({ statusMessage: `${duplicate.name} created.` });
+    await saveOptions({ statusMessage: t("options.status.profileCreated", { name: duplicate.name }) });
   });
 
   byId("delete-llm-profile").addEventListener("click", async () => {
     const button = byId("delete-llm-profile");
     if (button.dataset.confirm !== "true") {
       button.dataset.confirm = "true";
-      button.textContent = "Confirm delete";
-      setStatus("Click “Confirm delete” to remove this provider profile.", {
+      button.textContent = t("options.status.confirmDelete");
+      setStatus(t("options.status.confirmDeleteProfile"), {
         state: "warning",
         dismissAfterMs: 5000
       });
@@ -261,7 +284,7 @@ function registerEventHandlers() {
     }
     resetDeleteConfirmation();
     renderLlmWorkspace();
-    await saveOptions({ statusMessage: `${deleted.name} deleted.` });
+    await saveOptions({ statusMessage: t("options.status.profileDeleted", { name: deleted.name }) });
   });
 
   byId("toggle-llm-api-key").addEventListener("click", () => {
@@ -269,7 +292,7 @@ function registerEventHandlers() {
     const input = byId("llmApiKey");
     const button = byId("toggle-llm-api-key");
     input.type = llmApiKeyVisible ? "text" : "password";
-    button.textContent = llmApiKeyVisible ? "Hide" : "Show";
+    button.textContent = t(llmApiKeyVisible ? "common.hide" : "common.show");
     button.setAttribute("aria-pressed", String(llmApiKeyVisible));
   });
 
@@ -288,9 +311,9 @@ function registerEventHandlers() {
   byId("sync-pending-words").addEventListener("click", syncPendingWords);
   byId("clear-unknown").addEventListener("click", async () => {
     const response = await chrome.runtime.sendMessage({ type: "OWH_CLEAR_UNKNOWN_WORDS" });
-    setStatus(response.ok ? "Collected words cleared." : response.error ?? "Unable to clear collected words.", {
-      state: response.ok ? "success" : "error",
-      dismissAfterMs: response.ok ? STATUS_DISMISS_DELAY_MS : 0
+    setStatus(response?.ok ? t("options.status.wordsCleared") : t("options.status.wordsClearFailed"), {
+      state: response?.ok ? "success" : "error",
+      dismissAfterMs: response?.ok ? STATUS_DISMISS_DELAY_MS : 0
     });
     await refreshWordListStatus();
   });
@@ -334,6 +357,14 @@ async function loadOptions() {
       ? values.userConfirmedEnableAllSitesAt
       : undefined;
 
+  extensionI18n.setLocale(resolveSupportedLocale(values.uiLocale, LOCALE_DEFAULTS.uiLocale));
+  localizeDocument(document);
+  populateLlmPresetSelect();
+  setValue("uiLocale", extensionI18n.locale);
+  setValue("explanationLocale", resolveSupportedLocale(
+    values.explanationLocale,
+    LOCALE_DEFAULTS.explanationLocale
+  ));
   setValue("backendBaseUrl", values.backendBaseUrl);
   setValue("lumoraBackendOrigin", values.lumoraBackendOrigin);
   setValue("authToken", values.authToken);
@@ -415,6 +446,11 @@ function readForm() {
       };
   return {
     configSchemaVersion,
+    uiLocale: resolveSupportedLocale(byId("uiLocale").value, LOCALE_DEFAULTS.uiLocale),
+    explanationLocale: resolveSupportedLocale(
+      byId("explanationLocale").value,
+      LOCALE_DEFAULTS.explanationLocale
+    ),
     backendBaseUrl: byId("backendBaseUrl").value.trim(),
     lumoraBackendOrigin: byId("lumoraBackendOrigin").value.trim(),
     authToken: byId("authToken").value,
@@ -467,7 +503,7 @@ async function saveOptions(options = {}) {
     }
     await storageWrite;
     if (options.updateStatus !== false && saveRequestId === latestSaveRequestId && revision === formRevision) {
-      setStatus(permissionWarning || options.statusMessage || "Saved automatically.", {
+      setStatus(permissionWarning || options.statusMessage || t("common.saved"), {
         state: permissionWarning ? "warning" : "success",
         dismissAfterMs: permissionWarning
           ? 0
@@ -479,7 +515,7 @@ async function saveOptions(options = {}) {
     return { values, permissionWarning };
   } catch (error) {
     if (options.updateStatus !== false && saveRequestId === latestSaveRequestId && revision === formRevision) {
-      setStatus(`Unable to save settings: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+      setStatus(t("options.status.saveFailed"), { state: "error", dismissAfterMs: 0 });
     }
     throw error;
   }
@@ -488,7 +524,7 @@ async function saveOptions(options = {}) {
 function scheduleAutoSave() {
   formRevision += 1;
   cancelScheduledAutoSave();
-  setStatus("Saving changes…", { state: "pending", dismissAfterMs: 0 });
+  setStatus(t("options.status.saving"), { state: "pending", dismissAfterMs: 0 });
   autoSaveTimer = setTimeout(() => {
     autoSaveTimer = null;
     void saveOptions().catch(() => {
@@ -594,10 +630,10 @@ function renderLlmProfileList() {
     dot.setAttribute("aria-hidden", "true");
     const name = document.createElement("span");
     name.className = "profile-card-name";
-    name.textContent = profile.name || "Untitled provider";
+    name.textContent = profile.name || t("options.status.untitledProvider");
     const meta = document.createElement("span");
     meta.className = "profile-card-meta";
-    meta.textContent = `${protocolLabel(profile.protocol)} · ${profile.model || "No model"}`;
+    meta.textContent = `${protocolLabel(profile.protocol)} · ${profile.model || t("options.status.noModel")}`;
     button.append(dot, name, meta);
     llmProfileList.append(button);
   }
@@ -608,22 +644,26 @@ function renderLlmProfileValidation() {
   const node = byId("llm-profile-validation");
   const profile = activeLlmProfile();
   if (!profile) {
-    node.textContent = "Add a provider profile to continue.";
+    node.textContent = t("options.status.addProfile");
     node.dataset.state = "warning";
     return;
   }
   const validation = validateLlmProfile(profile);
   if (validation.errors.length > 0) {
-    node.textContent = `Needs setup · ${validation.errors.join(" ")}`;
+    node.textContent = t("options.status.needsSetup", {
+      details: localizeLlmValidationMessages(validation.errors)
+    });
     node.dataset.state = "error";
     return;
   }
   if (validation.warnings.length > 0) {
-    node.textContent = `Ready with warning · ${validation.warnings.join(" ")}`;
+    node.textContent = t("options.status.readyWarning", {
+      details: localizeLlmValidationMessages(validation.warnings)
+    });
     node.dataset.state = "warning";
     return;
   }
-  node.textContent = "Ready · Endpoint, model, and authentication look complete.";
+  node.textContent = t("options.status.ready");
   node.dataset.state = "ready";
 }
 
@@ -632,17 +672,20 @@ function updateLlmEditorHeadings() {
   if (!profile) {
     return;
   }
-  byId("llm-editor-title").textContent = profile.name || "Untitled provider";
-  byId("llm-editor-subtitle").textContent = `${protocolLabel(profile.protocol)} · ${profile.model || "Model not set"}`;
-  byId("llm-api-key-optional").textContent = profile.apiKeyRequired ? "" : "(optional)";
+  byId("llm-editor-title").textContent = profile.name || t("options.status.untitledProvider");
+  byId("llm-editor-subtitle").textContent = `${protocolLabel(profile.protocol)} · ${profile.model || t("options.status.modelNotSet")}`;
+  byId("llm-api-key-optional").textContent = profile.apiKeyRequired
+    ? ""
+    : `(${t("common.optional").toLocaleLowerCase(extensionI18n.locale)})`;
   const preset = getLlmProviderPreset(profile.presetId);
-  byId("llm-preset-name").textContent = preset?.name ?? "Custom";
-  byId("llm-preset-description").textContent =
-    preset?.description ?? "A custom provider profile using one of the supported request protocols.";
+  byId("llm-preset-name").textContent = preset?.name ?? t("common.custom");
+  byId("llm-preset-description").textContent = localizedPresetDescription(preset);
   const enabledDescription = byId("llm-enabled-description");
   enabledDescription.textContent = byId("llmEnabled").checked
-    ? `${profile.name || "The active profile"} will explain words when sentence context is available.`
-    : "AI explanations are disabled. Your provider profiles remain saved.";
+    ? t("options.status.activeExplains", {
+      name: profile.name || t("options.status.untitledProvider")
+    })
+    : t("options.status.disabledExplains");
 }
 
 function updateLlmConditionalFields() {
@@ -666,12 +709,14 @@ function renderModelSuggestions(profile) {
 }
 
 function populateLlmPresetSelect() {
+  const selectedPresetId = llmNewPreset.value;
+  llmNewPreset.replaceChildren();
   const groups = new Map();
   for (const preset of LLM_PROVIDER_PRESETS) {
     let group = groups.get(preset.category);
     if (!group) {
       group = document.createElement("optgroup");
-      group.label = preset.category;
+      group.label = localizedPresetCategory(preset.category);
       groups.set(preset.category, group);
       llmNewPreset.append(group);
     }
@@ -679,6 +724,9 @@ function populateLlmPresetSelect() {
     option.value = preset.id;
     option.textContent = preset.name;
     group.append(option);
+  }
+  if (selectedPresetId && llmNewPreset.querySelector(`option[value="${CSS.escape(selectedPresetId)}"]`)) {
+    llmNewPreset.value = selectedPresetId;
   }
 }
 
@@ -688,20 +736,23 @@ async function testActiveLlmProvider() {
   renderLlmProfileValidation();
   const profile = activeLlmProfile();
   if (!profile) {
-    showLlmConnectionResult("error", "Add and select a provider before testing.");
+    showLlmConnectionResult("error", t("options.status.providerBeforeTest"));
     return;
   }
   const validation = validateLlmProfile(profile);
   if (validation.errors.length > 0) {
-    showLlmConnectionResult("error", validation.errors.join(" "));
+    showLlmConnectionResult("error", localizeLlmValidationMessages(validation.errors));
     return;
   }
   const button = byId("test-llm-connection");
   button.disabled = true;
-  button.textContent = "Testing…";
-  showLlmConnectionResult("pending", `Sending a small request to ${profile.name}…`);
+  button.textContent = t("options.status.testing");
+  showLlmConnectionResult("pending", t("options.status.testingProvider", { name: profile.name }));
   try {
-    const { permissionWarning } = await saveOptions({ requestPermissions: true, statusMessage: "Provider configuration saved." });
+    const { permissionWarning } = await saveOptions({
+      requestPermissions: true,
+      statusMessage: t("options.status.providerSaved")
+    });
     if (permissionWarning) {
       showLlmConnectionResult("error", permissionWarning);
       return;
@@ -711,25 +762,29 @@ async function testActiveLlmProvider() {
       profileId: profile.id
     });
     if (!response.ok) {
-      showLlmConnectionResult(
-        "error",
-        `${response.providerName ?? profile.name} failed (${response.status ?? "provider-error"}) · ${response.error ?? "Unknown error"}`
-      );
-      setStatus("Provider test failed. Review the result above.", { state: "error" });
+      showLlmConnectionResult("error", t("options.status.providerTestFailedShort"));
+      setStatus(t("options.status.providerTestFailed"), { state: "error" });
       return;
     }
     const preview = response.preview ? `\n${response.preview}` : "";
     showLlmConnectionResult(
       "success",
-      `${response.providerName} · ${response.model} · ${response.elapsedMs} ms${preview}`
+      t("options.status.providerTestResult", {
+        name: response.providerName,
+        model: response.model,
+        elapsed: extensionI18n.number(response.elapsedMs),
+        preview
+      })
     );
-    setStatus(`${response.providerName} connection succeeded.`, { state: "success" });
-  } catch (error) {
-    showLlmConnectionResult("error", `Provider test failed · ${errorMessage(error)}`);
-    setStatus("Provider test failed. Review the result above.", { state: "error" });
+    setStatus(t("options.status.providerTestSucceeded", { name: response.providerName }), {
+      state: "success"
+    });
+  } catch {
+    showLlmConnectionResult("error", t("options.status.providerTestFailedShort"));
+    setStatus(t("options.status.providerTestFailed"), { state: "error" });
   } finally {
     button.disabled = false;
-    button.textContent = "Test active provider";
+    button.textContent = t("options.llm.test");
   }
 }
 
@@ -746,7 +801,7 @@ function resetDeleteConfirmation() {
   }
   const button = byId("delete-llm-profile");
   button.dataset.confirm = "false";
-  button.textContent = "Delete";
+  button.textContent = t("common.delete");
 }
 
 function activeLlmProfile() {
@@ -765,7 +820,85 @@ function protocolLabel(protocol) {
   if (protocol === "gemini") {
     return "Gemini";
   }
-  return "OpenAI compatible";
+  return t("options.llm.openAiCompatible");
+}
+
+function localizedPresetCategory(category) {
+  const keys = {
+    "Official APIs": "options.llm.category.official",
+    "OpenAI-compatible clouds": "options.llm.category.clouds",
+    "Local runtimes": "options.llm.category.local",
+    Custom: "options.llm.category.custom"
+  };
+  return t(keys[category] ?? "options.llm.category.custom");
+}
+
+function localizedPresetDescription(preset) {
+  if (!preset) {
+    return t("options.llm.customHint");
+  }
+  if (extensionI18n.locale === "en-US") {
+    return preset.description;
+  }
+  return t("options.llm.presetDescription", { name: preset.name });
+}
+
+function localizeLlmValidationMessages(messages) {
+  return (Array.isArray(messages) ? messages : [])
+    .map(localizeLlmValidationMessage)
+    .join(" ");
+}
+
+function localizeLlmValidationMessage(message) {
+  const exactKeys = {
+    "Give this profile a name.": "options.validation.profileName",
+    "Base URL must use http or https.": "options.validation.baseProtocol",
+    "Base URL must be a valid absolute URL.": "options.validation.baseAbsolute",
+    "Replace the preset placeholders with your provider values.": "options.validation.placeholders",
+    "Endpoint path is required.": "options.validation.endpointRequired",
+    "Model ID is required.": "options.validation.modelRequired",
+    "API key is required for this profile.": "options.validation.apiKeyRequired",
+    "API key header must be a valid HTTP header name.": "options.validation.apiKeyHeader",
+    "API key query parameter is required.": "options.validation.queryRequired",
+    "This provider uses unencrypted HTTP outside localhost.": "options.validation.unencryptedHttp",
+    "Base URL must not contain embedded credentials.": "options.validation.embeddedCredentials",
+    "The saved API key is not sent while authentication is set to None.": "options.validation.unusedApiKey",
+    "max_completion_tokens only affects OpenAI-compatible requests.": "options.validation.maxTokensField",
+    "Custom headers JSON must be an object.": "options.validation.headersObject",
+    "Custom headers must be valid JSON or one Header: value pair per line.": "options.validation.headersFormat"
+  };
+  if (exactKeys[message]) {
+    return t(exactKeys[message]);
+  }
+  const patterns = [
+    [/^The browser does not allow the API key header (.+)\.$/u, "options.validation.forbiddenApiKeyHeader", "name"],
+    [/^Custom header line (\d+) must use Header: value\.$/u, "options.validation.headerLine", "line"],
+    [/^Invalid custom header name: (.+)\.$/u, "options.validation.headerName", "name"],
+    [/^The browser does not allow the custom header (.+)\.$/u, "options.validation.forbiddenHeader", "name"],
+    [/^Custom header (.+) must have a string, number, or boolean value\.$/u, "options.validation.headerValue", "name"],
+    [/^Custom header (.+) contains an invalid line break\.$/u, "options.validation.headerLineBreak", "name"]
+  ];
+  for (const [pattern, key, variable] of patterns) {
+    const match = pattern.exec(String(message));
+    if (match) {
+      return t(key, { [variable]: match[1] });
+    }
+  }
+  return t("options.validation.invalid");
+}
+
+function wordCountLabel(count) {
+  const normalized = Number(count) || 0;
+  return t(pluralKey("options.status.wordCount", normalized), {
+    count: extensionI18n.number(normalized)
+  });
+}
+
+function phraseCountLabel(count) {
+  const normalized = Number(count) || 0;
+  return t(pluralKey("options.status.phraseCount", normalized), {
+    count: extensionI18n.number(normalized)
+  });
 }
 
 function isLlmEditorField(target) {
@@ -801,7 +934,7 @@ async function requestConfiguredHostPermissions(values) {
   }
   const granted = await chrome.permissions.request({ origins }).catch(() => false);
   return {
-    warning: granted ? "" : "Saved automatically. Some provider host permissions were not granted."
+    warning: granted ? "" : t("options.status.permissionWarning")
   };
 }
 
@@ -986,20 +1119,22 @@ async function importSelectedWordList() {
     return;
   }
   wordListFileInput.disabled = true;
-  setStatus("Importing…", { state: "pending", dismissAfterMs: 0 });
+  setStatus(t("options.status.importing"), { state: "pending", dismissAfterMs: 0 });
   try {
     const response = await chrome.runtime.sendMessage({
       type: "OWH_IMPORT_WORDLIST",
       fileName: file.name,
       text: await file.text()
     });
-    if (!response.ok) {
-      setStatus(response.error ?? "Import failed.", { state: "error", dismissAfterMs: 0 });
+    if (!response?.ok) {
+      setStatus(t("options.status.importFailed"), { state: "error", dismissAfterMs: 0 });
       return;
     }
-    setStatus(`Imported ${response.importedCount} words. Ignored ${response.ignoredCount}; duplicates ${response.duplicateCount}.`, {
-      state: "success"
-    });
+    setStatus(t("options.status.importedWords", {
+      imported: extensionI18n.number(response.importedCount),
+      ignored: extensionI18n.number(response.ignoredCount),
+      duplicates: extensionI18n.number(response.duplicateCount)
+    }), { state: "success" });
     await refreshWordListStatus();
   } finally {
     wordListFileInput.disabled = false;
@@ -1007,60 +1142,84 @@ async function importSelectedWordList() {
   }
 }
 
+async function refreshLocalizedDynamicContent() {
+  await Promise.all([
+    refreshWordListStatus(),
+    refreshLumoraSessionStatus(),
+    ...(RUNTIME_DIAGNOSTICS_AVAILABLE ? [refreshRuntimeDiagnosticStatus()] : [])
+  ]);
+}
+
 async function refreshWordListStatus() {
   const response = await chrome.runtime.sendMessage({ type: "OWH_GET_WORDLIST_STATUS" });
-  if (!response.ok) {
-    setStatus(response.error ?? "Unable to load word list status.", { state: "error", dismissAfterMs: 0 });
+  if (!response?.ok) {
+    setStatus(t("options.status.wordListLoadFailed"), { state: "error", dismissAfterMs: 0 });
     return;
   }
   byId("imported-status").textContent = response.imported
-    ? `${response.imported.name} (${response.imported.wordCount} words, ${formatDate(response.imported.importedAt)})`
-    : "None";
-  byId("unknown-status").textContent = `${response.unknown.wordCount} words${
-    response.unknown.phraseCount ? `, ${response.unknown.phraseCount} phrases` : ""
-  }${
-    response.unknown.updatedAt ? `, updated ${formatDate(response.unknown.updatedAt)}` : ""
-  }`;
+    ? `${response.imported.name} (${wordCountLabel(response.imported.wordCount)} · ${formatDate(response.imported.importedAt)})`
+    : t("common.none");
+  byId("unknown-status").textContent = [
+    wordCountLabel(response.unknown.wordCount),
+    response.unknown.phraseCount ? phraseCountLabel(response.unknown.phraseCount) : "",
+    response.unknown.updatedAt
+      ? t("options.status.updatedAt", { date: formatDate(response.unknown.updatedAt) })
+      : ""
+  ].filter(Boolean).join(" · ");
   const pendingCount = Number(response.sync?.pendingCount ?? 0);
   const pendingUploadCount = Number(response.sync?.pendingUploadCount ?? 0);
   const awaitingConfirmationCount = Number(response.sync?.awaitingConfirmationCount ?? 0);
   const syncStatus = byId("wordbook-sync-status");
   if (pendingCount === 0) {
-    syncStatus.textContent = "Up to date";
+    syncStatus.textContent = t("options.status.upToDate");
   } else {
     const phases = [
-      pendingUploadCount ? `${pendingUploadCount} waiting to upload` : "",
-      awaitingConfirmationCount ? `${awaitingConfirmationCount} awaiting confirmation` : ""
-    ].filter(Boolean).join(", ");
+      pendingUploadCount
+        ? t("options.status.waitingUpload", { count: extensionI18n.number(pendingUploadCount) })
+        : "",
+      awaitingConfirmationCount
+        ? t("options.status.awaitingConfirmation", {
+          count: extensionI18n.number(awaitingConfirmationCount)
+        })
+        : ""
+    ].filter(Boolean).join(" · ");
     const lastError = response.sync?.lastErrorMessage
-      ? ` · Last attempt: ${response.sync.lastErrorMessage}`
+      ? ` · ${t("options.status.lastAttemptFailed")}`
       : "";
     const prefix = response.sync?.signedIn
-      ? `${pendingCount} pending`
-      : `Saved locally. Sign in to sync ${pendingCount} ${pendingCount === 1 ? "item" : "items"}`;
+      ? t("options.status.pendingSignedIn", {
+        count: extensionI18n.number(pendingCount),
+        items: t(pluralKey("options.status.items", pendingCount))
+      })
+      : t("options.status.pendingSignedOut", {
+        count: extensionI18n.number(pendingCount),
+        items: t(pluralKey("options.status.items", pendingCount))
+      });
     syncStatus.textContent = `${prefix}${phases ? ` (${phases})` : ""}${lastError}`;
   }
   byId("sync-pending-words").disabled = pendingCount === 0;
-  byId("revision-status").textContent = response.wordbookRevision ?? "None";
+  byId("revision-status").textContent = response.wordbookRevision ?? t("common.none");
 }
 
 async function syncPendingWords() {
   const button = byId("sync-pending-words");
   button.disabled = true;
-  setStatus("Syncing locally saved words…", { state: "pending", dismissAfterMs: 0 });
+  setStatus(t("options.status.syncing"), { state: "pending", dismissAfterMs: 0 });
   try {
     const response = await chrome.runtime.sendMessage({ type: "OWH_SYNC_PENDING_WORDS" });
     await refreshWordListStatus();
     if (response?.ok && Number(response.pendingCount ?? 0) === 0) {
-      setStatus("Locally saved words are synced.", { state: "success" });
+      setStatus(t("options.status.synced"), { state: "success" });
       return;
     }
-    setStatus(response?.error ?? `${Number(response?.pendingCount ?? 0)} words are still waiting to sync.`, {
+    setStatus(t("options.status.stillPending", {
+      count: extensionI18n.number(Number(response?.pendingCount ?? 0))
+    }), {
       state: "warning",
       dismissAfterMs: 0
     });
-  } catch (error) {
-    setStatus(`Word sync failed: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+  } catch {
+    setStatus(t("options.status.syncFailed"), { state: "error", dismissAfterMs: 0 });
   } finally {
     await refreshWordListStatus();
   }
@@ -1069,25 +1228,31 @@ async function syncPendingWords() {
 async function refreshLumoraSessionStatus() {
   const response = await chrome.runtime.sendMessage({ type: "OWH_GET_LUMORA_SESSION" });
   if (!response?.ok) {
-    byId("lumora-signed-in-status").textContent = "Unavailable";
+    byId("lumora-signed-in-status").textContent = t("common.unavailable");
     byId("lumora-backend-status").textContent = "—";
     byId("lumora-account-status").textContent = "—";
     byId("lumora-highlight-status").textContent = "—";
-    renderLumoraWordbooks([], { signedIn: false, message: "Sign in to manage Shared Wordbooks." });
+    renderLumoraWordbooks([], {
+      signedIn: false,
+      message: t("options.account.wordbooksSignedOut")
+    });
     renderLumoraDictionarySources([], { signedIn: false });
     return;
   }
   const session = response.session;
   if (!session?.signedIn) {
-    byId("lumora-signed-in-status").textContent = "Signed out";
-    byId("lumora-backend-status").textContent = byId("lumoraBackendOrigin").value.trim() || "Not set";
+    byId("lumora-signed-in-status").textContent = t("common.signedOut");
+    byId("lumora-backend-status").textContent = byId("lumoraBackendOrigin").value.trim() || t("common.notSet");
     byId("lumora-account-status").textContent = "—";
     byId("lumora-highlight-status").textContent = "—";
-    renderLumoraWordbooks([], { signedIn: false, message: "Sign in to manage Shared Wordbooks." });
+    renderLumoraWordbooks([], {
+      signedIn: false,
+      message: t("options.account.wordbooksSignedOut")
+    });
     renderLumoraDictionarySources([], { signedIn: false });
     return;
   }
-  byId("lumora-signed-in-status").textContent = "Signed in";
+  byId("lumora-signed-in-status").textContent = t("common.signedIn");
   byId("lumora-backend-status").textContent = session.backendOrigin;
   byId("lumora-account-status").textContent = session.email || session.userId;
   if (session.backendOrigin && !byId("lumoraBackendOrigin").value.trim()) {
@@ -1116,7 +1281,7 @@ async function refreshLumoraDictionarySources(options = {}) {
     if (!response?.ok) {
       renderLumoraDictionarySources([], {
         signedIn: response?.category !== "signed_out",
-        message: response?.error ?? "Unable to load account dictionaries."
+        message: t("options.status.dictionariesLoadFailed")
       });
       return;
     }
@@ -1124,10 +1289,10 @@ async function refreshLumoraDictionarySources(options = {}) {
       signedIn: true,
       usesDefaults: Boolean(response.usesDefaults)
     });
-  } catch (error) {
+  } catch {
     renderLumoraDictionarySources([], {
       signedIn: true,
-      message: `Unable to load account dictionaries: ${errorMessage(error)}`
+      message: t("options.status.dictionariesLoadFailed")
     });
   } finally {
     delete list.dataset.loading;
@@ -1139,12 +1304,16 @@ function renderLumoraDictionarySources(sources, options = {}) {
   const summary = byId("lumora-dictionary-summary");
   list.replaceChildren();
   if (!options.signedIn) {
-    summary.textContent = "Signed out";
+    summary.textContent = t("common.signedOut");
   } else if (sources.length === 0) {
-    summary.textContent = "Unavailable";
+    summary.textContent = t("common.unavailable");
   } else {
     const enabledCount = sources.filter((source) => source.enabled && source.queryable).length;
-    summary.textContent = `${enabledCount} enabled · ${sources.length} registered${options.usesDefaults ? " · defaults" : ""}`;
+    summary.textContent = t("options.status.enabledRegistered", {
+      enabled: extensionI18n.number(enabledCount),
+      registered: extensionI18n.number(sources.length),
+      defaults: options.usesDefaults ? t("options.status.defaultsSuffix") : ""
+    });
   }
 
   if (!options.signedIn || sources.length === 0) {
@@ -1152,8 +1321,8 @@ function renderLumoraDictionarySources(sources, options = {}) {
     empty.className = "field-hint";
     empty.textContent = options.message ?? (
       options.signedIn
-        ? "No registered dictionary sources are available."
-        : "Sign in to view registered dictionaries."
+        ? t("options.status.noDictionaries")
+        : t("options.providers.accountSignedOut")
     );
     list.append(empty);
     return;
@@ -1170,10 +1339,10 @@ function renderLumoraDictionarySources(sources, options = {}) {
     checkbox.type = "checkbox";
     checkbox.checked = Boolean(source.enabled);
     checkbox.disabled = true;
-    checkbox.setAttribute(
-      "aria-label",
-      `${source.displayName || source.sourceId} is ${source.enabled ? "enabled" : "not enabled"} for this account`
-    );
+    checkbox.setAttribute("aria-label", t("options.status.dictionarySourceState", {
+      name: source.displayName || source.sourceId,
+      state: t(source.enabled ? "options.status.enabled" : "options.status.notEnabled")
+    }));
     const copy = document.createElement("span");
     copy.className = "account-dictionary-copy";
     const name = document.createElement("span");
@@ -1181,7 +1350,9 @@ function renderLumoraDictionarySources(sources, options = {}) {
     name.textContent = source.displayName || source.sourceId;
     const meta = document.createElement("span");
     meta.className = "account-dictionary-meta";
-    meta.textContent = `${source.sourceId} · ${source.kind}${source.queryable ? "" : " · unavailable"}`;
+    meta.textContent = `${source.sourceId} · ${source.kind}${
+      source.queryable ? "" : ` · ${t("options.status.sourceUnavailable")}`
+    }`;
     copy.append(name, meta);
     item.append(checkbox, copy);
     list.append(item);
@@ -1191,26 +1362,31 @@ function renderLumoraDictionarySources(sources, options = {}) {
 async function refreshLumoraHighlightStatus() {
   const response = await chrome.runtime.sendMessage({ type: "OWH_GET_LUMORA_HIGHLIGHT_STATE" });
   if (!response?.ok && !response?.highlight?.revision) {
-    byId("lumora-highlight-status").textContent = response?.error ?? "Unavailable";
+    byId("lumora-highlight-status").textContent = t("common.unavailable");
     return;
   }
   const highlight = response.highlight;
   if (!highlight?.revision) {
-    byId("lumora-highlight-status").textContent = response?.error ?? "Not loaded";
+    byId("lumora-highlight-status").textContent = t("common.notLoaded");
     return;
   }
   const counts = highlight.counts;
   const countLabel = counts
-    ? `${counts.effectiveHighlights} effective (${counts.unfamiliarWords + counts.unfamiliarPhrases} unfamiliar, ${counts.wordbookWords + counts.wordbookPhrases} wordbook, ${counts.masteredWords + counts.masteredPhrases} mastered)`
-    : "loaded";
-  const staleLabel = highlight.stale || response.stale ? " · may be stale" : "";
+    ? t("options.status.highlightCounts", {
+      effective: extensionI18n.number(counts.effectiveHighlights),
+      unfamiliar: extensionI18n.number(counts.unfamiliarWords + counts.unfamiliarPhrases),
+      wordbook: extensionI18n.number(counts.wordbookWords + counts.wordbookPhrases),
+      mastered: extensionI18n.number(counts.masteredWords + counts.masteredPhrases)
+    })
+    : t("options.status.loaded");
+  const staleLabel = highlight.stale || response.stale ? t("options.status.highlightStale") : "";
   const syncedAt = highlight.lastSuccessAt ? ` · ${formatDate(highlight.lastSuccessAt)}` : "";
   byId("lumora-highlight-status").textContent = `${countLabel}${staleLabel}${syncedAt}`;
 }
 
 async function refreshLumoraHighlightState() {
   byId("lumora-refresh-highlight").disabled = true;
-  setStatus("Refreshing highlight state…", { state: "pending", dismissAfterMs: 0 });
+  setStatus(t("options.status.refreshingHighlight"), { state: "pending", dismissAfterMs: 0 });
   try {
     const response = await chrome.runtime.sendMessage({ type: "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE" });
     await Promise.all([
@@ -1218,19 +1394,19 @@ async function refreshLumoraHighlightState() {
       refreshLumoraDictionarySources({ force: true })
     ]);
     if (!response?.ok && !response?.highlight?.revision) {
-      setStatus(response?.error ?? "Highlight refresh failed.", { state: "error", dismissAfterMs: 0 });
+      setStatus(t("options.status.highlightRefreshFailed"), { state: "error", dismissAfterMs: 0 });
       return;
     }
     if (response?.stale) {
-      setStatus(response?.error ?? "Using cached highlight state; refresh may be stale.", {
+      setStatus(t("options.status.highlightCached"), {
         state: "warning",
         dismissAfterMs: 0
       });
       return;
     }
-    setStatus("Highlight state refreshed.", { state: "success" });
-  } catch (error) {
-    setStatus(`Highlight refresh failed: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+    setStatus(t("options.status.highlightRefreshed"), { state: "success" });
+  } catch {
+    setStatus(t("options.status.highlightRefreshFailed"), { state: "error", dismissAfterMs: 0 });
   } finally {
     byId("lumora-refresh-highlight").disabled = false;
   }
@@ -1246,21 +1422,23 @@ async function refreshLumoraWordbooks(options = {}) {
     if (!response?.ok) {
       renderLumoraWordbooks([], {
         signedIn: response?.category !== "signed_out",
-        message: response?.error ?? "Unable to load Shared Wordbooks."
+        message: t("options.status.wordbooksLoadFailed")
       });
       if (options.force) {
-        setStatus(response?.error ?? "Unable to load Shared Wordbooks.", { state: "error", dismissAfterMs: 0 });
+        setStatus(t("options.status.wordbooksLoadFailed"), { state: "error", dismissAfterMs: 0 });
       }
       return;
     }
     renderLumoraWordbooks(response.items ?? [], { signedIn: true });
     if (options.force) {
-      setStatus(`Loaded ${response.items?.length ?? 0} Shared Wordbooks.`, { state: "success" });
+      setStatus(t("options.status.wordbooksLoaded", {
+        count: extensionI18n.number(response.items?.length ?? 0)
+      }), { state: "success" });
     }
-  } catch (error) {
+  } catch {
     renderLumoraWordbooks([], {
       signedIn: true,
-      message: `Unable to load Shared Wordbooks: ${errorMessage(error)}`
+      message: t("options.status.wordbooksLoadFailed")
     });
   } finally {
     delete list.dataset.loading;
@@ -1274,7 +1452,11 @@ function renderLumoraWordbooks(items, options = {}) {
     const empty = document.createElement("p");
     empty.className = "field-hint";
     empty.id = "lumora-wordbook-empty";
-    empty.textContent = options.message ?? (options.signedIn ? "No Shared Wordbooks yet." : "Sign in to manage Shared Wordbooks.");
+    empty.textContent = options.message ?? (
+      options.signedIn
+        ? t("options.status.noWordbooks")
+        : t("options.account.wordbooksSignedOut")
+    );
     list.append(empty);
     return;
   }
@@ -1290,7 +1472,12 @@ function renderLumoraWordbooks(items, options = {}) {
     title.textContent = item.name;
     const meta = document.createElement("p");
     meta.className = "wordbook-item-meta";
-    meta.textContent = `${item.entryCount} entries · ${item.wordCount} words · ${item.phraseCount} phrases · ${item.isActive ? "Active" : "Inactive"}`;
+    meta.textContent = t("options.status.wordbookMeta", {
+      entries: t("options.status.entriesCount", { count: extensionI18n.number(item.entryCount) }),
+      words: wordCountLabel(item.wordCount),
+      phrases: phraseCountLabel(item.phraseCount),
+      state: t(item.isActive ? "common.active" : "common.inactive")
+    });
     info.append(title, meta);
 
     const actions = document.createElement("div");
@@ -1301,14 +1488,14 @@ function renderLumoraWordbooks(items, options = {}) {
     toggle.dataset.action = "toggle-active";
     toggle.dataset.bookId = String(item.id);
     toggle.dataset.isActive = String(Boolean(item.isActive));
-    toggle.textContent = item.isActive ? "Deactivate" : "Activate";
+    toggle.textContent = t(item.isActive ? "common.deactivate" : "common.activate");
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "button danger";
     remove.dataset.action = "delete";
     remove.dataset.bookId = String(item.id);
     remove.dataset.confirm = "false";
-    remove.textContent = "Delete";
+    remove.textContent = t("common.delete");
     actions.append(toggle, remove);
     row.append(info, actions);
     list.append(row);
@@ -1319,11 +1506,14 @@ async function importLumoraWordbookFile() {
   const input = byId("lumoraWordbookFile");
   const file = input.files?.[0];
   if (!file) {
-    setStatus("Choose a TXT or CSV wordbook file first.", { state: "error", dismissAfterMs: 0 });
+    setStatus(t("options.status.chooseWordbookFile"), { state: "error", dismissAfterMs: 0 });
     return;
   }
   byId("lumora-import-wordbook").disabled = true;
-  setStatus(`Uploading ${file.name}…`, { state: "pending", dismissAfterMs: 0 });
+  setStatus(t("options.status.uploading", { name: file.name }), {
+    state: "pending",
+    dismissAfterMs: 0
+  });
   try {
     const response = await chrome.runtime.sendMessage({
       type: "OWH_IMPORT_LUMORA_WORDBOOK",
@@ -1331,17 +1521,18 @@ async function importLumoraWordbookFile() {
       bytes: Array.from(new Uint8Array(await file.arrayBuffer()))
     });
     if (!response?.ok) {
-      setStatus(response?.error ?? "Wordbook upload failed.", { state: "error", dismissAfterMs: 0 });
+      setStatus(t("options.status.wordbookUploadFailed"), { state: "error", dismissAfterMs: 0 });
       return;
     }
-    setStatus(
-      `Imported ${response.importedCount ?? 0} entries into ${response.item?.name ?? "wordbook"} (${response.duplicateCount ?? 0} duplicates).`,
-      { state: "success" }
-    );
+    setStatus(t("options.status.wordbookImported", {
+      count: extensionI18n.number(response.importedCount ?? 0),
+      name: response.item?.name ?? t("options.account.wordbooks"),
+      duplicates: extensionI18n.number(response.duplicateCount ?? 0)
+    }), { state: "success" });
     await refreshLumoraWordbooks();
     await refreshLumoraHighlightStatus();
-  } catch (error) {
-    setStatus(`Wordbook upload failed: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+  } catch {
+    setStatus(t("options.status.wordbookUploadFailed"), { state: "error", dismissAfterMs: 0 });
   } finally {
     byId("lumora-import-wordbook").disabled = false;
     input.value = "";
@@ -1367,16 +1558,17 @@ async function handleLumoraWordbookListClick(event) {
         isActive: nextActive
       });
       if (!response?.ok) {
-        setStatus(response?.error ?? "Unable to update wordbook.", { state: "error", dismissAfterMs: 0 });
+        setStatus(t("options.status.wordbookUpdateFailed"), { state: "error", dismissAfterMs: 0 });
         return;
       }
-      setStatus(`${response.item?.name ?? "Wordbook"} is now ${response.item?.isActive ? "active" : "inactive"}.`, {
-        state: "success"
-      });
+      setStatus(t("options.status.wordbookState", {
+        name: response.item?.name ?? t("options.account.wordbooks"),
+        state: t(response.item?.isActive ? "common.active" : "common.inactive")
+      }), { state: "success" });
       await refreshLumoraWordbooks();
       await refreshLumoraHighlightStatus();
-    } catch (error) {
-      setStatus(`Unable to update wordbook: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+    } catch {
+      setStatus(t("options.status.wordbookUpdateFailed"), { state: "error", dismissAfterMs: 0 });
     } finally {
       button.disabled = false;
     }
@@ -1386,15 +1578,15 @@ async function handleLumoraWordbookListClick(event) {
   if (button.dataset.action === "delete") {
     if (button.dataset.confirm !== "true") {
       button.dataset.confirm = "true";
-      button.textContent = "Confirm delete";
-      setStatus("Click “Confirm delete” again to remove this wordbook.", {
+      button.textContent = t("options.status.confirmDelete");
+      setStatus(t("options.status.confirmDeleteWordbook"), {
         state: "warning",
         dismissAfterMs: 5000
       });
       setTimeout(() => {
         if (button.isConnected && button.dataset.confirm === "true") {
           button.dataset.confirm = "false";
-          button.textContent = "Delete";
+          button.textContent = t("common.delete");
         }
       }, 5000);
       return;
@@ -1406,14 +1598,14 @@ async function handleLumoraWordbookListClick(event) {
         bookId
       });
       if (!response?.ok) {
-        setStatus(response?.error ?? "Unable to delete wordbook.", { state: "error", dismissAfterMs: 0 });
+        setStatus(t("options.status.wordbookDeleteFailed"), { state: "error", dismissAfterMs: 0 });
         return;
       }
-      setStatus("Wordbook deleted.", { state: "success" });
+      setStatus(t("options.status.wordbookDeleted"), { state: "success" });
       await refreshLumoraWordbooks();
       await refreshLumoraHighlightStatus();
-    } catch (error) {
-      setStatus(`Unable to delete wordbook: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+    } catch {
+      setStatus(t("options.status.wordbookDeleteFailed"), { state: "error", dismissAfterMs: 0 });
     } finally {
       button.disabled = false;
     }
@@ -1426,7 +1618,7 @@ async function signInLumoraAccount() {
   const email = byId("lumoraEmail").value.trim();
   const password = byId("lumoraPassword").value;
   if (!rawBackendOrigin || !email || !password) {
-    setStatus("Backend origin, email, and password are required.", { state: "error", dismissAfterMs: 0 });
+    setStatus(t("options.status.loginRequired"), { state: "error", dismissAfterMs: 0 });
     return;
   }
 
@@ -1434,20 +1626,20 @@ async function signInLumoraAccount() {
   try {
     backendOrigin = normalizeBackendOrigin(rawBackendOrigin);
     backendInput.value = backendOrigin;
-  } catch (error) {
+  } catch {
     backendInput.focus();
-    setStatus(errorMessage(error), { state: "error", dismissAfterMs: 0 });
+    setStatus(t("options.status.backendOriginInvalid"), { state: "error", dismissAfterMs: 0 });
     return;
   }
 
   byId("lumora-login").disabled = true;
-  setStatus("Signing in…", { state: "pending", dismissAfterMs: 0 });
+  setStatus(t("options.status.signingIn"), { state: "pending", dismissAfterMs: 0 });
   try {
     const originPattern = originPatternForUrl(backendOrigin);
     if (originPattern && chrome.permissions?.request) {
       const granted = await chrome.permissions.request({ origins: [originPattern] }).catch(() => false);
       if (!granted) {
-        setStatus("Host permission was not granted for this backend origin.", {
+        setStatus(t("options.status.hostPermissionDenied"), {
           state: "error",
           dismissAfterMs: 0
         });
@@ -1463,15 +1655,17 @@ async function signInLumoraAccount() {
     });
     byId("lumoraPassword").value = "";
     if (!response?.ok) {
-      setStatus(response?.error ?? "Sign in failed.", { state: "error", dismissAfterMs: 0 });
+      setStatus(t("options.status.signInFailed"), { state: "error", dismissAfterMs: 0 });
       await refreshLumoraSessionStatus();
       return;
     }
-    setStatus(`Signed in as ${response.session?.email ?? email}.`, { state: "success" });
+    setStatus(t("options.status.signedInAs", {
+      email: response.session?.email ?? email
+    }), { state: "success" });
     await Promise.all([refreshLumoraSessionStatus(), refreshWordListStatus()]);
-  } catch (error) {
+  } catch {
     byId("lumoraPassword").value = "";
-    setStatus(`Sign in failed: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+    setStatus(t("options.status.signInFailed"), { state: "error", dismissAfterMs: 0 });
   } finally {
     byId("lumora-login").disabled = false;
   }
@@ -1479,18 +1673,18 @@ async function signInLumoraAccount() {
 
 async function signOutLumoraAccount() {
   byId("lumora-logout").disabled = true;
-  setStatus("Signing out…", { state: "pending", dismissAfterMs: 0 });
+  setStatus(t("options.status.signingOut"), { state: "pending", dismissAfterMs: 0 });
   try {
     const response = await chrome.runtime.sendMessage({ type: "OWH_LUMORA_LOGOUT" });
     byId("lumoraPassword").value = "";
     if (!response?.ok) {
-      setStatus(response?.error ?? "Sign out failed.", { state: "error", dismissAfterMs: 0 });
+      setStatus(t("options.status.signOutFailed"), { state: "error", dismissAfterMs: 0 });
       return;
     }
-    setStatus("Signed out.", { state: "success" });
+    setStatus(t("options.status.signedOut"), { state: "success" });
     await Promise.all([refreshLumoraSessionStatus(), refreshWordListStatus()]);
-  } catch (error) {
-    setStatus(`Sign out failed: ${errorMessage(error)}`, { state: "error", dismissAfterMs: 0 });
+  } catch {
+    setStatus(t("options.status.signOutFailed"), { state: "error", dismissAfterMs: 0 });
   } finally {
     byId("lumora-logout").disabled = false;
   }
@@ -1505,11 +1699,11 @@ async function refreshRuntimeDiagnosticStatus() {
       throw new Error(response?.error ?? response?.status ?? "Diagnostic status is unavailable.");
     }
     renderRuntimeDiagnosticStatus(response.status);
-  } catch (error) {
-    byId("runtime-diagnostics-recording").textContent = "Unavailable";
+  } catch {
+    byId("runtime-diagnostics-recording").textContent = t("common.unavailable");
     byId("runtime-diagnostics-events").textContent = "—";
     byId("runtime-diagnostics-updated").textContent = "—";
-    setStatus(`Unable to read diagnostic status: ${errorMessage(error)}`, {
+    setStatus(t("options.status.diagnosticsReadFailed"), {
       state: "error",
       dismissAfterMs: 0
     });
@@ -1520,16 +1714,24 @@ async function refreshRuntimeDiagnosticStatus() {
 
 function renderRuntimeDiagnosticStatus(status) {
   byId("runtime-diagnostics-recording").textContent = !status.available
-    ? "Unavailable"
-    : status.enabled
-      ? `Recording (${status.buildMode})`
-      : `Off (${status.buildMode})`;
+    ? t("common.unavailable")
+    : t(status.enabled ? "options.status.diagnosticsOn" : "options.status.diagnosticsOff", {
+      mode: status.buildMode
+    });
   byId("runtime-diagnostics-build").textContent = status.buildId ?? "—";
   byId("runtime-diagnostics-events").textContent = status.available
-    ? `${Number(status.eventCount ?? 0)}/${Number(status.maxEventCount ?? 2500)} · ${formatDiagnosticBytes(status.approximateBytes)}/${formatDiagnosticBytes(status.maxBytes)}${status.droppedEventCount > 0
-      ? ` · ${status.droppedEventCount} rotated`
-      : ""}`
-    : "0 retained";
+    ? t("options.status.eventsRetained", {
+      events: extensionI18n.number(Number(status.eventCount ?? 0)),
+      maxEvents: extensionI18n.number(Number(status.maxEventCount ?? 2500)),
+      bytes: formatDiagnosticBytes(status.approximateBytes),
+      maxBytes: formatDiagnosticBytes(status.maxBytes),
+      rotated: status.droppedEventCount > 0
+        ? t("options.status.eventsRotated", {
+          count: extensionI18n.number(status.droppedEventCount)
+        })
+        : ""
+    })
+    : t("options.status.noneRetained");
   byId("runtime-diagnostics-updated").textContent = formatDiagnosticTimestamp(status.updatedAt);
   byId("runtimeDiagnosticsEnabled").checked = status.enabled === true;
   byId("export-runtime-diagnostics").disabled = !status.available;
@@ -1539,7 +1741,7 @@ function renderRuntimeDiagnosticStatus(status) {
 async function exportRuntimeDiagnostics() {
   const button = byId("export-runtime-diagnostics");
   button.disabled = true;
-  setStatus("Preparing redacted diagnostic bundle…", { state: "pending", dismissAfterMs: 0 });
+  setStatus(t("options.status.preparingDiagnostics"), { state: "pending", dismissAfterMs: 0 });
   try {
     const response = await chrome.runtime.sendMessage({ type: "OWH_EXPORT_RUNTIME_DIAGNOSTICS" });
     if (!response?.ok || !response.bundle || !response.fileName) {
@@ -1552,10 +1754,10 @@ async function exportRuntimeDiagnostics() {
     link.download = response.fileName;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 0);
-    setStatus(`Exported ${response.fileName}.`, { state: "success" });
+    setStatus(t("options.status.exported", { name: response.fileName }), { state: "success" });
     await refreshRuntimeDiagnosticStatus();
-  } catch (error) {
-    setStatus(`Diagnostic export failed: ${errorMessage(error)}`, {
+  } catch {
+    setStatus(t("options.status.diagnosticExportFailed"), {
       state: "error",
       dismissAfterMs: 0
     });
@@ -1565,7 +1767,7 @@ async function exportRuntimeDiagnostics() {
 }
 
 async function clearRuntimeDiagnostics() {
-  if (!globalThis.confirm("Clear the retained runtime diagnostic log for this build?")) {
+  if (!globalThis.confirm(t("options.status.clearDiagnosticsConfirm"))) {
     return;
   }
   const button = byId("clear-runtime-diagnostics");
@@ -1576,9 +1778,9 @@ async function clearRuntimeDiagnostics() {
       throw new Error(response?.error ?? response?.status ?? "Unable to clear diagnostics.");
     }
     renderRuntimeDiagnosticStatus(response.status);
-    setStatus("Runtime diagnostic log cleared.", { state: "success" });
-  } catch (error) {
-    setStatus(`Unable to clear diagnostics: ${errorMessage(error)}`, {
+    setStatus(t("options.status.diagnosticsCleared"), { state: "success" });
+  } catch {
+    setStatus(t("options.status.diagnosticsClearFailed"), {
       state: "error",
       dismissAfterMs: 0
     });
@@ -1593,9 +1795,11 @@ function formatDiagnosticBytes(value) {
     return "0 KB";
   }
   if (bytes < 1_000_000) {
-    return `${Math.max(1, Math.round(bytes / 1000))} KB`;
+    return `${extensionI18n.number(Math.max(1, Math.round(bytes / 1000)))} KB`;
   }
-  return `${Math.round((bytes / 1_000_000) * 10) / 10} MB`;
+  return `${extensionI18n.number(Math.round((bytes / 1_000_000) * 10) / 10, {
+    maximumFractionDigits: 1
+  })} MB`;
 }
 
 function formatDiagnosticTimestamp(value) {
@@ -1603,13 +1807,13 @@ function formatDiagnosticTimestamp(value) {
     return "—";
   }
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "—" : extensionI18n.date(date);
 }
 
 async function exportUnknownWords(format) {
   const response = await chrome.runtime.sendMessage({ type: "OWH_EXPORT_UNKNOWN_WORDS", format });
-  if (!response.ok) {
-    setStatus(response.error ?? "Export failed.", { state: "error", dismissAfterMs: 0 });
+  if (!response?.ok) {
+    setStatus(t("options.status.exportFailed"), { state: "error", dismissAfterMs: 0 });
     return;
   }
   const url = URL.createObjectURL(new Blob([response.content], { type: response.mimeType }));
@@ -1618,7 +1822,7 @@ async function exportUnknownWords(format) {
   link.download = response.fileName;
   link.click();
   URL.revokeObjectURL(url);
-  setStatus(`Exported ${response.fileName}.`, { state: "success" });
+  setStatus(t("options.status.exported", { name: response.fileName }), { state: "success" });
 }
 
 function checkedValues(name) {
@@ -1706,9 +1910,5 @@ function byId(id) {
 }
 
 function formatDate(value) {
-  return value ? new Date(value).toLocaleString() : "unknown";
-}
-
-function errorMessage(error) {
-  return error instanceof Error ? error.message : String(error);
+  return value ? extensionI18n.date(value) : t("common.unknown");
 }

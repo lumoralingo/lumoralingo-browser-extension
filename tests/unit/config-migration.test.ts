@@ -8,22 +8,28 @@ import {
   normalizeSchemaVersion
 } from "../../packages/extension-config/src/index.js";
 
-describe("extension config schema v3", () => {
-  test("defaults YouTube playback tracking on in every mode", () => {
+describe("extension config schema v4", () => {
+  test("defaults YouTube playback tracking on and uses explicit fallback locales in every mode", () => {
     expect(extensionConfigDefaultsForMode("prod")).toMatchObject({
       configSchemaVersion: CONFIG_SCHEMA_VERSION,
+      uiLocale: "en-US",
+      explanationLocale: "en-US",
       enableAllSites: false,
       enableLocalhostByDefault: false,
       youtubeCaptionsEnabled: false,
       youtubePlaybackTrackingEnabled: true
     });
     expect(extensionConfigDefaultsForMode("dev")).toMatchObject({
+      uiLocale: "en-US",
+      explanationLocale: "en-US",
       enableAllSites: false,
       enableLocalhostByDefault: true,
       youtubeCaptionsEnabled: false,
       youtubePlaybackTrackingEnabled: true
     });
     expect(extensionConfigDefaultsForMode("test")).toMatchObject({
+      uiLocale: "en-US",
+      explanationLocale: "en-US",
       enableAllSites: false,
       enableLocalhostByDefault: false,
       youtubeCaptionsEnabled: false,
@@ -39,6 +45,7 @@ describe("extension config schema v3", () => {
     expect(normalizeSchemaVersion(1.5)).toBe(0);
     expect(normalizeSchemaVersion(2)).toBe(2);
     expect(normalizeSchemaVersion(3)).toBe(3);
+    expect(normalizeSchemaVersion(4)).toBe(4);
   });
 
   test("safely migrates pre-v2 production access before filling defaults", () => {
@@ -54,7 +61,7 @@ describe("extension config schema v3", () => {
 
     expect(plan).toMatchObject({
       currentSchemaVersion: 0,
-      targetSchemaVersion: 3,
+      targetSchemaVersion: CONFIG_SCHEMA_VERSION,
       steps: [
         {
           phase: "migration",
@@ -63,12 +70,14 @@ describe("extension config schema v3", () => {
             youtubeCaptionsEnabled: false,
             youtubePlaybackTrackingEnabled: true,
             globalAccessNeedsReconfirmation: true,
-            configSchemaVersion: 3
+            configSchemaVersion: CONFIG_SCHEMA_VERSION
           }
         },
         {
           phase: "defaults",
           values: {
+            uiLocale: "en-US",
+            explanationLocale: "en-US",
             enableLocalhostByDefault: false
           }
         }
@@ -77,7 +86,9 @@ describe("extension config schema v3", () => {
 
     const migrated = applyConfigMigrationPlan(stored, plan);
     expect(migrated).toMatchObject({
-      configSchemaVersion: 3,
+      configSchemaVersion: CONFIG_SCHEMA_VERSION,
+      uiLocale: "en-US",
+      explanationLocale: "en-US",
       enableAllSites: false,
       youtubeCaptionsEnabled: false,
       youtubePlaybackTrackingEnabled: true,
@@ -95,7 +106,9 @@ describe("extension config schema v3", () => {
     const stored = { enableAllSites: true, siteAllowlist: ["dev.example"] };
     const migratedDev = applyConfigMigrationPlan(stored, createConfigMigrationPlan(stored, "dev"));
     expect(migratedDev).toMatchObject({
-      configSchemaVersion: 3,
+      configSchemaVersion: CONFIG_SCHEMA_VERSION,
+      uiLocale: "en-US",
+      explanationLocale: "en-US",
       enableAllSites: true,
       enableLocalhostByDefault: true,
       youtubeCaptionsEnabled: false,
@@ -104,7 +117,9 @@ describe("extension config schema v3", () => {
     });
 
     expect(normalizeExtensionConfig({}, "test")).toEqual({
-      configSchemaVersion: 3,
+      configSchemaVersion: CONFIG_SCHEMA_VERSION,
+      uiLocale: "en-US",
+      explanationLocale: "en-US",
       enableAllSites: false,
       enableLocalhostByDefault: false,
       siteAllowlist: [],
@@ -115,7 +130,7 @@ describe("extension config schema v3", () => {
     });
   });
 
-  test("upgrades v2 without rerunning the v2 production reset", () => {
+  test("upgrades v2 through v4 without rerunning the v2 production reset", () => {
     const stored = {
       configSchemaVersion: 2,
       enableAllSites: true,
@@ -129,8 +144,10 @@ describe("extension config schema v3", () => {
 
     expect(applyConfigMigrationPlan(stored, createConfigMigrationPlan(stored, "prod"))).toEqual({
       ...stored,
-      configSchemaVersion: 3,
-      youtubePlaybackTrackingEnabled: true
+      configSchemaVersion: CONFIG_SCHEMA_VERSION,
+      youtubePlaybackTrackingEnabled: true,
+      uiLocale: "en-US",
+      explanationLocale: "en-US"
     });
 
     for (const explicitChoice of [false, true]) {
@@ -143,12 +160,31 @@ describe("extension config schema v3", () => {
         createConfigMigrationPlan(storedWithExplicitChoice, "prod")
       )).toEqual({
         ...storedWithExplicitChoice,
-        configSchemaVersion: 3
+        configSchemaVersion: CONFIG_SCHEMA_VERSION,
+        uiLocale: "en-US",
+        explanationLocale: "en-US"
       });
     }
   });
 
-  test("preserves an existing v3 opt-out", () => {
+  test("upgrades v3 while preserving its explicit playback choice", () => {
+    const stored = {
+      ...extensionConfigDefaultsForMode("prod"),
+      configSchemaVersion: 3,
+      youtubePlaybackTrackingEnabled: false
+    };
+
+    const plan = createConfigMigrationPlan(stored, "prod");
+    expect(plan.steps).toEqual([
+      {
+        phase: "migration",
+        values: { configSchemaVersion: CONFIG_SCHEMA_VERSION }
+      }
+    ]);
+    expect(normalizeExtensionConfig(stored, "prod").youtubePlaybackTrackingEnabled).toBe(false);
+  });
+
+  test("preserves an existing v4 opt-out", () => {
     const stored = {
       ...extensionConfigDefaultsForMode("prod"),
       youtubePlaybackTrackingEnabled: false
@@ -158,11 +194,48 @@ describe("extension config schema v3", () => {
     expect(normalizeExtensionConfig(stored, "prod").youtubePlaybackTrackingEnabled).toBe(false);
   });
 
+  test("persists system-derived locales once and keeps the two preferences independent", () => {
+    const localeDefaults = { uiLocale: "zh-CN", explanationLocale: "zh-CN" } as const;
+    const firstPlan = createConfigMigrationPlan({}, "prod", localeDefaults);
+    const firstStored = applyConfigMigrationPlan({}, firstPlan);
+
+    expect(firstStored).toMatchObject(localeDefaults);
+    expect(normalizeExtensionConfig(firstStored, "prod", {
+      uiLocale: "en-US",
+      explanationLocale: "en-US"
+    })).toMatchObject(localeDefaults);
+
+    expect(normalizeExtensionConfig({
+      ...firstStored,
+      uiLocale: "en-US",
+      explanationLocale: "zh-CN"
+    }, "prod", localeDefaults)).toMatchObject({
+      uiLocale: "en-US",
+      explanationLocale: "zh-CN"
+    });
+  });
+
+  test("normalizes invalid locale values to their independently supplied defaults", () => {
+    const normalized = normalizeExtensionConfig({
+      configSchemaVersion: CONFIG_SCHEMA_VERSION,
+      uiLocale: "zh-TW",
+      explanationLocale: "invalid"
+    }, "prod", {
+      uiLocale: "zh-CN",
+      explanationLocale: "en-US"
+    });
+
+    expect(normalized.uiLocale).toBe("zh-CN");
+    expect(normalized.explanationLocale).toBe("en-US");
+  });
+
   test("normalizes config values without retaining mutable storage arrays", () => {
     const siteAllowlist = [" learning.example ", "learning.example", "", 12];
     const normalized = normalizeExtensionConfig(
       {
-        configSchemaVersion: 3,
+        configSchemaVersion: CONFIG_SCHEMA_VERSION,
+        uiLocale: "zh-CN",
+        explanationLocale: "en-US",
         enableAllSites: "yes",
         enableLocalhostByDefault: true,
         siteAllowlist,
@@ -176,7 +249,9 @@ describe("extension config schema v3", () => {
     );
 
     expect(normalized).toEqual({
-      configSchemaVersion: 3,
+      configSchemaVersion: CONFIG_SCHEMA_VERSION,
+      uiLocale: "zh-CN",
+      explanationLocale: "en-US",
       enableAllSites: false,
       enableLocalhostByDefault: true,
       siteAllowlist: ["learning.example"],

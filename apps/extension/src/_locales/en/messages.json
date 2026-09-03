@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "LumoraLingo Word Highlighter",
+    "description": "Extension name shown by the browser"
+  },
+  "extensionDescription": {
+    "message": "Highlights learning words on web pages and captions with configurable dictionary, translation, and AI-assisted lookup.",
+    "description": "Extension description shown by the browser"
+  },
+  "extensionActionTitle": {
+    "message": "Open LumoraLingo history",
+    "description": "Toolbar action title"
+  }
+}

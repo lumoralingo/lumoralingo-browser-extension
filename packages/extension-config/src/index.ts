@@ -1,6 +1,17 @@
-export const CONFIG_SCHEMA_VERSION = 3 as const;
+export const CONFIG_SCHEMA_VERSION = 4 as const;
 
 export type ExtensionConfigMode = "test" | "dev" | "prod";
+export type ExtensionLocale = "en-US" | "zh-CN";
+
+export interface ExtensionLocaleDefaults {
+  uiLocale: ExtensionLocale;
+  explanationLocale: ExtensionLocale;
+}
+
+const FALLBACK_LOCALE_DEFAULTS: Readonly<ExtensionLocaleDefaults> = Object.freeze({
+  uiLocale: "en-US",
+  explanationLocale: "en-US"
+});
 
 export interface ExtensionConfigModeDefaults {
   enableAllSites: boolean;
@@ -9,7 +20,7 @@ export interface ExtensionConfigModeDefaults {
   youtubePlaybackTrackingEnabled: boolean;
 }
 
-export interface ExtensionConfig extends ExtensionConfigModeDefaults {
+export interface ExtensionConfig extends ExtensionConfigModeDefaults, ExtensionLocaleDefaults {
   configSchemaVersion: number;
   siteAllowlist: string[];
   siteBlocklist: string[];
@@ -55,6 +66,8 @@ export const EXTENSION_CONFIG_MODE_DEFAULTS: Readonly<
 
 export const EXTENSION_CONFIG_STORAGE_KEYS = [
   "configSchemaVersion",
+  "uiLocale",
+  "explanationLocale",
   "enableAllSites",
   "enableLocalhostByDefault",
   "siteAllowlist",
@@ -69,13 +82,18 @@ export function normalizeSchemaVersion(value: unknown): number {
   return Number.isInteger(value) && Number(value) >= 0 ? Number(value) : 0;
 }
 
-export function extensionConfigDefaultsForMode(mode: ExtensionConfigMode): ExtensionConfigDefaults {
+export function extensionConfigDefaultsForMode(
+  mode: ExtensionConfigMode,
+  localeDefaults: Readonly<ExtensionLocaleDefaults> = FALLBACK_LOCALE_DEFAULTS
+): ExtensionConfigDefaults {
   const modeDefaults = EXTENSION_CONFIG_MODE_DEFAULTS[mode];
   if (!modeDefaults) {
     throw new Error(`Unsupported extension config mode: ${String(mode)}`);
   }
   return {
     configSchemaVersion: CONFIG_SCHEMA_VERSION,
+    uiLocale: normalizeExtensionLocale(localeDefaults.uiLocale, "en-US"),
+    explanationLocale: normalizeExtensionLocale(localeDefaults.explanationLocale, "en-US"),
     ...modeDefaults,
     siteAllowlist: [],
     siteBlocklist: [],
@@ -85,7 +103,8 @@ export function extensionConfigDefaultsForMode(mode: ExtensionConfigMode): Exten
 
 export function createConfigMigrationPlan(
   stored: Readonly<Record<string, unknown>>,
-  mode: ExtensionConfigMode
+  mode: ExtensionConfigMode,
+  localeDefaults: Readonly<ExtensionLocaleDefaults> = FALLBACK_LOCALE_DEFAULTS
 ): ConfigMigrationPlan {
   const currentSchemaVersion = normalizeSchemaVersion(stored.configSchemaVersion);
   const migrationValues: Partial<ExtensionConfig> = {};
@@ -101,13 +120,15 @@ export function createConfigMigrationPlan(
     if (stored.youtubePlaybackTrackingEnabled === undefined) {
       migrationValues.youtubePlaybackTrackingEnabled = true;
     }
+  }
+  if (currentSchemaVersion < CONFIG_SCHEMA_VERSION) {
     migrationValues.configSchemaVersion = CONFIG_SCHEMA_VERSION;
   }
 
   const projected: Record<string, unknown> = { ...stored, ...migrationValues };
   const defaultValues: Partial<ExtensionConfig> = {};
   const writableDefaultValues = defaultValues as Record<string, unknown>;
-  for (const [key, value] of Object.entries(extensionConfigDefaultsForMode(mode))) {
+  for (const [key, value] of Object.entries(extensionConfigDefaultsForMode(mode, localeDefaults))) {
     if (projected[key] === undefined) {
       writableDefaultValues[key] = cloneConfigValue(value);
     }
@@ -141,13 +162,16 @@ export function applyConfigMigrationPlan(
 
 export function normalizeExtensionConfig(
   stored: Readonly<Record<string, unknown>>,
-  mode: ExtensionConfigMode
+  mode: ExtensionConfigMode,
+  localeDefaults: Readonly<ExtensionLocaleDefaults> = FALLBACK_LOCALE_DEFAULTS
 ): ExtensionConfig {
-  const defaults = extensionConfigDefaultsForMode(mode);
-  const migrated = applyConfigMigrationPlan(stored, createConfigMigrationPlan(stored, mode));
+  const defaults = extensionConfigDefaultsForMode(mode, localeDefaults);
+  const migrated = applyConfigMigrationPlan(stored, createConfigMigrationPlan(stored, mode, localeDefaults));
   const confirmedAt = normalizeConfirmationTimestamp(migrated.userConfirmedEnableAllSitesAt);
   const normalized: ExtensionConfig = {
     configSchemaVersion: Math.max(CONFIG_SCHEMA_VERSION, normalizeSchemaVersion(migrated.configSchemaVersion)),
+    uiLocale: normalizeExtensionLocale(migrated.uiLocale, defaults.uiLocale),
+    explanationLocale: normalizeExtensionLocale(migrated.explanationLocale, defaults.explanationLocale),
     enableAllSites: booleanOrDefault(migrated.enableAllSites, defaults.enableAllSites),
     enableLocalhostByDefault: booleanOrDefault(
       migrated.enableLocalhostByDefault,
@@ -173,6 +197,13 @@ export function normalizeExtensionConfig(
     normalized.userConfirmedEnableAllSitesAt = confirmedAt;
   }
   return normalized;
+}
+
+export function normalizeExtensionLocale(
+  value: unknown,
+  fallback: ExtensionLocale = "en-US"
+): ExtensionLocale {
+  return value === "zh-CN" || value === "en-US" ? value : fallback;
 }
 
 function booleanOrDefault(value: unknown, fallback: boolean): boolean {

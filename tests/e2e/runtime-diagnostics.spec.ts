@@ -29,7 +29,7 @@ test("Diagnose is opt-in, mounts the right-edge panel, rotates status, and expor
   const diagnoseToggle = optionsPage.locator("#runtimeDiagnosticsEnabled");
   await expect(diagnoseToggle).not.toBeChecked();
   await expect(optionsPage.locator("#runtime-diagnostics-recording")).toContainText("Off");
-  await expect(optionsPage.locator("#runtime-diagnostics-events")).toContainText("/2500");
+  await expect(optionsPage.locator("#runtime-diagnostics-events")).toContainText("/2,500");
 
   const page = await context.newPage();
   await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);

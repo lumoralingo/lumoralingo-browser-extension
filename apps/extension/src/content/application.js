@@ -1,3 +1,4 @@
+import { extensionI18n } from "../i18n.js";
 import { createCaptionHistoryWindow } from "./captions/caption-history.js";
 import { createCaptionInteractionController } from "./captions/caption-interaction-controller.js";
 import { createCaptionLookupController } from "./captions/caption-lookup-controller.js";
@@ -200,6 +201,8 @@ export function startContentApplication() {
     "youtubeCaptionsEnabled",
     "youtubePlaybackTrackingEnabled",
     "sendContext",
+    "uiLocale",
+    "explanationLocale",
     "lookupPopupTheme",
     "diagnosticsEnabled",
     "runtimeDiagnosticsEnabled",
@@ -223,6 +226,8 @@ export function startContentApplication() {
     lumoraSignedIn: false,
     lumoraSessionVersion: "",
     sendContext: true,
+    uiLocale: extensionI18n.locale,
+    explanationLocale: extensionI18n.locale,
     lookupPopupTheme: "light",
     diagnosticsEnabled: false,
     runtimeDiagnosticsEnabled: false,
@@ -506,7 +511,13 @@ export function startContentApplication() {
     invalidateMatcherRequests,
     loadWordbook: (...args) => highlightState.loadAndApplyWordbook(...args),
     location,
-    onApplied: (next, reason) => {
+    onApplied: (next, reason, transition) => {
+      if (transition.localeChanged) {
+        lookupPopup?.closePopup?.("ui-locale-changed");
+        lookupToolbar?.closeLookupTrigger?.();
+        captionHistory.refreshLocale();
+        runtimeDiagnosticPanel.refreshLocale();
+      }
       runtimeDiagnosticClient.setEnabled(next.runtimeDiagnosticsEnabled);
       runtimeDiagnosticClient.recordConfiguration({
         diagnosticsEnabled: next.diagnosticsEnabled,

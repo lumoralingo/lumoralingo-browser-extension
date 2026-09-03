@@ -2,6 +2,7 @@ export interface RuntimeDiagnosticPanel {
   readonly available: boolean;
   readonly enabled: boolean;
   setEnabled(value: boolean): boolean;
+  refreshLocale(): void;
   refreshStatus(): Promise<void>;
   dispose(): void;
 }

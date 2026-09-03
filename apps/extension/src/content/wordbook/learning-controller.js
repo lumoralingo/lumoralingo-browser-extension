@@ -1,3 +1,7 @@
+import { extensionI18n } from "../../i18n.js";
+
+const t = (key, values) => extensionI18n.t(key, values);
+
 export function logLearningEvent(event, details = {}) {
   console.info(`[LumoraLingo][learning] ${event}`, details);
 }
@@ -141,20 +145,22 @@ export function createLearningController(options) {
       setPopupWordbookTogglePending(button);
     } else {
       button.disabled = true;
-      button.textContent = "Adding...";
+      button.textContent = t("learning.adding");
     }
     retainCaptionLearningSelection(captionLearningSelection, requestedCanonical);
     const releaseTargetRetention = retainTargetAcrossHighlightMutation(handle);
-    const showAddFailure = (message) => {
+    const showAddFailure = () => {
       if (!canUpdateLearningUi(handle, button, lookupOperation)) {
         return false;
       }
       if (popupToggle) {
-        setPopupWordbookToggleError(button, previousAction, message);
+        setPopupWordbookToggleError(button, previousAction, t("learning.addFailed"));
       } else {
         button.disabled = false;
-        button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry add";
-        button.title = message;
+        button.textContent = previousLabel
+          ? t("learning.retry", { action: previousLabel })
+          : t("learning.retryAdd");
+        button.title = t("learning.addFailed");
       }
       return false;
     };
@@ -174,13 +180,9 @@ export function createLearningController(options) {
         operationId,
         interactionOrigin
       });
-    } catch (error) {
+    } catch {
       forgetCaptionLearningSelection(requestedCanonical);
-      showAddFailure(
-        error instanceof Error
-          ? error.message
-          : "Unable to add this word to learning."
-      );
+      showAddFailure();
       releaseTargetRetention();
       return false;
     }
@@ -199,9 +201,7 @@ export function createLearningController(options) {
 
     if (!response?.ok) {
       forgetCaptionLearningSelection(requestedCanonical);
-      showAddFailure(
-        response?.error ?? "Unable to add this word to learning."
-      );
+      showAddFailure();
       releaseTargetRetention();
       return false;
     }
@@ -245,10 +245,10 @@ export function createLearningController(options) {
         retainCaptionLearningSelection(captionLearningSelection, canonical);
         await rescanForCanonical(canonical);
         if (canUpdateLearningUi(handle, button, lookupOperation)) {
-          setLearningActionButton(button, "mark-known", "Mark Known");
+          setLearningActionButton(button, "mark-known", t("lookup.markKnown"));
         }
         if (response.refreshError && button.isConnected) {
-          button.title = response.refreshError;
+          button.title = t("learning.refreshFailed");
         }
         const finalHighlightCount = highlightCountForCanonical(canonical);
         const completionDetails = {
@@ -283,11 +283,11 @@ export function createLearningController(options) {
       );
       await rescanForCanonical(localEntry.canonical ?? requestedCanonical);
       if (!popupToggle && canUpdateLearningUi(handle, button, lookupOperation)) {
-        button.textContent = response.added ? "Added" : "Already added";
+        button.textContent = response.added ? t("learning.added") : t("learning.alreadyAdded");
         button.removeAttribute("title");
       }
       if (response.refreshError && button.isConnected) {
-        button.title = response.refreshError;
+        button.title = t("learning.refreshFailed");
       }
       logLearningEvent("add:complete", {
         operationId,
@@ -311,12 +311,12 @@ export function createLearningController(options) {
     const previousLabel = button.querySelector("[data-owh-quick-action-label]")?.textContent ?? button.textContent;
     if (options.quickAction) {
       button.disabled = true;
-      setQuickMarkKnownButtonState(button, "Saving...", "saving");
+      setQuickMarkKnownButtonState(button, t("learning.saving"), "saving");
     } else if (popupToggle) {
       setPopupWordbookTogglePending(button);
     } else {
       button.disabled = true;
-      button.textContent = "Saving...";
+      button.textContent = t("learning.saving");
     }
     const releaseTargetRetention = retainTargetAcrossHighlightMutation(options.handle);
     let response;
@@ -328,17 +328,18 @@ export function createLearningController(options) {
         operationId,
         interactionOrigin: options.interactionOrigin ?? "legacy-dom"
       });
-    } catch (error) {
-      releaseTargetRetention();
-      throw error;
+    } catch {
+      response = { ok: false };
     }
-    if (!response.ok) {
+    if (!response?.ok) {
       if (!canUpdateLearningUi(options.handle, button)) {
         releaseTargetRetention();
         return false;
       }
       button.disabled = false;
-      const retryLabel = previousLabel ? `Retry ${previousLabel}` : "Retry Mark Known";
+      const retryLabel = previousLabel
+        ? t("learning.retry", { action: previousLabel })
+        : t("learning.retryMarkKnown");
       if (options.quickAction) {
         setQuickMarkKnownButtonState(button, retryLabel, "error");
       } else if (popupToggle) {
@@ -346,7 +347,7 @@ export function createLearningController(options) {
       } else {
         button.textContent = retryLabel;
       }
-      button.title = response.error ?? "Unable to mark this word as known.";
+      button.title = t("learning.markKnownFailed");
       releaseTargetRetention();
       return false;
     }
@@ -370,10 +371,10 @@ export function createLearningController(options) {
         forgetCaptionLearningSelection(normalized);
         unwrapHighlightsForCanonical(normalized);
         if (!options.quickAction && canUpdateLearningUi(options.handle, button)) {
-          setLearningActionButton(button, "mark-learning", "Mark Learning");
+          setLearningActionButton(button, "mark-learning", t("lookup.markLearning"));
         }
         if (response.refreshError && button.isConnected) {
-          button.title = response.refreshError;
+          button.title = t("learning.refreshFailed");
         }
         return true;
       }
@@ -381,10 +382,10 @@ export function createLearningController(options) {
       forgetCaptionLearningSelection(normalized);
       unwrapHighlightsForCanonical(normalized);
       if (!options.quickAction && canUpdateLearningUi(options.handle, button)) {
-        button.textContent = "Marked Known";
+        button.textContent = t("learning.markedKnown");
       }
       if (response.refreshError && button.isConnected) {
-        button.title = response.refreshError;
+        button.title = t("learning.refreshFailed");
       }
       return true;
     } finally {
@@ -402,7 +403,7 @@ export function createLearningController(options) {
       setPopupWordbookTogglePending(button);
     } else {
       button.disabled = true;
-      button.textContent = "Saving...";
+      button.textContent = t("learning.saving");
     }
     const releaseTargetRetention = retainTargetAcrossHighlightMutation(options.handle);
     let response;
@@ -414,11 +415,10 @@ export function createLearningController(options) {
         operationId,
         interactionOrigin: options.interactionOrigin ?? "legacy-dom"
       });
-    } catch (error) {
-      releaseTargetRetention();
-      throw error;
+    } catch {
+      response = { ok: false };
     }
-    if (!response.ok) {
+    if (!response?.ok) {
       if (!canUpdateLearningUi(options.handle, button)) {
         releaseTargetRetention();
         return false;
@@ -427,9 +427,11 @@ export function createLearningController(options) {
         setPopupWordbookToggleState(button, previousAction);
       } else {
         button.disabled = false;
-        button.textContent = previousLabel ? `Retry ${previousLabel}` : "Retry Mark Learning";
+        button.textContent = previousLabel
+          ? t("learning.retry", { action: previousLabel })
+          : t("learning.retryMarkLearning");
       }
-      button.title = response.error ?? "Unable to mark this word as learning.";
+      button.title = t("learning.markLearningFailed");
       releaseTargetRetention();
       return;
     }
@@ -451,10 +453,10 @@ export function createLearningController(options) {
         forgetCaptionLearningSelection(normalized);
       }
       if (canUpdateLearningUi(options.handle, button)) {
-        setLearningActionButton(button, "mark-known", "Mark Known");
+        setLearningActionButton(button, "mark-known", t("lookup.markKnown"));
       }
       if (response.refreshError && button.isConnected) {
-        button.title = response.refreshError;
+        button.title = t("learning.refreshFailed");
       }
       return true;
     } finally {

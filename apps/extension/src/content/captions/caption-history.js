@@ -1,3 +1,6 @@
+import { extensionI18n } from "../../i18n.js";
+
+const t = (key, values) => extensionI18n.t(key, values);
 const CAPTION_WORD_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
 const DEFAULT_CONTEXT_LIMIT = 280;
 const DEFAULT_HIDE_DELAY_MS = 180;
@@ -272,6 +275,13 @@ export function createCaptionHistoryWindow(options) {
     }
   }
 
+  function refreshLocale() {
+    if (!disposed && visible) {
+      renderedEntryId = null;
+      render();
+    }
+  }
+
   function setPortal(nextPortal) {
     if (disposed || portal === nextPortal) {
       return;
@@ -420,11 +430,12 @@ export function createCaptionHistoryWindow(options) {
     ensurePanelMounted();
     panel.style.setProperty("display", "block", "important");
     panel.dataset.owhCaptionHistoryState = frameAvailable ? "previous" : "retained";
+    panel.setAttribute("dir", extensionI18n.direction);
     panel.setAttribute(
       "aria-label",
-      frameAvailable ? "Previous caption" : "Last caption"
+      t(frameAvailable ? "captionHistory.previousCaption" : "captionHistory.lastCaption")
     );
-    label.textContent = frameAvailable ? "PREVIOUS" : "LAST";
+    label.textContent = t(frameAvailable ? "captionHistory.previous" : "captionHistory.last");
     const interactions = resolveInteractions(entry.text);
     const interactionSignature = JSON.stringify(interactions.map((interaction) => [
       interaction.start,
@@ -497,7 +508,7 @@ export function createCaptionHistoryWindow(options) {
     label = document.createElement("span");
     label.setAttribute("data-owh-caption-history-label", "");
     label.setAttribute("aria-hidden", "true");
-    label.textContent = "PREVIOUS";
+    label.textContent = t("captionHistory.previous");
     setImportantStyles(label, {
       all: "initial",
       display: "block",
@@ -571,8 +582,11 @@ export function createCaptionHistoryWindow(options) {
         "data-owh-caption-history-highlighted",
         String(interaction.highlighted)
       );
-      button.setAttribute("aria-label", `Look up ${word} from previous caption`);
-      button.title = `Look up ${word}`;
+      button.setAttribute(
+        "aria-label",
+        t("captionHistory.lookUpPrevious", { term: word })
+      );
+      button.title = t("lookup.lookUp", { term: word });
       button.tabIndex = 0;
       applyHistoryWordStyle(button, false, false, interaction.highlighted);
       button.addEventListener("pointerenter", () =>
@@ -709,6 +723,7 @@ export function createCaptionHistoryWindow(options) {
     dispose,
     hide,
     markFrameUnavailable,
+    refreshLocale,
     reset,
     scheduleHide,
     setPortal,

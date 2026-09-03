@@ -91,6 +91,7 @@ export interface CaptionHistoryWindow {
     readonly anchorRect?: CaptionHistoryRect | null;
     readonly playerRect?: CaptionHistoryRect | null;
   }): void;
+  refreshLocale(): void;
   setPortal(portal: CaptionHistoryPortal | null): void;
   show(): boolean;
   hide(): void;

@@ -6,12 +6,14 @@ import {
   normalizeExtensionConfig
 } from "../extension-config.js";
 import { resolveActiveLlmProfile } from "../llm-provider-config.js";
+import { extensionLocaleDefaults } from "../i18n.js";
 
 const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
 export const CONFIG_MODE = ["test", "dev", "prod"].includes(BUILD_CONFIG.mode)
   ? BUILD_CONFIG.mode
   : "prod";
-const SHARED_CONFIG_DEFAULTS = extensionConfigDefaultsForMode(CONFIG_MODE);
+const LOCALE_DEFAULTS = extensionLocaleDefaults();
+const SHARED_CONFIG_DEFAULTS = extensionConfigDefaultsForMode(CONFIG_MODE, LOCALE_DEFAULTS);
 
 const DEFAULT_CONFIG = {
   backendBaseUrl: "http://127.0.0.1:5123/v1",
@@ -66,7 +68,7 @@ export function ensureConfigReady() {
 
 async function migrateThenFillConfigDefaults() {
   const rawStored = await chrome.storage.local.get(null);
-  const migrationPlan = createConfigMigrationPlan(rawStored, CONFIG_MODE);
+  const migrationPlan = createConfigMigrationPlan(rawStored, CONFIG_MODE, LOCALE_DEFAULTS);
   const projected = { ...rawStored };
 
   for (const phase of ["migration", "defaults"]) {
@@ -96,7 +98,7 @@ export async function getConfig() {
   return {
     ...DEFAULT_CONFIG,
     ...stored,
-    ...normalizeExtensionConfig(stored, CONFIG_MODE),
+    ...normalizeExtensionConfig(stored, CONFIG_MODE, LOCALE_DEFAULTS),
     diagnosticsEnabled: CONFIG_MODE === "prod" ? false : Boolean(
       stored.diagnosticsEnabled ?? DEFAULT_CONFIG.diagnosticsEnabled
     ),
@@ -110,6 +112,8 @@ export function publicConfig(config) {
   const activeLlmProfile = resolveActiveLlmProfile(config);
   return {
     configSchemaVersion: Number(config.configSchemaVersion),
+    uiLocale: config.uiLocale,
+    explanationLocale: config.explanationLocale,
     backendBaseUrl: config.backendBaseUrl,
     lumoraBackendOrigin: config.lumoraBackendOrigin ?? "",
     lumoraSignedIn: Boolean(config.lumoraSession?.userId),

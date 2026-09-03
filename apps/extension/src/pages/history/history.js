@@ -1,6 +1,14 @@
 import { groupHistoryItems, highlightContextSegments } from "./history-model.js";
+import {
+  extensionI18n,
+  localizeDocument,
+  pluralKey,
+  resolveSupportedLocale
+} from "./i18n.js";
 
 const PAGE_SIZE = 100;
+const t = (key, values) => extensionI18n.t(key, values);
+localizeDocument(document);
 const historyCountNode = byId("history-count");
 const summaryNoteNode = byId("history-summary-note");
 const stateNode = byId("history-state");
@@ -20,7 +28,22 @@ byId("open-settings").addEventListener("click", openSettings);
 refreshButton.addEventListener("click", () => void loadHistory({ reset: true }));
 loadMoreButton.addEventListener("click", () => void loadHistory());
 
-void loadHistory({ reset: true });
+void initializeHistory();
+chrome.storage.onChanged?.addListener((changes, areaName) => {
+  if (areaName !== "local" || !changes.uiLocale) {
+    return;
+  }
+  extensionI18n.setLocale(resolveSupportedLocale(changes.uiLocale.newValue, extensionI18n.locale));
+  localizeDocument(document);
+  renderHistory();
+});
+
+async function initializeHistory() {
+  const stored = await chrome.storage.local.get(["uiLocale"]);
+  extensionI18n.setLocale(resolveSupportedLocale(stored.uiLocale, extensionI18n.locale));
+  localizeDocument(document);
+  await loadHistory({ reset: true });
+}
 
 async function loadHistory(options = {}) {
   if (loading) {
@@ -36,9 +59,9 @@ async function loadHistory(options = {}) {
     hasMore = false;
     timelineNode.hidden = true;
     loadMoreRow.hidden = true;
-    showState("loading", "Loading history", "Connecting to your LumoraLingo account.");
+    showState("loading", t("history.loadingTitle"), t("history.loadingMessage"));
     historyCountNode.textContent = "—";
-    summaryNoteNode.textContent = "Loading your learning activity…";
+    summaryNoteNode.textContent = t("history.loadingSummary");
   }
 
   try {
@@ -74,10 +97,8 @@ async function loadHistory(options = {}) {
       paginationMode === "offset" || nextCursor !== null
     );
     renderHistory();
-  } catch (error) {
-    renderLoadError({
-      error: error instanceof Error ? error.message : "Unable to load learning history."
-    });
+  } catch {
+    renderLoadError();
   } finally {
     loading = false;
     setControlsBusy(false);
@@ -87,18 +108,19 @@ async function loadHistory(options = {}) {
 function renderHistory() {
   const buckets = groupHistoryItems(historyItems);
   const totalLookups = buckets.reduce((total, bucket) => total + bucket.count, 0);
-  historyCountNode.textContent = String(totalLookups);
-  summaryNoteNode.textContent = totalLookups === 1
-    ? "1 learning lookup loaded."
-    : `${totalLookups} learning lookups loaded${hasMore ? "; more are available" : ""}.`;
+  historyCountNode.textContent = extensionI18n.number(totalLookups);
+  summaryNoteNode.textContent = t(pluralKey("history.lookup", totalLookups), {
+    count: extensionI18n.number(totalLookups),
+    more: hasMore ? t("history.lookup.more") : ""
+  });
   loadMoreRow.hidden = !hasMore;
 
   if (buckets.length === 0) {
     timelineNode.hidden = true;
     showState(
       "empty",
-      "No learning history yet",
-      "Words and phrases you add to Learning will appear here."
+      t("history.emptyTitle"),
+      t("history.emptyMessage")
     );
     return;
   }
@@ -190,7 +212,7 @@ function renderActivityItem(item, groupTitle) {
   if (item.isMastered) {
     const mastered = document.createElement("span");
     mastered.className = "mastered-badge";
-    mastered.textContent = "Mastered";
+    mastered.textContent = t("history.mastered");
     heading.append(mastered);
   }
 
@@ -231,21 +253,19 @@ function renderLoadError(response = {}) {
   timelineNode.hidden = true;
   loadMoreRow.hidden = true;
   historyCountNode.textContent = historyItems.length
-    ? String(historyItems.reduce(
+    ? extensionI18n.number(historyItems.reduce(
       (total, item) => total + normalizedLookupCount(item.lookupCount),
       0
     ))
     : "—";
   const signedOut = response.category === "signed_out";
   summaryNoteNode.textContent = signedOut
-    ? "Sign in from Settings to sync account history."
-    : "History could not be loaded.";
+    ? t("history.signInSummary")
+    : t("history.unavailableSummary");
   showState(
     "error",
-    signedOut ? "Sign in to view History" : "History is unavailable",
-    response.error || (signedOut
-      ? "Connect your LumoraLingo account in Settings, then return to this page."
-      : "Check your backend connection and try again."),
+    signedOut ? t("history.signInTitle") : t("history.unavailableTitle"),
+    signedOut ? t("history.signInMessage") : t("history.unavailableMessage"),
     signedOut ? "settings" : "retry"
   );
 }
@@ -272,7 +292,7 @@ function showState(state, title, message, action) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button secondary compact";
-    button.textContent = action === "settings" ? "Open Settings" : "Try again";
+    button.textContent = action === "settings" ? t("history.openSettings") : t("history.tryAgain");
     button.addEventListener("click", action === "settings"
       ? openSettings
       : () => void loadHistory({ reset: true }));
@@ -285,17 +305,17 @@ function showState(state, title, message, action) {
 function setControlsBusy(busy) {
   refreshButton.disabled = busy;
   loadMoreButton.disabled = busy;
-  loadMoreButton.textContent = busy && hasMore ? "Loading…" : "Load more";
+  loadMoreButton.textContent = busy && hasMore ? t("common.loading") : t("history.loadMore");
 }
 
 async function openSettings() {
   try {
     await chrome.runtime.openOptionsPage();
-  } catch (error) {
+  } catch {
     showState(
       "error",
-      "Settings could not be opened",
-      error instanceof Error ? error.message : "Open the extension options from your browser."
+      t("history.settingsOpenFailed"),
+      t("history.settingsOpenFallback")
     );
   }
 }
@@ -305,16 +325,16 @@ function formatActivityTime(value) {
   if (!Number.isFinite(date.getTime())) {
     return "";
   }
-  return new Intl.DateTimeFormat(undefined, {
+  return extensionI18n.date(date, {
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit"
-  }).format(date);
+  });
 }
 
 function countLabel(count) {
-  return `${count} ${count === 1 ? "lookup" : "lookups"}`;
+  return t(pluralKey("history.count", count), { count: extensionI18n.number(count) });
 }
 
 function normalizedLookupCount(value) {

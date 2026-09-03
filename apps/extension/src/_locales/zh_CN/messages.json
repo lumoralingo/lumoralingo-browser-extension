@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "LumoraLingo 单词高亮助手",
+    "description": "浏览器显示的扩展名称"
+  },
+  "extensionDescription": {
+    "message": "在网页和字幕中高亮学习词汇，并提供可配置的词典、翻译和 AI 语境查询。",
+    "description": "浏览器显示的扩展说明"
+  },
+  "extensionActionTitle": {
+    "message": "打开 LumoraLingo 学习记录",
+    "description": "工具栏按钮标题"
+  }
+}

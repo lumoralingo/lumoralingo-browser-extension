@@ -1,5 +1,8 @@
 import { captionSpanContinuationKind } from "./caption-selection-continuity.js";
 import { captureClientRectAnchor, resolveClientRectAnchor } from "../interaction/selection-anchor.js";
+import { extensionI18n } from "../../i18n.js";
+
+const t = (key, values) => extensionI18n.t(key, values);
 
 export function createCaptionInteractionController(options) {
   const state = options.state;
@@ -911,8 +914,8 @@ export function createCaptionInteractionController(options) {
     const button = state.activeLookupTrigger?.querySelector?.("[data-owh-lookup-trigger]");
     if (button) {
       const label = migratedSelection.matchKind === "selection"
-        ? "Translate selection"
-        : `Look up ${migratedSelection.matchedText}`;
+        ? t("lookup.translateSelection")
+        : t("lookup.lookUp", { term: migratedSelection.matchedText });
       button.dataset.owhLookupKind = migratedSelection.matchKind ?? "word";
       button.setAttribute("aria-label", label);
       button.title = label;
