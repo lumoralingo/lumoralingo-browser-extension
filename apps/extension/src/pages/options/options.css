@@ -18,7 +18,11 @@
   --success: #2e7d32;
   --radius: 10px;
   --radius-small: 8px;
-  font: 14px/1.55 "Avenir Next", "Segoe UI", "Noto Sans", sans-serif;
+  font:
+    14px/1.55 "Avenir Next",
+    "Segoe UI",
+    "Noto Sans",
+    sans-serif;
 }
 
 * {
@@ -59,7 +63,7 @@ button {
 .skip-link {
   position: fixed;
   top: 8px;
-  left: 8px;
+  inset-inline-start: 8px;
   z-index: 100;
   transform: translateY(-150%);
   border-radius: 7px;
@@ -165,12 +169,14 @@ h1 {
   position: sticky;
   top: 24px;
   min-width: 0;
-  border-right: 1px solid var(--line-strong);
-  padding: 4px 18px 4px 0;
+  border-inline-end: 1px solid var(--line-strong);
+  padding-block: 4px;
+  padding-inline: 0 18px;
 }
 
 .settings-nav-label {
-  margin: 0 0 9px 12px;
+  margin: 0 0 9px;
+  margin-inline-start: 12px;
   color: var(--ink-faint);
   font-size: 10px;
   font-weight: 700;
@@ -185,15 +191,19 @@ h1 {
 
 .settings-nav-link {
   display: block;
-  border-left: 2px solid transparent;
-  border-radius: 0 6px 6px 0;
+  border-inline-start: 2px solid transparent;
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
   color: var(--ink-faint);
   padding: 9px 10px;
   font-size: 12px;
   font-weight: 550;
   line-height: 1.3;
   text-decoration: none;
-  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease,
+    color 120ms ease;
 }
 
 .settings-nav-link:hover {
@@ -202,7 +212,7 @@ h1 {
 }
 
 .settings-nav-link[aria-current] {
-  border-left-color: var(--brand);
+  border-inline-start-color: var(--brand);
   background: var(--surface-muted);
   color: var(--ink);
   font-weight: 650;
@@ -236,7 +246,7 @@ form,
   background: transparent;
   cursor: pointer;
   padding: 22px 24px 14px;
-  text-align: left;
+  text-align: start;
 }
 
 .section-toggle:hover .section-title {
@@ -270,7 +280,7 @@ form,
   flex: 0 0 auto;
   width: 8px;
   height: 8px;
-  margin-right: 3px;
+  margin-inline-end: 3px;
   border-right: 1.5px solid var(--ink-faint);
   border-bottom: 1.5px solid var(--ink-faint);
   transform: rotate(45deg) translateY(-2px);
@@ -351,7 +361,10 @@ textarea {
   background: var(--surface);
   color: var(--ink);
   padding: 8px 11px;
-  transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    background 120ms ease;
 }
 
 textarea {
@@ -403,7 +416,7 @@ input[type="file"] {
 }
 
 input[type="file"]::file-selector-button {
-  margin-right: 10px;
+  margin-inline-end: 10px;
   border: 0;
   border-radius: 6px;
   background: var(--surface-muted);
@@ -418,13 +431,13 @@ input[type="file"]::file-selector-button {
 }
 
 .input-action input {
-  padding-right: 64px;
+  padding-inline-end: 64px;
 }
 
 .input-action button {
   position: absolute;
   top: 50%;
-  right: 5px;
+  inset-inline-end: 5px;
   min-height: 30px;
   transform: translateY(-50%);
   border: 0;
@@ -462,7 +475,10 @@ input[type="file"]::file-selector-button {
   cursor: pointer;
   padding: 7px 12px;
   font-weight: 600;
-  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease,
+    color 120ms ease;
 }
 
 .button:hover {
@@ -551,7 +567,7 @@ input[type="file"]::file-selector-button {
 
 .diagnostics-note {
   margin: 0 0 18px;
-  border-left: 3px solid var(--focus);
+  border-inline-start: 3px solid var(--focus);
   background: var(--surface-muted);
   padding: 12px 14px;
   color: var(--ink-soft);
@@ -835,6 +851,7 @@ input[type="file"]::file-selector-button {
 }
 
 .switch-track {
+  --switch-thumb-translation: 20px;
   position: relative;
   display: block;
   width: 46px;
@@ -842,13 +859,16 @@ input[type="file"]::file-selector-button {
   border: 1px solid #cbd1d9;
   border-radius: 999px;
   background: #cbd1d9;
-  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
 }
 
 .switch-track::after {
   position: absolute;
   top: 3px;
-  left: 3px;
+  inset-inline-start: 3px;
   width: 18px;
   height: 18px;
   border-radius: 50%;
@@ -863,8 +883,12 @@ input[type="file"]::file-selector-button {
   background: var(--brand);
 }
 
+html[dir="rtl"] .switch-track {
+  --switch-thumb-translation: -20px;
+}
+
 .switch input:checked + .switch-track::after {
-  transform: translateX(20px);
+  transform: translateX(var(--switch-thumb-translation));
 }
 
 .switch input:focus-visible + .switch-track {
@@ -879,8 +903,9 @@ input[type="file"]::file-selector-button {
 
 .profile-sidebar {
   min-width: 0;
-  border-right: 1px solid var(--line);
-  padding: 22px 22px 12px 0;
+  border-inline-end: 1px solid var(--line);
+  padding-block: 22px 12px;
+  padding-inline: 0 22px;
 }
 
 .sidebar-label {
@@ -922,13 +947,16 @@ input[type="file"]::file-selector-button {
   grid-template-columns: 9px minmax(0, 1fr);
   gap: 3px 9px;
   border: 0;
-  border-left: 2px solid transparent;
-  border-radius: 0 6px 6px 0;
+  border-inline-start: 2px solid transparent;
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
   background: transparent;
   cursor: pointer;
   padding: 9px 10px;
-  text-align: left;
-  transition: border-color 120ms ease, background 120ms ease;
+  text-align: start;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
 }
 
 .profile-card:hover {
@@ -936,7 +964,7 @@ input[type="file"]::file-selector-button {
 }
 
 .profile-card[aria-pressed="true"] {
-  border-left-color: var(--brand);
+  border-inline-start-color: var(--brand);
   background: var(--surface-strong);
 }
 
@@ -982,7 +1010,8 @@ input[type="file"]::file-selector-button {
 .profile-editor,
 .profile-editor-empty {
   min-width: 0;
-  padding: 22px 0 12px 30px;
+  padding-block: 22px 12px;
+  padding-inline: 30px 0;
 }
 
 .profile-editor-empty {
@@ -1061,7 +1090,7 @@ input[type="file"]::file-selector-button {
 .validation-box,
 .connection-result {
   margin: 0 0 15px;
-  border-left: 2px solid var(--line-strong);
+  border-inline-start: 2px solid var(--line-strong);
   background: transparent;
   color: var(--ink-faint);
   padding: 7px 10px;
@@ -1071,18 +1100,18 @@ input[type="file"]::file-selector-button {
 
 .validation-box[data-state="ready"],
 .connection-result[data-state="success"] {
-  border-left-color: var(--success);
+  border-inline-start-color: var(--success);
   color: var(--success);
 }
 
 .validation-box[data-state="error"],
 .connection-result[data-state="error"] {
-  border-left-color: var(--danger);
+  border-inline-start-color: var(--danger);
   color: var(--danger);
 }
 
 .validation-box[data-state="warning"] {
-  border-left-color: var(--warning);
+  border-inline-start-color: var(--warning);
   color: var(--warning);
 }
 
@@ -1109,14 +1138,14 @@ input[type="file"]::file-selector-button {
 
 .status-toast {
   position: fixed;
-  right: 24px;
+  inset-inline-end: 24px;
   bottom: 20px;
   z-index: 30;
   width: max-content;
   max-width: min(420px, calc(100vw - 48px));
   margin: 0;
   border: 1px solid var(--line-strong);
-  border-left-width: 3px;
+  border-inline-start-width: 3px;
   border-radius: var(--radius-small);
   background: rgba(255, 255, 255, 0.98);
   box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
@@ -1127,20 +1156,20 @@ input[type="file"]::file-selector-button {
 }
 
 .status-toast[data-state="success"] {
-  border-left-color: var(--success);
+  border-inline-start-color: var(--success);
 }
 
 .status-toast[data-state="warning"] {
-  border-left-color: var(--warning);
+  border-inline-start-color: var(--warning);
 }
 
 .status-toast[data-state="error"] {
-  border-left-color: var(--danger);
+  border-inline-start-color: var(--danger);
   color: var(--danger);
 }
 
 .status-toast[data-state="pending"] {
-  border-left-color: var(--focus);
+  border-inline-start-color: var(--focus);
 }
 
 @media (max-width: 980px) {
@@ -1156,7 +1185,7 @@ input[type="file"]::file-selector-button {
     display: flex;
     overflow-x: auto;
     align-items: center;
-    border-right: 0;
+    border-inline-end: 0;
     border-block: 1px solid var(--line-strong);
     background: rgba(244, 245, 247, 0.97);
     padding: 8px 0;
@@ -1180,7 +1209,7 @@ input[type="file"]::file-selector-button {
   .settings-nav-link {
     flex: 0 0 auto;
     border-bottom: 2px solid transparent;
-    border-left: 0;
+    border-inline-start: 0;
     border-radius: 6px;
     padding: 8px 11px 7px;
     white-space: nowrap;
@@ -1223,9 +1252,9 @@ input[type="file"]::file-selector-button {
   }
 
   .profile-sidebar {
-    border-right: 0;
+    border-inline-end: 0;
     border-bottom: 1px solid var(--line);
-    padding-right: 0;
+    padding-inline-end: 0;
   }
 
   .profile-list {
@@ -1235,7 +1264,7 @@ input[type="file"]::file-selector-button {
 
   .profile-editor,
   .profile-editor-empty {
-    padding-left: 0;
+    padding-inline-start: 0;
   }
 }
 
@@ -1308,7 +1337,7 @@ input[type="file"]::file-selector-button {
   }
 
   .status-toast {
-    right: 12px;
+    inset-inline-end: 12px;
     bottom: 12px;
     max-width: calc(100vw - 24px);
   }

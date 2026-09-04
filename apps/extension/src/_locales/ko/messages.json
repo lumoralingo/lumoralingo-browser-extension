@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "LumoraLingo 단어 하이라이터",
+    "description": "브라우저에 표시되는 확장 프로그램 이름"
+  },
+  "extensionDescription": {
+    "message": "웹페이지와 자막의 학습 단어를 강조하고 설정 가능한 사전, 번역 및 AI 지원 조회를 제공합니다.",
+    "description": "브라우저에 표시되는 확장 프로그램 설명"
+  },
+  "extensionActionTitle": {
+    "message": "LumoraLingo 학습 기록 열기",
+    "description": "도구 모음 작업 제목"
+  }
+}

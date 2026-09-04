@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "أداة LumoraLingo لتمييز الكلمات",
+    "description": "اسم الإضافة الذي يعرضه المتصفح"
+  },
+  "extensionDescription": {
+    "message": "تميّز كلمات التعلّم في صفحات الويب والترجمات النصية، مع قواميس وترجمة وبحث بمساعدة الذكاء الاصطناعي قابلة للضبط.",
+    "description": "وصف الإضافة الذي يعرضه المتصفح"
+  },
+  "extensionActionTitle": {
+    "message": "فتح سجل التعلّم في LumoraLingo",
+    "description": "عنوان إجراء شريط الأدوات"
+  }
+}

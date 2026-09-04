@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "Surligneur de mots LumoraLingo",
+    "description": "Nom de l’extension affiché par le navigateur"
+  },
+  "extensionDescription": {
+    "message": "Surligne les mots à apprendre dans les pages web et les sous-titres, avec des dictionnaires, traductions et recherches assistées par IA configurables.",
+    "description": "Description de l’extension affichée par le navigateur"
+  },
+  "extensionActionTitle": {
+    "message": "Ouvrir l’historique LumoraLingo",
+    "description": "Titre de l’action dans la barre d’outils"
+  }
+}

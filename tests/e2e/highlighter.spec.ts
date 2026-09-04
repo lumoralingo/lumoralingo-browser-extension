@@ -2320,7 +2320,7 @@ test("active LLM profile drives contextual explanations through its custom endpo
     expect(llmRequest?.headers["x-client"]).toBe("LumoraLingo-E2E");
     expect(llmRequest?.body).toMatchObject({ model: "mock-context-model", max_tokens: 500, stream: true });
     expect(JSON.stringify(llmRequest?.body)).toContain("## LOCAL");
-    expect(JSON.stringify(llmRequest?.body)).toContain("in zh-CN");
+    expect(JSON.stringify(llmRequest?.body)).toContain("Simplified Chinese (zh-CN)");
     expect(llmRequest?.body).not.toHaveProperty("reasoning_effort");
     await page.close();
   } finally {

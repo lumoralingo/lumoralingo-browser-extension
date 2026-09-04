@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "LumoraLingo 単語ハイライター",
+    "description": "ブラウザーに表示される拡張機能名"
+  },
+  "extensionDescription": {
+    "message": "ウェブページや字幕の学習語を強調表示し、設定可能な辞書、翻訳、AI 支援検索を提供します。",
+    "description": "ブラウザーに表示される拡張機能の説明"
+  },
+  "extensionActionTitle": {
+    "message": "LumoraLingo の学習履歴を開く",
+    "description": "ツールバーアクションのタイトル"
+  }
+}

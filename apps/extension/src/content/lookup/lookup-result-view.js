@@ -30,7 +30,8 @@ export function createLookupResultView(options) {
       wrapper.append(contextExplanationNode(result.contextExplanation));
     }
 
-    const providerResults = Array.isArray(result.providerResults) && result.providerResults.length > 0 ? result.providerResults : [result];
+    const providerResults =
+      Array.isArray(result.providerResults) && result.providerResults.length > 0 ? result.providerResults : [result];
     for (const providerResult of providerResults) {
       const node = singleProviderResultNode(providerResult);
       if (node) {
@@ -104,9 +105,10 @@ export function createLookupResultView(options) {
       const warning = document.createElement("p");
       warning.setAttribute("data-owh-context-incomplete", "");
       warning.setAttribute("data-owh-progress-error", "");
-      warning.textContent = explanation.errorStatus === "timeout"
-        ? t("lookup.context.incompleteTimeout")
-        : t("lookup.context.incompleteGeneric");
+      warning.textContent =
+        explanation.errorStatus === "timeout"
+          ? t("lookup.context.incompleteTimeout")
+          : t("lookup.context.incompleteGeneric");
       warning.style.setProperty("margin", "2px 0", "important");
       warning.style.setProperty("color", "var(--owh-popup-warning)", "important");
       section.append(warning);
@@ -182,16 +184,11 @@ export function createLookupResultView(options) {
     button.setAttribute("aria-expanded", String(expanded));
 
     const label = document.createElement("span");
-    const name = kind === "localized"
-      ? t("lookup.context.localized")
-      : t("lookup.context.simpleEnglish");
+    const name = kind === "localized" ? t("lookup.context.localized") : t("lookup.context.simpleEnglish");
     label.textContent = name;
     const updateState = (nextExpanded) => {
       button.setAttribute("aria-expanded", String(nextExpanded));
-      const actionLabel = t(
-        nextExpanded ? "lookup.context.hideStage" : "lookup.context.showStage",
-        { name }
-      );
+      const actionLabel = t(nextExpanded ? "lookup.context.hideStage" : "lookup.context.showStage", { name });
       button.setAttribute("aria-label", actionLabel);
       button.title = actionLabel;
       setContextStageExpanded(stage, nextExpanded);
@@ -233,14 +230,7 @@ export function createLookupResultView(options) {
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("aria-hidden", "true");
     svg.setAttribute("focusable", "false");
-    const paths = [
-      "m5 8 6 6",
-      "m4 14 6-6 2-3",
-      "M2 5h12",
-      "M7 2h1",
-      "m22 22-5-10-5 10",
-      "M14 18h6"
-    ];
+    const paths = ["m5 8 6 6", "m4 14 6-6 2-3", "M2 5h12", "M7 2h1", "m22 22-5-10-5 10", "M14 18h6"];
     for (const data of paths) {
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("d", data);
@@ -258,21 +248,14 @@ export function createLookupResultView(options) {
     }
 
     const dictionarySources = dictionaryDisplaySources(result);
-    const genericSource = dictionarySources.length > 0
-      ? null
-      : genericDictionarySource(result, providerId);
-    const sources = dictionarySources.length > 0
-      ? dictionarySources
-      : genericSource?.entries.length > 0
-        ? [genericSource]
-        : [];
+    const genericSource = dictionarySources.length > 0 ? null : genericDictionarySource(result, providerId);
+    const sources =
+      dictionarySources.length > 0 ? dictionarySources : genericSource?.entries.length > 0 ? [genericSource] : [];
     return sources.length > 0 ? richDictionaryResultNode(sources) : null;
   }
 
   function standaloneTranslationSource(result, providerId) {
-    const translationRecords = Array.isArray(result?.translations)
-      ? result.translations.map(dictionaryRecord)
-      : [];
+    const translationRecords = Array.isArray(result?.translations) ? result.translations.map(dictionaryRecord) : [];
     const translations = [];
     const seen = new Set();
     for (const translation of translationRecords) {
@@ -292,9 +275,7 @@ export function createLookupResultView(options) {
       return null;
     }
 
-    const definitions = Array.isArray(result?.definitions)
-      ? result.definitions.map(dictionaryRecord)
-      : [];
+    const definitions = Array.isArray(result?.definitions) ? result.definitions.map(dictionaryRecord) : [];
     const hasDictionaryDefinition = definitions.some((definition) => {
       const meaning = dictionaryText(definition.meaning);
       return meaning && meaning.toLowerCase() !== "translation";
@@ -332,9 +313,7 @@ export function createLookupResultView(options) {
       ? result.examples.map((text) => ({ text: dictionaryText(text) })).filter((example) => example.text)
       : [];
     const translations = Array.isArray(result?.translations)
-      ? result.translations
-          .map((translation) => dictionaryText(dictionaryRecord(translation).text))
-          .filter(Boolean)
+      ? result.translations.map((translation) => dictionaryText(dictionaryRecord(translation).text)).filter(Boolean)
       : [];
     const entry = dictionaryDisplayEntry(
       {
@@ -344,11 +323,13 @@ export function createLookupResultView(options) {
         senses: definitions.map((definition, index) => ({
           index: index + 1,
           part_of_speech: dictionaryText(definition.pos),
-          definitions: [{
-            text: dictionaryText(definition.meaning),
-            translation: dictionaryText(definition.translation),
-            markdown: true
-          }],
+          definitions: [
+            {
+              text: dictionaryText(definition.meaning),
+              translation: dictionaryText(definition.translation),
+              markdown: true
+            }
+          ],
           examples: index === 0 ? examples : []
         })),
         translations,
@@ -377,11 +358,14 @@ export function createLookupResultView(options) {
       deepl: "DeepL",
       deeplx: "DeepLX"
     };
-    return names[sourceId] ?? sourceId
-      .split(/[-_]+/)
-      .filter(Boolean)
-      .map((part) => part.length <= 3 ? part.toUpperCase() : `${part[0].toUpperCase()}${part.slice(1)}`)
-      .join(" ");
+    return (
+      names[sourceId] ??
+      sourceId
+        .split(/[-_]+/)
+        .filter(Boolean)
+        .map((part) => (part.length <= 3 ? part.toUpperCase() : `${part[0].toUpperCase()}${part.slice(1)}`))
+        .join(" ")
+    );
   }
 
   const ECDICT_POS_LABELS = {
@@ -425,9 +409,7 @@ export function createLookupResultView(options) {
         const source = dictionaryRecord(rawSource);
         const sourceId = dictionaryText(source.sourceId);
         const entries = Array.isArray(source.entries)
-          ? source.entries
-              .map((entry) => dictionaryDisplayEntry(entry, sourceId, resourceBaseUrl))
-              .filter(Boolean)
+          ? source.entries.map((entry) => dictionaryDisplayEntry(entry, sourceId, resourceBaseUrl)).filter(Boolean)
           : [];
         if (!sourceId || entries.length === 0) {
           return null;
@@ -452,13 +434,9 @@ export function createLookupResultView(options) {
       ...definitions.map((definition) => definition.translation)
     ]);
     const senses = dictionarySenses(entry, sourceId, definitions, translations);
-    const pronunciations = Array.isArray(entry.pronunciations)
-      ? entry.pronunciations.map(dictionaryRecord)
-      : [];
+    const pronunciations = Array.isArray(entry.pronunciations) ? entry.pronunciations.map(dictionaryRecord) : [];
     const regionalPronunciation = (region) =>
-      pronunciations.find(
-        (pronunciation) => dictionaryText(pronunciation.region)?.toLowerCase() === region
-      );
+      pronunciations.find((pronunciation) => dictionaryText(pronunciation.region)?.toLowerCase() === region);
     const primaryPronunciation = pronunciations[0] ?? {};
     const ukPronunciation = regionalPronunciation("uk") ?? {};
     const usPronunciation = regionalPronunciation("us") ?? {};
@@ -470,22 +448,14 @@ export function createLookupResultView(options) {
       word: dictionaryText(entry.word),
       headword: dictionaryText(entry.headword) ?? dictionaryText(entry.word) ?? "lookup",
       homnum: typeof entry.homnum === "string" || typeof entry.homnum === "number" ? entry.homnum : undefined,
-      partOfSpeech:
-        dictionaryText(entry.part_of_speech) ?? senses.find((sense) => sense.partOfSpeech)?.partOfSpeech,
-      pronunciation:
-        dictionaryText(entry.pronunciation) ?? dictionaryText(primaryPronunciation.value),
-      pronunciationUk:
-        dictionaryText(entry.pronunciation_uk) ?? dictionaryText(ukPronunciation.value),
-      pronunciationUs:
-        dictionaryText(entry.pronunciation_us) ?? dictionaryText(usPronunciation.value),
+      partOfSpeech: dictionaryText(entry.part_of_speech) ?? senses.find((sense) => sense.partOfSpeech)?.partOfSpeech,
+      pronunciation: dictionaryText(entry.pronunciation) ?? dictionaryText(primaryPronunciation.value),
+      pronunciationUk: dictionaryText(entry.pronunciation_uk) ?? dictionaryText(ukPronunciation.value),
+      pronunciationUs: dictionaryText(entry.pronunciation_us) ?? dictionaryText(usPronunciation.value),
       audio,
-      frequency: typeof entry.frequency === "number" && Number.isFinite(entry.frequency)
-        ? entry.frequency
-        : undefined,
+      frequency: typeof entry.frequency === "number" && Number.isFinite(entry.frequency) ? entry.frequency : undefined,
       inflections: dictionaryInflections(
-        Array.isArray(entry.inflections) || typeof entry.inflections === "string"
-          ? entry.inflections
-          : entry.forms
+        Array.isArray(entry.inflections) || typeof entry.inflections === "string" ? entry.inflections : entry.forms
       ),
       senses,
       definitions,
@@ -573,9 +543,7 @@ export function createLookupResultView(options) {
           dictionaryText(firstRawDefinition.text) ??
           dictionaryText(firstRawDefinition.meaning) ??
           definitions[0]?.text;
-        const ecdictDefinition = sourceId === "free_ecdict"
-          ? parseEcdictDefinition(rawDefinition)
-          : null;
+        const ecdictDefinition = sourceId === "free_ecdict" ? parseEcdictDefinition(rawDefinition) : null;
         const definition = ecdictDefinition?.text ?? rawDefinition ?? translations[0];
         const translation =
           dictionaryText(sense.definition_cn) ??
@@ -584,36 +552,23 @@ export function createLookupResultView(options) {
         const metadata = dictionaryRecord(sense.metadata);
         const relatedTerms = dictionaryRelatedTerms(sense.related_terms);
         return {
-          index:
-            typeof sense.index === "number" || typeof sense.index === "string"
-              ? sense.index
-              : index + 1,
+          index: typeof sense.index === "number" || typeof sense.index === "string" ? sense.index : index + 1,
           grammar: dictionaryText(sense.grammar),
           partOfSpeech: dictionaryText(sense.part_of_speech) ?? ecdictDefinition?.partOfSpeech,
-          domain:
-            dictionaryText(sense.domain) ??
-            dictionaryText(metadata.domain) ??
-            dictionaryText(metadata.topic),
+          domain: dictionaryText(sense.domain) ?? dictionaryText(metadata.domain) ?? dictionaryText(metadata.topic),
           definition,
-          definitionMarkdown: Boolean(
-            definitions.find((item) => item.text === definition)?.markdown
-          ),
+          definitionMarkdown: Boolean(definitions.find((item) => item.text === definition)?.markdown),
           translation: translation && translation !== definition ? translation : undefined,
           definitions,
           examples: dictionaryExamples(sense.examples),
           synonyms: dictionaryUniqueStrings([
             ...dictionaryStrings(sense.synonyms),
-            ...relatedTerms
-              .filter((term) => term.relation === "synonym")
-              .map((term) => term.term)
+            ...relatedTerms.filter((term) => term.relation === "synonym").map((term) => term.term)
           ]),
           relatedTerms,
           labels: dictionaryStrings(sense.labels),
           tags: dictionaryStrings(sense.tags),
-          note:
-            dictionaryText(sense.note) ??
-            dictionaryText(metadata.note) ??
-            dictionaryText(metadata.usage_note),
+          note: dictionaryText(sense.note) ?? dictionaryText(metadata.note) ?? dictionaryText(metadata.usage_note),
           noteExamples: dictionaryExamples(sense.note_examples),
           collocations: dictionaryPhrases(sense.collocations, sourceId)
         };
@@ -638,19 +593,21 @@ export function createLookupResultView(options) {
       }));
     }
     if (entryTranslations.length > 0) {
-      return [{
-        index: 1,
-        definition: entryTranslations.join("; "),
-        definitionMarkdown: false,
-        definitions: [],
-        examples,
-        synonyms: [],
-        relatedTerms: [],
-        labels: dictionaryStrings(entry.labels),
-        tags: dictionaryStrings(entry.tags),
-        noteExamples: [],
-        collocations: []
-      }];
+      return [
+        {
+          index: 1,
+          definition: entryTranslations.join("; "),
+          definitionMarkdown: false,
+          definitions: [],
+          examples,
+          synonyms: [],
+          relatedTerms: [],
+          labels: dictionaryStrings(entry.labels),
+          tags: dictionaryStrings(entry.tags),
+          noteExamples: [],
+          collocations: []
+        }
+      ];
     }
     return [];
   }
@@ -673,9 +630,7 @@ export function createLookupResultView(options) {
         if (!rawText) {
           return null;
         }
-        const ecdictDefinition = sourceId === "free_ecdict"
-          ? parseEcdictDefinition(rawText)
-          : null;
+        const ecdictDefinition = sourceId === "free_ecdict" ? parseEcdictDefinition(rawText) : null;
         return {
           text: ecdictDefinition?.text ?? rawText,
           translation: dictionaryText(definition.translation),
@@ -708,8 +663,7 @@ export function createLookupResultView(options) {
           text,
           translation,
           source: dictionaryText(example.source),
-          grammarPattern:
-            dictionaryText(example.grammar_pattern) ?? dictionaryText(metadata.grammar_pattern),
+          grammarPattern: dictionaryText(example.grammar_pattern) ?? dictionaryText(metadata.grammar_pattern),
           labels: dictionaryStrings(example.labels)
         };
       })
@@ -755,7 +709,11 @@ export function createLookupResultView(options) {
           dictionaryText(link.target) ??
           dictionaryText(link.href);
         return text
-          ? { text, relation: dictionaryText(link.relation), target: dictionaryText(link.target) }
+          ? {
+              text,
+              relation: dictionaryText(link.relation),
+              target: dictionaryText(link.target)
+            }
           : null;
       })
       .filter(Boolean);
@@ -777,13 +735,9 @@ export function createLookupResultView(options) {
           ...dictionaryStrings(item.translations),
           ...definitions.map((definition) => definition.translation)
         ]);
-        const phrase =
-          dictionaryText(item.phrase) ??
-          dictionaryText(item.pattern) ??
-          dictionaryText(item.word);
+        const phrase = dictionaryText(item.phrase) ?? dictionaryText(item.pattern) ?? dictionaryText(item.word);
         const definition = dictionaryText(item.definition) ?? definitions[0]?.text;
-        const translation =
-          dictionaryText(item.definition_cn) ?? translations[0] ?? definitions[0]?.translation;
+        const translation = dictionaryText(item.definition_cn) ?? translations[0] ?? definitions[0]?.translation;
         if (!phrase && !definition && !translation) {
           return null;
         }
@@ -817,9 +771,7 @@ export function createLookupResultView(options) {
         const item = dictionaryRecord(rawForm);
         const form = dictionaryText(item.form);
         const label = dictionaryText(item.label);
-        return form || label
-          ? { form, label, tags: dictionaryStrings(item.tags) }
-          : null;
+        return form || label ? { form, label, tags: dictionaryStrings(item.tags) } : null;
       })
       .filter(Boolean);
   }
@@ -879,9 +831,7 @@ export function createLookupResultView(options) {
 
     dictionaryResultInstance += 1;
     const resultId = `owh-dictionary-result-${dictionaryResultInstance}`;
-    const items = sources.map((source, index) =>
-      dictionarySourceAccordionNode(source, index, resultId)
-    );
+    const items = sources.map((source, index) => dictionarySourceAccordionNode(source, index, resultId));
     section.append(...items);
     return section;
   }
@@ -899,15 +849,11 @@ export function createLookupResultView(options) {
   }
 
   function syncProviderDictionaryAccordion(container) {
-    const toggles = Array.from(
-      container.querySelectorAll("[data-owh-dictionary-source-toggle]")
-    );
+    const toggles = Array.from(container.querySelectorAll("[data-owh-dictionary-source-toggle]"));
     if (toggles.length === 0) {
       return;
     }
-    const activeToggle = toggles.find(
-      (toggle) => toggle.getAttribute("aria-expanded") === "true"
-    );
+    const activeToggle = toggles.find((toggle) => toggle.getAttribute("aria-expanded") === "true");
     const shouldRemainCollapsed = container.dataset.owhDictionaryAccordionCollapsed === "true";
     setProviderDictionaryAccordionActive(
       container,
@@ -930,9 +876,7 @@ export function createLookupResultView(options) {
   }
 
   function setProviderDictionaryAccordionActive(container, activeToggle, trigger) {
-    const roots = Array.from(
-      container.querySelectorAll("[data-owh-dictionary-source-item]")
-    );
+    const roots = Array.from(container.querySelectorAll("[data-owh-dictionary-source-item]"));
     for (const root of roots) {
       const item = dictionarySourceItemParts(root);
       if (!item) {
@@ -957,9 +901,7 @@ export function createLookupResultView(options) {
     const dot = root.querySelector("[data-owh-dictionary-source-dot]");
     const indicator = root.querySelector("[data-owh-dictionary-source-indicator]");
     const panel = root.querySelector("[data-owh-dictionary-source]");
-    return heading && toggle && dot && indicator && panel
-      ? { heading, toggle, dot, indicator, panel }
-      : null;
+    return heading && toggle && dot && indicator && panel ? { heading, toggle, dot, indicator, panel } : null;
   }
 
   function dictionarySourceAccordionNode(source, index, resultId) {
@@ -1052,11 +994,7 @@ export function createLookupResultView(options) {
   }
 
   function applyDictionarySourceState(item, active) {
-    item.toggle.style.setProperty(
-      "color",
-      active ? "var(--owh-popup-text)" : "var(--owh-popup-muted)",
-      "important"
-    );
+    item.toggle.style.setProperty("color", active ? "var(--owh-popup-text)" : "var(--owh-popup-muted)", "important");
     item.dot.style.setProperty(
       "background",
       active ? "var(--owh-popup-dictionary-accent)" : "var(--owh-popup-muted)",
@@ -1104,7 +1042,7 @@ export function createLookupResultView(options) {
     const text = dictionaryParagraphNode(translation.text);
     text.setAttribute("data-owh-translation-text", "");
     applyImportantStyles(text, {
-      font: "14px/1.55 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"
+      font: '14px/1.55 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
     });
     card.append(text);
     return card;
@@ -1206,22 +1144,28 @@ export function createLookupResultView(options) {
   function dictionaryPronunciationNode(entry) {
     const audio = entry.audio ?? { other: [] };
     const regionalValues = new Set(
-      [entry.pronunciationUk, entry.pronunciationUs]
-        .map(cleanDictionaryPronunciation)
-        .filter(Boolean)
+      [entry.pronunciationUk, entry.pronunciationUs].map(cleanDictionaryPronunciation).filter(Boolean)
     );
     const primary = cleanDictionaryPronunciation(entry.pronunciation);
     const standalonePrimary = primary && !regionalValues.has(primary) ? primary : undefined;
-    const hasRegionalPronunciation = Boolean(
-      entry.pronunciationUk || entry.pronunciationUs || audio.uk || audio.us
-    );
+    const hasRegionalPronunciation = Boolean(entry.pronunciationUk || entry.pronunciationUs || audio.uk || audio.us);
     const items = [];
     if (hasRegionalPronunciation) {
       if (entry.pronunciationUk || audio.uk) {
-        items.push({ marker: "UK", value: entry.pronunciationUk, audio: audio.uk, audioLabel: t("lookup.dictionary.ukAudio") });
+        items.push({
+          marker: "UK",
+          value: entry.pronunciationUk,
+          audio: audio.uk,
+          audioLabel: t("lookup.dictionary.ukAudio")
+        });
       }
       if (entry.pronunciationUs || audio.us) {
-        items.push({ marker: "US", value: entry.pronunciationUs, audio: audio.us, audioLabel: t("lookup.dictionary.usAudio") });
+        items.push({
+          marker: "US",
+          value: entry.pronunciationUs,
+          audio: audio.us,
+          audioLabel: t("lookup.dictionary.usAudio")
+        });
       }
       if (standalonePrimary) {
         items.push({ marker: "IPA", value: standalonePrimary });
@@ -1348,14 +1292,17 @@ export function createLookupResultView(options) {
       button.title = t("lookup.dictionary.playAudio", { label });
       button.setAttribute("aria-busy", "true");
       button.setAttribute("data-owh-audio-state", "loading");
-      void dictionaryAudioPlayer.play(audio).then(() => {
-        button.removeAttribute("aria-busy");
-        button.removeAttribute("data-owh-audio-state");
-      }).catch(() => {
-        button.removeAttribute("aria-busy");
-        button.setAttribute("data-owh-audio-state", "error");
-        button.title = t("lookup.dictionary.audioUnavailable", { label });
-      });
+      void dictionaryAudioPlayer
+        .play(audio)
+        .then(() => {
+          button.removeAttribute("aria-busy");
+          button.removeAttribute("data-owh-audio-state");
+        })
+        .catch(() => {
+          button.removeAttribute("aria-busy");
+          button.setAttribute("data-owh-audio-state", "error");
+          button.title = t("lookup.dictionary.audioUnavailable", { label });
+        });
     });
     return button;
   }
@@ -1422,7 +1369,9 @@ export function createLookupResultView(options) {
         inflection.form,
         inflection.label ? `(${inflection.label})` : "",
         inflection.tags.length > 0 ? `[${inflection.tags.map(dictionaryLabelText).join(", ")}]` : ""
-      ].filter(Boolean).join(" ");
+      ]
+        .filter(Boolean)
+        .join(" ");
       if (value) {
         const form = dictionaryMetaText(value);
         form.style.setProperty("color", "var(--owh-popup-text)", "important");
@@ -1490,7 +1439,8 @@ export function createLookupResultView(options) {
         const tag = dictionaryChip(dictionaryLabelText(partOfSpeech), true);
         tag.setAttribute("data-owh-dictionary-part-of-speech", "");
         applyImportantStyles(tag, {
-          margin: "0 6px 0 0",
+          margin: "0",
+          "margin-inline-end": "6px",
           padding: "1px 6px",
           "border-radius": "999px",
           font: "600 9.5px/1.35 system-ui, sans-serif",
@@ -1503,7 +1453,8 @@ export function createLookupResultView(options) {
         const tag = dictionaryChip(dictionaryLabelText(sense.domain));
         tag.setAttribute("data-owh-dictionary-domain", "");
         applyImportantStyles(tag, {
-          margin: "0 6px 0 0",
+          margin: "0",
+          "margin-inline-end": "6px",
           padding: "1px 6px",
           "border-radius": "999px",
           font: "500 9.5px/1.35 system-ui, sans-serif",
@@ -1541,9 +1492,7 @@ export function createLookupResultView(options) {
       .filter((definition) => definition.text !== sense.definition)
       .slice(0, 4);
     additionalDefinitions.forEach((definition) => {
-      const text = definition.markdown
-        ? popupMarkdownNode(definition.text)
-        : dictionaryParagraphNode(definition.text);
+      const text = definition.markdown ? popupMarkdownNode(definition.text) : dictionaryParagraphNode(definition.text);
       text.style.setProperty("color", "var(--owh-popup-muted)", "important");
       text.style.setProperty("font-size", "12px", "important");
       content.append(text);
@@ -1555,9 +1504,7 @@ export function createLookupResultView(options) {
     if (labels) {
       content.append(labels);
     }
-    const synonymChips = dictionaryChipsNode(
-      sense.synonyms.map((synonym) => `synonym: ${synonym}`)
-    );
+    const synonymChips = dictionaryChipsNode(sense.synonyms.map((synonym) => `synonym: ${synonym}`));
     if (synonymChips) {
       content.append(synonymChips);
     }
@@ -1566,7 +1513,7 @@ export function createLookupResultView(options) {
 
     if (sense.examples.length > 0) {
       const examples = dictionaryExamplesNode(sense.examples.slice(0, 1));
-      examples.style.setProperty("margin-left", "31px", "important");
+      examples.style.setProperty("margin-inline-start", "31px", "important");
       wrapper.append(examples);
     }
     if (sense.collocations.length > 0) {
@@ -1574,7 +1521,7 @@ export function createLookupResultView(options) {
         sense.collocations.slice(0, 8).map((phrase) => phrase.phrase ?? phrase.pattern)
       );
       if (collocations) {
-        collocations.style.setProperty("margin-left", "31px", "important");
+        collocations.style.setProperty("margin-inline-start", "31px", "important");
         wrapper.append(collocations);
       }
     }
@@ -1596,9 +1543,10 @@ export function createLookupResultView(options) {
         display: "grid",
         gap: "2px",
         margin: "0",
-        padding: "0 0 0 9px",
+        padding: "0",
+        "padding-inline-start": "9px",
         border: "0",
-        "border-left": "2px solid var(--owh-popup-divider)"
+        "border-inline-start": "2px solid var(--owh-popup-divider)"
       });
       if (example.grammarPattern) {
         const grammar = dictionaryMetaText(example.grammarPattern);
@@ -1646,9 +1594,7 @@ export function createLookupResultView(options) {
       }
       const expanded = button.getAttribute("aria-expanded") !== "true";
       button.setAttribute("aria-expanded", String(expanded));
-      button.textContent = expanded
-        ? t("lookup.dictionary.hideTranslation")
-        : t("lookup.dictionary.translate");
+      button.textContent = expanded ? t("lookup.dictionary.hideTranslation") : t("lookup.dictionary.translate");
       translation.hidden = !expanded;
       translation.style.setProperty("display", expanded ? "block" : "none", "important");
       repositionDictionaryPopup(button);
@@ -1663,7 +1609,12 @@ export function createLookupResultView(options) {
     }
     const section = dictionarySubsectionNode(title);
     const list = document.createElement("div");
-    applyImportantStyles(list, { display: "grid", gap: "6px", margin: "0", padding: "0" });
+    applyImportantStyles(list, {
+      display: "grid",
+      gap: "6px",
+      margin: "0",
+      padding: "0"
+    });
     phrases.slice(0, 12).forEach((phrase) => {
       const item = document.createElement("div");
       applyImportantStyles(item, {
@@ -1675,13 +1626,18 @@ export function createLookupResultView(options) {
         background: "var(--owh-popup-surface)"
       });
       const line = document.createElement("p");
-      applyImportantStyles(line, { margin: "0", padding: "0", color: "var(--owh-popup-text)" });
+      applyImportantStyles(line, {
+        margin: "0",
+        padding: "0",
+        color: "var(--owh-popup-text)"
+      });
       if (phrase.phrase || phrase.pattern) {
         const phraseName = document.createElement("b");
         phraseName.textContent = phrase.phrase ?? phrase.pattern;
         applyImportantStyles(phraseName, {
           display: "inline",
-          margin: "0 6px 0 0",
+          margin: "0",
+          "margin-inline-end": "6px",
           color: "var(--owh-popup-accent)",
           font: "700 12px/1.45 system-ui, sans-serif"
         });
@@ -1724,12 +1680,15 @@ export function createLookupResultView(options) {
     }
     if (entry.collocations.length > 0) {
       const content = document.createElement("div");
-      applyImportantStyles(content, { display: "grid", gap: "6px", margin: "0", padding: "0" });
+      applyImportantStyles(content, {
+        display: "grid",
+        gap: "6px",
+        margin: "0",
+        padding: "0"
+      });
       entry.collocations.slice(0, 12).forEach((collocation) => {
         const phrase = collocation.phrase ?? collocation.pattern;
-        const details = [phrase, collocation.partOfSpeech, collocation.definition]
-          .filter(Boolean)
-          .join(" · ");
+        const details = [phrase, collocation.partOfSpeech, collocation.definition].filter(Boolean).join(" · ");
         if (details) {
           content.append(dictionaryParagraphNode(details));
         }
@@ -1776,7 +1735,12 @@ export function createLookupResultView(options) {
       return null;
     }
     const content = document.createElement("div");
-    applyImportantStyles(content, { display: "grid", gap: "7px", margin: "0", padding: "0" });
+    applyImportantStyles(content, {
+      display: "grid",
+      gap: "7px",
+      margin: "0",
+      padding: "0"
+    });
     if (lemma) {
       content.append(dictionaryParagraphNode(`Base form: ${lemma}`));
     }
@@ -1811,13 +1775,16 @@ export function createLookupResultView(options) {
 
   function dictionaryVerbFormsNode(title, forms) {
     const section = document.createElement("div");
-    applyImportantStyles(section, { display: "grid", gap: "3px", margin: "0", padding: "0" });
+    applyImportantStyles(section, {
+      display: "grid",
+      gap: "3px",
+      margin: "0",
+      padding: "0"
+    });
     section.append(dictionarySectionLabel(title));
     forms.slice(0, 8).forEach((form) => {
       section.append(
-        dictionaryMetaText(
-          [form.tense ? `${form.tense}:` : "", form.auxiliary, form.form].filter(Boolean).join(" ")
-        )
+        dictionaryMetaText([form.tense ? `${form.tense}:` : "", form.auxiliary, form.form].filter(Boolean).join(" "))
       );
     });
     return section;
@@ -1831,7 +1798,12 @@ export function createLookupResultView(options) {
       return null;
     }
     const content = document.createElement("div");
-    applyImportantStyles(content, { display: "grid", gap: "7px", margin: "0", padding: "0" });
+    applyImportantStyles(content, {
+      display: "grid",
+      gap: "7px",
+      margin: "0",
+      padding: "0"
+    });
     const topic = dictionaryText(thesaurus.topic);
     if (topic) {
       content.append(dictionaryMetaText(topic));
@@ -1959,7 +1931,7 @@ export function createLookupResultView(options) {
       margin: "0",
       padding: "0",
       color: "var(--owh-popup-text)",
-      font: "13px/1.5 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
+      font: '13px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
       "overflow-wrap": "anywhere",
       "white-space": "normal"
     });
@@ -2002,7 +1974,7 @@ export function createLookupResultView(options) {
         width: "auto",
         padding: "3px 0",
         background: "transparent",
-        font: "700 14px/1.35 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"
+        font: '700 14px/1.35 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
       });
     } else if (kind === "details") {
       Object.assign(base, {
@@ -2078,7 +2050,7 @@ export function createLookupResultView(options) {
     style.setProperty("margin", "6px 0 0", "important");
     style.setProperty("padding", "8px 10px", "important");
     style.setProperty("border", "0", "important");
-    style.setProperty("border-left", "2px solid var(--owh-popup-warning)", "important");
+    style.setProperty("border-inline-start", "2px solid var(--owh-popup-warning)", "important");
     style.setProperty("border-radius", "8px", "important");
     style.setProperty("background", "var(--owh-popup-warning-surface)", "important");
     style.setProperty("color", "var(--owh-popup-muted)", "important");
@@ -2086,11 +2058,19 @@ export function createLookupResultView(options) {
     if (title) {
       title.style.setProperty("margin", "0", "important");
       title.style.setProperty("color", "var(--owh-popup-warning)", "important");
-      title.style.setProperty("font", "600 11px/1.3 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+      title.style.setProperty(
+        "font",
+        '600 11px/1.3 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        "important"
+      );
     }
     const list = section.querySelector("ul");
     if (list) {
-      list.style.setProperty("font", "12px/1.45 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+      list.style.setProperty(
+        "font",
+        '12px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        "important"
+      );
     }
   }
 

@@ -155,10 +155,9 @@ describe("extension config schema v4", () => {
         ...stored,
         youtubePlaybackTrackingEnabled: explicitChoice
       };
-      expect(applyConfigMigrationPlan(
-        storedWithExplicitChoice,
-        createConfigMigrationPlan(storedWithExplicitChoice, "prod")
-      )).toEqual({
+      expect(
+        applyConfigMigrationPlan(storedWithExplicitChoice, createConfigMigrationPlan(storedWithExplicitChoice, "prod"))
+      ).toEqual({
         ...storedWithExplicitChoice,
         configSchemaVersion: CONFIG_SCHEMA_VERSION,
         uiLocale: "en-US",
@@ -195,35 +194,64 @@ describe("extension config schema v4", () => {
   });
 
   test("persists system-derived locales once and keeps the two preferences independent", () => {
-    const localeDefaults = { uiLocale: "zh-CN", explanationLocale: "zh-CN" } as const;
+    const localeDefaults = {
+      uiLocale: "zh-CN",
+      explanationLocale: "zh-CN"
+    } as const;
     const firstPlan = createConfigMigrationPlan({}, "prod", localeDefaults);
     const firstStored = applyConfigMigrationPlan({}, firstPlan);
 
     expect(firstStored).toMatchObject(localeDefaults);
-    expect(normalizeExtensionConfig(firstStored, "prod", {
-      uiLocale: "en-US",
-      explanationLocale: "en-US"
-    })).toMatchObject(localeDefaults);
+    expect(
+      normalizeExtensionConfig(firstStored, "prod", {
+        uiLocale: "en-US",
+        explanationLocale: "en-US"
+      })
+    ).toMatchObject(localeDefaults);
 
-    expect(normalizeExtensionConfig({
-      ...firstStored,
-      uiLocale: "en-US",
-      explanationLocale: "zh-CN"
-    }, "prod", localeDefaults)).toMatchObject({
+    expect(
+      normalizeExtensionConfig(
+        {
+          ...firstStored,
+          uiLocale: "en-US",
+          explanationLocale: "zh-CN"
+        },
+        "prod",
+        localeDefaults
+      )
+    ).toMatchObject({
       uiLocale: "en-US",
       explanationLocale: "zh-CN"
     });
   });
 
-  test("normalizes invalid locale values to their independently supplied defaults", () => {
-    const normalized = normalizeExtensionConfig({
-      configSchemaVersion: CONFIG_SCHEMA_VERSION,
-      uiLocale: "zh-TW",
-      explanationLocale: "invalid"
-    }, "prod", {
-      uiLocale: "zh-CN",
-      explanationLocale: "en-US"
+  test("preserves supported locales and normalizes invalid values independently", () => {
+    expect(
+      normalizeExtensionConfig(
+        {
+          configSchemaVersion: CONFIG_SCHEMA_VERSION,
+          uiLocale: "ar-SA",
+          explanationLocale: "th-TH"
+        },
+        "prod"
+      )
+    ).toMatchObject({
+      uiLocale: "ar-SA",
+      explanationLocale: "th-TH"
     });
+
+    const normalized = normalizeExtensionConfig(
+      {
+        configSchemaVersion: CONFIG_SCHEMA_VERSION,
+        uiLocale: "en-GB",
+        explanationLocale: "invalid"
+      },
+      "prod",
+      {
+        uiLocale: "zh-CN",
+        explanationLocale: "en-US"
+      }
+    );
 
     expect(normalized.uiLocale).toBe("zh-CN");
     expect(normalized.explanationLocale).toBe("en-US");

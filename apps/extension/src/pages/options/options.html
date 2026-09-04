@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title data-i18n="options.documentTitle">LumoraLingo settings</title>
-    <link rel="stylesheet" href="options.css">
+    <link rel="stylesheet" href="options.css" />
   </head>
   <body>
     <a class="skip-link" href="#settings" data-i18n="options.skip">Skip to settings</a>
@@ -12,7 +12,7 @@
       <header class="page-header">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">
-            <img src="icons/lumoralingo-extension-icon.svg" alt="">
+            <img src="icons/lumoralingo-extension-icon.svg" alt="" />
           </span>
           <div>
             <p class="eyebrow" data-i18n="brand.extension">LumoraLingo extension</p>
@@ -54,6 +54,19 @@
                   <select id="uiLocale" name="uiLocale">
                     <option value="en-US" data-i18n="localization.english">English (United States)</option>
                     <option value="zh-CN" data-i18n="localization.chineseSimplified">简体中文</option>
+                    <option value="zh-TW" data-i18n="localization.chineseTraditional">繁體中文</option>
+                    <option value="ja-JP" data-i18n="localization.japanese">日本語</option>
+                    <option value="ko-KR" data-i18n="localization.korean">한국어</option>
+                    <option value="es-419" data-i18n="localization.spanishLatinAmerica">Español (Latinoamérica)</option>
+                    <option value="pt-BR" data-i18n="localization.portugueseBrazil">Português (Brasil)</option>
+                    <option value="fr-FR" data-i18n="localization.french">Français (France)</option>
+                    <option value="de-DE" data-i18n="localization.german">Deutsch (Deutschland)</option>
+                    <option value="ru-RU" data-i18n="localization.russian">Русский</option>
+                    <option value="ar-SA" data-i18n="localization.arabic">العربية</option>
+                    <option value="hi-IN" data-i18n="localization.hindi">हिन्दी</option>
+                    <option value="id-ID" data-i18n="localization.indonesian">Bahasa Indonesia</option>
+                    <option value="vi-VN" data-i18n="localization.vietnamese">Tiếng Việt</option>
+                    <option value="th-TH" data-i18n="localization.thai">ไทย</option>
                   </select>
                   <span class="field-hint" data-i18n="localization.uiLocaleHint">Changes extension pages, menus, and lookup controls. Your first choice is resolved from the browser language and then stored.</span>
                 </label>
@@ -62,6 +75,19 @@
                   <select id="explanationLocale" name="explanationLocale">
                     <option value="en-US" data-i18n="localization.english">English (United States)</option>
                     <option value="zh-CN" data-i18n="localization.chineseSimplified">简体中文</option>
+                    <option value="zh-TW" data-i18n="localization.chineseTraditional">繁體中文</option>
+                    <option value="ja-JP" data-i18n="localization.japanese">日本語</option>
+                    <option value="ko-KR" data-i18n="localization.korean">한국어</option>
+                    <option value="es-419" data-i18n="localization.spanishLatinAmerica">Español (Latinoamérica)</option>
+                    <option value="pt-BR" data-i18n="localization.portugueseBrazil">Português (Brasil)</option>
+                    <option value="fr-FR" data-i18n="localization.french">Français (France)</option>
+                    <option value="de-DE" data-i18n="localization.german">Deutsch (Deutschland)</option>
+                    <option value="ru-RU" data-i18n="localization.russian">Русский</option>
+                    <option value="ar-SA" data-i18n="localization.arabic">العربية</option>
+                    <option value="hi-IN" data-i18n="localization.hindi">हिन्दी</option>
+                    <option value="id-ID" data-i18n="localization.indonesian">Bahasa Indonesia</option>
+                    <option value="vi-VN" data-i18n="localization.vietnamese">Tiếng Việt</option>
+                    <option value="th-TH" data-i18n="localization.thai">ไทย</option>
                   </select>
                   <span class="field-hint" data-i18n="localization.explanationLocaleHint">Used only for the final AI explanation stage. English and Simple English stages remain in English.</span>
                 </label>
@@ -94,16 +120,16 @@
                 <div class="field-grid">
                   <label class="field span-2">
                     <span class="field-label" data-i18n="options.account.backendOrigin">Backend origin</span>
-                    <input id="lumoraBackendOrigin" name="lumoraBackendOrigin" type="url" autocomplete="off" spellcheck="false" placeholder="https://app.example.com" required data-no-autosave>
+                    <input id="lumoraBackendOrigin" name="lumoraBackendOrigin" type="url" autocomplete="off" spellcheck="false" placeholder="https://app.example.com" required data-no-autosave />
                     <span class="field-hint" data-i18n="options.account.backendOriginHint">Origin only. Production backends require HTTPS. Localhost may use HTTP.</span>
                   </label>
                   <label class="field">
                     <span class="field-label" data-i18n="common.email">Email</span>
-                    <input id="lumoraEmail" name="lumoraEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required data-no-autosave>
+                    <input id="lumoraEmail" name="lumoraEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required data-no-autosave />
                   </label>
                   <label class="field">
                     <span class="field-label" data-i18n="common.password">Password</span>
-                    <input id="lumoraPassword" name="lumoraPassword" type="password" autocomplete="current-password" aria-describedby="lumora-password-hint" required data-no-autosave>
+                    <input id="lumoraPassword" name="lumoraPassword" type="password" autocomplete="current-password" aria-describedby="lumora-password-hint" required data-no-autosave />
                   </label>
                 </div>
                 <div class="button-row">
@@ -111,8 +137,13 @@
                   <button class="button soft" id="lumora-refresh-highlight" type="button" data-i18n="options.account.refreshHighlight">Refresh highlight state</button>
                   <button class="button soft" id="lumora-logout" type="button" data-i18n="options.account.signOut">Sign out</button>
                 </div>
-                <p class="field-hint" id="lumora-password-hint" data-i18n="options.account.passwordHint">Password is used only for the current login request and is not stored by this extension. Registration is not available in this version.</p>
-                <p class="field-hint" data-i18n="options.account.syncHint">When signed in, word and highlighted-phrase lookups concurrently query the dictionaries enabled for the LumoraLingo account. Add to Learning saves locally first, then syncs the selected term, page URL and title, and its sentence context.</p>
+                <p class="field-hint" id="lumora-password-hint" data-i18n="options.account.passwordHint">
+                  Password is used only for the current login request and is not stored by this extension. Registration is not available in this version.
+                </p>
+                <p class="field-hint" data-i18n="options.account.syncHint">
+                  When signed in, word and highlighted-phrase lookups concurrently query the dictionaries enabled for the LumoraLingo account. Add to Learning saves locally first, then syncs the selected term, page URL and title, and its
+                  sentence context.
+                </p>
               </form>
 
               <div class="subsection" id="lumora-wordbooks-panel">
@@ -123,7 +154,7 @@
                 </div>
                 <label class="field">
                   <span class="field-label" data-i18n="options.account.uploadWordbook">Upload TXT or CSV wordbook</span>
-                  <input id="lumoraWordbookFile" name="lumoraWordbookFile" type="file" accept=".txt,.csv,text/plain,text/csv" data-no-autosave>
+                  <input id="lumoraWordbookFile" name="lumoraWordbookFile" type="file" accept=".txt,.csv,text/plain,text/csv" data-no-autosave />
                   <span class="field-hint" data-i18n="options.account.uploadWordbookHint">One entry per line for TXT. CSV uses the word/term/phrase column or the first column. File name becomes the wordbook name.</span>
                 </label>
                 <div class="button-row">
@@ -157,7 +188,7 @@
               </dl>
               <label class="field">
                 <span class="field-label" data-i18n="options.wordLists.import">Import a TXT or CSV word list</span>
-                <input id="wordListFile" name="wordListFile" type="file" accept=".txt,.csv,text/plain,text/csv">
+                <input id="wordListFile" name="wordListFile" type="file" accept=".txt,.csv,text/plain,text/csv" />
                 <span class="field-hint" data-i18n="options.wordLists.importHint">One word per line. Importing a new list replaces the current imported list.</span>
               </label>
               <div class="button-row">
@@ -194,23 +225,28 @@
                 </label>
               </div>
               <label class="inline-check">
-                <input id="enableAllSites" name="enableAllSites" type="checkbox" aria-describedby="global-access-reconfirmation">
+                <input id="enableAllSites" name="enableAllSites" type="checkbox" aria-describedby="global-access-reconfirmation" />
                 <span data-i18n="options.sites.all">Enable highlighting on all sites</span>
               </label>
-              <p class="field-hint" id="global-access-reconfirmation" role="status" hidden data-i18n="options.sites.reconfirmation">Site access settings were upgraded, so the previous all-sites setting was turned off. Choose allowed hosts or actively enable all-sites access again.</p>
+              <p class="field-hint" id="global-access-reconfirmation" role="status" hidden data-i18n="options.sites.reconfirmation">
+                Site access settings were upgraded, so the previous all-sites setting was turned off. Choose allowed hosts or actively enable all-sites access again.
+              </p>
               <label class="inline-check">
-                <input id="enableLocalhostByDefault" name="enableLocalhostByDefault" type="checkbox">
+                <input id="enableLocalhostByDefault" name="enableLocalhostByDefault" type="checkbox" />
                 <span data-i18n="options.sites.localhost">Enable localhost automatically</span>
               </label>
               <label class="inline-check">
-                <input id="youtubeCaptionsEnabled" name="youtubeCaptionsEnabled" type="checkbox">
+                <input id="youtubeCaptionsEnabled" name="youtubeCaptionsEnabled" type="checkbox" />
                 <span data-i18n="options.sites.youtubeCaptions">Enable highlighting in YouTube captions</span>
               </label>
               <label class="inline-check">
-                <input id="youtubePlaybackTrackingEnabled" name="youtubePlaybackTrackingEnabled" type="checkbox" aria-describedby="youtube-playback-tracking-disclosure">
+                <input id="youtubePlaybackTrackingEnabled" name="youtubePlaybackTrackingEnabled" type="checkbox" aria-describedby="youtube-playback-tracking-disclosure" />
                 <span data-i18n="options.sites.youtubeTracking">Count active YouTube playback as study time</span>
               </label>
-              <p class="field-hint" id="youtube-playback-tracking-disclosure" data-i18n="options.sites.youtubeTrackingHint">Playback study-time tracking is enabled by default for new installs and can be disabled at any time. While enabled and signed in, the extension sends aggregated active seconds and your local date to the connected LumoraLingo backend. It does not send video identity, title, URL, or captions.</p>
+              <p class="field-hint" id="youtube-playback-tracking-disclosure" data-i18n="options.sites.youtubeTrackingHint">
+                Playback study-time tracking is enabled by default for new installs and can be disabled at any time. While enabled and signed in, the extension sends aggregated active seconds and your local date to the connected LumoraLingo
+                backend. It does not send video identity, title, URL, or captions.
+              </p>
             </div>
           </section>
 
@@ -231,15 +267,15 @@
                   <p data-i18n="options.providers.dictionariesHint">Definitions and examples. Account-enabled LumoraLingo dictionaries are included automatically.</p>
                   <div class="check-grid">
                     <label class="check-card">
-                      <input name="dictionaryProvider" type="checkbox" value="free-dictionary-api">
+                      <input name="dictionaryProvider" type="checkbox" value="free-dictionary-api" />
                       <span>Free Dictionary</span>
                     </label>
                     <label class="check-card">
-                      <input name="dictionaryProvider" type="checkbox" value="datamuse">
+                      <input name="dictionaryProvider" type="checkbox" value="datamuse" />
                       <span>Datamuse</span>
                     </label>
                     <label class="check-card">
-                      <input name="dictionaryProvider" type="checkbox" value="custom-http">
+                      <input name="dictionaryProvider" type="checkbox" value="custom-http" />
                       <span>Custom HTTP</span>
                     </label>
                   </div>
@@ -258,23 +294,23 @@
                   <p data-i18n="options.providers.translationsHint">Optional translated text</p>
                   <div class="check-grid">
                     <label class="check-card">
-                      <input name="translationProvider" type="checkbox" value="mymemory-translate">
+                      <input name="translationProvider" type="checkbox" value="mymemory-translate" />
                       <span>MyMemory</span>
                     </label>
                     <label class="check-card">
-                      <input name="translationProvider" type="checkbox" value="microsoft-translator">
+                      <input name="translationProvider" type="checkbox" value="microsoft-translator" />
                       <span>Microsoft</span>
                     </label>
                     <label class="check-card">
-                      <input name="translationProvider" type="checkbox" value="google-translate">
+                      <input name="translationProvider" type="checkbox" value="google-translate" />
                       <span>Google Cloud</span>
                     </label>
                     <label class="check-card">
-                      <input name="translationProvider" type="checkbox" value="deepl">
+                      <input name="translationProvider" type="checkbox" value="deepl" />
                       <span>DeepL</span>
                     </label>
                     <label class="check-card">
-                      <input name="translationProvider" type="checkbox" value="deeplx">
+                      <input name="translationProvider" type="checkbox" value="deeplx" />
                       <span>DeepLX</span>
                     </label>
                   </div>
@@ -284,17 +320,17 @@
               <div class="field-grid">
                 <label class="field">
                   <span class="field-label" data-i18n="options.providers.primaryId">Primary provider ID</span>
-                  <input id="providerId" name="providerId" type="text" autocomplete="off">
+                  <input id="providerId" name="providerId" type="text" autocomplete="off" />
                   <span class="field-hint" data-i18n="options.providers.primaryIdHint">Used as the legacy/fallback dictionary provider.</span>
                 </label>
                 <label class="field">
                   <span class="field-label" data-i18n="options.providers.targetLanguage">Translation language</span>
-                  <input id="targetLanguage" name="targetLanguage" type="text" autocomplete="off" placeholder="zh-Hans">
+                  <input id="targetLanguage" name="targetLanguage" type="text" autocomplete="off" placeholder="zh-Hans" />
                   <span class="field-hint" data-i18n="options.providers.targetLanguageHint">BCP 47 language tag used by translation providers.</span>
                 </label>
                 <label class="field span-2">
                   <span class="field-label" data-i18n="options.providers.backendUrl">Backend URL</span>
-                  <input id="backendBaseUrl" name="backendBaseUrl" type="url" autocomplete="off">
+                  <input id="backendBaseUrl" name="backendBaseUrl" type="url" autocomplete="off" />
                 </label>
                 <label class="field">
                   <span class="field-label" data-i18n="options.providers.popupAppearance">Lookup popup appearance</span>
@@ -312,11 +348,11 @@
                   <div class="field-grid">
                     <label class="field">
                       <span class="field-label" data-i18n="options.providers.backendToken">Backend bearer token</span>
-                      <input id="authToken" name="authToken" type="password" autocomplete="off">
+                      <input id="authToken" name="authToken" type="password" autocomplete="off" />
                     </label>
                     <label class="field">
                       <span class="field-label" data-i18n="options.providers.refreshToken">Backend refresh token</span>
-                      <input id="authRefreshToken" name="authRefreshToken" type="password" autocomplete="off">
+                      <input id="authRefreshToken" name="authRefreshToken" type="password" autocomplete="off" />
                     </label>
                     <label class="field span-2">
                       <span class="field-label" data-i18n="options.providers.customJson">Custom HTTP provider JSON</span>
@@ -324,47 +360,47 @@
                     </label>
                     <label class="field">
                       <span class="field-label" data-i18n="options.providers.myMemoryEmail">MyMemory email</span>
-                      <input id="myMemoryEmail" name="myMemoryEmail" type="email" autocomplete="off" autocapitalize="none" spellcheck="false">
+                      <input id="myMemoryEmail" name="myMemoryEmail" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" />
                     </label>
                     <label class="field">
                       <span class="field-label" data-i18n="options.providers.googleKey">Google Translate API key</span>
-                      <input id="googleTranslateApiKey" name="googleTranslateApiKey" type="password" autocomplete="off">
+                      <input id="googleTranslateApiKey" name="googleTranslateApiKey" type="password" autocomplete="off" />
                     </label>
                     <label class="field">
                       <span class="field-label" data-i18n="options.providers.microsoftKey">Microsoft Translator API key</span>
-                      <input id="microsoftTranslatorApiKey" name="microsoftTranslatorApiKey" type="password" autocomplete="off">
+                      <input id="microsoftTranslatorApiKey" name="microsoftTranslatorApiKey" type="password" autocomplete="off" />
                     </label>
                     <label class="field">
                       <span class="field-label" data-i18n="options.providers.microsoftRegion">Microsoft region</span>
-                      <input id="microsoftTranslatorRegion" name="microsoftTranslatorRegion" type="text" autocomplete="off">
+                      <input id="microsoftTranslatorRegion" name="microsoftTranslatorRegion" type="text" autocomplete="off" />
                     </label>
                     <label class="field">
                       <span class="field-label" data-i18n="options.providers.deepLKey">DeepL API key</span>
-                      <input id="deepLApiKey" name="deepLApiKey" type="password" autocomplete="off">
+                      <input id="deepLApiKey" name="deepLApiKey" type="password" autocomplete="off" />
                     </label>
                     <label class="field">
                       <span class="field-label" data-i18n="options.providers.deepLUrl">DeepL API URL</span>
-                      <input id="deepLApiBaseUrl" name="deepLApiBaseUrl" type="url" autocomplete="off">
+                      <input id="deepLApiBaseUrl" name="deepLApiBaseUrl" type="url" autocomplete="off" />
                     </label>
                     <label class="field">
                       <span class="field-label" data-i18n="options.providers.deepLXUrl">DeepLX URL</span>
-                      <input id="deepLXBaseUrl" name="deepLXBaseUrl" type="url" autocomplete="off">
+                      <input id="deepLXBaseUrl" name="deepLXBaseUrl" type="url" autocomplete="off" />
                     </label>
                     <label class="field">
                       <span class="field-label" data-i18n="options.providers.deepLXKey">DeepLX API key</span>
-                      <input id="deepLXApiKey" name="deepLXApiKey" type="password" autocomplete="off">
+                      <input id="deepLXApiKey" name="deepLXApiKey" type="password" autocomplete="off" />
                     </label>
                     <label class="field">
                       <span class="field-label" data-i18n="options.providers.timeout">Lookup timeout (ms)</span>
-                      <input id="lookupTimeoutMs" name="lookupTimeoutMs" type="number" min="500" max="120000" step="100">
+                      <input id="lookupTimeoutMs" name="lookupTimeoutMs" type="number" min="500" max="120000" step="100" />
                     </label>
                   </div>
                   <label class="inline-check">
-                    <input id="sendContext" name="sendContext" type="checkbox">
+                    <input id="sendContext" name="sendContext" type="checkbox" />
                     <span data-i18n="options.providers.sendContext">Send sentence context on lookup</span>
                   </label>
                   <label class="inline-check">
-                    <input id="diagnosticsEnabled" name="diagnosticsEnabled" type="checkbox">
+                    <input id="diagnosticsEnabled" name="diagnosticsEnabled" type="checkbox" />
                     <span data-i18n="options.providers.fixtureDiagnostics">Publish in-page fixture diagnostics for Playwright</span>
                   </label>
                 </div>
@@ -389,7 +425,7 @@
                   <p id="llm-enabled-description" data-i18n="options.llm.enabledHint">AI runs only when a sentence has context and the active profile is ready.</p>
                 </div>
                 <label class="switch" title="Enable AI context explanations" data-i18n-title="options.llm.enableTitle">
-                  <input id="llmEnabled" name="llmEnabled" type="checkbox" aria-describedby="llm-enabled-description">
+                  <input id="llmEnabled" name="llmEnabled" type="checkbox" aria-describedby="llm-enabled-description" />
                   <span class="switch-track" aria-hidden="true"></span>
                 </label>
               </div>
@@ -432,7 +468,7 @@
                   <div class="field-grid">
                     <label class="field">
                       <span class="field-label" data-i18n="options.llm.profileName">Profile name</span>
-                      <input id="llmProfileName" type="text" autocomplete="off" placeholder="My provider">
+                      <input id="llmProfileName" type="text" autocomplete="off" placeholder="My provider" />
                     </label>
                     <label class="field">
                       <span class="field-label" data-i18n="options.llm.requestProtocol">Request protocol</span>
@@ -444,17 +480,17 @@
                     </label>
                     <label class="field span-2">
                       <span class="field-label" data-i18n="options.llm.baseUrl">Base URL</span>
-                      <input id="llmBaseUrl" name="llmBaseUrl" type="url" autocomplete="off" placeholder="https://api.example.com/v1">
+                      <input id="llmBaseUrl" name="llmBaseUrl" type="url" autocomplete="off" placeholder="https://api.example.com/v1" />
                     </label>
                     <label class="field">
                       <span class="field-label" data-i18n="options.llm.modelId">Model ID</span>
-                      <input id="llmModel" name="llmModel" type="text" autocomplete="off" list="llm-model-suggestions" placeholder="model-id">
+                      <input id="llmModel" name="llmModel" type="text" autocomplete="off" list="llm-model-suggestions" placeholder="model-id" />
                       <datalist id="llm-model-suggestions"></datalist>
                     </label>
                     <label class="field">
                       <span class="field-label"><span data-i18n="options.llm.apiKey">API key</span> <span id="llm-api-key-optional"></span></span>
                       <span class="input-action">
-                        <input id="llmApiKey" name="llmApiKey" type="password" autocomplete="off" placeholder="Stored only in extension storage" data-i18n-placeholder="options.llm.apiKeyPlaceholder">
+                        <input id="llmApiKey" name="llmApiKey" type="password" autocomplete="off" placeholder="Stored only in extension storage" data-i18n-placeholder="options.llm.apiKeyPlaceholder" />
                         <button id="toggle-llm-api-key" type="button" aria-pressed="false" data-i18n="common.show">Show</button>
                       </span>
                     </label>
@@ -466,8 +502,12 @@
                       <div class="field-grid">
                         <label class="field span-2">
                           <span class="field-label" data-i18n="options.llm.endpointPath">Endpoint path</span>
-                          <input id="llmEndpointPath" type="text" autocomplete="off" placeholder="chat/completions">
-                          <span class="field-hint"><span data-i18n="options.llm.endpointHintBefore">Relative to the base URL, or an absolute URL. Use</span> <code>{model}</code> <span data-i18n="options.llm.endpointHintAfter">in Gemini paths.</span></span>
+                          <input id="llmEndpointPath" type="text" autocomplete="off" placeholder="chat/completions" />
+                          <span class="field-hint"
+                            ><span data-i18n="options.llm.endpointHintBefore">Relative to the base URL, or an absolute URL. Use</span>
+                            <code>{model}</code>
+                            <span data-i18n="options.llm.endpointHintAfter">in Gemini paths.</span></span
+                          >
                         </label>
                         <label class="field">
                           <span class="field-label" data-i18n="options.llm.keyPlacement">API key placement</span>
@@ -480,27 +520,27 @@
                         </label>
                         <label class="field" id="llm-api-key-header-row">
                           <span class="field-label" data-i18n="options.llm.keyHeader">API key header</span>
-                          <input id="llmApiKeyHeader" type="text" autocomplete="off" placeholder="x-api-key">
+                          <input id="llmApiKeyHeader" type="text" autocomplete="off" placeholder="x-api-key" />
                         </label>
                         <label class="field" id="llm-api-key-prefix-row">
                           <span class="field-label" data-i18n="options.llm.headerPrefix">Header value prefix</span>
-                          <input id="llmApiKeyPrefix" type="text" autocomplete="off" placeholder="Bearer ">
+                          <input id="llmApiKeyPrefix" type="text" autocomplete="off" placeholder="Bearer " />
                         </label>
                         <label class="field" id="llm-api-key-query-row">
                           <span class="field-label" data-i18n="options.llm.queryParameter">Query parameter</span>
-                          <input id="llmApiKeyQueryParam" type="text" autocomplete="off" placeholder="key">
+                          <input id="llmApiKeyQueryParam" type="text" autocomplete="off" placeholder="key" />
                         </label>
                         <label class="field">
                           <span class="field-label" data-i18n="options.llm.initialTimeout">Initial / idle timeout (ms)</span>
-                          <input id="llmTimeoutMs" name="llmTimeoutMs" type="number" min="500" max="120000" step="100">
+                          <input id="llmTimeoutMs" name="llmTimeoutMs" type="number" min="500" max="120000" step="100" />
                         </label>
                         <label class="field">
                           <span class="field-label" data-i18n="options.llm.temperature">Temperature</span>
-                          <input id="llmTemperature" type="number" min="0" max="2" step="0.1">
+                          <input id="llmTemperature" type="number" min="0" max="2" step="0.1" />
                         </label>
                         <label class="field">
                           <span class="field-label" data-i18n="options.llm.maxTokens">Maximum output tokens</span>
-                          <input id="llmMaxTokens" type="number" min="1" max="32768" step="1">
+                          <input id="llmMaxTokens" type="number" min="1" max="32768" step="1" />
                         </label>
                         <label class="field" id="llm-max-tokens-field-row">
                           <span class="field-label" data-i18n="options.llm.tokenField">OpenAI token field</span>
@@ -523,13 +563,17 @@
                           <span class="field-hint" data-i18n="options.llm.reasoningHint">Vercel AI SDK maps this setting to each provider. Providers may coerce unsupported levels.</span>
                         </label>
                         <label class="inline-check field">
-                          <input id="llmApiKeyRequired" type="checkbox">
+                          <input id="llmApiKeyRequired" type="checkbox" />
                           <span data-i18n="options.llm.requireKey">Require an API key before this profile can run</span>
                         </label>
                         <label class="field span-2">
                           <span class="field-label" data-i18n="options.llm.headers">Additional request headers</span>
                           <textarea id="llmCustomHeaders" rows="4" spellcheck="false" placeholder="X-Title: LumoraLingo&#10;X-Custom-Header: value"></textarea>
-                          <span class="field-hint"><span data-i18n="options.llm.headersHintBefore">Use one</span> <code>Header: value</code> <span data-i18n="options.llm.headersHintAfter">pair per line or a JSON object. Forbidden browser headers are rejected.</span></span>
+                          <span class="field-hint"
+                            ><span data-i18n="options.llm.headersHintBefore">Use one</span>
+                            <code>Header: value</code>
+                            <span data-i18n="options.llm.headersHintAfter">pair per line or a JSON object. Forbidden browser headers are rejected.</span></span
+                          >
                         </label>
                       </div>
                     </div>
@@ -537,7 +581,14 @@
 
                   <label class="field llm-prompt-field">
                     <span class="field-label"><span data-i18n="options.llm.customInstruction">Custom explanation instruction</span> <span class="field-hint" data-i18n="common.optional">Optional</span></span>
-                    <textarea id="llmPrompt" name="llmPrompt" rows="4" spellcheck="false" placeholder="Add extra instructions for tone, level, or terminology. The word and sentence are appended automatically." data-i18n-placeholder="options.llm.promptPlaceholder"></textarea>
+                    <textarea
+                      id="llmPrompt"
+                      name="llmPrompt"
+                      rows="4"
+                      spellcheck="false"
+                      placeholder="Add extra instructions for tone, level, or terminology. The word and sentence are appended automatically."
+                      data-i18n-placeholder="options.llm.promptPlaceholder"
+                    ></textarea>
                   </label>
 
                   <div class="connection-result" id="llm-connection-result" hidden aria-live="polite"></div>
@@ -562,7 +613,7 @@
             </h2>
             <div data-section-body>
               <label class="inline-check diagnostics-enable-control">
-                <input id="runtimeDiagnosticsEnabled" name="runtimeDiagnosticsEnabled" type="checkbox">
+                <input id="runtimeDiagnosticsEnabled" name="runtimeDiagnosticsEnabled" type="checkbox" />
                 <span data-i18n="options.diagnostics.enable">Enable Diagnose recording and the on-page debug drawer</span>
               </label>
               <p class="field-hint diagnostics-enable-hint" data-i18n="options.diagnostics.enableHint">Off by default. Turn it on before reproducing a real-use problem.</p>
@@ -578,7 +629,9 @@
               </dl>
               <div class="diagnostics-note">
                 <strong data-i18n="options.diagnostics.capture">Capture before retrying.</strong>
-                <p data-i18n="options.diagnostics.captureHint">After a failure, export immediately so the decisive event tail is not mixed with a successful retry. The bundle excludes page text, URLs, titles, captions, account identity, media identity, and credentials.</p>
+                <p data-i18n="options.diagnostics.captureHint">
+                  After a failure, export immediately so the decisive event tail is not mixed with a successful retry. The bundle excludes page text, URLs, titles, captions, account identity, media identity, and credentials.
+                </p>
               </div>
               <div class="button-row">
                 <button class="button" id="export-runtime-diagnostics" type="button" data-i18n="options.diagnostics.export">Export diagnostic bundle</button>

@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "Trình tô sáng từ LumoraLingo",
+    "description": "Tên tiện ích do trình duyệt hiển thị"
+  },
+  "extensionDescription": {
+    "message": "Tô sáng từ đang học trên trang web và phụ đề, kèm từ điển, bản dịch và tra cứu có AI hỗ trợ có thể cấu hình.",
+    "description": "Mô tả tiện ích do trình duyệt hiển thị"
+  },
+  "extensionActionTitle": {
+    "message": "Mở lịch sử LumoraLingo",
+    "description": "Tiêu đề thao tác trên thanh công cụ"
+  }
+}

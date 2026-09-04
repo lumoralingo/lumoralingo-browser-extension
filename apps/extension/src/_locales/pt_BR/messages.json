@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "Marcador de palavras do LumoraLingo",
+    "description": "Nome da extensão exibido pelo navegador"
+  },
+  "extensionDescription": {
+    "message": "Destaca palavras de estudo em páginas e legendas, com dicionários, tradução e consultas assistidas por IA configuráveis.",
+    "description": "Descrição da extensão exibida pelo navegador"
+  },
+  "extensionActionTitle": {
+    "message": "Abrir o histórico do LumoraLingo",
+    "description": "Título da ação na barra de ferramentas"
+  }
+}

@@ -15,9 +15,7 @@ import {
 } from "../../packages/provider-sdk/src/index.js";
 
 function eventStreamResponse(events: unknown[]): Response {
-  const payload = events
-    .map((event) => `data: ${event === "[DONE]" ? "[DONE]" : JSON.stringify(event)}\n\n`)
-    .join("");
+  const payload = events.map((event) => `data: ${event === "[DONE]" ? "[DONE]" : JSON.stringify(event)}\n\n`).join("");
   const bytes = new TextEncoder().encode(payload);
   const boundaries = [Math.min(19, bytes.length), Math.min(73, bytes.length), bytes.length];
   return new Response(
@@ -33,7 +31,10 @@ function eventStreamResponse(events: unknown[]): Response {
         controller.close();
       }
     }),
-    { status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" } }
+    {
+      status: 200,
+      headers: { "content-type": "text/event-stream; charset=utf-8" }
+    }
   );
 }
 
@@ -67,7 +68,13 @@ describe("provider-sdk HTTP provider", () => {
             word: "resilient",
             payload: {
               phonetic: "/r/",
-              definitions: [{ pos: "adjective", meaning: "able to recover", translation: "鏈夐煣鎬х殑" }]
+              definitions: [
+                {
+                  pos: "adjective",
+                  meaning: "able to recover",
+                  translation: "鏈夐煣鎬х殑"
+                }
+              ]
             },
             meta: { source: "fixture" }
           }),
@@ -93,7 +100,13 @@ describe("provider-sdk HTTP provider", () => {
     expect(result).toEqual({
       word: "resilient",
       phonetic: "/r/",
-      definitions: [{ pos: "adjective", meaning: "able to recover", translation: "鏈夐煣鎬х殑" }],
+      definitions: [
+        {
+          pos: "adjective",
+          meaning: "able to recover",
+          translation: "鏈夐煣鎬х殑"
+        }
+      ],
       examples: [],
       source: "fixture"
     });
@@ -109,9 +122,15 @@ describe("provider-sdk HTTP provider", () => {
         lookup: { path: "lookup" }
       },
       async () =>
-        new Response(JSON.stringify({ error: "unauthorized", message: "Missing or invalid bearer token." }), {
-          status: 401
-        })
+        new Response(
+          JSON.stringify({
+            error: "unauthorized",
+            message: "Missing or invalid bearer token."
+          }),
+          {
+            status: 401
+          }
+        )
     );
 
     await expect(provider.lookup({ word: "study", lang: "en" })).rejects.toMatchObject({
@@ -169,7 +188,12 @@ describe("provider-sdk Free Dictionary provider", () => {
   });
 
   test("throws a typed not-found error", async () => {
-    const provider = createFreeDictionaryProvider(async () => new Response(JSON.stringify({ title: "No Definitions Found" }), { status: 404 }));
+    const provider = createFreeDictionaryProvider(
+      async () =>
+        new Response(JSON.stringify({ title: "No Definitions Found" }), {
+          status: 404
+        })
+    );
 
     await expect(provider.lookup({ word: "missing", lang: "en" })).rejects.toMatchObject({
       name: "ProviderHttpError",
@@ -197,7 +221,11 @@ describe("provider-sdk Free Dictionary provider", () => {
       { timeoutMs: 20 }
     );
 
-    const lookup = provider.lookup({ word: "resilient", lang: "en", signal: parent.signal });
+    const lookup = provider.lookup({
+      word: "resilient",
+      lang: "en",
+      signal: parent.signal
+    });
     setTimeout(() => parent.abort(new DOMException("Lookup cancelled.", "AbortError")), 30);
     const error = await lookup.catch((reason: unknown) => reason);
 
@@ -228,10 +256,17 @@ describe("provider-sdk Free Dictionary provider", () => {
       { timeoutMs: 100 }
     );
 
-    const lookup = provider.lookup({ word: "resilient", lang: "en", signal: parent.signal });
+    const lookup = provider.lookup({
+      word: "resilient",
+      lang: "en",
+      signal: parent.signal
+    });
     parent.abort(new DOMException("Lookup cancelled.", "AbortError"));
 
-    await expect(lookup).rejects.toMatchObject({ name: "AbortError", message: "Lookup cancelled." });
+    await expect(lookup).rejects.toMatchObject({
+      name: "AbortError",
+      message: "Lookup cancelled."
+    });
   });
 });
 
@@ -286,9 +321,20 @@ describe("provider-sdk builtin public providers", () => {
     expect(requests[0]).toContain("langpair=en%7Czh-CN");
     expect(requests[0]).toContain("de=owner%40example.com");
     expect(result.translations).toEqual([
-      { text: "鏈夐煣鎬х殑", provider: "mymemory-translate", sourceLang: "en", targetLang: "zh-CN" }
+      {
+        text: "鏈夐煣鎬х殑",
+        provider: "mymemory-translate",
+        sourceLang: "en",
+        targetLang: "zh-CN"
+      }
     ]);
-    expect(result.definitions).toEqual([{ pos: "translation", meaning: "Translation", translation: "鏈夐煣鎬х殑" }]);
+    expect(result.definitions).toEqual([
+      {
+        pos: "translation",
+        meaning: "Translation",
+        translation: "鏈夐煣鎬х殑"
+      }
+    ]);
   });
 });
 
@@ -310,7 +356,11 @@ describe("provider-sdk authenticated providers", () => {
       }
     );
 
-    const result = await provider.lookup({ word: "resilient", lang: "en", context: "A resilient system recovers." });
+    const result = await provider.lookup({
+      word: "resilient",
+      lang: "en",
+      context: "A resilient system recovers."
+    });
 
     expect(requests[0].url).toBe("https://api-free.deepl.com/v2/translate");
     expect(new Headers(requests[0].init.headers).get("authorization")).toBe("DeepL-Auth-Key deepl-key");
@@ -345,7 +395,10 @@ describe("provider-sdk authenticated providers", () => {
       }
     );
 
-    const result = await provider.lookup({ word: "A resilient team studies context before each release.", lang: "en" });
+    const result = await provider.lookup({
+      word: "A resilient team studies context before each release.",
+      lang: "en"
+    });
 
     expect(requests[0].url).toBe("https://proxy.example/deeplx/translate");
     const headers = new Headers(requests[0].init.headers);
@@ -390,10 +443,16 @@ describe("provider-sdk authenticated providers", () => {
   test("rejects DeepLX service notice URLs as provider errors", async () => {
     const provider = createDeepLXProvider(
       async () =>
-        new Response(JSON.stringify({ code: 200, data: "https://linux.do/t/topic/111737" }), {
-          status: 200,
-          headers: { "content-type": "application/json" }
-        }),
+        new Response(
+          JSON.stringify({
+            code: 200,
+            data: "https://linux.do/t/topic/111737"
+          }),
+          {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          }
+        ),
       {
         apiKey: "deeplx-key",
         baseUrl: "https://api.deeplx.org/deeplx-key/translate",
@@ -451,6 +510,7 @@ describe("provider-sdk authenticated providers", () => {
     expect(body.messages[0].content).toContain("## EN");
     expect(body.messages[0].content).toContain("## SE");
     expect(body.messages[0].content).toContain("## LOCAL");
+    expect(body.messages[0].content).toContain("Simplified Chinese (zh-CN)");
     expect(body.messages[0].content).not.toContain("Return strictly valid JSON");
     expect(body.messages[1].content).toContain("Word: resilient");
     expect(body.messages[1].content).toContain("Context: The system is resilient under load.");
@@ -490,11 +550,13 @@ describe("provider-sdk authenticated providers", () => {
         requests.push({ url: String(url), init: init ?? {} });
         return new Response(
           JSON.stringify({
-            choices: [{
-              message: {
-                content: "## EN\nComplete selection explanation.\n## SE\nSimple paraphrase.\n## LOCAL\n完整选句解释。"
+            choices: [
+              {
+                message: {
+                  content: "## EN\nComplete selection explanation.\n## SE\nSimple paraphrase.\n## LOCAL\n完整选句解释。"
+                }
               }
-            }]
+            ]
           }),
           { status: 200, headers: { "content-type": "application/json" } }
         );
@@ -518,9 +580,7 @@ describe("provider-sdk authenticated providers", () => {
     expect(body.messages[0].content).toContain("Treat the entire selected text as the target");
     expect(body.messages[0].content).toContain("explain and naturally translate the complete selected text");
     expect(body.messages[0].content).not.toContain("Choose only the meaning that fits the sentence");
-    expect(body.messages[1].content).toContain(
-      "Selected text: Complications can make recovery more difficult."
-    );
+    expect(body.messages[1].content).toContain("Selected text: Complications can make recovery more difficult.");
     expect(body.messages[1].content).toContain(
       "Surrounding context: The passage contrasts minor classroom problems with serious surgical complications."
     );
@@ -577,8 +637,24 @@ describe("provider-sdk authenticated providers", () => {
         requests.push({ url: String(url), init: init ?? {} });
         return eventStreamResponse([
           { choices: [{ delta: { content: '{"english":"In this context' } }] },
-          { choices: [{ delta: { content: ', resilient means able to recover.","simple_english":"It gets better' } }] },
-          { choices: [{ delta: { content: ' after a problem.","localized":"这里表示能够恢复。"}' } }] },
+          {
+            choices: [
+              {
+                delta: {
+                  content: ', resilient means able to recover.","simple_english":"It gets better'
+                }
+              }
+            ]
+          },
+          {
+            choices: [
+              {
+                delta: {
+                  content: ' after a problem.","localized":"这里表示能够恢复。"}'
+                }
+              }
+            ]
+          },
           "[DONE]"
         ]);
       },
@@ -588,7 +664,11 @@ describe("provider-sdk authenticated providers", () => {
         model: "stream-model"
       }
     );
-    const progress: Array<{ english?: string; simpleEnglish?: string; localized?: string }> = [];
+    const progress: Array<{
+      english?: string;
+      simpleEnglish?: string;
+      localized?: string;
+    }> = [];
 
     const result = await provider.explainStream(
       { word: "resilient", lang: "en", context: "The learner is resilient." },
@@ -634,11 +714,18 @@ describe("provider-sdk authenticated providers", () => {
               usage: { input_tokens: 12 }
             }
           },
-          { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+          {
+            type: "content_block_start",
+            index: 0,
+            content_block: { type: "text", text: "" }
+          },
           {
             type: "content_block_delta",
             index: 0,
-            delta: { type: "text_delta", text: "## EN\nAnthropic context\n## SE\nSimple Claude" }
+            delta: {
+              type: "text_delta",
+              text: "## EN\nAnthropic context\n## SE\nSimple Claude"
+            }
           },
           {
             type: "content_block_delta",
@@ -662,9 +749,8 @@ describe("provider-sdk authenticated providers", () => {
     );
     const progress: string[] = [];
 
-    const result = await provider.explainStream(
-      { word: "study", lang: "en", context: "They study." },
-      (update) => progress.push(update.text)
+    const result = await provider.explainStream({ word: "study", lang: "en", context: "They study." }, (update) =>
+      progress.push(update.text)
     );
 
     expect(requests[0].url).toBe("https://anthropic.example/v1/messages");
@@ -697,7 +783,14 @@ describe("provider-sdk authenticated providers", () => {
           {
             id: "deepseek-stream",
             model: "deepseek-v4-flash",
-            choices: [{ delta: { content: "## EN\nContext answer\n## SE\nSimple answer\n## LOCAL\n中文解释" }, finish_reason: null }]
+            choices: [
+              {
+                delta: {
+                  content: "## EN\nContext answer\n## SE\nSimple answer\n## LOCAL\n中文解释"
+                },
+                finish_reason: null
+              }
+            ]
           },
           {
             id: "deepseek-stream",
@@ -716,7 +809,11 @@ describe("provider-sdk authenticated providers", () => {
     );
 
     const result = await provider.explainStream(
-      { word: "adjuvant", lang: "en", context: "The treatment used an adjuvant." },
+      {
+        word: "adjuvant",
+        lang: "en",
+        context: "The treatment used an adjuvant."
+      },
       () => undefined
     );
 
@@ -744,7 +841,12 @@ describe("provider-sdk authenticated providers", () => {
           {
             id: "deepseek-reasoning-only",
             model: "deepseek-v4-flash",
-            choices: [{ delta: { reasoning_content: "Still reasoning" }, finish_reason: null }]
+            choices: [
+              {
+                delta: { reasoning_content: "Still reasoning" },
+                finish_reason: null
+              }
+            ]
           },
           {
             id: "deepseek-reasoning-only",
@@ -763,7 +865,11 @@ describe("provider-sdk authenticated providers", () => {
 
     await expect(
       provider.explainStream(
-        { word: "adjuvant", lang: "en", context: "The treatment used an adjuvant." },
+        {
+          word: "adjuvant",
+          lang: "en",
+          context: "The treatment used an adjuvant."
+        },
         () => undefined
       )
     ).rejects.toThrow(
@@ -776,7 +882,9 @@ describe("provider-sdk authenticated providers", () => {
       async () =>
         eventStreamResponse([
           { choices: [{ delta: { content: "## E" } }] },
-          { choices: [{ delta: { content: "N\nA durable process keeps wor" } }] },
+          {
+            choices: [{ delta: { content: "N\nA durable process keeps wor" } }]
+          },
           { choices: [{ delta: { content: "king under pressure.\n## S" } }] },
           { choices: [{ delta: { content: "E\nIt keeps working.\n## LOC" } }] },
           { choices: [{ delta: { content: "AL\n即使有压力，它仍能运行。" } }] },
@@ -787,14 +895,25 @@ describe("provider-sdk authenticated providers", () => {
         model: "marker-stream-model"
       }
     );
-    const progress: Array<{ text: string; english?: string; simpleEnglish?: string; localized?: string }> = [];
+    const progress: Array<{
+      text: string;
+      english?: string;
+      simpleEnglish?: string;
+      localized?: string;
+    }> = [];
 
     const result = await provider.explainStream(
-      { word: "durable", lang: "en", context: "The durable process kept working under pressure." },
+      {
+        word: "durable",
+        lang: "en",
+        context: "The durable process kept working under pressure."
+      },
       (update) => progress.push(update)
     );
 
-    expect(progress[0]).toMatchObject({ english: "A durable process keeps wor" });
+    expect(progress[0]).toMatchObject({
+      english: "A durable process keeps wor"
+    });
     expect(progress.some((update) => update.text.includes("##"))).toBe(false);
     expect(progress.at(-1)).toMatchObject({
       english: "A durable process keeps working under pressure.",
@@ -825,10 +944,14 @@ describe("provider-sdk authenticated providers", () => {
         return new Response(
           new ReadableStream<Uint8Array>({
             start(controller) {
-              init?.signal?.addEventListener("abort", () => {
-                aborted = true;
-                controller.error(new TypeError("BodyStreamBuffer was aborted"));
-              }, { once: true });
+              init?.signal?.addEventListener(
+                "abort",
+                () => {
+                  aborted = true;
+                  controller.error(new TypeError("BodyStreamBuffer was aborted"));
+                },
+                { once: true }
+              );
             },
             async pull(controller) {
               await new Promise((resolve) => setTimeout(resolve, 40));
@@ -898,9 +1021,8 @@ describe("provider-sdk authenticated providers", () => {
     const progress: string[] = [];
 
     await expect(
-      provider.explainStream(
-        { word: "resilient", lang: "en", context: "A resilient learner." },
-        (update) => progress.push(update.text)
+      provider.explainStream({ word: "resilient", lang: "en", context: "A resilient learner." }, (update) =>
+        progress.push(update.text)
       )
     ).rejects.toMatchObject({
       name: "ProviderTimeoutError",
@@ -916,10 +1038,20 @@ describe("provider-sdk authenticated providers", () => {
       async (url, init) => {
         requests.push({ url: String(url), init: init ?? {} });
         return eventStreamResponse([
-          { candidates: [{ content: { parts: [{ text: '{"english":"Gemini context' }] } }] },
+          {
+            candidates: [{ content: { parts: [{ text: '{"english":"Gemini context' }] } }]
+          },
           {
             candidates: [
-              { content: { parts: [{ text: '","simple_english":"Simple Gemini","localized":"Gemini 中文"}' }] } }
+              {
+                content: {
+                  parts: [
+                    {
+                      text: '","simple_english":"Simple Gemini","localized":"Gemini 中文"}'
+                    }
+                  ]
+                }
+              }
             ]
           }
         ]);
@@ -931,9 +1063,8 @@ describe("provider-sdk authenticated providers", () => {
       }
     );
     const geminiProgress: string[] = [];
-    const geminiResult = await gemini.explainStream(
-      { word: "study", lang: "en", context: "They study." },
-      (update) => geminiProgress.push(update.text)
+    const geminiResult = await gemini.explainStream({ word: "study", lang: "en", context: "They study." }, (update) =>
+      geminiProgress.push(update.text)
     );
 
     expect(requests[0].url).toBe(
@@ -943,7 +1074,10 @@ describe("provider-sdk authenticated providers", () => {
       generationConfig: { thinkingConfig: { thinkingBudget: 0 } }
     });
     expect(geminiProgress[0]).toContain("Gemini context");
-    expect(geminiResult).toMatchObject({ english: "Gemini context", localized: "Gemini 中文" });
+    expect(geminiResult).toMatchObject({
+      english: "Gemini context",
+      localized: "Gemini 中文"
+    });
   });
 
   test("supports Azure-style endpoint paths, API-key headers, custom headers, and modern token fields", async () => {
@@ -956,7 +1090,12 @@ describe("provider-sdk authenticated providers", () => {
             choices: [
               {
                 message: {
-                  content: [{ type: "text", text: '{"english":"Contextual","simple_english":"Simple","localized":"中文"}' }]
+                  content: [
+                    {
+                      type: "text",
+                      text: '{"english":"Contextual","simple_english":"Simple","localized":"中文"}'
+                    }
+                  ]
                 }
               }
             ]
@@ -977,7 +1116,11 @@ describe("provider-sdk authenticated providers", () => {
       }
     );
 
-    const result = await provider.explain({ word: "resilient", lang: "en", context: "A resilient learner continues." });
+    const result = await provider.explain({
+      word: "resilient",
+      lang: "en",
+      context: "A resilient learner continues."
+    });
 
     expect(requests[0].url).toBe(
       "https://resource.openai.azure.com/openai/deployments/lesson-model/chat/completions?api-version=2024-10-21"
@@ -990,7 +1133,11 @@ describe("provider-sdk authenticated providers", () => {
       model: "deployment-model",
       max_completion_tokens: 450
     });
-    expect(result).toMatchObject({ english: "Contextual", simpleEnglish: "Simple", localized: "中文" });
+    expect(result).toMatchObject({
+      english: "Contextual",
+      simpleEnglish: "Simple",
+      localized: "中文"
+    });
   });
 
   test("supports unauthenticated local OpenAI-compatible runtimes", async () => {
@@ -998,10 +1145,15 @@ describe("provider-sdk authenticated providers", () => {
     const provider = createOpenAICompatibleContextProvider(
       async (url, init) => {
         requests.push({ url: String(url), init: init ?? {} });
-        return new Response(JSON.stringify({ choices: [{ message: { content: "Local explanation" } }] }), {
-          status: 200,
-          headers: { "content-type": "application/json" }
-        });
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: "Local explanation" } }]
+          }),
+          {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          }
+        );
       },
       {
         apiKeyRequired: false,
@@ -1011,7 +1163,11 @@ describe("provider-sdk authenticated providers", () => {
       }
     );
 
-    const result = await provider.explain({ word: "study", lang: "en", context: "They study every day." });
+    const result = await provider.explain({
+      word: "study",
+      lang: "en",
+      context: "They study every day."
+    });
 
     expect(provider.requiresAuth).toBe(false);
     expect(requests[0].url).toBe("http://127.0.0.1:11434/v1/chat/completions");
@@ -1025,7 +1181,9 @@ describe("provider-sdk authenticated providers", () => {
       async (url, init) => {
         requests.push({ url: String(url), init: init ?? {} });
         return new Response(
-          JSON.stringify({ candidates: [{ content: { parts: [{ text: "Gemini explanation" }] } }] }),
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: "Gemini explanation" }] } }]
+          }),
           { status: 200, headers: { "content-type": "application/json" } }
         );
       },

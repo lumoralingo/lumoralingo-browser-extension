@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "Resaltador de palabras de LumoraLingo",
+    "description": "Nombre de la extensión que muestra el navegador"
+  },
+  "extensionDescription": {
+    "message": "Resalta palabras de aprendizaje en páginas web y subtítulos, con diccionarios, traducción y consultas asistidas por IA configurables.",
+    "description": "Descripción de la extensión que muestra el navegador"
+  },
+  "extensionActionTitle": {
+    "message": "Abrir el historial de LumoraLingo",
+    "description": "Título de la acción de la barra de herramientas"
+  }
+}

@@ -1,7 +1,26 @@
 export const CONFIG_SCHEMA_VERSION = 4 as const;
 
 export type ExtensionConfigMode = "test" | "dev" | "prod";
-export type ExtensionLocale = "en-US" | "zh-CN";
+export const SUPPORTED_EXTENSION_LOCALES = [
+  "en-US",
+  "zh-CN",
+  "zh-TW",
+  "ja-JP",
+  "ko-KR",
+  "es-419",
+  "pt-BR",
+  "fr-FR",
+  "de-DE",
+  "ru-RU",
+  "ar-SA",
+  "hi-IN",
+  "id-ID",
+  "vi-VN",
+  "th-TH"
+] as const;
+export type ExtensionLocale = (typeof SUPPORTED_EXTENSION_LOCALES)[number];
+
+const SUPPORTED_EXTENSION_LOCALE_SET: ReadonlySet<string> = new Set(SUPPORTED_EXTENSION_LOCALES);
 
 export interface ExtensionLocaleDefaults {
   uiLocale: ExtensionLocale;
@@ -173,16 +192,10 @@ export function normalizeExtensionConfig(
     uiLocale: normalizeExtensionLocale(migrated.uiLocale, defaults.uiLocale),
     explanationLocale: normalizeExtensionLocale(migrated.explanationLocale, defaults.explanationLocale),
     enableAllSites: booleanOrDefault(migrated.enableAllSites, defaults.enableAllSites),
-    enableLocalhostByDefault: booleanOrDefault(
-      migrated.enableLocalhostByDefault,
-      defaults.enableLocalhostByDefault
-    ),
+    enableLocalhostByDefault: booleanOrDefault(migrated.enableLocalhostByDefault, defaults.enableLocalhostByDefault),
     siteAllowlist: normalizeStringList(migrated.siteAllowlist),
     siteBlocklist: normalizeStringList(migrated.siteBlocklist),
-    youtubeCaptionsEnabled: booleanOrDefault(
-      migrated.youtubeCaptionsEnabled,
-      defaults.youtubeCaptionsEnabled
-    ),
+    youtubeCaptionsEnabled: booleanOrDefault(migrated.youtubeCaptionsEnabled, defaults.youtubeCaptionsEnabled),
     youtubePlaybackTrackingEnabled: booleanOrDefault(
       migrated.youtubePlaybackTrackingEnabled,
       defaults.youtubePlaybackTrackingEnabled
@@ -199,11 +212,8 @@ export function normalizeExtensionConfig(
   return normalized;
 }
 
-export function normalizeExtensionLocale(
-  value: unknown,
-  fallback: ExtensionLocale = "en-US"
-): ExtensionLocale {
-  return value === "zh-CN" || value === "en-US" ? value : fallback;
+export function normalizeExtensionLocale(value: unknown, fallback: ExtensionLocale = "en-US"): ExtensionLocale {
+  return typeof value === "string" && SUPPORTED_EXTENSION_LOCALE_SET.has(value) ? (value as ExtensionLocale) : fallback;
 }
 
 function booleanOrDefault(value: unknown, fallback: boolean): boolean {

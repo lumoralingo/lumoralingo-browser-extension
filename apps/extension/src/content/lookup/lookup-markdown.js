@@ -229,12 +229,21 @@ export function createLookupMarkdownRenderer() {
       { type: "code", match: /(`+)([^\n]*?)\1/.exec(markdown) },
       { type: "image", match: /!\[([^\]\n]*)\]\(([^)\n]*)\)/.exec(markdown) },
       { type: "link", match: /\[([^\]\n]+)\]\(([^)\n]*)\)/.exec(markdown) },
-      { type: "autolink", match: /<((?:https?:\/\/|mailto:)[^<>\s]+)>/i.exec(markdown) },
+      {
+        type: "autolink",
+        match: /<((?:https?:\/\/|mailto:)[^<>\s]+)>/i.exec(markdown)
+      },
       { type: "strong", match: /\*\*(?=\S)([\s\S]*?\S)\*\*/.exec(markdown) },
       { type: "strong", match: /__(?=\S)([\s\S]*?\S)__/.exec(markdown) },
       { type: "strikethrough", match: /~~(?=\S)([\s\S]*?\S)~~/.exec(markdown) },
-      { type: "emphasis", match: /\*(?!\*)(?=\S)([\s\S]*?\S)\*(?!\*)/.exec(markdown) },
-      { type: "emphasis", match: /_(?!_)(?=\S)([\s\S]*?\S)_(?!_)/.exec(markdown) }
+      {
+        type: "emphasis",
+        match: /\*(?!\*)(?=\S)([\s\S]*?\S)\*(?!\*)/.exec(markdown)
+      },
+      {
+        type: "emphasis",
+        match: /_(?!_)(?=\S)([\s\S]*?\S)_(?!_)/.exec(markdown)
+      }
     ].filter((candidate) => candidate.match);
     candidates.sort((left, right) => left.match.index - right.match.index);
     return candidates[0] ?? null;
@@ -288,11 +297,16 @@ export function createLookupMarkdownRenderer() {
       style.setProperty("display", "block", "important");
       style.setProperty("margin", "3px 0 0", "important");
       style.setProperty("padding", "0", "important");
-      style.setProperty("font", `700 ${level <= 2 ? "14px" : "13px"}/1.35 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`, "important");
+      style.setProperty(
+        "font",
+        `700 ${level <= 2 ? "14px" : "13px"}/1.35 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`,
+        "important"
+      );
     } else if (kind === "unordered-list" || kind === "ordered-list") {
       style.setProperty("display", "block", "important");
       style.setProperty("margin", "0", "important");
-      style.setProperty("padding", "0 0 0 18px", "important");
+      style.setProperty("padding", "0", "important");
+      style.setProperty("padding-inline-start", "18px", "important");
       style.setProperty("list-style-position", "outside", "important");
       style.setProperty("list-style-type", kind === "ordered-list" ? "decimal" : "disc", "important");
     } else if (kind === "list-item") {
@@ -304,9 +318,10 @@ export function createLookupMarkdownRenderer() {
       style.setProperty("display", "grid", "important");
       style.setProperty("gap", "5px", "important");
       style.setProperty("margin", "0", "important");
-      style.setProperty("padding", "0 0 0 9px", "important");
+      style.setProperty("padding", "0", "important");
+      style.setProperty("padding-inline-start", "9px", "important");
       style.setProperty("border", "0", "important");
-      style.setProperty("border-left", "2px solid var(--owh-popup-divider)", "important");
+      style.setProperty("border-inline-start", "2px solid var(--owh-popup-divider)", "important");
       style.setProperty("font", "inherit", "important");
     } else if (kind === "pre") {
       style.setProperty("display", "block", "important");

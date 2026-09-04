@@ -12,7 +12,11 @@
   --focus: #2563eb;
   --danger: #b42318;
   --success: #2e7d32;
-  font: 14px/1.55 "Avenir Next", "Segoe UI", "Noto Sans", sans-serif;
+  font:
+    14px/1.55 "Avenir Next",
+    "Segoe UI",
+    "Noto Sans",
+    sans-serif;
 }
 
 * {
@@ -46,7 +50,7 @@ button {
 .skip-link {
   position: fixed;
   top: 8px;
-  left: 8px;
+  inset-inline-start: 8px;
   z-index: 20;
   transform: translateY(-150%);
   border-radius: 7px;
@@ -131,7 +135,10 @@ h1 {
   cursor: pointer;
   padding: 8px 14px;
   font-weight: 650;
-  transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    opacity 120ms ease;
 }
 
 .button.secondary {
@@ -202,7 +209,7 @@ h1 {
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.6);
   padding: 28px;
-  text-align: left;
+  text-align: start;
 }
 
 .state-card[data-state="error"] {
@@ -385,7 +392,8 @@ h1 {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 7px 16px;
   border-bottom: 1px solid var(--line);
-  padding: 14px 16px 14px 61px;
+  padding-block: 14px;
+  padding-inline: 61px 16px;
 }
 
 .activity-item:last-child {

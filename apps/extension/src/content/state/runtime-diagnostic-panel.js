@@ -5,9 +5,10 @@ const t = (key, values) => extensionI18n.t(key, values);
 const STATUS_REFRESH_MS = 5000;
 
 export function createRuntimeDiagnosticPanel(options = {}) {
-  const buildMode = options.buildMode === "dev" || options.buildMode === "test" || options.buildMode === "prod"
-    ? options.buildMode
-    : "prod";
+  const buildMode =
+    options.buildMode === "dev" || options.buildMode === "test" || options.buildMode === "prod"
+      ? options.buildMode
+      : "prod";
   const available = (buildMode === "dev" || buildMode === "test") && options.topFrame === true;
   const documentObject = options.document ?? globalThis.document;
   const windowObject = options.window ?? globalThis.window;
@@ -77,11 +78,7 @@ export function createRuntimeDiagnosticPanel(options = {}) {
     summaryNode = element("span", "summary", t("diagnostic.readingStatus"));
     stateLine.append(stateDot, summaryNode);
 
-    const rotation = element(
-      "p",
-      "rotation",
-      t("diagnostic.rotation")
-    );
+    const rotation = element("p", "rotation", t("diagnostic.rotation"));
     messageNode = element("p", "message", t("diagnostic.reproduce"));
     messageNode.setAttribute("aria-live", "polite");
 
@@ -150,7 +147,9 @@ export function createRuntimeDiagnosticPanel(options = {}) {
       return;
     }
     try {
-      const response = await sendMessage({ type: "OWH_GET_RUNTIME_DIAGNOSTIC_STATUS" });
+      const response = await sendMessage({
+        type: "OWH_GET_RUNTIME_DIAGNOSTIC_STATUS"
+      });
       if (!response?.ok || !response.status) {
         throw new Error("status-unavailable");
       }
@@ -169,20 +168,28 @@ export function createRuntimeDiagnosticPanel(options = {}) {
   }
 
   async function markIncident() {
-    const response = await sendMessage({ type: "OWH_MARK_RUNTIME_DIAGNOSTIC_INCIDENT" });
+    const response = await sendMessage({
+      type: "OWH_MARK_RUNTIME_DIAGNOSTIC_INCIDENT"
+    });
     if (!response?.ok) {
       throw new Error(response?.status ?? "mark-failed");
     }
     if (messageNode) {
       messageNode.textContent = t("diagnostic.issueMarked", {
-        time: extensionI18n.date(new Date(), { hour: "numeric", minute: "2-digit", second: "2-digit" })
+        time: extensionI18n.date(new Date(), {
+          hour: "numeric",
+          minute: "2-digit",
+          second: "2-digit"
+        })
       });
     }
     await refreshStatus();
   }
 
   async function openExportPage() {
-    const response = await sendMessage({ type: "OWH_OPEN_RUNTIME_DIAGNOSTICS" });
+    const response = await sendMessage({
+      type: "OWH_OPEN_RUNTIME_DIAGNOSTICS"
+    });
     if (!response?.ok) {
       throw new Error(response?.status ?? "open-failed");
     }
@@ -254,7 +261,7 @@ function setImportantHostStyle(host) {
   const styles = {
     position: "fixed",
     top: "22%",
-    right: "0",
+    insetInlineEnd: "0",
     width: "310px",
     height: "auto",
     margin: "0",
@@ -284,9 +291,7 @@ function statusSummary(status) {
     maxEvents: extensionI18n.number(maxEvents),
     bytes,
     maxBytes,
-    rotated: rotated > 0
-      ? t("diagnostic.rotated", { count: extensionI18n.number(rotated) })
-      : ""
+    rotated: rotated > 0 ? t("diagnostic.rotated", { count: extensionI18n.number(rotated) }) : ""
   });
 }
 
@@ -311,25 +316,28 @@ function panelStyles() {
   return `
     *, *::before, *::after { box-sizing: border-box; }
     .drawer {
+      --collapsed-translation: 268px;
       width: 310px;
       min-height: 190px;
       display: grid;
       grid-template-columns: 42px minmax(0, 1fr);
-      transform: translateX(268px);
+      transform: translateX(var(--collapsed-translation));
       transition: transform 160ms ease-out;
       pointer-events: auto;
       color: #1b1f24;
       font: 12px/1.45 "Segoe UI", "Noto Sans", sans-serif;
       filter: drop-shadow(0 12px 24px rgba(15, 23, 42, 0.24));
     }
+    :host([dir="rtl"]) .drawer { --collapsed-translation: -268px; }
     .drawer[data-expanded] { transform: translateX(0); }
     .rail-button {
       align-self: start;
       width: 42px;
       min-height: 112px;
       border: 1px solid rgba(148, 163, 184, 0.55);
-      border-right: 0;
-      border-radius: 10px 0 0 10px;
+      border-inline-end: 0;
+      border-start-start-radius: 10px;
+      border-end-start-radius: 10px;
       background: #111827;
       color: #fff;
       cursor: pointer;
@@ -346,8 +354,9 @@ function panelStyles() {
     .card {
       min-height: 190px;
       border: 1px solid rgba(148, 163, 184, 0.55);
-      border-right: 0;
-      border-radius: 10px 0 0 10px;
+      border-inline-end: 0;
+      border-start-start-radius: 10px;
+      border-end-start-radius: 10px;
       background: rgba(255, 255, 255, 0.98);
       padding: 14px;
       backdrop-filter: blur(12px);

@@ -78,7 +78,11 @@ export function createLookupViewStyles(options) {
     );
     style.setProperty("color", "var(--owh-popup-text)", "important");
     style.setProperty("color-scheme", dark ? "dark" : "light", "important");
-    style.setProperty("font", "13px/1.5 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    style.setProperty(
+      "font",
+      '13px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      "important"
+    );
     style.setProperty("text-rendering", "optimizeLegibility", "important");
   }
 
@@ -116,7 +120,7 @@ export function createLookupViewStyles(options) {
       paragraph.style.setProperty("padding", "0", "important");
     }
     for (const list of section.querySelectorAll("ul")) {
-      list.style.setProperty("padding-left", "16px", "important");
+      list.style.setProperty("padding-inline-start", "16px", "important");
     }
   }
 
@@ -128,7 +132,11 @@ export function createLookupViewStyles(options) {
     style.setProperty("padding", "0", "important");
     const title = stage.querySelector("b");
     if (title) {
-      title.style.setProperty("font", "600 12px/1.35 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+      title.style.setProperty(
+        "font",
+        '600 12px/1.35 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        "important"
+      );
       title.style.setProperty("color", "var(--owh-popup-muted)", "important");
     }
   }
@@ -149,7 +157,11 @@ export function createLookupViewStyles(options) {
     style.setProperty("border-radius", "999px", "important");
     style.setProperty("color", "var(--owh-popup-text)", "important");
     style.setProperty("cursor", "pointer", "important");
-    style.setProperty("font", "600 12px/1.2 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    style.setProperty(
+      "font",
+      '600 12px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      "important"
+    );
     style.setProperty("padding", "6px 11px", "important");
   }
 
@@ -181,7 +193,11 @@ export function createLookupViewStyles(options) {
     style.setProperty("border-radius", "999px", "important");
     style.setProperty("color", "var(--owh-popup-accent)", "important");
     style.setProperty("cursor", "pointer", "important");
-    style.setProperty("font", "600 11.5px/1.2 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    style.setProperty(
+      "font",
+      '600 11.5px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      "important"
+    );
   }
 
   function applyContextStageToggleIconStyle(icon) {
@@ -210,9 +226,9 @@ export function createLookupViewStyles(options) {
     style.setProperty("position", "absolute", "important");
     style.setProperty("z-index", "3", "important");
     style.setProperty("top", "14px", "important");
-    style.setProperty("right", "14px", "important");
+    style.setProperty("inset-inline-end", "14px", "important");
     style.setProperty("bottom", "auto", "important");
-    style.setProperty("left", "auto", "important");
+    style.setProperty("inset-inline-start", "auto", "important");
     style.setProperty("box-sizing", "border-box", "important");
     style.setProperty("width", expanded ? "max-content" : "24px", "important");
     style.setProperty("max-width", expanded ? "calc(100% - 28px)" : "24px", "important");
@@ -220,18 +236,19 @@ export function createLookupViewStyles(options) {
     style.setProperty("height", "24px", "important");
     style.setProperty("min-height", "24px", "important");
     style.setProperty("overflow", "hidden", "important");
-    style.setProperty(
-      "border",
-      expanded ? "1px solid var(--owh-popup-button-border)" : "0",
-      "important"
-    );
+    style.setProperty("border", expanded ? "1px solid var(--owh-popup-button-border)" : "0", "important");
     style.setProperty("border-radius", expanded ? "12px" : "0", "important");
     style.setProperty("background", expanded ? "var(--owh-popup-surface)" : "transparent", "important");
     style.setProperty("box-shadow", "none", "important");
     style.setProperty("cursor", "pointer", "important");
-    style.setProperty("font", "600 11.5px/1.2 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    style.setProperty(
+      "font",
+      '600 11.5px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      "important"
+    );
     style.setProperty("margin", "0", "important");
-    style.setProperty("padding", expanded ? "0 6px 0 8px" : "0", "important");
+    style.setProperty("padding-block", "0", "important");
+    style.setProperty("padding-inline", expanded ? "8px 6px" : "0", "important");
     style.setProperty("vertical-align", "middle", "important");
     style.setProperty("white-space", "nowrap", "important");
   }
@@ -258,9 +275,9 @@ export function createLookupViewStyles(options) {
     style.setProperty("position", "absolute", "important");
     style.setProperty("z-index", "4", "important");
     style.setProperty("top", "42px", "important");
-    style.setProperty("right", "14px", "important");
+    style.setProperty("inset-inline-end", "14px", "important");
     style.setProperty("bottom", "auto", "important");
-    style.setProperty("left", "auto", "important");
+    style.setProperty("inset-inline-start", "auto", "important");
     style.setProperty("box-sizing", "border-box", "important");
     style.setProperty("width", "max-content", "important");
     style.setProperty("max-width", "calc(100% - 28px)", "important");
@@ -288,14 +305,19 @@ export function createLookupViewStyles(options) {
     style.setProperty("height", "26px", "important");
     style.setProperty("min-height", "26px", "important");
     style.setProperty("margin", "0", "important");
-    style.setProperty("padding", "1px 5px 1px 8px", "important");
+    style.setProperty("padding-block", "1px", "important");
+    style.setProperty("padding-inline", "8px 5px", "important");
     style.setProperty("border", "0", "important");
     style.setProperty("border-radius", "9px", "important");
     style.setProperty("background", "transparent", "important");
     style.setProperty("box-shadow", "none", "important");
     style.setProperty("color", "var(--owh-popup-muted)", "important");
     style.setProperty("cursor", "pointer", "important");
-    style.setProperty("font", "600 11.5px/1.2 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    style.setProperty(
+      "font",
+      '600 11.5px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      "important"
+    );
     style.setProperty("white-space", "nowrap", "important");
   }
 
@@ -327,13 +349,7 @@ export function createLookupViewStyles(options) {
       "important"
     );
     style.setProperty("border-radius", "999px", "important");
-    style.setProperty(
-      "background",
-      dark
-        ? "rgba(8, 14, 18, 0.46)"
-        : "rgba(242, 248, 250, 0.56)",
-      "important"
-    );
+    style.setProperty("background", dark ? "rgba(8, 14, 18, 0.46)" : "rgba(242, 248, 250, 0.56)", "important");
     style.setProperty("background-clip", "padding-box", "important");
     const backdropFilter = filterId
       ? `blur(0.5px) url(#${filterId}) blur(3.5px) saturate(1.12) brightness(1.02)`
@@ -351,7 +367,11 @@ export function createLookupViewStyles(options) {
     style.setProperty("width", `${width}px`, "important");
     style.setProperty("height", "36px", "important");
     style.setProperty("padding", "1px", "important");
-    style.setProperty("font", "600 12px/1 system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif", "important");
+    style.setProperty(
+      "font",
+      '600 12px/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      "important"
+    );
   }
 
   function applyLookupTriggerStyle(button) {
@@ -388,7 +408,8 @@ export function createLookupViewStyles(options) {
     style.setProperty("gap", expanded ? "6px" : "0", "important");
     style.setProperty("flex-basis", expanded ? "112px" : "32px", "important");
     style.setProperty("width", expanded ? "112px" : "32px", "important");
-    style.setProperty("padding", expanded ? "0 10px 0 9px" : "0", "important");
+    style.setProperty("padding-block", "0", "important");
+    style.setProperty("padding-inline", expanded ? "9px 10px" : "0", "important");
   }
 
   function applyQuickActionLabelStyle(label, visible) {
@@ -428,13 +449,7 @@ export function createLookupViewStyles(options) {
     style.setProperty("width", "1px", "important");
     style.setProperty("height", "16px", "important");
     style.setProperty("margin", "0", "important");
-    style.setProperty(
-      "background",
-      dark
-        ? "rgba(255, 255, 255, 0.14)"
-        : "rgba(12, 24, 31, 0.12)",
-      "important"
-    );
+    style.setProperty("background", dark ? "rgba(255, 255, 255, 0.14)" : "rgba(12, 24, 31, 0.12)", "important");
     style.setProperty("box-shadow", "none", "important");
     style.setProperty("pointer-events", "none", "important");
   }

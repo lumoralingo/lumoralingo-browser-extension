@@ -132,7 +132,7 @@ describe("runtime diagnostic floating panel", () => {
     expect(document.documentElement.children).toHaveLength(0);
   });
 
-  test("mounts a hostile-CSS-resistant right drawer and exposes incident actions", async () => {
+  test("mounts a hostile-CSS-resistant inline-end drawer and exposes incident actions", async () => {
     const document = new FakeDocument();
     const sendMessage = vi.fn(async (input: unknown) => {
       const message = input as { type: string };
@@ -147,7 +147,11 @@ describe("runtime diagnostic floating panel", () => {
       buildMode: "dev",
       topFrame: true,
       document,
-      window: { setInterval, clearInterval, MutationObserver: FakeMutationObserver },
+      window: {
+        setInterval,
+        clearInterval,
+        MutationObserver: FakeMutationObserver
+      },
       MutationObserver: FakeMutationObserver,
       sendMessage
     });
@@ -155,12 +159,23 @@ describe("runtime diagnostic floating panel", () => {
     expect(panel.setEnabled(true)).toBe(true);
     const host = document.documentElement.children[0];
     expect(host.id).toBe("__owh_runtime_diagnostics_panel__");
-    expect(host.style.values.get("position")).toEqual({ value: "fixed", priority: "important" });
-    expect(host.style.values.get("right")).toEqual({ value: "0", priority: "important" });
-    expect(host.style.values.get("z-index")).toEqual({ value: "2147483647", priority: "important" });
+    expect(host.style.values.get("position")).toEqual({
+      value: "fixed",
+      priority: "important"
+    });
+    expect(host.style.values.get("inset-inline-end")).toEqual({
+      value: "0",
+      priority: "important"
+    });
+    expect(host.style.values.get("z-index")).toEqual({
+      value: "2147483647",
+      priority: "important"
+    });
 
     await vi.waitFor(() => {
-      expect(sendMessage).toHaveBeenCalledWith({ type: "OWH_GET_RUNTIME_DIAGNOSTIC_STATUS" });
+      expect(sendMessage).toHaveBeenCalledWith({
+        type: "OWH_GET_RUNTIME_DIAGNOSTIC_STATUS"
+      });
     });
     const summary = document.created.find((node) => node.className === "summary");
     expect(summary?.textContent).toContain("12/2,500 events");
@@ -168,12 +183,16 @@ describe("runtime diagnostic floating panel", () => {
 
     document.created.find((node) => node.textContent === "Mark issue now")?.click();
     await vi.waitFor(() => {
-      expect(sendMessage).toHaveBeenCalledWith({ type: "OWH_MARK_RUNTIME_DIAGNOSTIC_INCIDENT" });
+      expect(sendMessage).toHaveBeenCalledWith({
+        type: "OWH_MARK_RUNTIME_DIAGNOSTIC_INCIDENT"
+      });
     });
 
     document.created.find((node) => node.textContent === "Open export page")?.click();
     await vi.waitFor(() => {
-      expect(sendMessage).toHaveBeenCalledWith({ type: "OWH_OPEN_RUNTIME_DIAGNOSTICS" });
+      expect(sendMessage).toHaveBeenCalledWith({
+        type: "OWH_OPEN_RUNTIME_DIAGNOSTICS"
+      });
     });
 
     document.created.find((node) => node.textContent === "Stop Diagnose")?.click();

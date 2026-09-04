@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "LumoraLingo 單字醒目提示工具",
+    "description": "瀏覽器顯示的擴充功能名稱"
+  },
+  "extensionDescription": {
+    "message": "在網頁和字幕中醒目標示學習詞彙，並提供可設定的字典、翻譯和 AI 輔助查詢。",
+    "description": "瀏覽器顯示的擴充功能說明"
+  },
+  "extensionActionTitle": {
+    "message": "開啟 LumoraLingo 學習記錄",
+    "description": "工具列按鈕標題"
+  }
+}

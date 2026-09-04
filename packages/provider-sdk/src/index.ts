@@ -160,13 +160,7 @@ export interface HttpProviderConfig {
   };
 }
 
-export type JsonTemplate =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonTemplate[]
-  | { [key: string]: JsonTemplate };
+export type JsonTemplate = string | number | boolean | null | JsonTemplate[] | { [key: string]: JsonTemplate };
 
 export class ProviderHttpError extends Error {
   constructor(
@@ -451,7 +445,8 @@ export function createDeepLProvider(
   options: TranslationProviderOptions = {}
 ): DictionaryProvider {
   const baseUrl =
-    options.baseUrl ?? (options.useFreeApi ? "https://api-free.deepl.com/v2/translate" : "https://api.deepl.com/v2/translate");
+    options.baseUrl ??
+    (options.useFreeApi ? "https://api-free.deepl.com/v2/translate" : "https://api.deepl.com/v2/translate");
 
   return {
     id: "deepl",
@@ -539,7 +534,10 @@ export function createDeepLXProvider(
       }
       const translatedText = readDeepLXTranslationText(body);
       if (isUnexpectedDeepLXNotice(translatedText, input.word)) {
-        throw new ProviderHttpError("DeepLX returned a service notice instead of translated text. Check the DeepLX endpoint and API key.", 502);
+        throw new ProviderHttpError(
+          "DeepLX returned a service notice instead of translated text. Check the DeepLX endpoint and API key.",
+          502
+        );
       }
       return normalizedTranslationResult({
         word: input.word,
@@ -740,7 +738,11 @@ function createAiSdkLanguageModel(
     }).languageModel(options.model);
   }
   if (options.provider === "google") {
-    return createGoogle({ apiKey, baseURL, fetch: providerFetch }).languageModel(options.model);
+    return createGoogle({
+      apiKey,
+      baseURL,
+      fetch: providerFetch
+    }).languageModel(options.model);
   }
 
   return createOpenAICompatible({
@@ -827,9 +829,11 @@ async function normalizeAiSdkResponse(response: Response, provider: AiSdkProvide
           if (!part || typeof part !== "object") {
             return "";
           }
-          return optionalString((part as Record<string, unknown>).text) ??
+          return (
+            optionalString((part as Record<string, unknown>).text) ??
             optionalString((part as Record<string, unknown>).content) ??
-            "";
+            ""
+          );
         })
         .filter(Boolean)
         .join("\n");
@@ -865,7 +869,7 @@ function remapAiSdkResponseAbort(response: Response, signal: AbortSignal | null 
         }
         controller.enqueue(value);
       } catch (error) {
-        controller.error(signal.aborted ? signal.reason ?? error : error);
+        controller.error(signal.aborted ? (signal.reason ?? error) : error);
       }
     },
     async cancel(reason) {
@@ -966,11 +970,7 @@ function resolveAiSdkApiKeyPlacement(options: LlmProviderOptions): "bearer" | "h
   return "bearer";
 }
 
-function resolveAiSdkReasoning(
-  provider: AiSdkProviderKind,
-  model: string,
-  reasoning: LlmReasoning
-): LlmReasoning {
+function resolveAiSdkReasoning(provider: AiSdkProviderKind, model: string, reasoning: LlmReasoning): LlmReasoning {
   if (reasoning !== "none") {
     return reasoning;
   }
@@ -1044,12 +1044,7 @@ function isAiSdkTimeoutError(error: unknown, seen = new Set<unknown>()): boolean
   return false;
 }
 
-function noAiSdkTextError(
-  source: string,
-  streaming: boolean,
-  finishReason?: string,
-  reasoningSeen = false
-): Error {
+function noAiSdkTextError(source: string, streaming: boolean, finishReason?: string, reasoningSeen = false): Error {
   if (finishReason === "length" && reasoningSeen) {
     return new Error(
       `The ${source} model exhausted its output token limit while reasoning before it returned text content. Disable reasoning or increase the maximum output tokens.`
@@ -1173,12 +1168,18 @@ function llmEndpointUrl(baseUrl: string, endpointPath: string, model: string): U
   return new URL(normalizedEndpoint, ensureTrailingSlash(baseUrl));
 }
 
-function normalizeLookupResult(body: unknown, config: HttpProviderConfig, fallbackWord: string): NormalizedLookupResult {
+function normalizeLookupResult(
+  body: unknown,
+  config: HttpProviderConfig,
+  fallbackWord: string
+): NormalizedLookupResult {
   const mapping = config.lookup.responseMapping ?? {};
   const word = String(readMappedValue(body, mapping.word, "word") ?? fallbackWord);
   const definitionsValue = readMappedValue(body, mapping.definitions, "definitions");
   const definitions = Array.isArray(definitionsValue)
-    ? definitionsValue.map(normalizeDefinition).filter((definition): definition is NormalizedDefinition => Boolean(definition))
+    ? definitionsValue
+        .map(normalizeDefinition)
+        .filter((definition): definition is NormalizedDefinition => Boolean(definition))
     : [];
 
   return {
@@ -1259,8 +1260,12 @@ function normalizeDatamuseResult(body: unknown, fallbackWord: string): Normalize
 
   const lowerWord = fallbackWord.toLocaleLowerCase("en-US");
   const entry =
-    body.find((item) => item && typeof item === "object" && optionalString((item as Record<string, unknown>).word)?.toLocaleLowerCase("en-US") === lowerWord) ??
-    body[0];
+    body.find(
+      (item) =>
+        item &&
+        typeof item === "object" &&
+        optionalString((item as Record<string, unknown>).word)?.toLocaleLowerCase("en-US") === lowerWord
+    ) ?? body[0];
   if (!entry || typeof entry !== "object") {
     return {
       word: fallbackWord,
@@ -1319,7 +1324,9 @@ function readDatamusePhonetic(value: unknown): string | undefined {
   if (!Array.isArray(value)) {
     return undefined;
   }
-  const tag = value.map((item) => optionalString(item)).find((item): item is string => Boolean(item?.startsWith("pron:")));
+  const tag = value
+    .map((item) => optionalString(item))
+    .find((item): item is string => Boolean(item?.startsWith("pron:")));
   return tag ? tag.slice("pron:".length) : undefined;
 }
 
@@ -1556,11 +1563,34 @@ function deepLXTranslateUrl(baseUrl: string, endpoint: string): URL {
   return new URL(endpointPath, ensureTrailingSlash(baseUrl));
 }
 
+const EXPLANATION_LANGUAGE_INSTRUCTIONS: Readonly<Record<string, string>> = Object.freeze({
+  "en-US": "English",
+  "zh-CN": "Simplified Chinese (zh-CN)",
+  "zh-TW": "Traditional Chinese as used in Taiwan (zh-TW)",
+  "ja-JP": "Japanese (ja-JP)",
+  "ko-KR": "Korean (ko-KR)",
+  "es-419": "Latin American Spanish (es-419)",
+  "pt-BR": "Brazilian Portuguese (pt-BR)",
+  "fr-FR": "French (fr-FR)",
+  "de-DE": "German (de-DE)",
+  "ru-RU": "Russian (ru-RU)",
+  "ar-SA": "Modern Standard Arabic using the ar-SA locale",
+  "hi-IN": "Hindi (hi-IN)",
+  "id-ID": "Indonesian (id-ID)",
+  "vi-VN": "Vietnamese (vi-VN)",
+  "th-TH": "Thai (th-TH)"
+});
+
 function normalizeExplanationLang(value: string | undefined): string {
   return optionalString(value) ?? "en-US";
 }
 
+function explanationLanguageInstruction(explanationLang: string): string {
+  return EXPLANATION_LANGUAGE_INSTRUCTIONS[explanationLang] ?? explanationLang;
+}
+
 function contextSystemPrompt(explanationLang = "en-US", lookupKind = "word"): string {
+  const explanationLanguage = explanationLanguageInstruction(explanationLang);
   if (lookupKind === "selection") {
     return [
       "You explain selected English text in its surrounding context for a learner.",
@@ -1572,7 +1602,7 @@ function contextSystemPrompt(explanationLang = "en-US", lookupKind = "word"): st
       "## LOCAL",
       "EN section: explain the complete selected text naturally in English and clarify its contextual meaning.",
       "SE section: paraphrase the complete selected text in easier English using short sentences.",
-      `LOCAL section: explain and naturally translate the complete selected text in ${explanationLang}.`,
+      `LOCAL section: explain and naturally translate the complete selected text in ${explanationLanguage}.`,
       "Keep each heading on its own line and use the order shown above.",
       "Do not include JSON, markdown fences, a preamble, or explanations of unrelated context."
     ].join("\n");
@@ -1586,7 +1616,7 @@ function contextSystemPrompt(explanationLang = "en-US", lookupKind = "word"): st
     "## LOCAL",
     "EN section: natural English explanation with the contextual meaning and one short usage note.",
     "SE section: easier English using common words and short sentences.",
-    `LOCAL section: explain in ${explanationLang} why this meaning fits the context.`,
+    `LOCAL section: explain in ${explanationLanguage} why this meaning fits the context.`,
     "Keep each heading on its own line and use the order shown above.",
     "Do not include JSON, markdown fences, a preamble, or unrelated dictionary meanings."
   ].join("\n");
@@ -1594,9 +1624,10 @@ function contextSystemPrompt(explanationLang = "en-US", lookupKind = "word"): st
 
 function renderContextPrompt(input: ContextExplanationInput, overridePrompt?: string): string {
   const basePrompt = overridePrompt?.trim();
-  const fields = input.lookupKind === "selection"
-    ? `Selected text: ${input.word}\nSurrounding context: ${input.context ?? ""}`
-    : `Word: ${input.word}\nContext: ${input.context ?? ""}`;
+  const fields =
+    input.lookupKind === "selection"
+      ? `Selected text: ${input.word}\nSurrounding context: ${input.context ?? ""}`
+      : `Word: ${input.word}\nContext: ${input.context ?? ""}`;
   return basePrompt ? `${basePrompt}\n\n${fields}` : fields;
 }
 
@@ -1613,9 +1644,7 @@ function normalizeContextExplanation(
   const simpleEnglish =
     optionalString(parsed?.simple_english) ?? optionalString(parsed?.simpleEnglish) ?? optionalString(parsed?.simple);
   const localized =
-    optionalString(parsed?.localized) ??
-    optionalString(parsed?.localized_explanation) ??
-    optionalString(parsed?.local);
+    optionalString(parsed?.localized) ?? optionalString(parsed?.localized_explanation) ?? optionalString(parsed?.local);
   return contextExplanationFromFields(english, simpleEnglish, localized, explanationLang);
 }
 
@@ -1628,8 +1657,7 @@ function normalizePartialContextExplanation(
     return normalizeContextExplanation(rawText, explanationLang);
   }
 
-  const english =
-    readPartialJsonStringField(rawText, "english") ?? readPartialJsonStringField(rawText, "explanation");
+  const english = readPartialJsonStringField(rawText, "english") ?? readPartialJsonStringField(rawText, "explanation");
   const simpleEnglish =
     readPartialJsonStringField(rawText, "simple_english") ??
     readPartialJsonStringField(rawText, "simpleEnglish") ??
@@ -1694,10 +1722,16 @@ function appendContextExplanationSectionChunk(
   return contextExplanationFromSectionStream(state);
 }
 
-function firstContextExplanationSectionMarker(
-  value: string
-): { index: number; marker: string; field: ContextExplanationSectionField } | null {
-  let first: { index: number; marker: string; field: ContextExplanationSectionField } | null = null;
+function firstContextExplanationSectionMarker(value: string): {
+  index: number;
+  marker: string;
+  field: ContextExplanationSectionField;
+} | null {
+  let first: {
+    index: number;
+    marker: string;
+    field: ContextExplanationSectionField;
+  } | null = null;
   for (const { marker, field } of CONTEXT_EXPLANATION_SECTION_MARKERS) {
     const index = value.indexOf(marker);
     if (index >= 0 && (!first || index < first.index)) {
@@ -1756,12 +1790,14 @@ function contextExplanationFromFields(
 ): Omit<NormalizedContextExplanation, "source" | "model"> {
   const stages: NormalizedContextExplanationStage[] = [
     ...(english
-      ? [{
-      id: "english",
-      label: "English",
-      text: english,
-      lang: "en"
-        }]
+      ? [
+          {
+            id: "english",
+            label: "English",
+            text: english,
+            lang: "en"
+          }
+        ]
       : [])
   ];
   if (simpleEnglish) {
@@ -1961,7 +1997,9 @@ function readErrorMessage(body: unknown, fallback: string): string {
 }
 
 function stringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.map((item) => optionalString(item)).filter((item): item is string => Boolean(item)) : [];
+  return Array.isArray(value)
+    ? value.map((item) => optionalString(item)).filter((item): item is string => Boolean(item))
+    : [];
 }
 
 function optionalString(value: unknown): string | undefined {

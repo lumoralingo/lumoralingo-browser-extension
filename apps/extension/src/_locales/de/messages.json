@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "LumoraLingo-Wortmarkierer",
+    "description": "Vom Browser angezeigter Erweiterungsname"
+  },
+  "extensionDescription": {
+    "message": "Markiert Lernwörter auf Webseiten und in Untertiteln und bietet konfigurierbare Wörterbuch-, Übersetzungs- und KI-gestützte Nachschlagefunktionen.",
+    "description": "Vom Browser angezeigte Erweiterungsbeschreibung"
+  },
+  "extensionActionTitle": {
+    "message": "LumoraLingo-Lernverlauf öffnen",
+    "description": "Titel der Symbolleistenaktion"
+  }
+}

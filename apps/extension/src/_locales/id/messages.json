@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "Penyorot Kata LumoraLingo",
+    "description": "Nama ekstensi yang ditampilkan browser"
+  },
+  "extensionDescription": {
+    "message": "Menyorot kata yang sedang dipelajari di halaman web dan takarir, dengan kamus, terjemahan, serta pencarian berbantuan AI yang dapat dikonfigurasi.",
+    "description": "Deskripsi ekstensi yang ditampilkan browser"
+  },
+  "extensionActionTitle": {
+    "message": "Buka riwayat LumoraLingo",
+    "description": "Judul tindakan bilah alat"
+  }
+}
