@@ -54,7 +54,7 @@ for (const caseId of [
   });
 }
 
-test("Word Wise generates on first hover and double-Control toggles page-wide display", async () => {
+test("Word Wise keeps inline word spacing and double-Control toggles page-wide display", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
   const profile = mockLlmProfile("mock-inline-gloss-model");
@@ -132,8 +132,10 @@ test("Word Wise generates on first hover and double-Control toggles page-wide di
       const pseudo = getComputedStyle(element, "::after");
       return {
         baseHeight: baseRect?.height ?? 0,
+        baseWidth: baseRect?.width ?? 0,
         display: getComputedStyle(element).display,
         hostHeight: hostRect.height,
+        hostWidth: hostRect.width,
         pseudoBackground: pseudo.backgroundColor,
         pseudoBorderWidth: pseudo.borderTopWidth,
         pseudoContent: pseudo.content
@@ -142,6 +144,7 @@ test("Word Wise generates on first hover and double-Control toggles page-wide di
     expect(layout.display).toBe("inline-grid");
     expect(layout.pseudoContent).toContain("able to recover");
     expect(layout.hostHeight).toBeGreaterThan(layout.baseHeight);
+    expect(layout.hostWidth).toBeLessThanOrEqual(layout.baseWidth);
     expect(layout.pseudoBackground === "transparent" || layout.pseudoBackground === "rgba(0, 0, 0, 0)").toBe(true);
     expect(layout.pseudoBorderWidth).toBe("0px");
 
@@ -166,25 +169,46 @@ test("Word Wise generates on first hover and double-Control toggles page-wide di
       fixture.dataset.testid = "inline-gloss-line-layout";
       fixture.style.cssText = "width: 260px; font: 20px/20px Arial, sans-serif;";
       fixture.innerHTML = [
-        '<span data-testid="inline-gloss-first-line">A resilient team.</span>',
-        "<br>",
+        '<span data-testid="inline-gloss-first-line">',
+        '<span data-testid="inline-gloss-left">A </span>',
+        '<span data-testid="inline-gloss-term">resilient</span>',
+        '<span data-testid="inline-gloss-right"> team.</span>',
+        "</span><br>",
         '<span data-testid="inline-gloss-next-line">The next line remains readable.</span>'
       ].join("");
       document.querySelector("article")?.append(fixture);
     });
-    const layoutHighlight = page.locator("[data-testid='inline-gloss-first-line'] [data-owh-canonical='resilient']");
+    const layoutHighlight = page.locator("[data-testid='inline-gloss-term'] [data-owh-canonical='resilient']");
+    const leftWord = page.locator("[data-testid='inline-gloss-left']");
+    const rightWord = page.locator("[data-testid='inline-gloss-right']");
+    const nextLine = page.locator("[data-testid='inline-gloss-next-line']");
+    const [highlightBefore, leftBefore, rightBefore] = await Promise.all([
+      layoutHighlight.boundingBox(),
+      leftWord.boundingBox(),
+      rightWord.boundingBox()
+    ]);
     await layoutHighlight.hover();
     await expect(layoutHighlight).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
-    const [layoutHighlightBox, layoutBaseBox, nextLineBox] = await Promise.all([
+    const [highlightAfter, baseAfter, leftAfter, rightAfter, nextLineAfter] = await Promise.all([
       layoutHighlight.boundingBox(),
       layoutHighlight.locator("[data-owh-inline-gloss-base]").boundingBox(),
-      page.locator("[data-testid='inline-gloss-next-line']").boundingBox()
+      leftWord.boundingBox(),
+      rightWord.boundingBox(),
+      nextLine.boundingBox()
     ]);
-    expect(layoutHighlightBox).toBeTruthy();
-    expect(layoutBaseBox).toBeTruthy();
-    expect(nextLineBox).toBeTruthy();
-    expect(nextLineBox!.y).toBeGreaterThanOrEqual(layoutHighlightBox!.y + layoutHighlightBox!.height - 1.1);
-    expect(nextLineBox!.y).toBeGreaterThan(layoutBaseBox!.y + layoutBaseBox!.height + 8);
+    expect(highlightBefore).toBeTruthy();
+    expect(highlightAfter).toBeTruthy();
+    expect(baseAfter).toBeTruthy();
+    expect(leftBefore).toBeTruthy();
+    expect(leftAfter).toBeTruthy();
+    expect(rightBefore).toBeTruthy();
+    expect(rightAfter).toBeTruthy();
+    expect(nextLineAfter).toBeTruthy();
+    expect(baseAfter!.width).toBeCloseTo(highlightBefore!.width, 1);
+    expect(leftAfter!.x + leftAfter!.width).toBeCloseTo(leftBefore!.x + leftBefore!.width, 1);
+    expect(rightAfter!.x).toBeCloseTo(rightBefore!.x, 1);
+    expect(nextLineAfter!.y).toBeGreaterThanOrEqual(highlightAfter!.y + highlightAfter!.height - 1.1);
+    expect(nextLineAfter!.y).toBeGreaterThan(baseAfter!.y + baseAfter!.height + 8);
 
     await page.mouse.move(1, 1);
     await page.evaluate(() => {

@@ -47,8 +47,9 @@
   justify-self: center !important;
   box-sizing: border-box !important;
   width: max-content !important;
-  max-width: 100% !important;
-  margin: 0 !important;
+  max-width: none !important;
+  /* Keep the visual highlight padding without adding it to the inline advance. */
+  margin: 0 -1px !important;
   padding: 0 1px !important;
   border: 0 !important;
   border-bottom: 2px solid #0f766e !important;
@@ -80,9 +81,10 @@
   grid-column: 1 !important;
   justify-self: center !important;
   box-sizing: border-box !important;
-  width: max-content !important;
-  max-width: min(168px, 70vw) !important;
-  margin: 1px 0 0 !important;
+  width: min(168px, 70vw) !important;
+  max-width: none !important;
+  /* A zero-width margin box lets the gloss overhang without pushing adjacent words. */
+  margin: 1px max(-84px, -35vw) 0 !important;
   padding: 0 1px !important;
   overflow: hidden !important;
   border: 0 !important;
