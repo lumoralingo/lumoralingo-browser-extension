@@ -168,6 +168,10 @@ const messages = {
   "options.llm.enabledHint":
     "AI तभी चलता है जब वाक्य का संदर्भ हो और सक्रिय प्रोफ़ाइल तैयार हो।",
   "options.llm.enableTitle": "AI संदर्भ व्याख्याएँ चालू करें",
+  "options.llm.inlineGloss": "छोटा अर्थ देखने के लिए होवर करें",
+  "options.llm.inlineGlossHint":
+    "पहली बार किसी हाइलाइट पर होवर करने पर अर्थ बनकर दिखता है; बाद में कैश दोबारा उपयोग होता है। मौजूदा पेज के सभी अर्थ दिखाने या छिपाने के लिए Ctrl दो बार (macOS पर Command दो बार) दबाएँ। पेज रीफ़्रेश करने या छोड़ने पर होवर मोड वापस आ जाता है।",
+  "options.llm.inlineGlossTitle": "होवर पर छोटे अर्थ चालू करें",
   "options.llm.profilesAria": "LLM प्रोफ़ाइल",
   "options.llm.addPreset": "प्रीसेट से जोड़ें",
   "options.llm.presetAria": "प्रदाता प्रीसेट",

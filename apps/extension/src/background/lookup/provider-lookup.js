@@ -1,4 +1,5 @@
 import {
+  createAiSdkContextGlossProvider,
   createAiSdkContextProvider,
   createDatamuseProvider,
   createDeepLProvider,
@@ -40,6 +41,7 @@ const BUILTIN_TRANSLATION_PROVIDER_IDS = new Set([
 export function createProviderLookupService(options) {
   const {
     getConfig,
+    inlineGlossCacheService,
     lookupCacheService,
     lookupLumoraDictionaryProvider,
     readLumoraSession,
@@ -171,6 +173,99 @@ export function createProviderLookupService(options) {
         status: error?.name === "AbortError" ? "timeout" : "network-error",
         elapsedMs: performance.now() - startedAt,
         error: error instanceof Error ? error.message : String(error)
+      };
+    }
+  }
+
+  async function generateInlineGlosses(message, options = {}) {
+    const config = await getConfig();
+    if (!config.inlineGlossEnabled) {
+      return { ok: false, status: "disabled", error: "Inline short meanings are disabled." };
+    }
+    if (config.sendContext === false) {
+      return { ok: false, status: "context-disabled", error: "Sentence context sharing is disabled." };
+    }
+    const profile = resolveActiveLlmProfile(config);
+    const validation = validateLlmProfile(profile);
+    if (!isLlmProfileReady(profile) || validation.errors.length > 0) {
+      return {
+        ok: false,
+        status: "invalid-config",
+        error: validation.errors.join(" ") || "The active AI provider is not ready."
+      };
+    }
+    const items = normalizeInlineGlossRequestItems(message?.items);
+    if (items.length === 0) {
+      return { ok: false, status: "invalid-request", error: "No valid highlighted terms were provided." };
+    }
+
+    const generation = inlineGlossCacheService.generation;
+    const keyedItems = await Promise.all(items.map(async (item) => ({
+      ...item,
+      cacheKey: await inlineGlossCacheKey(item, profile)
+    })));
+    const cached = await inlineGlossCacheService.getMany(keyedItems.map((item) => item.cacheKey));
+    const results = [];
+    const misses = [];
+    for (const item of keyedItems) {
+      const hit = cached.get(item.cacheKey);
+      if (hit) {
+        results.push({ id: item.id, ...hit.result, cacheHit: true });
+      } else {
+        misses.push(item);
+      }
+    }
+    if (misses.length === 0) {
+      return { ok: true, cacheHit: true, results };
+    }
+
+    const provider = createContextGlossProvider(config, profile);
+    if (!provider) {
+      return {
+        ok: results.length > 0,
+        partial: results.length > 0,
+        status: "unsupported-provider",
+        error: `Unsupported LLM provider protocol: ${profile.protocol}`,
+        results
+      };
+    }
+
+    try {
+      const generated = await provider.generate({
+        items: misses.map(({ id, term, context, lookupKind }) => ({ id, term, context, lookupKind })),
+        signal: options.signal
+      });
+      const generatedById = new Map(generated.glosses.map((item) => [item.id, item.gloss]));
+      const cachedAt = Date.now();
+      const writes = [];
+      for (const item of misses) {
+        const gloss = generatedById.get(item.id);
+        if (!gloss) {
+          continue;
+        }
+        const result = {
+          gloss,
+          source: generated.source,
+          model: generated.model
+        };
+        results.push({ id: item.id, ...result, cacheHit: false });
+        writes.push({ cacheKey: item.cacheKey, cachedAt, result });
+      }
+      await inlineGlossCacheService.writeMany(writes, generation);
+      return {
+        ok: results.length > 0,
+        cacheHit: false,
+        partial: results.length < keyedItems.length,
+        results
+      };
+    } catch (error) {
+      const failure = providerErrorResponse(error);
+      return {
+        ok: results.length > 0,
+        partial: true,
+        status: failure.status,
+        error: failure.error,
+        results
       };
     }
   }
@@ -449,13 +544,23 @@ export function createProviderLookupService(options) {
   }
 
   function createContextExplanationProvider(config, profile = resolveActiveLlmProfile(config)) {
+    const providerOptions = aiSdkOptionsForProfile(config, profile);
+    return providerOptions ? createAiSdkContextProvider(fetch, providerOptions) : null;
+  }
+
+  function createContextGlossProvider(config, profile = resolveActiveLlmProfile(config)) {
+    const providerOptions = aiSdkOptionsForProfile(config, profile);
+    return providerOptions ? createAiSdkContextGlossProvider(fetch, providerOptions) : null;
+  }
+
+  function aiSdkOptionsForProfile(config, profile) {
     const parsedHeaders = parseLlmCustomHeaders(profile.customHeaders);
     const authOptions = llmAuthOptions(profile);
     const provider = aiSdkProviderForProfile(profile);
     if (!provider) {
       return null;
     }
-    return createAiSdkContextProvider(fetch, {
+    return {
       provider,
       providerName: profile.presetId || "lumora-compatible",
       apiKey: profile.apiKey,
@@ -473,7 +578,7 @@ export function createProviderLookupService(options) {
       apiKeyRequired: Boolean(profile.apiKeyRequired),
       headers: parsedHeaders.headers,
       ...authOptions
-    });
+    };
   }
 
   function aiSdkProviderForProfile(profile) {
@@ -768,6 +873,62 @@ export function createProviderLookupService(options) {
     return uniqueStrings(arrayOfStrings(config.enabledTranslationProviderIds)).filter((providerId) =>
       BUILTIN_TRANSLATION_PROVIDER_IDS.has(providerId)
     );
+  }
+
+  function normalizeInlineGlossRequestItems(value) {
+    if (!Array.isArray(value)) {
+      return [];
+    }
+    const items = [];
+    const ids = new Set();
+    for (const raw of value.slice(0, 8)) {
+      const id = boundedInlineGlossText(raw?.id, 80);
+      const term = boundedInlineGlossText(raw?.term, 160);
+      const context = boundedInlineGlossText(raw?.context, 280);
+      if (!id || !term || !context || ids.has(id)) {
+        continue;
+      }
+      ids.add(id);
+      items.push({
+        id,
+        term,
+        context,
+        lookupKind: raw?.lookupKind === "phrase" ? "phrase" : "word"
+      });
+    }
+    return items;
+  }
+
+  function boundedInlineGlossText(value, maxLength) {
+    return typeof value === "string" ? value.replace(/\s+/gu, " ").trim().slice(0, maxLength) : "";
+  }
+
+  async function inlineGlossCacheKey(item, profile) {
+    const identity = JSON.stringify({
+      version: 1,
+      term: item.term.toLocaleLowerCase("en-US"),
+      context: item.context,
+      lookupKind: item.lookupKind,
+      profile: {
+        id: profile.id,
+        protocol: profile.protocol,
+        presetId: profile.presetId,
+        baseUrl: profile.baseUrl,
+        endpointPath: profile.endpointPath,
+        model: profile.model,
+        prompt: profile.prompt,
+        temperature: profile.temperature,
+        maxTokens: profile.maxTokens,
+        maxTokensField: profile.maxTokensField,
+        reasoning: profile.reasoning,
+        customHeaders: profile.customHeaders
+      }
+    });
+    if (globalThis.crypto?.subtle) {
+      const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
+      return `inline-gloss-v1:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+    }
+    return `inline-gloss-v1:${hashString(identity)}:${identity.length}`;
   }
 
   function shouldIncludeContextExplanation(config, context) {
@@ -1130,6 +1291,7 @@ export function createProviderLookupService(options) {
   return Object.freeze({
     authHeaders,
     fetchWithAuthRetry,
+    generateInlineGlosses,
     lookupWord,
     providerErrorResponse,
     shouldUseLocalWordbookOnly,

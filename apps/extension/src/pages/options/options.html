@@ -430,6 +430,17 @@
                 </label>
               </div>
 
+              <div class="llm-enable-card">
+                <div class="llm-enable-copy">
+                  <h3 data-i18n="options.llm.inlineGloss">Hover for short meanings</h3>
+                  <p id="inline-gloss-description" data-i18n="options.llm.inlineGlossHint">Hover a highlight to generate and show its meaning; moving away hides it and later hovers reuse the cache. Press Ctrl twice (Command twice on macOS) to show or hide all meanings on the current page. Refresh or leave the page to return to hover mode.</p>
+                </div>
+                <label class="switch" title="Enable hover short meanings" data-i18n-title="options.llm.inlineGlossTitle">
+                  <input id="inlineGlossEnabled" name="inlineGlossEnabled" type="checkbox" aria-describedby="inline-gloss-description" />
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+              </div>
+
               <div class="llm-workspace">
                 <aside class="profile-sidebar" aria-label="LLM profiles" data-i18n-aria-label="options.llm.profilesAria">
                   <div class="preset-add">

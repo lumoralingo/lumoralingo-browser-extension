@@ -32,6 +32,7 @@ describe("content-script architecture", () => {
       "captions/caption-lookup-controller",
       "state/configuration-controller",
       "highlighting/highlight-state-controller",
+      "gloss/inline-gloss-controller",
       "interaction/interaction-target-controller",
       "wordbook/learning-controller",
       "lookup/lookup-popup-controller",

@@ -54,6 +54,301 @@ for (const caseId of [
   });
 }
 
+test("Word Wise generates on first hover and double-Control toggles page-wide display", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await clearLookupCache();
+  const profile = mockLlmProfile("mock-inline-gloss-model");
+  await saveOptions({
+    inlineGlossEnabled: true,
+    llmEnabled: false,
+    llmProfiles: [profile],
+    activeLlmProfileId: profile.id,
+    sendContext: true
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await waitForCleanDiagnostics(page);
+    const resilientHighlight = page.locator("[data-owh-canonical='resilient']").first();
+    await page.waitForTimeout(300);
+    expect(mockBackend.requests.filter((request) =>
+      request.path === "/v1/llm/chat/completions" &&
+      (request.body as { model?: string })?.model === profile.model
+    )).toHaveLength(0);
+    await expect(page.locator("[data-owh-inline-gloss]")).toHaveCount(0);
+
+    await resilientHighlight.dispatchEvent("pointerover");
+    await page.evaluate(() => {
+      for (let index = 0; index < 2; index += 1) {
+        window.dispatchEvent(new KeyboardEvent("keydown", {
+          bubbles: true,
+          ctrlKey: true,
+          key: "Control"
+        }));
+        window.dispatchEvent(new KeyboardEvent("keyup", {
+          bubbles: true,
+          key: "Control"
+        }));
+      }
+    });
+    await page.waitForTimeout(100);
+    expect(mockBackend.requests.filter((request) =>
+      request.path === "/v1/llm/chat/completions" &&
+      (request.body as { model?: string })?.model === profile.model
+    )).toHaveLength(0);
+    await expect(page.locator("[data-owh-inline-gloss]")).toHaveCount(0);
+
+    await page.keyboard.press("Control");
+    await page.waitForTimeout(400);
+    expect(mockBackend.requests.filter((request) =>
+      request.path === "/v1/llm/chat/completions" &&
+      (request.body as { model?: string })?.model === profile.model
+    )).toHaveLength(0);
+
+    await resilientHighlight.hover();
+    await expect(resilientHighlight).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+    await expect(resilientHighlight).toBeVisible();
+    await expect(page.locator(".owh-highlight[data-owh-inline-gloss-state='ready']")).toHaveCount(1);
+    const initialGlossRequests = mockBackend.requests.filter(
+      (request) => request.path === "/v1/llm/chat/completions" &&
+        JSON.stringify(request.body).includes("A resilient team studies context before each release.")
+    );
+    expect(initialGlossRequests).toHaveLength(1);
+    const initialGlossBody = initialGlossRequests[0].body as {
+      messages?: Array<{ content?: string }>;
+    };
+    expect(initialGlossBody.messages?.some((message) =>
+      message.content?.includes('"term":"resilient"')
+    )).toBe(true);
+    await expect(resilientHighlight).toHaveText("resilient");
+    await expect(resilientHighlight.locator("[data-owh-inline-gloss]")).toHaveCount(0);
+    await expect(resilientHighlight).toHaveAttribute("aria-description", "Short meaning: able to recover");
+    await expect(page.locator("[data-owh-inline-gloss-layer='document']")).toHaveCount(0);
+
+    const layout = await resilientHighlight.evaluate((element) => {
+      const base = element.querySelector("[data-owh-inline-gloss-base]");
+      const hostRect = element.getBoundingClientRect();
+      const baseRect = base?.getBoundingClientRect();
+      const pseudo = getComputedStyle(element, "::after");
+      return {
+        baseHeight: baseRect?.height ?? 0,
+        display: getComputedStyle(element).display,
+        hostHeight: hostRect.height,
+        pseudoBackground: pseudo.backgroundColor,
+        pseudoBorderWidth: pseudo.borderTopWidth,
+        pseudoContent: pseudo.content
+      };
+    });
+    expect(layout.display).toBe("inline-grid");
+    expect(layout.pseudoContent).toContain("able to recover");
+    expect(layout.hostHeight).toBeGreaterThan(layout.baseHeight);
+    expect(layout.pseudoBackground === "transparent" || layout.pseudoBackground === "rgba(0, 0, 0, 0)").toBe(true);
+    expect(layout.pseudoBorderWidth).toBe("0px");
+
+    const requestCountAfterFirstHover = mockBackend.requests.filter((request) =>
+      request.path === "/v1/llm/chat/completions" &&
+      (request.body as { model?: string })?.model === profile.model
+    ).length;
+    await page.mouse.move(1, 1);
+    await expect(page.locator("[data-owh-inline-gloss]")).toHaveCount(0);
+    await expect(resilientHighlight).not.toHaveAttribute("aria-description", /.+/u);
+    await resilientHighlight.hover();
+    await expect(resilientHighlight).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+    await page.waitForTimeout(250);
+    expect(mockBackend.requests.filter((request) =>
+      request.path === "/v1/llm/chat/completions" &&
+      (request.body as { model?: string })?.model === profile.model
+    )).toHaveLength(requestCountAfterFirstHover);
+    await page.mouse.move(1, 1);
+
+    await page.evaluate(() => {
+      const fixture = document.createElement("div");
+      fixture.dataset.testid = "inline-gloss-line-layout";
+      fixture.style.cssText = "width: 260px; font: 20px/20px Arial, sans-serif;";
+      fixture.innerHTML = [
+        '<span data-testid="inline-gloss-first-line">A resilient team.</span>',
+        "<br>",
+        '<span data-testid="inline-gloss-next-line">The next line remains readable.</span>'
+      ].join("");
+      document.querySelector("article")?.append(fixture);
+    });
+    const layoutHighlight = page.locator("[data-testid='inline-gloss-first-line'] [data-owh-canonical='resilient']");
+    await layoutHighlight.hover();
+    await expect(layoutHighlight).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+    const [layoutHighlightBox, layoutBaseBox, nextLineBox] = await Promise.all([
+      layoutHighlight.boundingBox(),
+      layoutHighlight.locator("[data-owh-inline-gloss-base]").boundingBox(),
+      page.locator("[data-testid='inline-gloss-next-line']").boundingBox()
+    ]);
+    expect(layoutHighlightBox).toBeTruthy();
+    expect(layoutBaseBox).toBeTruthy();
+    expect(nextLineBox).toBeTruthy();
+    expect(nextLineBox!.y).toBeGreaterThanOrEqual(layoutHighlightBox!.y + layoutHighlightBox!.height - 1.1);
+    expect(nextLineBox!.y).toBeGreaterThan(layoutBaseBox!.y + layoutBaseBox!.height + 8);
+
+    await page.mouse.move(1, 1);
+    await page.evaluate(() => {
+      const paragraph = document.createElement("p");
+      paragraph.dataset.testid = "dynamic-inline-gloss";
+      paragraph.textContent = "The timeout protects this request.";
+      document.querySelector("article")?.append(paragraph);
+    });
+    const timeoutHighlight = page.locator("[data-testid='dynamic-inline-gloss'] [data-owh-canonical='timeout']");
+    await expect(timeoutHighlight).toBeVisible();
+    await timeoutHighlight.hover();
+    await expect(timeoutHighlight).toHaveAttribute("data-owh-inline-gloss-text", "time limit");
+    await expect.poll(() => mockBackend.requests.filter(
+      (request) => request.path === "/v1/llm/chat/completions" &&
+        JSON.stringify(request.body).includes("The timeout protects this request.")
+    ).length).toBeGreaterThanOrEqual(1);
+
+    await page.evaluate(() => {
+      const duplicates = document.createElement("section");
+      duplicates.dataset.testid = "inline-gloss-duplicates";
+      duplicates.style.cssText = "font: 16px/24px Arial, sans-serif;";
+      for (let index = 0; index < 10; index += 1) {
+        const paragraph = document.createElement("p");
+        paragraph.style.margin = "0";
+        paragraph.textContent = "A resilient team studies context before each release.";
+        duplicates.append(paragraph);
+      }
+      document.querySelector("article")?.append(duplicates);
+    });
+    const duplicateHighlights = page.locator(
+      "[data-testid='inline-gloss-duplicates'] [data-owh-canonical='resilient']"
+    );
+    await expect(duplicateHighlights).toHaveCount(10);
+    await page.mouse.move(1, 1);
+    await duplicateHighlights.last().hover();
+    await expect(duplicateHighlights.last()).toHaveAttribute(
+      "data-owh-inline-gloss-text",
+      "able to recover"
+    );
+    await expect(duplicateHighlights.filter({ has: page.locator("[data-owh-inline-gloss-base]") }))
+      .toHaveCount(1);
+    await page.mouse.move(1, 1);
+    await expect(page.locator("[data-owh-inline-gloss]")).toHaveCount(0);
+
+    await doubleTapControl(page);
+    await expect(page.locator(
+      "[data-testid='inline-gloss-duplicates'] [data-owh-canonical='resilient'][data-owh-inline-gloss-state='ready']"
+    )).toHaveCount(10);
+
+    await page.evaluate(() => {
+      for (const selector of [
+        "[data-testid='inline-gloss-line-layout']",
+        "[data-testid='dynamic-inline-gloss']",
+        "[data-testid='inline-gloss-duplicates']"
+      ]) {
+        document.querySelector(selector)?.remove();
+      }
+    });
+    await expect(page.locator(".owh-highlight[data-owh-inline-gloss-state='ready']")).toHaveCount(5);
+    await page.waitForTimeout(500);
+    const requestCountBeforeToggle = mockBackend.requests.filter((request) =>
+      request.path === "/v1/llm/chat/completions" &&
+      (request.body as { model?: string })?.model === profile.model
+    ).length;
+
+    await doubleTapControl(page);
+    await expect(page.locator("[data-owh-inline-gloss]")).toHaveCount(0);
+    await expect(resilientHighlight).not.toHaveAttribute("aria-description", /.+/u);
+
+    await resilientHighlight.hover();
+    await expect(resilientHighlight).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+    await page.waitForTimeout(250);
+    expect(mockBackend.requests.filter((request) =>
+      request.path === "/v1/llm/chat/completions" &&
+      (request.body as { model?: string })?.model === profile.model
+    )).toHaveLength(requestCountBeforeToggle);
+    await page.mouse.move(1, 1);
+
+    await doubleTapControl(page);
+    await expect(page.locator(".owh-highlight[data-owh-inline-gloss-state='ready']")).toHaveCount(5);
+    await page.reload();
+    await waitForCleanDiagnostics(page);
+    await page.waitForTimeout(300);
+    await expect(page.locator("[data-owh-inline-gloss]")).toHaveCount(0);
+    expect(mockBackend.requests.filter((request) =>
+      request.path === "/v1/llm/chat/completions" &&
+      (request.body as { model?: string })?.model === profile.model
+    )).toHaveLength(requestCountBeforeToggle);
+
+    await saveOptions({ inlineGlossEnabled: false });
+  } finally {
+    await page.keyboard.up("Control").catch(() => undefined);
+    await page.keyboard.press("Escape").catch(() => undefined);
+    await page.close();
+    await saveOptions({ inlineGlossEnabled: false });
+  }
+});
+
+test("Word Wise mode hides loading placeholders and retries an invalid provider response once", async () => {
+  await Promise.all(context.pages().map((existingPage) => existingPage.close()));
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await clearLookupCache();
+  const profile = mockLlmProfile("mock-inline-gloss-retry-model");
+  await saveOptions({
+    inlineGlossEnabled: true,
+    llmEnabled: false,
+    llmProfiles: [profile],
+    activeLlmProfileId: profile.id,
+    sendContext: true
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await waitForCleanDiagnostics(page);
+    const resilient = page.locator("[data-owh-canonical='resilient']").first();
+    await resilient.hover();
+    await expect.poll(() => mockBackend.requests.filter((request) =>
+      request.path === "/v1/llm/chat/completions" &&
+      (request.body as { model?: string })?.model === profile.model
+    ).length).toBeGreaterThanOrEqual(1);
+
+    expect(await page.locator("[data-owh-inline-gloss-state='loading']").count()).toBe(0);
+    expect(await page.getByText("…", { exact: true }).count()).toBe(0);
+
+    await expect(resilient).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+    await expect.poll(() => mockBackend.requests.filter((request) =>
+      request.path === "/v1/llm/chat/completions" &&
+      (request.body as { model?: string })?.model === profile.model
+    ).length).toBe(2);
+  } finally {
+    await page.close();
+    await saveOptions({ inlineGlossEnabled: false });
+  }
+});
+
+test("Word Wise mode requests new meanings only when highlights enter the viewport", async () => {
+  await clearLookupCache();
+  const profile = mockLlmProfile("mock-inline-gloss-viewport-model");
+  await saveOptions({
+    inlineGlossEnabled: true,
+    llmProfiles: [profile],
+    activeLlmProfileId: profile.id,
+    sendContext: true
+  });
+  const page = await context.newPage();
+  try {
+    await page.setViewportSize({ width: 900, height: 500 });
+    await page.goto(`${benchSite.baseUrl}/cases/long-page-scroll.html`);
+    await waitForCleanDiagnostics(page);
+    await doubleTapControl(page);
+
+    const first = page.locator("[data-owh-canonical='resilient']").first();
+    const last = page.locator("[data-owh-canonical='resilient']").last();
+    await expect(first).toHaveAttribute("aria-description", "Short meaning: able to recover");
+    await expect(last).not.toHaveAttribute("aria-description", /.+/u);
+
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toHaveAttribute("aria-description", "Short meaning: able to recover");
+  } finally {
+    await page.close();
+    await saveOptions({ inlineGlossEnabled: false });
+  }
+});
+
 test("same-origin iframe exposes independent clean diagnostics", async () => {
   const page = await context.newPage();
   await page.goto(`${benchSite.baseUrl}/cases/iframe-same-origin.html`);
@@ -227,6 +522,39 @@ test("synthetic YouTube captions use range overlays and close a stale popup afte
   await expect(page.locator("[data-owh-caption-visual='study']")).toBeVisible();
   await expect(page.getByRole("button", { name: "Look up studies" })).toBeVisible();
   await expect(page.locator("#movie_player [data-owh-canonical]")).toHaveCount(0);
+});
+
+test("Word Wise mode annotates highlighted caption ranges through the caption portal", async () => {
+  await clearLookupCache();
+  const profile = mockLlmProfile("mock-inline-gloss-caption-model");
+  await saveOptions({
+    inlineGlossEnabled: true,
+    llmProfiles: [profile],
+    activeLlmProfileId: profile.id,
+    sendContext: true,
+    youtubeCaptionsEnabled: true
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${benchSite.baseUrl}/cases/youtube-captions.html`);
+    await waitForCleanDiagnosticsCount(page, 2);
+    await expect(page.locator("[data-owh-inline-gloss]")).toHaveCount(0);
+    await page.getByRole("button", { name: "Look up resilient", exact: true }).hover();
+
+    const gloss = page.locator("[data-owh-caption-portal] [data-owh-inline-gloss][data-owh-gloss-term='resilient']");
+    await expect(gloss).toHaveText("able to recover");
+    await expect(gloss).toBeVisible();
+    await expect(page.locator("#movie_player [data-owh-inline-gloss]")).toHaveCount(0);
+    await page.mouse.move(1, 1);
+    await expect(gloss).toHaveCount(0);
+    await doubleTapControl(page);
+    await expect(page.locator(
+      "[data-owh-caption-portal] [data-owh-inline-gloss][data-owh-gloss-term='resilient']"
+    )).toBeVisible();
+  } finally {
+    await page.close();
+    await saveOptions({ inlineGlossEnabled: false, youtubeCaptionsEnabled: false });
+  }
 });
 
 test("highlight hover shows a lookup trigger and its click reuses cache", async () => {
@@ -459,9 +787,16 @@ test("selected clean phrase can be added to unknown words on a regular page", as
   }
 });
 
-test("Ctrl-double-click adds a word directly without opening lookup", async () => {
+test("Ctrl-double-click adds a word without opening lookup or toggling Word Wise globally", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await resetLocalWordbook();
+  const profile = mockLlmProfile("mock-quick-add-no-gloss-model");
+  await saveOptions({
+    inlineGlossEnabled: true,
+    llmProfiles: [profile],
+    activeLlmProfileId: profile.id,
+    sendContext: true
+  });
   const page = await context.newPage();
   try {
     await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
@@ -481,6 +816,16 @@ test("Ctrl-double-click adds a word directly without opening lookup", async () =
     await expect(page.locator("[data-owh-lookup-trigger], [data-owh-popup]")).toHaveCount(0);
     await expect.poll(async () => (await getWordListStatus()).unknown.wordCount).toBe(1);
     await expectNoBackendRequests("/v1/lookup");
+    await expect(page.locator("[data-owh-canonical='before']")).toHaveAttribute(
+      "data-owh-inline-gloss-text",
+      "plain meaning"
+    );
+    expect(mockBackend.requests.filter((request) =>
+      request.path === "/v1/llm/chat/completions" &&
+      (request.body as { model?: string })?.model === profile.model
+    )).toHaveLength(1);
+    await expect(page.locator(".owh-highlight[data-owh-inline-gloss-state='ready']"))
+      .toHaveCount(1);
 
     await openHighlightLookup(page, page.locator("[data-owh-canonical='before']"));
     await expect(page.locator("[data-owh-popup]")).toContainText("mock definition for before");
@@ -488,6 +833,7 @@ test("Ctrl-double-click adds a word directly without opening lookup", async () =
   } finally {
     await page.close();
     await resetLocalWordbook();
+    await saveOptions({ inlineGlossEnabled: false });
   }
 });
 
@@ -3193,6 +3539,7 @@ async function saveOptions(overrides: {
   enabledTranslationProviderIds?: string[];
   deepLXBaseUrl?: string;
   llmEnabled?: boolean;
+  inlineGlossEnabled?: boolean;
   llmProfiles?: Array<Record<string, unknown>>;
   activeLlmProfileId?: string;
 }): Promise<void> {
@@ -3218,6 +3565,7 @@ async function saveOptions(overrides: {
     deepLXBaseUrl: overrides.deepLXBaseUrl ?? "http://127.0.0.1:1188",
     deepLXApiKey: "",
     llmEnabled: overrides.llmEnabled ?? false,
+    inlineGlossEnabled: overrides.inlineGlossEnabled ?? false,
     llmProviderType: "openai-compatible",
     llmBaseUrl: "https://api.openai.com/v1",
     llmApiKey: "",
@@ -3522,6 +3870,17 @@ async function readDownloadText(download: { path: () => Promise<string | null> }
     throw new Error("Download path was not available.");
   }
   return readFile(path, "utf8");
+}
+
+async function doubleTapControl(page: Page): Promise<void> {
+  for (let index = 0; index < 2; index += 1) {
+    await page.keyboard.down("Control");
+    await page.waitForTimeout(35);
+    await page.keyboard.up("Control");
+    if (index === 0) {
+      await page.waitForTimeout(70);
+    }
+  }
 }
 
 async function doubleClickWord(

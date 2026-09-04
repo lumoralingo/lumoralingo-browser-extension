@@ -115,6 +115,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
   const token = options.token ?? DEFAULT_TOKEN;
   const requests: BackendRequestLog[] = [];
   const lookupCounts = new Map<string, number>();
+  const inlineGlossRequestCounts = new Map<string, number>();
   let lumoraAccessToken = LUMORA_ACCESS_TOKEN;
   let lumoraRefreshCount = 0;
   let lumoraHighlightVersion = 1;
@@ -156,6 +157,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     if (requestUrl.pathname === "/__reset" && request.method === "POST") {
       requests.length = 0;
       lookupCounts.clear();
+      inlineGlossRequestCounts.clear();
       lumoraAccessToken = LUMORA_ACCESS_TOKEN;
       lumoraRefreshCount = 0;
       lumoraHighlightVersion = 1;
@@ -659,7 +661,46 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         });
         return;
       }
-      const llmBody = body as { model?: string; stream?: boolean };
+      const llmBody = body as {
+        model?: string;
+        stream?: boolean;
+        messages?: Array<{ role?: string; content?: string }>;
+      };
+      if (isInlineGlossRequest(llmBody)) {
+        const items = readInlineGlossItems(llmBody);
+        const model = llmBody.model ?? "mock-inline-gloss";
+        const requestCount = (inlineGlossRequestCounts.get(model) ?? 0) + 1;
+        inlineGlossRequestCounts.set(model, requestCount);
+        if (model === "mock-inline-gloss-retry-model") {
+          await delay(450);
+          if (requestCount === 1) {
+            writeJson(response, 200, {
+              id: "mock-inline-gloss-invalid",
+              model,
+              choices: [{ message: { role: "assistant", content: '{"glosses":[]}' } }]
+            });
+            return;
+          }
+        }
+        writeJson(response, 200, {
+          id: "mock-inline-gloss",
+          model: llmBody.model,
+          choices: [
+            {
+              message: {
+                role: "assistant",
+                content: JSON.stringify({
+                  glosses: items.map((item) => ({
+                    id: item.id,
+                    gloss: mockInlineGloss(item.term)
+                  }))
+                })
+              }
+            }
+          ]
+        });
+        return;
+      }
       if (llmBody.stream) {
         await writeOpenAIStream(response, llmBody.model);
         return;
@@ -1406,6 +1447,61 @@ async function writeAnthropicStream(
     { type: "message_stop" }
   ];
   response.end(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
+}
+
+function isInlineGlossRequest(body: {
+  messages?: Array<{ role?: string; content?: string }>;
+}): boolean {
+  return body.messages?.some((message) =>
+    message.role === "system" && message.content?.includes("compact contextual English glosses")
+  ) === true;
+}
+
+function readInlineGlossItems(body: {
+  messages?: Array<{ role?: string; content?: string }>;
+}): Array<{ id: string; term: string }> {
+  let content = "";
+  for (let index = (body.messages?.length ?? 0) - 1; index >= 0; index -= 1) {
+    const message = body.messages?.[index];
+    if (message?.role === "user") {
+      content = message.content ?? "";
+      break;
+    }
+  }
+  const firstBrace = content.indexOf("{");
+  const lastBrace = content.lastIndexOf("}");
+  if (firstBrace < 0 || lastBrace <= firstBrace) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(content.slice(firstBrace, lastBrace + 1)) as {
+      items?: Array<{ id?: unknown; term?: unknown }>;
+    };
+    return Array.isArray(parsed.items)
+      ? parsed.items.flatMap((item) =>
+          typeof item?.id === "string" && typeof item?.term === "string"
+            ? [{ id: item.id, term: item.term }]
+            : []
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function mockInlineGloss(term: string): string {
+  const meanings: Record<string, string> = {
+    art: "creative work",
+    context: "surrounding information",
+    resilient: "able to recover",
+    ran: "operate",
+    run: "operate",
+    studies: "learn about",
+    study: "learn about",
+    "take care": "look after",
+    timeout: "time limit"
+  };
+  return meanings[term.toLocaleLowerCase("en-US").trim()] ?? "plain meaning";
 }
 
 async function writeOpenAIStream(

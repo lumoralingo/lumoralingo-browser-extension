@@ -137,6 +137,25 @@ export function createConfigurationController(options) {
         ""
       ),
       sendContext: options.firstBoolean(payload?.sendContext, config.sendContext, state.sendContext) ?? true,
+      inlineGlossEnabled: options.firstBoolean(
+        payload?.inlineGlossEnabled,
+        config.inlineGlossEnabled,
+        state.inlineGlossEnabled
+      ) ?? false,
+      activeLlmProfileId: String(
+        payload?.activeLlmProfileId ?? config.activeLlmProfileId ?? state.activeLlmProfileId ?? ""
+      ),
+      activeLlmProfileRevision: String(
+        payload?.activeLlmProfileRevision ??
+        config.activeLlmProfileRevision ??
+        state.activeLlmProfileRevision ??
+        ""
+      ),
+      llmProviderType: String(
+        payload?.llmProviderType ?? config.llmProviderType ?? state.llmProviderType ?? ""
+      ),
+      llmBaseUrl: String(payload?.llmBaseUrl ?? config.llmBaseUrl ?? state.llmBaseUrl ?? ""),
+      llmModel: String(payload?.llmModel ?? config.llmModel ?? state.llmModel ?? ""),
       uiLocale: resolveSupportedLocale(payload?.uiLocale ?? config.uiLocale ?? state.uiLocale),
       explanationLocale: resolveSupportedLocale(
         payload?.explanationLocale ?? config.explanationLocale ?? state.explanationLocale
@@ -197,6 +216,12 @@ export function createConfigurationController(options) {
       next.lumoraSignedIn !== previous.lumoraSignedIn ||
       next.lumoraSessionVersion !== previous.lumoraSessionVersion ||
       next.sendContext !== previous.sendContext ||
+      next.inlineGlossEnabled !== previous.inlineGlossEnabled ||
+      next.activeLlmProfileId !== previous.activeLlmProfileId ||
+      next.activeLlmProfileRevision !== previous.activeLlmProfileRevision ||
+      next.llmProviderType !== previous.llmProviderType ||
+      next.llmBaseUrl !== previous.llmBaseUrl ||
+      next.llmModel !== previous.llmModel ||
       next.uiLocale !== previous.uiLocale ||
       next.explanationLocale !== previous.explanationLocale ||
       next.lookupPopupTheme !== previous.lookupPopupTheme ||
@@ -211,6 +236,14 @@ export function createConfigurationController(options) {
       next.lumoraSessionVersion !== previous.lumoraSessionVersion;
     const popupThemeChanged = next.lookupPopupTheme !== previous.lookupPopupTheme;
     const localeChanged = next.uiLocale !== previous.uiLocale;
+    const inlineGlossChanged =
+      next.inlineGlossEnabled !== previous.inlineGlossEnabled ||
+      next.sendContext !== previous.sendContext ||
+      next.activeLlmProfileId !== previous.activeLlmProfileId ||
+      next.activeLlmProfileRevision !== previous.activeLlmProfileRevision ||
+      next.llmProviderType !== previous.llmProviderType ||
+      next.llmBaseUrl !== previous.llmBaseUrl ||
+      next.llmModel !== previous.llmModel;
     const scopeChanged = Boolean(
       next.opaqueWordbookKey &&
       previous.opaqueWordbookKey &&
@@ -250,6 +283,7 @@ export function createConfigurationController(options) {
       featureChanged,
       activityScopeChanged,
       localeChanged,
+      inlineGlossChanged,
       scopeChanged
     };
     options.onApplied?.(next, reason, transition);

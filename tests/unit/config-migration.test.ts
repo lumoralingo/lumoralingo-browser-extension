@@ -8,12 +8,13 @@ import {
   normalizeSchemaVersion
 } from "../../packages/extension-config/src/index.js";
 
-describe("extension config schema v4", () => {
+describe("extension config schema v5", () => {
   test("defaults YouTube playback tracking on and uses explicit fallback locales in every mode", () => {
     expect(extensionConfigDefaultsForMode("prod")).toMatchObject({
       configSchemaVersion: CONFIG_SCHEMA_VERSION,
       uiLocale: "en-US",
       explanationLocale: "en-US",
+      inlineGlossEnabled: false,
       enableAllSites: false,
       enableLocalhostByDefault: false,
       youtubeCaptionsEnabled: false,
@@ -22,6 +23,7 @@ describe("extension config schema v4", () => {
     expect(extensionConfigDefaultsForMode("dev")).toMatchObject({
       uiLocale: "en-US",
       explanationLocale: "en-US",
+      inlineGlossEnabled: false,
       enableAllSites: false,
       enableLocalhostByDefault: true,
       youtubeCaptionsEnabled: false,
@@ -30,6 +32,7 @@ describe("extension config schema v4", () => {
     expect(extensionConfigDefaultsForMode("test")).toMatchObject({
       uiLocale: "en-US",
       explanationLocale: "en-US",
+      inlineGlossEnabled: false,
       enableAllSites: false,
       enableLocalhostByDefault: false,
       youtubeCaptionsEnabled: false,
@@ -46,6 +49,7 @@ describe("extension config schema v4", () => {
     expect(normalizeSchemaVersion(2)).toBe(2);
     expect(normalizeSchemaVersion(3)).toBe(3);
     expect(normalizeSchemaVersion(4)).toBe(4);
+    expect(normalizeSchemaVersion(5)).toBe(5);
   });
 
   test("safely migrates pre-v2 production access before filling defaults", () => {
@@ -78,6 +82,7 @@ describe("extension config schema v4", () => {
           values: {
             uiLocale: "en-US",
             explanationLocale: "en-US",
+            inlineGlossEnabled: false,
             enableLocalhostByDefault: false
           }
         }
@@ -89,6 +94,7 @@ describe("extension config schema v4", () => {
       configSchemaVersion: CONFIG_SCHEMA_VERSION,
       uiLocale: "en-US",
       explanationLocale: "en-US",
+      inlineGlossEnabled: false,
       enableAllSites: false,
       youtubeCaptionsEnabled: false,
       youtubePlaybackTrackingEnabled: true,
@@ -109,6 +115,7 @@ describe("extension config schema v4", () => {
       configSchemaVersion: CONFIG_SCHEMA_VERSION,
       uiLocale: "en-US",
       explanationLocale: "en-US",
+      inlineGlossEnabled: false,
       enableAllSites: true,
       enableLocalhostByDefault: true,
       youtubeCaptionsEnabled: false,
@@ -120,6 +127,7 @@ describe("extension config schema v4", () => {
       configSchemaVersion: CONFIG_SCHEMA_VERSION,
       uiLocale: "en-US",
       explanationLocale: "en-US",
+      inlineGlossEnabled: false,
       enableAllSites: false,
       enableLocalhostByDefault: false,
       siteAllowlist: [],
@@ -130,7 +138,7 @@ describe("extension config schema v4", () => {
     });
   });
 
-  test("upgrades v2 through v4 without rerunning the v2 production reset", () => {
+  test("upgrades v2 through v5 without rerunning the v2 production reset", () => {
     const stored = {
       configSchemaVersion: 2,
       enableAllSites: true,
@@ -147,7 +155,8 @@ describe("extension config schema v4", () => {
       configSchemaVersion: CONFIG_SCHEMA_VERSION,
       youtubePlaybackTrackingEnabled: true,
       uiLocale: "en-US",
-      explanationLocale: "en-US"
+      explanationLocale: "en-US",
+      inlineGlossEnabled: false
     });
 
     for (const explicitChoice of [false, true]) {
@@ -161,7 +170,8 @@ describe("extension config schema v4", () => {
         ...storedWithExplicitChoice,
         configSchemaVersion: CONFIG_SCHEMA_VERSION,
         uiLocale: "en-US",
-        explanationLocale: "en-US"
+        explanationLocale: "en-US",
+        inlineGlossEnabled: false
       });
     }
   });
@@ -183,14 +193,40 @@ describe("extension config schema v4", () => {
     expect(normalizeExtensionConfig(stored, "prod").youtubePlaybackTrackingEnabled).toBe(false);
   });
 
-  test("preserves an existing v4 opt-out", () => {
+  test("adds a disabled inline gloss default when upgrading v4", () => {
+    const stored = {
+      configSchemaVersion: 4,
+      uiLocale: "en-US",
+      explanationLocale: "en-US",
+      enableAllSites: false,
+      enableLocalhostByDefault: false,
+      siteAllowlist: [],
+      siteBlocklist: [],
+      youtubeCaptionsEnabled: false,
+      youtubePlaybackTrackingEnabled: false,
+      globalAccessNeedsReconfirmation: false
+    };
+
+    const migrated = applyConfigMigrationPlan(stored, createConfigMigrationPlan(stored, "prod"));
+    expect(migrated).toMatchObject({
+      configSchemaVersion: CONFIG_SCHEMA_VERSION,
+      inlineGlossEnabled: false,
+      youtubePlaybackTrackingEnabled: false
+    });
+  });
+
+  test("preserves an existing v5 inline gloss opt-in", () => {
     const stored = {
       ...extensionConfigDefaultsForMode("prod"),
+      inlineGlossEnabled: true,
       youtubePlaybackTrackingEnabled: false
     };
 
     expect(createConfigMigrationPlan(stored, "prod").steps).toEqual([]);
-    expect(normalizeExtensionConfig(stored, "prod").youtubePlaybackTrackingEnabled).toBe(false);
+    expect(normalizeExtensionConfig(stored, "prod")).toMatchObject({
+      inlineGlossEnabled: true,
+      youtubePlaybackTrackingEnabled: false
+    });
   });
 
   test("persists system-derived locales once and keeps the two preferences independent", () => {
@@ -264,6 +300,7 @@ describe("extension config schema v4", () => {
         configSchemaVersion: CONFIG_SCHEMA_VERSION,
         uiLocale: "zh-CN",
         explanationLocale: "en-US",
+        inlineGlossEnabled: "yes",
         enableAllSites: "yes",
         enableLocalhostByDefault: true,
         siteAllowlist,
@@ -280,6 +317,7 @@ describe("extension config schema v4", () => {
       configSchemaVersion: CONFIG_SCHEMA_VERSION,
       uiLocale: "zh-CN",
       explanationLocale: "en-US",
+      inlineGlossEnabled: false,
       enableAllSites: false,
       enableLocalhostByDefault: true,
       siteAllowlist: ["learning.example"],

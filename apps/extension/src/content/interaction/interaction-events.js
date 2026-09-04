@@ -1,3 +1,5 @@
+import { hasQuickAddModifier } from "./quick-add-gesture.js";
+
 export function createInteractionEventRouter(options) {
   const state = options.state;
   let installed = false;
@@ -44,6 +46,7 @@ export function createInteractionEventRouter(options) {
     pointerMovedFromStationaryExit,
     pointerPositionChanged,
     prepareNativeCaptionSelection,
+    quickAddLearning,
     releaseCaptionInteraction,
     repositionActiveInteractionUi,
     resolveRelatedInteractionTarget,
@@ -471,6 +474,26 @@ export function createInteractionEventRouter(options) {
       }
       transferCaptionHoldToUi(handle, event.relatedTarget, true);
       releaseCaptionInteraction(handle, "highlight-focus");
+    }, true);
+    document.addEventListener("dblclick", (event) => {
+      if (
+        !event.isTrusted ||
+        event.button !== 0 ||
+        !hasQuickAddModifier(event)
+      ) {
+        return;
+      }
+      const handle = highlightTargetFromEvent(event);
+      if (!isCaptionHandle(handle)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      state.captionPointerGesture = null;
+      window.clearTimeout(state.selectionLookupTimer);
+      clearNativeCaptionSelection();
+      clearCaptionClickSelection("caption-quick-add");
+      void quickAddLearning(handle, event, { x: event.clientX, y: event.clientY });
     }, true);
     document.addEventListener("click", (event) => {
       if (!event.isTrusted) {

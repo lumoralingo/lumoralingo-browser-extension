@@ -169,6 +169,10 @@ const messages = {
   "options.llm.enabledHint":
     "文に文脈があり、アクティブなプロファイルの準備ができた場合にのみ AI が動作します。",
   "options.llm.enableTitle": "AI 文脈解説を有効にする",
+  "options.llm.inlineGloss": "ホバーして短い意味を表示",
+  "options.llm.inlineGlossHint":
+    "ハイライトに初めてホバーしたときだけ意味を生成して表示し、離れると隠します。以後はキャッシュを再利用します。Ctrl（macOS では Command）を 2 回押すと、現在のページですべての意味の表示を切り替えられます。再読み込みまたはページ移動でホバーモードに戻ります。",
+  "options.llm.inlineGlossTitle": "ホバー時の短い意味を有効化",
   "options.llm.profilesAria": "LLM プロファイル",
   "options.llm.addPreset": "プリセットから追加",
   "options.llm.presetAria": "プロバイダーのプリセット",

@@ -162,6 +162,10 @@ const messages = {
   "options.llm.enabledHint":
     "只有句子具備語境且目前設定檔已就緒時，AI 才會執行。",
   "options.llm.enableTitle": "啟用 AI 語境講解",
+  "options.llm.inlineGloss": "將滑鼠移到高亮上查看短釋義",
+  "options.llm.inlineGlossHint":
+    "首次將滑鼠移到高亮上時才會產生並顯示釋義；移開後隱藏，之後會重用快取。連按兩次 Ctrl（macOS 上為 Command）可切換目前頁面的全部顯示模式。重新整理或離開頁面後會恢復為滑鼠移入模式。",
+  "options.llm.inlineGlossTitle": "啟用滑鼠移入短釋義",
   "options.llm.profilesAria": "LLM 設定檔",
   "options.llm.addPreset": "從預設新增",
   "options.llm.presetAria": "服務供應商預設",

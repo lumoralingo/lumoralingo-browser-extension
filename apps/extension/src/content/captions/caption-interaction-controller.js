@@ -626,8 +626,13 @@ export function createCaptionInteractionController(options) {
   }
 
   function disposeEphemeralHandle(handle, reason, preserveHandle = null) {
+    const isCurrentCaptionFrameHandle = state.currentCaptionHandles?.includes?.(handle) === true;
     const ephemeral = ["manual-page", "reserved-player-selection"].includes(handle?.token?.source) ||
-      (handle?.targetKind === "range" && handle?.token?.source === "youtube-caption");
+      (
+        handle?.targetKind === "range" &&
+        handle?.token?.source === "youtube-caption" &&
+        !isCurrentCaptionFrameHandle
+      );
     if (!handle || handle === preserveHandle || !ephemeral) {
       return;
     }

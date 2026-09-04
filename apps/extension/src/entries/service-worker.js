@@ -22,6 +22,7 @@ import {
   fetchDictionaryAudioPayload,
   resolveDictionaryAudioRequestUrl
 } from "../background/lookup/dictionary-audio.js";
+import { createInlineGlossCacheService } from "../background/lookup/inline-gloss-cache.js";
 import { createLookupCacheService } from "../background/lookup/lookup-cache.js";
 import { createProviderLookupService } from "../background/lookup/provider-lookup.js";
 import { createLumoraSessionService } from "../background/session/lumora-session.js";
@@ -98,6 +99,7 @@ const DIAGNOSTIC_CONFIG_CHANGE_KEYS = new Map([
   ["uiLocale", "ui-locale"],
   ["explanationLocale", "explanation-locale"],
   ["llmEnabled", "llm-enabled"],
+  ["inlineGlossEnabled", "inline-gloss-enabled"],
   ["llmProfiles", "llm-profiles"],
   ["activeLlmProfileId", "active-llm-profile"],
   ["lookupTimeoutMs", "lookup-timeout"],
@@ -191,6 +193,7 @@ const LOOKUP_CACHE_INVALIDATION_KEYS = new Set([
   "deepLXBaseUrl",
   "deepLXApiKey",
   "llmEnabled",
+  "inlineGlossEnabled",
   "llmProviderType",
   "llmBaseUrl",
   "llmApiKey",
@@ -208,6 +211,7 @@ const BUILTIN_TRANSLATION_PROVIDER_IDS = new Set([
   "deepl",
   "deeplx"
 ]);
+const inlineGlossCacheService = createInlineGlossCacheService();
 const lookupCacheService = createLookupCacheService();
 let lumoraSessionService;
 const localWordbookService = createLocalWordbookService({
@@ -252,10 +256,14 @@ const {
   refreshLumoraHighlightStatePublic,
   resolveLumoraDictionarySelection
 } = lumoraSessionService;
-const clearLookupCache = () => lookupCacheService.clearAll();
+const clearLookupCache = async () => {
+  await Promise.all([lookupCacheService.clearAll(), inlineGlossCacheService.clearAll()]);
+  return { ok: true };
+};
 const maintainStoredLookupCache = () => lookupCacheService.maintainStoredLookupCache();
 providerLookupService = createProviderLookupService({
   getConfig,
+  inlineGlossCacheService,
   lookupCacheService,
   lookupLumoraDictionaryProvider,
   readLumoraSession,
@@ -264,6 +272,7 @@ providerLookupService = createProviderLookupService({
 const {
   authHeaders,
   fetchWithAuthRetry,
+  generateInlineGlosses,
   lookupWord,
   shouldUseLocalWordbookOnly,
   testLlmProvider
@@ -601,6 +610,8 @@ async function dispatchMessage(message, sender) {
       return toggleHighlightingForSite(httpPageUrlForSender(sender), sender?.tab?.id);
     case "OWH_LOOKUP":
       return lookupWord(message);
+    case "OWH_GENERATE_INLINE_GLOSSES":
+      return generateInlineGlosses(message);
     case "OWH_FETCH_DICTIONARY_AUDIO":
       return fetchDictionaryAudio(message);
     case "OWH_ADD_UNKNOWN_WORD":
@@ -777,7 +788,8 @@ function runtimeDiagnosticConfigurationSummary(config) {
     translationProviderCount: Array.isArray(config?.enabledTranslationProviderIds)
       ? config.enabledTranslationProviderIds.length
       : 0,
-    llmEnabled: Boolean(config?.llmEnabled)
+    llmEnabled: Boolean(config?.llmEnabled),
+    inlineGlossEnabled: Boolean(config?.inlineGlossEnabled)
   };
 }
 

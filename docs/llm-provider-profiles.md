@@ -11,7 +11,9 @@ The Options page stores the interface locale and detailed-explanation locale ind
 3. Enter the API key and confirm the model ID. Local runtimes such as Ollama, LM Studio, and vLLM do not require a key by default.
 4. Check the readiness message above the fields. It identifies missing URLs, placeholder values, missing keys, invalid custom headers, and insecure non-local HTTP endpoints.
 5. Select **Test active provider**. This sends one small contextual-explanation request and can consume a small amount of provider quota.
-6. Enable AI context explanations. A lookup uses AI only when sentence context is available and the active profile passes local validation.
+6. Enable AI context explanations for the full lookup explanation, **short English meanings under visible highlights**, or both. Each feature runs only when sentence context is available and the active profile passes local validation.
+
+The short-meaning switch is off by default and only authorizes the capability; enabling it does not request meanings by itself. In the default hover mode, entering a highlight with a trusted pointer requests only that term on first use, shows its meaning, and hides it again when the pointer leaves; later hovers reuse the cached result. Press **Ctrl** twice (**Command** twice on macOS) to toggle show-all mode for the current page. Show-all remains active while scrolling and lazily handles highlights entering the viewport; a second double-press, **Esc**, tab blur, navigation, or disabling the setting returns to hover mode. A single modifier tap, synthetic event, ordinary Ctrl/Command shortcut, or Ctrl/Command-double-click Add to Learning cannot toggle show-all mode. Requests group at most eight unique term/context pairs and render validated, concise English meanings. The prompt favors a familiar synonym or the shortest natural phrase that preserves the contextual meaning; accuracy is not sacrificed for a fixed word count. Normal-page meanings participate in line layout so they do not cover the following line or drift during scrolling; caption meanings remain in the caption portal. Neither path adds model text to the highlighted page text. Loading placeholders are hidden, and a missing or malformed transient provider response is retried once. Repeated gestures and duplicate term/context pairs are idempotent, completed results are reused in memory, and provider results use a separate 24-hour cache whose keys contain hashes rather than raw sentence context. Requests remain limited to 50 unique contexts per page and run one batch at a time.
 
 The provider cards in the left column are a quick switcher. The active card changes immediately, and each card retains its own configuration. **Duplicate** is useful when two models share the same gateway. Deletion requires a second confirmation click.
 
@@ -37,6 +39,8 @@ Reasoning defaults to **Off**. AI SDK maps this portable setting to `thinking.ty
 The AI SDK and provider adapters are bundled into the MV3 extension. Requests still go directly from the service worker to the configured provider; this integration does not route traffic through Vercel AI Gateway, load remote scripts, or enable AI SDK telemetry.
 
 Context explanations use three fixed Markdown headings: `## EN`, `## SE`, and `## LOCAL`. Streaming adapters retain only the longest possible marker prefix when a heading crosses response chunks. The `LOCAL` stage uses the independently stored explanation locale. Valid JSON and unstructured text responses remain supported as compatibility fallbacks.
+
+Visible-highlight short meanings use a separate non-streaming JSON contract. The service worker rejects unknown IDs, markup, punctuation-heavy output, meanings longer than 48 characters, and meanings longer than six words before anything reaches the page.
 
 Most third-party and self-hosted providers implement the OpenAI-compatible protocol. Choose that protocol even when the provider itself is not OpenAI.
 
@@ -81,7 +85,7 @@ The local server must be running and expose its OpenAI-compatible endpoint. A ne
 
 The manifest contains narrow required permissions for the built-in OpenAI, Anthropic, and Gemini hosts and optional HTTP/HTTPS host permissions for user-configured providers. When a profile points to another host, Chrome asks the user to grant that origin before the extension sends requests. Denying the request keeps the profile saved but prevents that host from working.
 
-Profiles and API keys are stored in `chrome.storage.local` for the extension. They are not included in the public configuration sent to content scripts. Local extension storage is not a password vault or encrypted secret manager; avoid saving production credentials in a shared browser profile and use provider keys with the smallest practical quota and scope.
+Profiles and API keys are stored in `chrome.storage.local` for the extension. They are not included in the public configuration sent to content scripts. Enabling visible-highlight short meanings can send a highlighted term and up to 280 characters of its sentence context automatically as the user scrolls on an enabled site; the Options description calls out this behavior and the feature stops when sentence-context sharing is disabled. Local extension storage is not a password vault or encrypted secret manager; avoid saving production credentials in a shared browser profile and use provider keys with the smallest practical quota and scope.
 
 ## Upgrade compatibility
 

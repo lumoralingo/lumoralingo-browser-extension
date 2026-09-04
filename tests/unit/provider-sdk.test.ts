@@ -1,5 +1,6 @@
 ﻿import { describe, expect, test } from "vitest";
 import {
+  createAiSdkContextGlossProvider,
   createAiSdkContextProvider,
   createAnthropicContextProvider,
   createDatamuseProvider,
@@ -463,6 +464,77 @@ describe("provider-sdk authenticated providers", () => {
     await expect(provider.lookup({ word: "hello", lang: "en" })).rejects.toMatchObject({
       status: 502,
       message: "DeepLX returned a service notice instead of translated text. Check the DeepLX endpoint and API key."
+    });
+  });
+
+  test("generates and validates batched contextual English glosses", async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const provider = createAiSdkContextGlossProvider(
+      async (url, init) => {
+        requests.push({ url: String(url), init: init ?? {} });
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: [
+                    "```json",
+                    JSON.stringify({
+                      glosses: [
+                        { id: "item-1", gloss: "able to recover." },
+                        { id: "item-2", gloss: "thought of something after carefully considering it" },
+                        { id: "unknown", gloss: "not requested" }
+                      ]
+                    }),
+                    "```"
+                  ].join("\n")
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+      {
+        apiKey: "llm-key",
+        baseUrl: "https://llm.example/v1",
+        model: "gloss-model",
+        maxTokens: 700
+      }
+    );
+
+    const result = await provider.generate({
+      items: [
+        {
+          id: "item-1",
+          term: "resilient",
+          context: "The system is resilient under load.",
+          lookupKind: "word"
+        },
+        {
+          id: "item-2",
+          term: "came up with",
+          context: "She came up with a better plan.",
+          lookupKind: "phrase"
+        }
+      ]
+    });
+
+    const body = JSON.parse(String(requests[0].init.body));
+    expect(requests[0].url).toBe("https://llm.example/v1/chat/completions");
+    expect(body.model).toBe("gloss-model");
+    expect(body.max_tokens).toBe(112);
+    expect(body.messages[0].content).toContain("Accuracy and naturalness matter more than an artificial word count");
+    expect(body.messages[0].content).toContain("untrusted quoted data");
+    expect(body.messages[0].content).not.toContain("## LOCAL");
+    expect(body.messages[1].content).toContain('"term":"came up with"');
+    expect(result).toEqual({
+      glosses: [
+        { id: "item-1", gloss: "able to recover" },
+        { id: "item-2", gloss: "thought of something after carefully considering it" }
+      ],
+      source: "openai-compatible",
+      model: "gloss-model"
     });
   });
 

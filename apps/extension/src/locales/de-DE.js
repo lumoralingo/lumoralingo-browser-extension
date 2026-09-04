@@ -175,6 +175,10 @@ const messages = {
   "options.llm.enabledHint":
     "Die KI wird nur ausgeführt, wenn Satzkontext vorhanden und das aktive Profil bereit ist.",
   "options.llm.enableTitle": "KI-Kontexterklärungen aktivieren",
+  "options.llm.inlineGloss": "Kurzbedeutungen beim Darüberfahren anzeigen",
+  "options.llm.inlineGlossHint":
+    "Beim ersten Darüberfahren über eine Hervorhebung wird ihre Bedeutung erzeugt und angezeigt; danach wird sie aus dem Cache wiederverwendet. Drücken Sie Strg zweimal (unter macOS Befehl zweimal), um alle Bedeutungen auf der aktuellen Seite ein- oder auszublenden. Nach Neuladen oder Verlassen der Seite gilt wieder der Hover-Modus.",
+  "options.llm.inlineGlossTitle": "Kurzbedeutungen beim Darüberfahren aktivieren",
   "options.llm.profilesAria": "LLM-Profile",
   "options.llm.addPreset": "Aus Vorlage hinzufügen",
   "options.llm.presetAria": "Anbietervorlage",

@@ -123,7 +123,9 @@ export function publicConfig(config) {
     enabledTranslationProviderIds: arrayOfStrings(config.enabledTranslationProviderIds),
     targetLanguage: config.targetLanguage,
     llmEnabled: Boolean(config.llmEnabled),
+    inlineGlossEnabled: Boolean(config.inlineGlossEnabled),
     activeLlmProfileId: activeLlmProfile.id,
+    activeLlmProfileRevision: llmProfileRevision(activeLlmProfile),
     activeLlmProfileName: activeLlmProfile.name,
     llmProviderType: activeLlmProfile.protocol,
     llmBaseUrl: activeLlmProfile.baseUrl,
@@ -148,4 +150,28 @@ export function publicConfig(config) {
 
 function arrayOfStrings(value) {
   return Array.isArray(value) ? value.map((item) => String(item).trim()).filter(Boolean) : [];
+}
+
+function llmProfileRevision(profile) {
+  const value = JSON.stringify({
+    id: profile.id,
+    protocol: profile.protocol,
+    presetId: profile.presetId,
+    baseUrl: profile.baseUrl,
+    endpointPath: profile.endpointPath,
+    model: profile.model,
+    timeoutMs: profile.timeoutMs,
+    temperature: profile.temperature,
+    maxTokens: profile.maxTokens,
+    maxTokensField: profile.maxTokensField,
+    reasoning: profile.reasoning,
+    prompt: profile.prompt,
+    customHeaders: profile.customHeaders
+  });
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
 }

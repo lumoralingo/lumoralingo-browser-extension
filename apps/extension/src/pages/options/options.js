@@ -142,7 +142,7 @@ function registerEventHandlers() {
       renderLlmProfileValidation();
       updateLlmConditionalFields();
     }
-    if (event.target.id === "llmEnabled") {
+    if (event.target.id === "llmEnabled" || event.target.id === "inlineGlossEnabled") {
       updateLlmEditorHeadings();
     }
     if (uiLocaleChanged) {
@@ -281,6 +281,7 @@ function registerEventHandlers() {
     activeLlmProfileId = llmProfiles[Math.min(index, llmProfiles.length - 1)]?.id ?? "";
     if (llmProfiles.length === 0) {
       byId("llmEnabled").checked = false;
+      byId("inlineGlossEnabled").checked = false;
     }
     resetDeleteConfirmation();
     renderLlmWorkspace();
@@ -394,6 +395,7 @@ async function loadOptions() {
   setChecked("youtubePlaybackTrackingEnabled", values.youtubePlaybackTrackingEnabled);
   setChecked("sendContext", values.sendContext);
   setChecked("llmEnabled", values.llmEnabled);
+  setChecked("inlineGlossEnabled", values.inlineGlossEnabled);
   renderGlobalAccessReconfirmation();
 
   const migration = migrateLlmStorage(values);
@@ -470,6 +472,7 @@ function readForm() {
     deepLXBaseUrl: byId("deepLXBaseUrl").value.trim(),
     deepLXApiKey: byId("deepLXApiKey").value,
     llmEnabled: byId("llmEnabled").checked && llmProfiles.length > 0,
+    inlineGlossEnabled: byId("inlineGlossEnabled").checked && llmProfiles.length > 0,
     llmProfiles,
     activeLlmProfileId,
     ...legacyFields,
@@ -917,11 +920,11 @@ function shouldRequestPermissionsForChange(target) {
     "customHttpProviderConfig"
   ]);
   const llmPermissionFieldIds = new Set(["llmBaseUrl", "llmEndpointPath", "llmApiKey"]);
-  if (target.id === "llmEnabled") {
+  if (target.id === "llmEnabled" || target.id === "inlineGlossEnabled") {
     return target.checked;
   }
   if (llmPermissionFieldIds.has(target.id)) {
-    return byId("llmEnabled").checked;
+    return byId("llmEnabled").checked || byId("inlineGlossEnabled").checked;
   }
   const providerNames = new Set(["dictionaryProvider", "translationProvider"]);
   return permissionFieldIds.has(target.id) || providerNames.has(target.getAttribute("name") ?? "");

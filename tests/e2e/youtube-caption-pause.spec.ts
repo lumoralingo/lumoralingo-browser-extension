@@ -480,6 +480,52 @@ test("caption words support click-only multi-selection", async () => {
   await page.close();
 });
 
+test("Ctrl-double-click adds a YouTube caption word directly without opening lookup", async () => {
+  await resetLocalWordbook();
+  const page = await openYouTubeFixture();
+  try {
+    const knownTarget = page.getByRole("button", { name: "Look up resilient", exact: true });
+    await page.keyboard.down("Control");
+    try {
+      await knownTarget.dblclick();
+    } finally {
+      await page.keyboard.up("Control");
+    }
+    await expect(knownTarget).toHaveAttribute("data-owh-interaction-target", "caption-highlight");
+    await expect(page.locator("[data-owh-lookup-trigger], [data-owh-popup]")).toHaveCount(0);
+
+    await page.evaluate(() => {
+      const segment = document.querySelector<HTMLElement>("[data-caption-segment-id='seg-1-b']");
+      if (!segment) {
+        throw new Error("The initial caption segment is unavailable.");
+      }
+      segment.textContent = "context shortcutproof here.";
+    });
+
+    const target = page.getByRole("button", { name: "Look up shortcutproof", exact: true });
+    await expect(target).toBeVisible();
+    await expect(page.locator("[data-owh-caption-visual='shortcutproof']")).toHaveCount(0);
+
+    await page.keyboard.down("Control");
+    try {
+      await target.dblclick();
+    } finally {
+      await page.keyboard.up("Control");
+    }
+
+    await expect(
+      page.getByRole("button", { name: "Look up shortcutproof", exact: true })
+    ).toHaveAttribute("data-owh-interaction-target", "caption-highlight");
+    await expect(page.locator("[data-owh-caption-visual='shortcutproof']")).toBeVisible();
+    await expect(page.locator("[data-owh-quick-add-status]")).toHaveCount(0);
+    await expect(page.locator("[data-owh-lookup-trigger], [data-owh-popup]")).toHaveCount(0);
+    expect(lookupRequestCount()).toBe(0);
+  } finally {
+    await page.close();
+    await resetLocalWordbook();
+  }
+});
+
 test("multiline caption popup keeps the clicked word anchor when controls move captions", async () => {
   const page = await openYouTubeFixture();
   await ensurePlaying(page);
@@ -1970,6 +2016,50 @@ async function tabTo(page: Page, target: Locator): Promise<void> {
 async function activateCaptionTarget(page: Page, target: Locator): Promise<void> {
   await target.focus();
   await page.keyboard.press("Enter");
+}
+
+async function resetLocalWordbook(): Promise<void> {
+  const extensionId = await getExtensionId(context);
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/options.html`);
+  await page.evaluate(() => {
+    const extensionChrome = (globalThis as typeof globalThis & {
+      chrome: {
+        storage: {
+          local: {
+            remove: (keys: string[], callback: () => void) => void;
+          };
+        };
+        runtime: {
+          lastError?: { message: string };
+          sendMessage: (message: unknown, callback: (response: { ok: boolean }) => void) => void;
+        };
+      };
+    }).chrome;
+    return new Promise<void>((resolve, reject) => {
+      extensionChrome.storage.local.remove([
+        "importedWordList",
+        "unknownWordList",
+        "lookupCacheByWord",
+        "pendingWordbookSyncQueueV1",
+        "wordbookRevision"
+      ], () => {
+        extensionChrome.runtime.sendMessage({ type: "OWH_CLEAR_LOOKUP_CACHE" }, (response) => {
+          const error = extensionChrome.runtime.lastError;
+          if (error) {
+            reject(new Error(error.message));
+            return;
+          }
+          if (!response.ok) {
+            reject(new Error("Unable to clear lookup cache."));
+            return;
+          }
+          resolve();
+        });
+      });
+    });
+  });
+  await page.close();
 }
 
 async function installSlowCaption(page: Page): Promise<void> {

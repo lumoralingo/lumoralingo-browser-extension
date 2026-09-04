@@ -171,6 +171,10 @@ const messages = {
   "options.llm.enabledHint":
     "AI runs only when a sentence has context and the active profile is ready.",
   "options.llm.enableTitle": "Enable AI context explanations",
+  "options.llm.inlineGloss": "Hover for short meanings",
+  "options.llm.inlineGlossHint":
+    "Hover a highlight to generate and show its meaning; moving away hides it and later hovers reuse the cache. Press Ctrl twice (Command twice on macOS) to show or hide all meanings on the current page. Refresh or leave the page to return to hover mode.",
+  "options.llm.inlineGlossTitle": "Enable hover short meanings",
   "options.llm.profilesAria": "LLM profiles",
   "options.llm.addPreset": "Add from preset",
   "options.llm.presetAria": "Provider preset",

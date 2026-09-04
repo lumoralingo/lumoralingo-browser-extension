@@ -821,6 +821,10 @@ input[type="file"]::file-selector-button {
   padding: 0 0 20px;
 }
 
+.llm-enable-card + .llm-enable-card {
+  padding-top: 20px;
+}
+
 .llm-enable-copy h3 {
   margin: 0 0 3px;
   font-family: "DM Serif Display", "Iowan Old Style", Georgia, serif;

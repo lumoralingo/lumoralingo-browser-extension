@@ -171,6 +171,10 @@ const messages = {
   "options.llm.enabledHint":
     "AI hanya berjalan jika ada konteks kalimat dan profil aktif siap.",
   "options.llm.enableTitle": "Aktifkan penjelasan konteks AI",
+  "options.llm.inlineGloss": "Arahkan kursor untuk melihat arti singkat",
+  "options.llm.inlineGlossHint":
+    "Saat pertama kali diarahkan ke sorotan, arti dibuat dan ditampilkan; berikutnya cache digunakan kembali. Tekan Ctrl dua kali (Command dua kali di macOS) untuk menampilkan atau menyembunyikan semua arti di halaman saat ini. Memuat ulang atau meninggalkan halaman akan mengembalikan mode kursor.",
+  "options.llm.inlineGlossTitle": "Aktifkan arti singkat saat diarahkan",
   "options.llm.profilesAria": "Profil LLM",
   "options.llm.addPreset": "Tambah dari preset",
   "options.llm.presetAria": "Preset penyedia",

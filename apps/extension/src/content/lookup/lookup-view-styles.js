@@ -490,6 +490,73 @@ export function createLookupViewStyles(options) {
         text-shadow: none !important;
         -webkit-text-fill-color: #111827 !important;
       }
+      .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"] > [data-owh-inline-gloss-base] {
+        display: block !important;
+        grid-row: 1 !important;
+        grid-column: 1 !important;
+        justify-self: center !important;
+        box-sizing: border-box !important;
+        width: max-content !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 1px !important;
+        border: 0 !important;
+        border-bottom: 2px solid #0f766e !important;
+        border-radius: 2px !important;
+        background: #ffe66d !important;
+        color: inherit !important;
+        font: inherit !important;
+        line-height: inherit !important;
+        opacity: 1 !important;
+        pointer-events: none !important;
+        text-align: inherit !important;
+        text-shadow: none !important;
+        text-transform: inherit !important;
+        white-space: inherit !important;
+        -webkit-text-fill-color: currentColor !important;
+      }
+      .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"]:focus > [data-owh-inline-gloss-base],
+      .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"]:hover > [data-owh-inline-gloss-base] {
+        background: #a7f3d0 !important;
+        outline: 2px solid #0f766e !important;
+        outline-offset: 1px !important;
+      }
+      .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"]::after {
+        content: attr(data-owh-inline-gloss-text) !important;
+        display: block !important;
+        grid-row: 2 !important;
+        grid-column: 1 !important;
+        justify-self: center !important;
+        box-sizing: border-box !important;
+        width: max-content !important;
+        max-width: min(168px, 70vw) !important;
+        margin: 1px 0 0 !important;
+        padding: 0 1px !important;
+        overflow: hidden !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        color: currentColor !important;
+        direction: ltr !important;
+        font-family: inherit !important;
+        font-size: clamp(9px, 0.62em, 11px) !important;
+        font-style: normal !important;
+        font-weight: 400 !important;
+        letter-spacing: 0 !important;
+        line-height: 1.1 !important;
+        opacity: 0.68 !important;
+        pointer-events: none !important;
+        overflow-wrap: break-word !important;
+        text-align: center !important;
+        text-decoration: none !important;
+        text-shadow: none !important;
+        text-transform: none !important;
+        text-wrap: balance !important;
+        user-select: none !important;
+        white-space: normal !important;
+        -webkit-text-fill-color: currentColor !important;
+      }
     `;
     root.append(style);
   }

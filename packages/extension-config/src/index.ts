@@ -1,4 +1,4 @@
-export const CONFIG_SCHEMA_VERSION = 4 as const;
+export const CONFIG_SCHEMA_VERSION = 5 as const;
 
 export type ExtensionConfigMode = "test" | "dev" | "prod";
 export const SUPPORTED_EXTENSION_LOCALES = [
@@ -41,6 +41,7 @@ export interface ExtensionConfigModeDefaults {
 
 export interface ExtensionConfig extends ExtensionConfigModeDefaults, ExtensionLocaleDefaults {
   configSchemaVersion: number;
+  inlineGlossEnabled: boolean;
   siteAllowlist: string[];
   siteBlocklist: string[];
   globalAccessNeedsReconfirmation: boolean;
@@ -87,6 +88,7 @@ export const EXTENSION_CONFIG_STORAGE_KEYS = [
   "configSchemaVersion",
   "uiLocale",
   "explanationLocale",
+  "inlineGlossEnabled",
   "enableAllSites",
   "enableLocalhostByDefault",
   "siteAllowlist",
@@ -113,6 +115,7 @@ export function extensionConfigDefaultsForMode(
     configSchemaVersion: CONFIG_SCHEMA_VERSION,
     uiLocale: normalizeExtensionLocale(localeDefaults.uiLocale, "en-US"),
     explanationLocale: normalizeExtensionLocale(localeDefaults.explanationLocale, "en-US"),
+    inlineGlossEnabled: false,
     ...modeDefaults,
     siteAllowlist: [],
     siteBlocklist: [],
@@ -191,6 +194,7 @@ export function normalizeExtensionConfig(
     configSchemaVersion: Math.max(CONFIG_SCHEMA_VERSION, normalizeSchemaVersion(migrated.configSchemaVersion)),
     uiLocale: normalizeExtensionLocale(migrated.uiLocale, defaults.uiLocale),
     explanationLocale: normalizeExtensionLocale(migrated.explanationLocale, defaults.explanationLocale),
+    inlineGlossEnabled: booleanOrDefault(migrated.inlineGlossEnabled, defaults.inlineGlossEnabled),
     enableAllSites: booleanOrDefault(migrated.enableAllSites, defaults.enableAllSites),
     enableLocalhostByDefault: booleanOrDefault(migrated.enableLocalhostByDefault, defaults.enableLocalhostByDefault),
     siteAllowlist: normalizeStringList(migrated.siteAllowlist),

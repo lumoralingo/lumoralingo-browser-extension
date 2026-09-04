@@ -176,6 +176,10 @@ const messages = {
   "options.llm.enabledHint":
     "L’IA ne s’exécute que si la phrase a un contexte et si le profil actif est prêt.",
   "options.llm.enableTitle": "Activer les explications contextuelles par IA",
+  "options.llm.inlineGloss": "Survoler pour afficher les définitions brèves",
+  "options.llm.inlineGlossHint":
+    "Le premier survol d’un élément surligné génère et affiche sa définition ; les survols suivants réutilisent le cache. Appuyez deux fois sur Ctrl (deux fois sur Command sous macOS) pour afficher ou masquer toutes les définitions de la page actuelle. Actualiser ou quitter la page rétablit le mode survol.",
+  "options.llm.inlineGlossTitle": "Activer les définitions brèves au survol",
   "options.llm.profilesAria": "Profils LLM",
   "options.llm.addPreset": "Ajouter depuis un préréglage",
   "options.llm.presetAria": "Préréglage du fournisseur",

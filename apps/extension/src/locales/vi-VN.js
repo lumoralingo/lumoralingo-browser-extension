@@ -173,6 +173,10 @@ const messages = {
   "options.llm.enabledHint":
     "AI chỉ chạy khi câu có ngữ cảnh và hồ sơ đang dùng đã sẵn sàng.",
   "options.llm.enableTitle": "Bật giải thích ngữ cảnh bằng AI",
+  "options.llm.inlineGloss": "Di chuột để xem nghĩa ngắn",
+  "options.llm.inlineGlossHint":
+    "Lần đầu di chuột lên phần tô sáng sẽ tạo và hiển thị nghĩa; những lần sau dùng lại bộ nhớ đệm. Nhấn Ctrl hai lần (Command hai lần trên macOS) để hiện hoặc ẩn mọi nghĩa trên trang hiện tại. Tải lại hoặc rời trang sẽ trở về chế độ di chuột.",
+  "options.llm.inlineGlossTitle": "Bật nghĩa ngắn khi di chuột",
   "options.llm.profilesAria": "Hồ sơ LLM",
   "options.llm.addPreset": "Thêm từ cài đặt sẵn",
   "options.llm.presetAria": "Cài đặt sẵn của nhà cung cấp",

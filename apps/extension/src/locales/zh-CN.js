@@ -158,6 +158,10 @@ const messages = {
   "options.llm.explain": "结合语境讲解所选含义",
   "options.llm.enabledHint": "仅当句子有语境且当前配置可用时才会调用 AI。",
   "options.llm.enableTitle": "启用 AI 语境讲解",
+  "options.llm.inlineGloss": "悬停查看短释义",
+  "options.llm.inlineGlossHint":
+    "首次悬停到高亮上时才会生成并显示释义；移开后隐藏，之后会复用缓存。连续按两次 Ctrl（macOS 上为 Command）可切换当前页面的全部展示模式。刷新或离开页面后会恢复为悬停模式。",
+  "options.llm.inlineGlossTitle": "启用悬停短释义",
   "options.llm.profilesAria": "LLM 配置",
   "options.llm.addPreset": "从预设添加",
   "options.llm.presetAria": "服务商预设",

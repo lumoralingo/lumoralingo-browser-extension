@@ -170,6 +170,10 @@ const messages = {
   "options.llm.enabledHint":
     "AI จะทำงานเมื่อประโยคมีบริบทและโปรไฟล์ที่ใช้งานพร้อมเท่านั้น",
   "options.llm.enableTitle": "เปิดคำอธิบายบริบทด้วย AI",
+  "options.llm.inlineGloss": "วางเมาส์เพื่อดูความหมายสั้น ๆ",
+  "options.llm.inlineGlossHint":
+    "เมื่อวางเมาส์บนคำที่ไฮไลต์ครั้งแรก ระบบจะสร้างและแสดงความหมาย แล้วใช้แคชในครั้งต่อไป กด Ctrl สองครั้ง (Command สองครั้งบน macOS) เพื่อสลับการแสดงความหมายทั้งหมดในหน้าปัจจุบัน การโหลดใหม่หรือออกจากหน้าจะกลับสู่โหมดวางเมาส์",
+  "options.llm.inlineGlossTitle": "เปิดความหมายสั้น ๆ เมื่อวางเมาส์",
   "options.llm.profilesAria": "โปรไฟล์ LLM",
   "options.llm.addPreset": "เพิ่มจากค่าที่ตั้งไว้",
   "options.llm.presetAria": "ค่าที่ตั้งไว้ของผู้ให้บริการ",

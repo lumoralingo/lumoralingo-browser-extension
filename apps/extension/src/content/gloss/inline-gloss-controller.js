@@ -1,0 +1,1195 @@
+const GLOSS_BATCH_SIZE = 8;
+const GLOSS_REQUEST_DEBOUNCE_MS = 180;
+const MODIFIER_DOUBLE_TAP_WINDOW_MS = 360;
+const MODIFIER_TAP_MAX_MS = 260;
+const MAX_GLOSS_REQUESTS_PER_PAGE = 50;
+const MAX_VISIBLE_CAPTION_GLOSSES = 20;
+const MAX_GLOSS_ATTEMPTS = 2;
+const GLOSS_RETRY_DELAY_MS = 1_200;
+const MAX_TERM_LENGTH = 160;
+const MAX_CONTEXT_LENGTH = 280;
+const MAX_GLOSS_LENGTH = 80;
+
+export function createInlineGlossController(options) {
+  const records = new Set();
+  const legacyRecords = new Map();
+  const interactionRecords = new WeakMap();
+  const hoveredRecords = new Set();
+  const outcomesByKey = new Map();
+  const requestedKeys = new Set();
+  const attemptsByKey = new Map();
+  const retryAfterByKey = new Map();
+  const inFlightKeys = new Set();
+  let captionRecords = [];
+  let latestCaptionHandles = [];
+  let captionPortal = null;
+  let captionLayer = null;
+  let intersectionObserver = null;
+  let resizeObserver = null;
+  let enabled = false;
+  let profileSignature = "";
+  let generation = 0;
+  let requestOrdinal = 0;
+  let activeRequestToken = null;
+  let requestTimer = 0;
+  let positionFrame = 0;
+  let modifierTapTimer = 0;
+  let controlPressed = false;
+  let metaPressed = false;
+  let modifierDownKey = "";
+  let modifierDownAt = 0;
+  let modifierGestureBlocked = false;
+  let lastModifierTapKey = "";
+  let lastModifierTapAt = 0;
+  let revealAllActive = false;
+
+  function recordShouldPresent(record) {
+    return enabled && (revealAllActive || record.hovered);
+  }
+
+  function presentationIsActive() {
+    if (!enabled) {
+      return false;
+    }
+    return revealAllActive || hoveredRecords.size > 0;
+  }
+
+  function applyConfiguration(config) {
+    const nextEnabled = Boolean(
+      config?.siteEnabled && config?.inlineGlossEnabled && config?.sendContext
+    );
+    const nextSignature = [
+      config?.activeLlmProfileId,
+      config?.activeLlmProfileRevision,
+      config?.llmProviderType,
+      config?.llmBaseUrl,
+      config?.llmModel
+    ].map((value) => String(value ?? "")).join("|");
+    const providerChanged = nextSignature !== profileSignature;
+    profileSignature = nextSignature;
+
+    if (providerChanged) {
+      invalidateProvider({ schedule: false });
+    }
+    if (!nextEnabled) {
+      if (enabled || records.size > 0) {
+        generation += 1;
+      }
+      enabled = false;
+      revealAllActive = false;
+      releaseModifiers();
+      clearTargets();
+      return;
+    }
+
+    enabled = true;
+    ensureObservers();
+    refreshLegacyTargets();
+    rebuildCaptionTargets();
+    if (presentationIsActive()) {
+      activatePresentations();
+    }
+  }
+
+  function invalidateProvider(invalidateOptions = {}) {
+    generation += 1;
+    outcomesByKey.clear();
+    requestedKeys.clear();
+    attemptsByKey.clear();
+    retryAfterByKey.clear();
+    inFlightKeys.clear();
+    activeRequestToken = null;
+    resetRecordResults();
+    if (presentationIsActive() && invalidateOptions.schedule !== false) {
+      scheduleRequest(0);
+      schedulePosition();
+    }
+  }
+
+  function activatePresentations() {
+    if (!presentationIsActive()) {
+      return;
+    }
+    ensureObservers();
+    refreshLegacyTargets();
+    rebuildCaptionTargets();
+    if (captionRecords.some(recordShouldPresent)) {
+      ensureCaptionLayer();
+    }
+    window.clearTimeout(requestTimer);
+    requestTimer = 0;
+    for (const record of records) {
+      if (recordShouldPresent(record) && record.gloss) {
+        showGloss(record, record.gloss);
+      }
+    }
+    scheduleRequest(0);
+    schedulePosition();
+  }
+
+  function activateRecord(record) {
+    if (!recordShouldPresent(record)) {
+      return;
+    }
+    if (record.kind === "caption") {
+      ensureCaptionLayer();
+    }
+    if (record.gloss) {
+      showGloss(record, record.gloss);
+    }
+    scheduleRequest(0);
+    schedulePosition();
+  }
+
+  function deactivateRecord(record) {
+    if (recordShouldPresent(record)) {
+      return;
+    }
+    clearRecordPresentation(record);
+    if (!captionRecords.some(recordShouldPresent)) {
+      captionLayer?.remove();
+      captionLayer = null;
+    }
+    if (!presentationIsActive()) {
+      window.clearTimeout(requestTimer);
+      requestTimer = 0;
+      if (positionFrame) {
+        window.cancelAnimationFrame(positionFrame);
+        positionFrame = 0;
+      }
+    }
+  }
+
+  function deactivatePresentations() {
+    window.clearTimeout(requestTimer);
+    requestTimer = 0;
+    if (positionFrame) {
+      window.cancelAnimationFrame(positionFrame);
+      positionFrame = 0;
+    }
+    for (const record of records) {
+      clearRecordPresentation(record);
+    }
+    captionLayer?.remove();
+    captionLayer = null;
+  }
+
+  function setRevealAllActive(nextActive) {
+    const next = enabled && Boolean(nextActive);
+    if (revealAllActive === next) {
+      return;
+    }
+    revealAllActive = next;
+    if (revealAllActive) {
+      activatePresentations();
+      return;
+    }
+    for (const record of records) {
+      if (record.hovered) {
+        activateRecord(record);
+      } else {
+        clearRecordPresentation(record);
+      }
+    }
+    if (!captionRecords.some(recordShouldPresent)) {
+      captionLayer?.remove();
+      captionLayer = null;
+    }
+    if (!presentationIsActive()) {
+      window.clearTimeout(requestTimer);
+      requestTimer = 0;
+      if (positionFrame) {
+        window.cancelAnimationFrame(positionFrame);
+        positionFrame = 0;
+      }
+    }
+  }
+
+  function clearModifierTapSequence() {
+    window.clearTimeout(modifierTapTimer);
+    modifierTapTimer = 0;
+    lastModifierTapKey = "";
+    lastModifierTapAt = 0;
+  }
+
+  function blockModifierGesture() {
+    if (modifierDownKey) {
+      modifierGestureBlocked = true;
+    }
+    clearModifierTapSequence();
+  }
+
+  function beginModifierPress(key) {
+    if (key !== "Control" && key !== "Meta") {
+      return;
+    }
+    if ((key === "Control" && controlPressed) || (key === "Meta" && metaPressed)) {
+      return;
+    }
+    const anotherModifierIsPressed = controlPressed || metaPressed;
+    if (key === "Control") {
+      controlPressed = true;
+    } else {
+      metaPressed = true;
+    }
+    if (anotherModifierIsPressed || modifierDownKey) {
+      blockModifierGesture();
+      return;
+    }
+    modifierDownKey = key;
+    modifierDownAt = performance.now();
+    modifierGestureBlocked = false;
+  }
+
+  function finishModifierPress(key) {
+    if (key === "Control") {
+      controlPressed = false;
+    } else if (key === "Meta") {
+      metaPressed = false;
+    } else {
+      return;
+    }
+    if (modifierDownKey !== key) {
+      return;
+    }
+    const now = performance.now();
+    const duration = now - modifierDownAt;
+    const blocked = modifierGestureBlocked || controlPressed || metaPressed;
+    modifierDownKey = "";
+    modifierDownAt = 0;
+    modifierGestureBlocked = false;
+    if (!enabled || blocked || duration > MODIFIER_TAP_MAX_MS) {
+      clearModifierTapSequence();
+      return;
+    }
+    if (
+      lastModifierTapKey === key &&
+      now - lastModifierTapAt <= MODIFIER_DOUBLE_TAP_WINDOW_MS
+    ) {
+      clearModifierTapSequence();
+      setRevealAllActive(!revealAllActive);
+      return;
+    }
+    clearModifierTapSequence();
+    lastModifierTapKey = key;
+    lastModifierTapAt = now;
+    modifierTapTimer = window.setTimeout(
+      clearModifierTapSequence,
+      MODIFIER_DOUBLE_TAP_WINDOW_MS
+    );
+  }
+
+  function releaseModifiers() {
+    controlPressed = false;
+    metaPressed = false;
+    modifierDownKey = "";
+    modifierDownAt = 0;
+    modifierGestureBlocked = false;
+    clearModifierTapSequence();
+  }
+
+  function resetPageMode() {
+    releaseModifiers();
+    revealAllActive = false;
+    for (const record of hoveredRecords) {
+      record.hovered = false;
+    }
+    hoveredRecords.clear();
+    deactivatePresentations();
+  }
+
+  function registerLegacyTarget(element) {
+    if (!enabled || !(element instanceof HTMLElement) || legacyRecords.has(element)) {
+      return;
+    }
+    const handle = options.resolveLegacyHandle(element);
+    if (!handle?.isValid?.()) {
+      return;
+    }
+    const record = createRecord(handle, "legacy", element);
+    legacyRecords.set(element, record);
+    records.add(record);
+    intersectionObserver?.observe(element);
+  }
+
+  function unregisterLegacyTarget(element) {
+    const record = legacyRecords.get(element);
+    if (!record) {
+      return;
+    }
+    intersectionObserver?.unobserve(element);
+    legacyRecords.delete(element);
+    removeRecord(record);
+  }
+
+  function refreshLegacyTargets() {
+    if (!enabled) {
+      return;
+    }
+    const current = new Set(options.collectLegacyHighlights());
+    for (const element of current) {
+      registerLegacyTarget(element);
+    }
+    for (const [element] of legacyRecords) {
+      if (!current.has(element) || !element.isConnected) {
+        unregisterLegacyTarget(element);
+      }
+    }
+    scheduleRequest();
+    schedulePosition();
+  }
+
+  function setCaptionHandles(handles) {
+    latestCaptionHandles = Array.isArray(handles) ? handles : [];
+    if (!enabled) {
+      return;
+    }
+    rebuildCaptionTargets();
+    scheduleRequest();
+    schedulePosition();
+  }
+
+  function setCaptionPortal(portal) {
+    captionPortal = portal?.root?.isConnected ? portal : null;
+    captionLayer?.remove();
+    captionLayer = null;
+    if (captionPortal && enabled) {
+      rebuildCaptionTargets();
+      if (captionRecords.some(recordShouldPresent)) {
+        ensureCaptionLayer();
+      }
+      scheduleRequest();
+    }
+    schedulePosition();
+  }
+
+  function rebuildCaptionTargets() {
+    for (const record of captionRecords) {
+      removeRecord(record);
+    }
+    captionRecords = [];
+    if (!enabled || !captionPortal) {
+      return;
+    }
+    for (const handle of latestCaptionHandles) {
+      const isLearningHighlight =
+        handle?.primaryElement?.getAttribute?.("data-owh-interaction-target") === "caption-highlight";
+      if (!handle?.isValid?.() || !isLearningHighlight) {
+        continue;
+      }
+      const record = createRecord(handle, "caption", null);
+      record.visible = true;
+      captionRecords.push(record);
+      records.add(record);
+    }
+  }
+
+  function createRecord(handle, kind, element) {
+    const interactionElement = element ?? handle?.primaryElement ?? null;
+    const record = {
+      accessibilityElement: interactionElement,
+      element,
+      gloss: "",
+      handle,
+      hovered: false,
+      interactionElement,
+      key: "",
+      kind,
+      label: null,
+      state: "idle",
+      visible: kind === "caption"
+    };
+    if (interactionElement instanceof HTMLElement) {
+      interactionRecords.set(interactionElement, record);
+    }
+    return record;
+  }
+
+  function ensureObservers() {
+    if (!intersectionObserver && typeof IntersectionObserver === "function") {
+      intersectionObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          const record = legacyRecords.get(entry.target);
+          if (!record) {
+            continue;
+          }
+          record.visible = entry.isIntersecting && entry.intersectionRatio > 0;
+          if (!record.visible) {
+            hideRecord(record);
+          }
+        }
+        scheduleRequest();
+        schedulePosition();
+      }, { rootMargin: "0px" });
+    }
+    if (!resizeObserver && typeof ResizeObserver === "function" && document.documentElement) {
+      resizeObserver = new ResizeObserver(() => schedulePosition());
+      resizeObserver.observe(document.documentElement);
+    }
+  }
+
+  function scheduleRequest(delay = GLOSS_REQUEST_DEBOUNCE_MS) {
+    if (!presentationIsActive() || activeRequestToken || requestTimer) {
+      return;
+    }
+    requestTimer = window.setTimeout(() => {
+      requestTimer = 0;
+      void flushRequestQueue();
+    }, delay);
+  }
+
+  async function flushRequestQueue() {
+    if (!presentationIsActive() || activeRequestToken) {
+      return;
+    }
+    refreshDisconnectedTargets();
+    const candidates = new Map();
+    const now = Date.now();
+    let nextRetryDelay = Number.POSITIVE_INFINITY;
+    for (const record of records) {
+      if (!recordIsVisible(record)) {
+        hideRecord(record, { preserveState: true });
+        continue;
+      }
+      const request = requestForRecord(record);
+      if (!request) {
+        hideRecord(record);
+        continue;
+      }
+      if (record.key !== request.key) {
+        resetRecord(record);
+        record.key = request.key;
+      }
+      const outcome = outcomesByKey.get(request.key);
+      if (outcome) {
+        showGloss(record, outcome.gloss);
+        continue;
+      }
+      if (inFlightKeys.has(request.key)) {
+        showLoading(record);
+        continue;
+      }
+      if ((attemptsByKey.get(request.key) ?? 0) >= MAX_GLOSS_ATTEMPTS) {
+        hideRecord(record);
+        record.state = "unavailable";
+        continue;
+      }
+      const retryAfter = retryAfterByKey.get(request.key) ?? 0;
+      if (retryAfter > now) {
+        hideRecord(record);
+        record.state = "retrying";
+        nextRetryDelay = Math.min(nextRetryDelay, retryAfter - now);
+        continue;
+      }
+      if (!requestedKeys.has(request.key) && requestedKeys.size >= MAX_GLOSS_REQUESTS_PER_PAGE) {
+        hideRecord(record);
+        record.state = "unavailable";
+        continue;
+      }
+      if (!candidates.has(request.key)) {
+        candidates.set(request.key, request);
+      }
+      if (candidates.size >= GLOSS_BATCH_SIZE) {
+        break;
+      }
+    }
+    if (candidates.size === 0) {
+      schedulePosition();
+      if (Number.isFinite(nextRetryDelay)) {
+        scheduleRequest(Math.max(0, nextRetryDelay));
+      }
+      return;
+    }
+
+    const requestGeneration = generation;
+    const token = Object.freeze({ generation: requestGeneration, ordinal: ++requestOrdinal });
+    activeRequestToken = token;
+    const requestById = new Map();
+    const items = [];
+    for (const request of candidates.values()) {
+      const id = `gloss-${token.ordinal}-${items.length + 1}`;
+      requestById.set(id, request);
+      requestedKeys.add(request.key);
+      attemptsByKey.set(request.key, (attemptsByKey.get(request.key) ?? 0) + 1);
+      retryAfterByKey.delete(request.key);
+      inFlightKeys.add(request.key);
+      items.push({
+        id,
+        term: request.term,
+        context: request.context,
+        lookupKind: request.lookupKind
+      });
+      forEachRecordWithKey(request.key, showLoading);
+    }
+    schedulePosition();
+
+    try {
+      const response = await options.sendMessage({
+        type: "OWH_GENERATE_INLINE_GLOSSES",
+        items
+      });
+      if (!enabled || generation !== requestGeneration || activeRequestToken !== token) {
+        return;
+      }
+      const resolvedKeys = new Set();
+      for (const result of Array.isArray(response?.results) ? response.results : []) {
+        const request = requestById.get(String(result?.id ?? ""));
+        const gloss = normalizeGloss(result?.gloss);
+        if (!request || !gloss) {
+          continue;
+        }
+        resolvedKeys.add(request.key);
+        retryAfterByKey.delete(request.key);
+        outcomesByKey.set(request.key, { gloss });
+        forEachRecordWithKey(request.key, (record) => showGloss(record, gloss));
+      }
+      for (const request of candidates.values()) {
+        if (!resolvedKeys.has(request.key)) {
+          markRequestFailure(request, response?.status);
+        }
+      }
+    } catch {
+      if (enabled && generation === requestGeneration && activeRequestToken === token) {
+        for (const request of candidates.values()) {
+          markRequestFailure(request, "network-error");
+        }
+      }
+    } finally {
+      for (const request of candidates.values()) {
+        inFlightKeys.delete(request.key);
+      }
+      if (activeRequestToken === token) {
+        activeRequestToken = null;
+      }
+      if (enabled && generation === requestGeneration) {
+        schedulePosition();
+        scheduleRequest(0);
+      }
+    }
+  }
+
+  function markRequestFailure(request, status) {
+    const attempts = attemptsByKey.get(request.key) ?? 0;
+    const retryable = ![
+      "context-disabled",
+      "disabled",
+      "invalid-config",
+      "invalid-request",
+      "unsupported-provider"
+    ].includes(String(status ?? ""));
+    if (retryable && attempts < MAX_GLOSS_ATTEMPTS) {
+      retryAfterByKey.set(request.key, Date.now() + GLOSS_RETRY_DELAY_MS);
+      forEachRecordWithKey(request.key, (record) => {
+        hideRecord(record);
+        record.state = "retrying";
+      });
+      return;
+    }
+    retryAfterByKey.delete(request.key);
+    forEachRecordWithKey(request.key, (record) => {
+      hideRecord(record);
+      record.state = "unavailable";
+    });
+  }
+
+  function requestForRecord(record) {
+    if (!record.handle?.isValid?.()) {
+      return null;
+    }
+    const term = singleLine(record.handle.matchedText ?? record.handle.canonical, MAX_TERM_LENGTH);
+    const context = singleLine(record.handle.contextText, MAX_CONTEXT_LENGTH);
+    if (!term || !context) {
+      return null;
+    }
+    const lookupKind = record.handle.matchKind === "phrase" ? "phrase" : "word";
+    return {
+      key: `${term.toLocaleLowerCase("en-US")}\u0000${lookupKind}\u0000${context}`,
+      term,
+      context,
+      lookupKind
+    };
+  }
+
+  function forEachRecordWithKey(key, callback) {
+    for (const record of records) {
+      if (record.key === key) {
+        callback(record);
+      }
+    }
+  }
+
+  function showLoading(record) {
+    record.state = "loading";
+    record.gloss = "";
+    if (record.label) {
+      record.label.style.setProperty("display", "none", "important");
+    }
+  }
+
+  function showGloss(record, gloss) {
+    record.state = "ready";
+    record.gloss = gloss;
+    if (!recordShouldPresent(record)) {
+      clearRecordPresentation(record);
+      return;
+    }
+    if (record.kind === "legacy" && record.element) {
+      renderAnchoredGloss(record, gloss);
+    } else {
+      const label = ensureCaptionLabel(record);
+      if (label) {
+        label.textContent = gloss;
+        label.dataset.owhInlineGlossText = gloss;
+        label.dataset.owhInlineGlossState = "ready";
+        label.style.setProperty("display", "block", "important");
+      }
+    }
+    record.accessibilityElement?.setAttribute?.("aria-description", `Short meaning: ${gloss}`);
+  }
+
+  function renderAnchoredGloss(record, gloss) {
+    const element = record.element;
+    const base = ensureInlineGlossBase(element);
+    element.setAttribute("data-owh-inline-gloss", "");
+    element.setAttribute("data-owh-inline-gloss-state", "ready");
+    element.setAttribute("data-owh-inline-gloss-text", gloss);
+    element.setAttribute(
+      "data-owh-gloss-term",
+      singleLine(record.handle?.matchedText, MAX_TERM_LENGTH)
+    );
+    setImportantStyles(element, {
+      display: "inline-grid",
+      position: "relative",
+      "box-sizing": "border-box",
+      "grid-template-columns": "max-content",
+      "grid-template-rows": "auto auto",
+      "justify-items": "center",
+      "align-items": "baseline",
+      "vertical-align": "baseline",
+      "max-width": "100%",
+      margin: "0",
+      padding: "0 0 2px",
+      border: "0",
+      "border-radius": "0",
+      background: "transparent",
+      overflow: "visible",
+      "white-space": "nowrap"
+    });
+    setImportantStyles(base, {
+      display: "block",
+      position: "relative",
+      "box-sizing": "border-box",
+      "grid-column": "1",
+      "grid-row": "1",
+      "justify-self": "center",
+      width: "max-content",
+      "max-width": "100%",
+      margin: "0",
+      padding: "0 1px",
+      color: "inherit",
+      font: "inherit",
+      "line-height": "inherit",
+      opacity: "1",
+      "pointer-events": "none",
+      "text-align": "inherit",
+      "text-shadow": "none",
+      "text-transform": "inherit",
+      "white-space": "inherit",
+      "-webkit-text-fill-color": "currentColor"
+    });
+  }
+
+  function ensureInlineGlossBase(element) {
+    const existing = Array.from(element.children).find((child) =>
+      child.hasAttribute("data-owh-inline-gloss-base")
+    );
+    if (existing) {
+      return existing;
+    }
+    const base = element.ownerDocument.createElement("span");
+    base.setAttribute("data-owh-inline-gloss-base", "");
+    while (element.firstChild) {
+      base.append(element.firstChild);
+    }
+    element.append(base);
+    return base;
+  }
+
+  function clearAnchoredGloss(record) {
+    const element = record.element;
+    if (!element) {
+      return;
+    }
+    element.removeAttribute("data-owh-inline-gloss");
+    element.removeAttribute("data-owh-inline-gloss-state");
+    element.removeAttribute("data-owh-inline-gloss-text");
+    element.removeAttribute("data-owh-gloss-term");
+    const base = Array.from(element.children).find((child) =>
+      child.hasAttribute("data-owh-inline-gloss-base")
+    );
+    if (base) {
+      base.replaceWith(...Array.from(base.childNodes));
+    }
+    for (const property of [
+      "align-items",
+      "background",
+      "border",
+      "border-radius",
+      "box-sizing",
+      "display",
+      "grid-template-columns",
+      "grid-template-rows",
+      "justify-items",
+      "margin",
+      "max-width",
+      "overflow",
+      "padding",
+      "position",
+      "vertical-align",
+      "white-space"
+    ]) {
+      element.style.removeProperty(property);
+    }
+    options.applyHighlightStyle?.(element);
+  }
+
+  function ensureCaptionLabel(record) {
+    const expectedLayer = ensureCaptionLayer();
+    if (record.label?.parentNode !== expectedLayer) {
+      record.label?.remove();
+      record.label = null;
+    }
+    if (!record.label && expectedLayer) {
+      const label = document.createElement("span");
+      label.setAttribute("data-owh-inline-gloss", "");
+      label.setAttribute("aria-hidden", "true");
+      applyCaptionLabelStyles(label);
+      expectedLayer.append(label);
+      record.label = label;
+    }
+    if (record.label) {
+      record.label.dataset.owhGlossTerm = singleLine(record.handle?.matchedText, MAX_TERM_LENGTH);
+    }
+    return record.label;
+  }
+
+  function ensureCaptionLayer() {
+    if (!captionPortal || !captionRecords.some(recordShouldPresent)) {
+      return null;
+    }
+    if (captionLayer?.isConnected && captionLayer.parentNode === captionPortal.root) {
+      return captionLayer;
+    }
+    captionLayer?.remove();
+    captionLayer = createCaptionLayer();
+    captionPortal.mountOverlay(captionLayer);
+    return captionLayer;
+  }
+
+  function createCaptionLayer() {
+    const layer = document.createElement("div");
+    layer.setAttribute("data-owh-inline-gloss-layer", "caption");
+    layer.setAttribute("aria-hidden", "true");
+    setImportantStyles(layer, {
+      all: "initial",
+      display: "block",
+      position: "absolute",
+      inset: "0",
+      width: "auto",
+      height: "auto",
+      margin: "0",
+      padding: "0",
+      border: "0",
+      overflow: "visible",
+      "pointer-events": "none",
+      "z-index": "2147483200"
+    });
+    return layer;
+  }
+
+  function applyCaptionLabelStyles(label) {
+    setImportantStyles(label, {
+      all: "initial",
+      display: "none",
+      position: "absolute",
+      "box-sizing": "border-box",
+      "max-width": "168px",
+      overflow: "hidden",
+      padding: "1px 2px",
+      border: "0",
+      "border-radius": "0",
+      background: "transparent",
+      color: "rgba(255, 255, 255, 0.92)",
+      "box-shadow": "none",
+      direction: "ltr",
+      font: "500 10px/1.1 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+      "letter-spacing": "0",
+      "text-align": "center",
+      "text-overflow": "ellipsis",
+      "text-shadow": "0 1px 2px rgba(0, 0, 0, 0.95), 0 0 3px rgba(0, 0, 0, 0.72)",
+      "text-transform": "none",
+      "white-space": "nowrap",
+      "pointer-events": "none",
+      "user-select": "none",
+      "z-index": "2147483201"
+    });
+  }
+
+  function schedulePosition() {
+    if (!presentationIsActive() || positionFrame) {
+      return;
+    }
+    positionFrame = window.requestAnimationFrame(() => {
+      positionFrame = 0;
+      reposition();
+    });
+  }
+
+  function reposition() {
+    refreshDisconnectedTargets();
+    const visible = [];
+    for (const record of captionRecords) {
+      if (!record.label || !recordIsVisible(record)) {
+        hideRecord(record, { preserveState: true });
+        continue;
+      }
+      const geometry = recordGeometry(record);
+      if (!geometry) {
+        hideRecord(record, { preserveState: true });
+        continue;
+      }
+      visible.push({ record, geometry, priority: options.isPriorityTarget?.(record.handle) ? 1 : 0 });
+    }
+    visible.sort((left, right) =>
+      right.priority - left.priority ||
+      left.geometry.top - right.geometry.top ||
+      left.geometry.left - right.geometry.left
+    );
+
+    const occupied = [];
+    for (let index = 0; index < visible.length; index += 1) {
+      const { record, geometry } = visible[index];
+      if (index >= MAX_VISIBLE_CAPTION_GLOSSES) {
+        hideRecord(record, { preserveState: true });
+        continue;
+      }
+      const label = record.label;
+      if (!label || !captionLayer) {
+        continue;
+      }
+      label.style.setProperty("display", "block", "important");
+      label.style.setProperty("visibility", "hidden", "important");
+      const width = Math.max(1, label.offsetWidth);
+      const height = Math.max(1, label.offsetHeight);
+      const bounds = layerBounds("caption", captionLayer);
+      const left = clamp(geometry.centerX - width / 2, 4, Math.max(4, bounds.width - width - 4));
+      const above = geometry.top - height - 2;
+      const below = geometry.bottom + 2;
+      const candidates = [above, below].filter((top) => top >= 2 && top + height <= bounds.height - 2);
+      const top = candidates.find((candidate) => !occupied.some((rect) => rectanglesOverlap(
+        { left, top: candidate, right: left + width, bottom: candidate + height },
+        rect
+      )));
+      if (top === undefined) {
+        hideRecord(record, { preserveState: true });
+        continue;
+      }
+      label.style.setProperty("left", `${Math.round(left)}px`, "important");
+      label.style.setProperty("top", `${Math.round(top)}px`, "important");
+      label.style.setProperty("visibility", "visible", "important");
+      occupied.push({ left, top, right: left + width, bottom: top + height });
+    }
+  }
+
+  function recordGeometry(record) {
+    let rects;
+    try {
+      rects = Array.from(record.handle.anchor?.getClientRects?.() ?? []);
+    } catch {
+      return null;
+    }
+    const visibleRects = rects.filter(rectIntersectsViewport);
+    if (visibleRects.length === 0) {
+      return null;
+    }
+    const rect = visibleRects.reduce((current, candidate) =>
+      candidate.bottom > current.bottom ||
+      (candidate.bottom === current.bottom && candidate.right > current.right)
+        ? candidate
+        : current
+    );
+    if (record.kind !== "caption") {
+      return {
+        left: rect.left,
+        top: rect.top,
+        bottom: rect.bottom,
+        centerX: (rect.left + rect.right) / 2
+      };
+    }
+    if (!captionPortal) {
+      return null;
+    }
+    try {
+      const quad = captionPortal.viewportToLocal(rect);
+      return {
+        left: Math.min(quad.p1.x, quad.p4.x),
+        top: Math.min(quad.p1.y, quad.p2.y),
+        bottom: Math.max(quad.p3.y, quad.p4.y),
+        centerX: (quad.p1.x + quad.p2.x) / 2
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function layerBounds(kind, layer) {
+    if (kind === "caption") {
+      return {
+        width: layer.clientWidth || captionPortal?.root?.clientWidth || window.innerWidth,
+        height: layer.clientHeight || captionPortal?.root?.clientHeight || window.innerHeight
+      };
+    }
+    return { width: window.innerWidth, height: window.innerHeight };
+  }
+
+  function recordIsVisible(record) {
+    if (!recordShouldPresent(record) || document.hidden || !record.visible || !record.handle?.isValid?.()) {
+      return false;
+    }
+    try {
+      return Array.from(record.handle.anchor?.getClientRects?.() ?? []).some(rectIntersectsViewport);
+    } catch {
+      return false;
+    }
+  }
+
+  function rectIntersectsViewport(rect) {
+    return Number(rect?.width) > 0 && Number(rect?.height) > 0 &&
+      rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
+  }
+
+  function refreshDisconnectedTargets() {
+    for (const [element] of legacyRecords) {
+      if (!element.isConnected || !element.classList.contains(options.highlightClass)) {
+        unregisterLegacyTarget(element);
+      }
+    }
+    for (const record of [...captionRecords]) {
+      if (!record.handle?.isValid?.()) {
+        captionRecords = captionRecords.filter((candidate) => candidate !== record);
+        removeRecord(record);
+      }
+    }
+  }
+
+  function hideRecord(record, hideOptions = {}) {
+    if (record.kind === "legacy") {
+      clearRecordPresentation(record);
+    } else if (record.label) {
+      record.label.style.setProperty("display", "none", "important");
+    }
+    if (!hideOptions.preserveState && record.state !== "unavailable") {
+      record.state = "idle";
+    }
+  }
+
+  function clearRecordPresentation(record) {
+    record.label?.remove();
+    record.label = null;
+    clearAnchoredGloss(record);
+    record.accessibilityElement?.removeAttribute?.("aria-description");
+  }
+
+  function resetRecord(record) {
+    clearRecordPresentation(record);
+    record.gloss = "";
+    record.state = "idle";
+  }
+
+  function resetRecordResults() {
+    for (const record of records) {
+      record.key = "";
+      resetRecord(record);
+    }
+  }
+
+  function removeRecord(record) {
+    resetRecord(record);
+    record.hovered = false;
+    hoveredRecords.delete(record);
+    if (record.interactionElement instanceof HTMLElement && interactionRecords.get(record.interactionElement) === record) {
+      interactionRecords.delete(record.interactionElement);
+    }
+    records.delete(record);
+  }
+
+  function clearTargets() {
+    releaseModifiers();
+    window.clearTimeout(requestTimer);
+    requestTimer = 0;
+    if (positionFrame) {
+      window.cancelAnimationFrame(positionFrame);
+      positionFrame = 0;
+    }
+    activeRequestToken = null;
+    requestedKeys.clear();
+    attemptsByKey.clear();
+    retryAfterByKey.clear();
+    inFlightKeys.clear();
+    intersectionObserver?.disconnect();
+    intersectionObserver = null;
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+    for (const record of [...records]) {
+      removeRecord(record);
+    }
+    hoveredRecords.clear();
+    legacyRecords.clear();
+    captionRecords = [];
+    captionLayer?.remove();
+    captionLayer = null;
+  }
+
+  function recordFromPointerEvent(event) {
+    for (const target of event.composedPath?.() ?? []) {
+      if (target instanceof HTMLElement) {
+        const record = interactionRecords.get(target);
+        if (record) {
+          return record;
+        }
+      }
+    }
+    return null;
+  }
+
+  function setRecordHovered(record, hovered) {
+    if (!enabled || !records.has(record) || record.hovered === hovered) {
+      return;
+    }
+    record.hovered = hovered;
+    if (hovered) {
+      hoveredRecords.add(record);
+      activateRecord(record);
+    } else {
+      hoveredRecords.delete(record);
+      deactivateRecord(record);
+    }
+  }
+
+  function reconcileHoveredRecords() {
+    for (const record of [...hoveredRecords]) {
+      const element = record.interactionElement;
+      if (!(element instanceof HTMLElement) || !element.isConnected || !element.matches(":hover")) {
+        setRecordHovered(record, false);
+      }
+    }
+  }
+
+  const handleViewportChange = () => {
+    reconcileHoveredRecords();
+    schedulePosition();
+    scheduleRequest(60);
+  };
+  window.addEventListener("keydown", (event) => {
+    if (!event.isTrusted) {
+      return;
+    }
+    if (event.key === "Escape") {
+      clearModifierTapSequence();
+      setRevealAllActive(false);
+      return;
+    }
+    if (event.key === "Control" || event.key === "Meta") {
+      beginModifierPress(event.key);
+      return;
+    }
+    blockModifierGesture();
+  }, true);
+  window.addEventListener("keyup", (event) => {
+    if (event.isTrusted) {
+      finishModifierPress(event.key);
+    }
+  }, true);
+  window.addEventListener("pointerover", (event) => {
+    if (!event.isTrusted) {
+      return;
+    }
+    const record = recordFromPointerEvent(event);
+    if (record) {
+      setRecordHovered(record, true);
+    }
+  }, true);
+  window.addEventListener("pointerout", (event) => {
+    if (!event.isTrusted) {
+      return;
+    }
+    const record = recordFromPointerEvent(event);
+    const interactionElement = record?.interactionElement;
+    if (
+      record &&
+      (!(event.relatedTarget instanceof Node) || !interactionElement?.contains(event.relatedTarget))
+    ) {
+      setRecordHovered(record, false);
+    }
+  }, true);
+  window.addEventListener("pointerdown", (event) => {
+    if (event.isTrusted) {
+      blockModifierGesture();
+    }
+  }, true);
+  window.addEventListener("blur", (event) => {
+    if (event.isTrusted) {
+      resetPageMode();
+    }
+  }, true);
+  window.addEventListener("scroll", handleViewportChange, { capture: true, passive: true });
+  window.addEventListener("resize", handleViewportChange, { passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      resetPageMode();
+    } else {
+      handleViewportChange();
+    }
+  }, true);
+
+  return Object.freeze({
+    applyConfiguration,
+    invalidateProvider,
+    refreshLegacyTargets,
+    registerLegacyTarget,
+    setCaptionHandles,
+    setCaptionPortal,
+    unregisterLegacyTarget
+  });
+}
+
+function normalizeGloss(value) {
+  if (typeof value !== "string") {
+    return "";
+  }
+  const gloss = value.replace(/\s+/gu, " ").trim();
+  return gloss &&
+    gloss.length <= MAX_GLOSS_LENGTH &&
+    /^[A-Za-z]+(?:['’\-][A-Za-z]+)*(?: [A-Za-z]+(?:['’\-][A-Za-z]+)*)*$/u.test(gloss)
+    ? gloss
+    : "";
+}
+
+function singleLine(value, maxLength) {
+  return typeof value === "string" ? value.replace(/\s+/gu, " ").trim().slice(0, maxLength) : "";
+}
+
+function rectanglesOverlap(left, right) {
+  return left.left < right.right + 2 && left.right + 2 > right.left &&
+    left.top < right.bottom + 2 && left.bottom + 2 > right.top;
+}
+
+function clamp(value, minimum, maximum) {
+  return Math.max(minimum, Math.min(maximum, value));
+}
+
+function setImportantStyles(element, styles) {
+  for (const [property, value] of Object.entries(styles)) {
+    element.style.setProperty(property, value, "important");
+  }
+}

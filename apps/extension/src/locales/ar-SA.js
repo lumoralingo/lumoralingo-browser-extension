@@ -168,6 +168,10 @@ const messages = {
   "options.llm.enabledHint":
     "لا يعمل الذكاء الاصطناعي إلا عند توفر سياق للجملة وجاهزية الملف النشط.",
   "options.llm.enableTitle": "تفعيل شروحات السياق بالذكاء الاصطناعي",
+  "options.llm.inlineGloss": "مرّر المؤشر لعرض المعاني القصيرة",
+  "options.llm.inlineGlossHint":
+    "عند تمرير المؤشر فوق تمييز لأول مرة، يُنشأ معناه ويُعرض، ثم تُستخدم الذاكرة المؤقتة لاحقًا. اضغط Ctrl مرتين (Command مرتين في macOS) لإظهار جميع معاني الصفحة الحالية أو إخفائها. تؤدي إعادة التحميل أو مغادرة الصفحة إلى العودة لوضع التمرير.",
+  "options.llm.inlineGlossTitle": "تفعيل المعاني القصيرة عند تمرير المؤشر",
   "options.llm.profilesAria": "ملفات LLM",
   "options.llm.addPreset": "إضافة من إعداد مسبق",
   "options.llm.presetAria": "إعداد المزوّد المسبق",

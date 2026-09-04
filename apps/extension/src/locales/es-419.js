@@ -174,6 +174,10 @@ const messages = {
   "options.llm.enabledHint":
     "La IA solo se ejecuta cuando hay contexto de oración y el perfil activo está listo.",
   "options.llm.enableTitle": "Habilitar explicaciones contextuales con IA",
+  "options.llm.inlineGloss": "Pasa el cursor para ver significados breves",
+  "options.llm.inlineGlossHint":
+    "El primer desplazamiento del cursor sobre un resaltado genera y muestra su significado; los siguientes reutilizan la caché. Presiona Ctrl dos veces (Command dos veces en macOS) para mostrar u ocultar todos los significados de la página actual. Recargar o salir de la página restablece el modo de cursor.",
+  "options.llm.inlineGlossTitle": "Activar significados breves al pasar el cursor",
   "options.llm.profilesAria": "Perfiles de LLM",
   "options.llm.addPreset": "Agregar desde un ajuste predefinido",
   "options.llm.presetAria": "Ajuste predefinido del proveedor",

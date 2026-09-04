@@ -166,6 +166,10 @@ const messages = {
   "options.llm.enabledHint":
     "문장에 맥락이 있고 활성 프로필이 준비된 경우에만 AI가 실행됩니다.",
   "options.llm.enableTitle": "AI 맥락 설명 활성화",
+  "options.llm.inlineGloss": "마우스를 올려 짧은 뜻 보기",
+  "options.llm.inlineGlossHint":
+    "강조 표시에 처음 마우스를 올릴 때 뜻을 생성해 표시하고, 벗어나면 숨깁니다. 이후에는 캐시를 재사용합니다. Ctrl(macOS에서는 Command)을 두 번 누르면 현재 페이지의 모든 뜻 표시를 전환합니다. 새로 고치거나 페이지를 벗어나면 마우스 올리기 모드로 돌아갑니다.",
+  "options.llm.inlineGlossTitle": "마우스 올리기 짧은 뜻 활성화",
   "options.llm.profilesAria": "LLM 프로필",
   "options.llm.addPreset": "프리셋에서 추가",
   "options.llm.presetAria": "공급자 프리셋",

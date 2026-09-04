@@ -53,6 +53,9 @@ export function createDomHighlighter(options) {
     logLearningEvent,
     nodeInsideReservedPlayer,
     normalize,
+    onHighlightInserted,
+    onHighlightRemoved,
+    onHighlightsChanged,
     onPopupDetached,
     percentile,
     registerLegacyHighlightTarget,
@@ -178,6 +181,7 @@ export function createDomHighlighter(options) {
       legacyHandleUnregister.get(highlight)?.();
       legacyHandleUnregister.delete(highlight);
       legacyHandleByElement.delete(highlight);
+      onHighlightRemoved?.(highlight);
     }
   }
 
@@ -245,6 +249,7 @@ export function createDomHighlighter(options) {
     }
 
     diagnostics.timing.wrapMs += await highlightTextNodes(textNodes);
+    onHighlightsChanged?.(phase);
   }
 
   function collectTextNodes(root, options = {}) {
@@ -399,6 +404,8 @@ export function createDomHighlighter(options) {
         element.hasAttribute("data-owh-popup") ||
         element.hasAttribute("data-owh-quick-actions") ||
         element.hasAttribute("data-owh-lookup-trigger") ||
+        element.hasAttribute("data-owh-inline-gloss-layer") ||
+        element.hasAttribute("data-owh-inline-gloss") ||
         element.hasAttribute("data-owh-caption-portal") ||
         element.hasAttribute("data-owh-caption-overlay") ||
         element.hasAttribute("data-owh-caption-visual") ||
@@ -470,6 +477,7 @@ export function createDomHighlighter(options) {
         textNode.replaceWith(fragment);
         for (const highlight of insertedHighlights) {
           registerLegacyHighlightTarget(highlight);
+          onHighlightInserted?.(highlight);
         }
       }
 
@@ -567,6 +575,7 @@ export function createDomHighlighter(options) {
       legacyHandleUnregister.get(highlight)?.();
       legacyHandleUnregister.delete(highlight);
       legacyHandleByElement.delete(highlight);
+      onHighlightRemoved?.(highlight);
       if (highlight.parentNode) {
         affectedParents.add(highlight.parentNode);
         highlight.replaceWith(document.createTextNode(highlight.textContent ?? ""));

@@ -9,6 +9,7 @@ import { createLookupSurface } from "./lookup/lookup-surface.js";
 import { createLookupToolbarController } from "./lookup/lookup-toolbar-controller.js";
 import { createDomHighlighter } from "./highlighting/dom-highlighter.js";
 import { createHighlightStateController } from "./highlighting/highlight-state-controller.js";
+import { createInlineGlossController } from "./gloss/inline-gloss-controller.js";
 import { createInteractionEventRouter } from "./interaction/interaction-events.js";
 import { createInteractionGeometry } from "./interaction/interaction-geometry.js";
 import { createInteractionTargetController } from "./interaction/interaction-target-controller.js";
@@ -201,6 +202,9 @@ export function startContentApplication() {
     "youtubeCaptionsEnabled",
     "youtubePlaybackTrackingEnabled",
     "sendContext",
+    "inlineGlossEnabled",
+    "llmProfiles",
+    "activeLlmProfileId",
     "uiLocale",
     "explanationLocale",
     "lookupPopupTheme",
@@ -226,6 +230,12 @@ export function startContentApplication() {
     lumoraSignedIn: false,
     lumoraSessionVersion: "",
     sendContext: true,
+    inlineGlossEnabled: false,
+    activeLlmProfileId: "",
+    activeLlmProfileRevision: "",
+    llmProviderType: "",
+    llmBaseUrl: "",
+    llmModel: "",
     uiLocale: extensionI18n.locale,
     explanationLocale: extensionI18n.locale,
     lookupPopupTheme: "light",
@@ -272,6 +282,7 @@ export function startContentApplication() {
   let highlightState;
   let interactionGeometry;
   let interactionTargets;
+  let inlineGloss;
   let learning;
   let lookupPopup;
   let lookupToolbar;
@@ -488,6 +499,8 @@ export function startContentApplication() {
     normalize,
     onMatcherPublished: (reason) => {
       lookupToolbar.syncCaptionLearningVisual();
+      inlineGloss?.refreshLegacyTargets();
+      inlineGloss?.setCaptionHandles(currentCaptionHandles);
       lookupToolbar.reconcileActiveInteractionPolicies(reason);
       syncYouTubeRuntimeDiagnostics(`matcher-${reason}`);
     },
@@ -526,8 +539,10 @@ export function startContentApplication() {
         siteEnabled: next.siteEnabled,
         youtubeCaptionsEnabled: next.youtubeCaptionsEnabled,
         youtubePlaybackTrackingEnabled: next.youtubePlaybackTrackingEnabled,
-        sendContext: next.sendContext
+        sendContext: next.sendContext,
+        inlineGlossEnabled: next.inlineGlossEnabled
       }, reason);
+      inlineGloss?.applyConfiguration(next, reason);
       runtimeDiagnosticPanel.setEnabled(next.runtimeDiagnosticsEnabled);
     },
     refreshActiveLookupPopupTheme: (...args) => lookupPopup.refreshActiveLookupPopupTheme(...args),
@@ -987,6 +1002,7 @@ export function startContentApplication() {
       pointerMovedFromStationaryExit,
       pointerPositionChanged,
       prepareNativeCaptionSelection,
+      quickAddLearning: (...args) => lookupToolbar.quickAddLearning(...args),
       releaseCaptionInteraction,
       repositionActiveInteractionUi,
       resolveRelatedInteractionTarget,
@@ -1039,6 +1055,7 @@ export function startContentApplication() {
     get currentCaptionHandles() { return currentCaptionHandles; },
     set currentCaptionHandles(value) {
       currentCaptionHandles = value;
+      inlineGloss?.setCaptionHandles(value);
       refreshCaptionLookupContexts();
       syncCaptionLearningVisual();
       ensureCaptionLookupOperationPlaybackHold("handles");
@@ -1048,6 +1065,7 @@ export function startContentApplication() {
     get currentCaptionPortal() { return currentCaptionPortal; },
     set currentCaptionPortal(value) {
       currentCaptionPortal = value;
+      inlineGloss?.setCaptionPortal(value);
       captionHistory.setPortal(value);
       handleCaptionLookupPortalChange(value);
     },
@@ -1115,6 +1133,9 @@ export function startContentApplication() {
     mutationDebounceMs: MUTATION_DEBOUNCE_MS,
     nodeInsideReservedPlayer,
     normalize,
+    onHighlightInserted: (highlight) => inlineGloss?.registerLegacyTarget(highlight),
+    onHighlightRemoved: (highlight) => inlineGloss?.unregisterLegacyTarget(highlight),
+    onHighlightsChanged: () => inlineGloss?.refreshLegacyTargets(),
     onPopupDetached: handlePopupViewDetached,
     percentile,
     registerLegacyHighlightTarget,
@@ -1125,6 +1146,20 @@ export function startContentApplication() {
     textSourceRuntime,
     wrapChunkTextNodeCount: WRAP_CHUNK_TEXT_NODE_COUNT
   });
+  inlineGloss = createInlineGlossController({
+    applyHighlightStyle,
+    collectLegacyHighlights: () => domHighlighter.collectMatchingElements(`.${HIGHLIGHT_CLASS}`),
+    document,
+    highlightClass: HIGHLIGHT_CLASS,
+    isPriorityTarget: (handle) => handle === activeLookupHandle || handle === activePopupHandle,
+    resolveLegacyHandle: (element) =>
+      legacyHandleByElement.get(element) ?? registerLegacyHighlightTarget(element),
+    sendMessage,
+    window
+  });
+  inlineGloss.setCaptionPortal(currentCaptionPortal);
+  inlineGloss.setCaptionHandles(currentCaptionHandles);
+
   const {
     collectMatchingElements,
     collectTextNodes,
@@ -1222,6 +1257,9 @@ export function startContentApplication() {
       quickMarkKnownUsed = changes[QUICK_MARK_KNOWN_USED_KEY].newValue === true;
     }
     const changedConfigKeys = Object.keys(changes).filter((key) => CONFIG_STORAGE_KEYS.has(key));
+    if (changes.llmProfiles || changes.activeLlmProfileId) {
+      inlineGloss?.invalidateProvider({ schedule: false });
+    }
     if (changedConfigKeys.length > 0) {
       scheduleConfigReconcile("storage", {
         reloadWordbook: changedConfigKeys.some((key) => WORDBOOK_STORAGE_KEYS.has(key))
@@ -1384,7 +1422,8 @@ export function startContentApplication() {
         siteEnabled: runtimeConfigState.siteEnabled,
         youtubeCaptionsEnabled: runtimeConfigState.youtubeCaptionsEnabled,
         youtubePlaybackTrackingEnabled: runtimeConfigState.youtubePlaybackTrackingEnabled,
-        sendContext: runtimeConfigState.sendContext
+        sendContext: runtimeConfigState.sendContext,
+        inlineGlossEnabled: runtimeConfigState.inlineGlossEnabled
       },
       highlighter: {
         highlightingDisabled,
