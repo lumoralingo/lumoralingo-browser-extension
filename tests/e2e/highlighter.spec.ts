@@ -459,6 +459,67 @@ test("selected clean phrase can be added to unknown words on a regular page", as
   }
 });
 
+test("Ctrl-double-click adds a word directly without opening lookup", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await resetLocalWordbook();
+  const page = await context.newPage();
+  try {
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+
+    await page.keyboard.down("Control");
+    try {
+      await doubleClickWord(page, "before");
+    } finally {
+      await page.keyboard.up("Control");
+    }
+
+    const status = page.locator("[data-owh-quick-add-status]");
+    await expect(status).toBeHidden();
+    await expect(page.locator("[data-owh-canonical='before']")).toHaveCount(1);
+    await expect(status).toHaveCount(0);
+    await expect(page.locator("[data-owh-lookup-trigger], [data-owh-popup]")).toHaveCount(0);
+    await expect.poll(async () => (await getWordListStatus()).unknown.wordCount).toBe(1);
+    await expectNoBackendRequests("/v1/lookup");
+
+    await openHighlightLookup(page, page.locator("[data-owh-canonical='before']"));
+    await expect(page.locator("[data-owh-popup]")).toContainText("mock definition for before");
+    expect(mockBackend.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(1);
+  } finally {
+    await page.close();
+    await resetLocalWordbook();
+  }
+});
+
+test("Ctrl-drag adds a clean phrase directly without opening lookup", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await resetLocalWordbook();
+  const page = await context.newPage();
+  try {
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+    await page.evaluate(() => {
+      const phrase = document.createElement("p");
+      phrase.dataset.testid = "quick-add-selection-phrase";
+      phrase.textContent = "look beyond limits";
+      document.body.append(phrase);
+    });
+
+    await ctrlDragSelectElement(page, "[data-testid='quick-add-selection-phrase']");
+
+    const status = page.locator("[data-owh-quick-add-status]");
+    await expect(status).toBeHidden();
+    await expect(page.locator("[data-owh-canonical='look beyond limits']")).toHaveCount(1);
+    await expect(status).toHaveCount(0);
+    await expect(page.locator("[data-owh-lookup-trigger], [data-owh-popup]")).toHaveCount(0);
+    await expect.poll(async () => (await getWordListStatus()).unknown.phraseCount).toBe(1);
+    await expectNoBackendRequests("/v1/lookup");
+  } finally {
+    await page.close();
+    await resetLocalWordbook();
+  }
+});
+
 test("a signed-out local add syncs automatically after login", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await resetLocalWordbook();
@@ -3407,7 +3468,7 @@ async function importWordListFile(page: Page, name: string, mimeType: string, co
 
 async function getWordListStatus(): Promise<{
   imported: null | { name: string; wordCount: number };
-  unknown: { wordCount: number };
+  unknown: { wordCount: number; phraseCount: number };
   sync: { pendingCount: number; lastErrorMessage: string | null };
 }> {
   const extensionId = await getExtensionId(context);
@@ -3423,7 +3484,7 @@ async function getWordListStatus(): Promise<{
             callback: (response: {
               ok: boolean;
               imported: null | { name: string; wordCount: number };
-              unknown: { wordCount: number };
+              unknown: { wordCount: number; phraseCount: number };
               sync: { pendingCount: number; lastErrorMessage: string | null };
             }) => void
           ) => void;
@@ -3433,7 +3494,7 @@ async function getWordListStatus(): Promise<{
     return new Promise<{
       ok: boolean;
       imported: null | { name: string; wordCount: number };
-      unknown: { wordCount: number };
+      unknown: { wordCount: number; phraseCount: number };
       sync: { pendingCount: number; lastErrorMessage: string | null };
     }>((resolve, reject) => {
       extensionChrome.runtime.sendMessage({ type: "OWH_GET_WORDLIST_STATUS" }, (messageResponse) => {
@@ -3560,6 +3621,42 @@ async function pointerDownOnWord(page: Page, word: string): Promise<void> {
 async function selectParagraphText(page: Page, selector: string): Promise<void> {
   await selectParagraphTextWithoutMouseup(page, selector);
   await dispatchSelectionMouseup(page, selector);
+}
+
+async function ctrlDragSelectElement(page: Page, selector: string): Promise<void> {
+  const geometry = await page.evaluate((targetSelector) => {
+    const target = document.querySelector(targetSelector);
+    if (!target) {
+      throw new Error(`Unable to find selector: ${targetSelector}`);
+    }
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    const rect = range.getBoundingClientRect();
+    return {
+      start: { x: rect.left + 2, y: rect.top + rect.height / 2 },
+      end: { x: rect.right - 2, y: rect.top + rect.height / 2 }
+    };
+  }, selector);
+  await page.keyboard.down("Control");
+  try {
+    await page.mouse.move(geometry.start.x, geometry.start.y);
+    await page.mouse.down();
+    await page.mouse.move(geometry.end.x, geometry.end.y, { steps: 6 });
+    await page.evaluate((targetSelector) => {
+      const target = document.querySelector(targetSelector);
+      if (!target) {
+        throw new Error(`Unable to find selector: ${targetSelector}`);
+      }
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }, selector);
+    await page.mouse.up();
+  } finally {
+    await page.keyboard.up("Control");
+  }
 }
 
 async function doubleClickDragSelection(

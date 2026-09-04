@@ -1,4 +1,9 @@
 import { captureClientRectAnchor, resolveClientRectAnchor } from "./selection-anchor.js";
+import {
+  hasQuickAddModifier,
+  isQuickAddDrag,
+  quickAddPressFromEvent
+} from "./quick-add-gesture.js";
 import { targetTokensEqual } from "../lookup/lookup-transport.js";
 
 export function createInteractionTargetController(options) {
@@ -38,6 +43,7 @@ export function createInteractionTargetController(options) {
     normalize,
     normalizeSelectedText,
     positionPopup,
+    quickAddLearning,
     rangeFromPoint,
     rectForSelectionRange,
     scheduleSelectionLookupTrigger,
@@ -51,6 +57,8 @@ export function createInteractionTargetController(options) {
   let doubleClickInstalled = false;
   let popupDismissInstalled = false;
   let nativeCaptionHoverHandle = null;
+  let quickAddPress = null;
+  let quickAddLookupSuppressedUntil = 0;
   function registerLegacyHighlightTarget(element) {
     if (!(element instanceof HTMLElement) || legacyHandleByElement.has(element)) {
       return legacyHandleByElement.get(element) ?? null;
@@ -627,13 +635,45 @@ export function createInteractionTargetController(options) {
     }
     doubleClickInstalled = true;
     document.addEventListener(
+      "mousedown",
+      (event) => {
+        if (!event.isTrusted) {
+          return;
+        }
+        quickAddPress = null;
+        if (isLookupUiEvent(event) || eventTargetsNativeQuickAddControl(event)) {
+          return;
+        }
+        quickAddPress = quickAddPressFromEvent(event);
+      },
+      true
+    );
+
+    document.addEventListener(
       "dblclick",
       (event) => {
         if (!event.isTrusted) {
           return;
         }
         window.clearTimeout(state.selectionLookupTimer);
-        if (isLookupUiEvent(event) || highlightTargetFromEvent(event)) {
+        quickAddPress = null;
+        if (isLookupUiEvent(event)) {
+          return;
+        }
+        if (hasQuickAddModifier(event)) {
+          quickAddLookupSuppressedUntil = performance.now() + 500;
+          if (eventTargetsNativeQuickAddControl(event)) {
+            return;
+          }
+          const target = readLookupTarget(event);
+          if (!target) {
+            return;
+          }
+          closeLookupTrigger({ reason: "quick-add-double-click" });
+          void quickAddLearning(target, event, { x: event.clientX, y: event.clientY });
+          return;
+        }
+        if (highlightTargetFromEvent(event)) {
           return;
         }
         const target = readLookupTarget(event);
@@ -651,8 +691,25 @@ export function createInteractionTargetController(options) {
         if (!event.isTrusted) {
           return;
         }
+        const quickAddDrag = isQuickAddDrag(quickAddPress, event);
+        quickAddPress = null;
         if (isLookupUiEvent(event)) {
           window.clearTimeout(state.selectionLookupTimer);
+          return;
+        }
+        if (quickAddDrag) {
+          const target = lookupTargetFromSelection({ x: event.clientX, y: event.clientY });
+          if (target) {
+            window.clearTimeout(state.selectionLookupTimer);
+            quickAddLookupSuppressedUntil = performance.now() + 500;
+            closeLookupTrigger({ reason: "quick-add-drag-selection" });
+            void quickAddLearning(target, event, { x: event.clientX, y: event.clientY });
+            return;
+          }
+        }
+        if (hasQuickAddModifier(event)) {
+          window.clearTimeout(state.selectionLookupTimer);
+          quickAddLookupSuppressedUntil = performance.now() + 500;
           return;
         }
         if (hasEligibleLookupSelection()) {
@@ -671,7 +728,7 @@ export function createInteractionTargetController(options) {
     document.addEventListener(
       "click",
       (event) => {
-        if (!event.isTrusted || event.detail < 3) {
+        if (!event.isTrusted || event.detail < 3 || hasQuickAddModifier(event)) {
           return;
         }
         if (isLookupUiEvent(event)) {
@@ -711,6 +768,13 @@ export function createInteractionTargetController(options) {
         if (event.key === "Escape") {
           return;
         }
+        if (
+          (event.key === "Control" || event.key === "Meta") &&
+          performance.now() < quickAddLookupSuppressedUntil
+        ) {
+          window.clearTimeout(state.selectionLookupTimer);
+          return;
+        }
         if (isLookupUiEvent(event)) {
           window.clearTimeout(state.selectionLookupTimer);
           return;
@@ -728,6 +792,14 @@ export function createInteractionTargetController(options) {
         node instanceof Element &&
         (node.hasAttribute("data-owh-popup") || node.hasAttribute("data-owh-quick-actions"))
     );
+  }
+
+  function eventTargetsNativeQuickAddControl(event) {
+    const path = event.composedPath?.() ?? [event.target].filter(Boolean);
+    return path.some((node) => node instanceof Element && node.matches(
+      "a[href], button, input, textarea, select, option, [contenteditable]:not([contenteditable='false']), " +
+      "[role='button'], [role='link'], [role='textbox']"
+    ));
   }
 
   function installPopupDismissHandlers() {

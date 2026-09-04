@@ -127,7 +127,7 @@ export function createLearningController(options) {
   ) {
     const operationId = nextLearningOperationId();
     const requestedCanonical = normalize(
-      handle?.matchKind === "selection" ? surface : result.word ?? surface
+      handle?.matchKind === "selection" ? surface : result?.word ?? surface
     );
     const requestedKind = requestedCanonical.includes(" ") ? "phrase" : "word";
     const captionLearningSelection = captureCaptionLearningSelection(handle);
@@ -226,7 +226,7 @@ export function createLearningController(options) {
           source: "unfamiliar",
           kind: requestedKind
         };
-        const canonical = normalize(entry.canonical ?? result.word ?? surface);
+        const canonical = normalize(entry.canonical ?? result?.word ?? surface);
         wordbook.pendingLearningMutations.set(canonical, {
           state: "learning",
           entry,
@@ -245,7 +245,13 @@ export function createLearningController(options) {
         retainCaptionLearningSelection(captionLearningSelection, canonical);
         await rescanForCanonical(canonical);
         if (canUpdateLearningUi(handle, button, lookupOperation)) {
-          setLearningActionButton(button, "mark-known", t("lookup.markKnown"));
+          if (button.hasAttribute("data-owh-quick-add-status-button")) {
+            button.disabled = true;
+            button.textContent = t("learning.added");
+            button.removeAttribute("title");
+          } else {
+            setLearningActionButton(button, "mark-known", t("lookup.markKnown"));
+          }
         }
         if (response.refreshError && button.isConnected) {
           button.title = t("learning.refreshFailed");
@@ -266,7 +272,7 @@ export function createLearningController(options) {
         if (finalHighlightCount === 0) {
           console.warn("[LumoraLingo][learning] add:no-highlights", completionDetails);
         }
-        return;
+        return true;
       }
       const localEntry = response.entry ?? {
         id: `local:${requestedKind}:${requestedCanonical}`,

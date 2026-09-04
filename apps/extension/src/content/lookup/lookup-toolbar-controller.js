@@ -67,6 +67,8 @@ export function createLookupToolbarController(options) {
   } = options.actions;
   let activeToolbarUnmount = null;
   let lookupTriggerCloseTimer = 0;
+  const quickAddInFlight = new Map();
+  const quickAddStatuses = new Set();
   const retainedCaptionLearningSelections = new Map();
   function repositionActiveInteractionUi() {
     updateCaptionHistoryGeometry();
@@ -116,6 +118,190 @@ export function createLookupToolbarController(options) {
       return;
     }
     reconcilePopupLearningActions(popup, learningActionsFor(context.handle));
+  }
+
+  function quickAddLearning(handle, event, pointer) {
+    state.suppressHoverLookupUntil = Math.max(
+      state.suppressHoverLookupUntil,
+      performance.now() + 1000
+    );
+    closeLookupTrigger({ reason: "quick-add-start" });
+    closePopup({ reason: "quick-add-start", terminateOperation: true });
+    const canonical = normalize(handle?.canonical ?? handle?.matchedText);
+    const existingOperation = quickAddInFlight.get(canonical);
+    if (existingOperation) {
+      disposeEphemeralHandle(handle, "quick-add-duplicate");
+      return existingOperation;
+    }
+    const rect = preferredTargetRect(handle, pointer);
+    if (!canonical || !rect) {
+      disposeEphemeralHandle(handle, "quick-add-invalid-target");
+      return Promise.resolve(false);
+    }
+    if (wordbook.containsCanonical(canonical)) {
+      disposeEphemeralHandle(handle, "quick-add-already-added");
+      return Promise.resolve(true);
+    }
+    if (!validateTargetAction(handle, "add-learning")) {
+      const status = showQuickAddStatus(handle, pointer, t("learning.addFailed"), "error");
+      scheduleQuickAddStatusClose(status, 3200);
+      return Promise.resolve(false);
+    }
+    const capability = issueTrustedOperationCapability(event, "learning");
+    if (!capability) {
+      disposeEphemeralHandle(handle, "quick-add-untrusted");
+      return Promise.resolve(false);
+    }
+
+    const status = showQuickAddStatus(handle, pointer, t("learning.adding"), "pending");
+    if (!status) {
+      disposeEphemeralHandle(handle, "quick-add-status-unavailable");
+      return Promise.resolve(false);
+    }
+    const operation = (async () => {
+      let succeeded = false;
+      try {
+        succeeded = await runLearningAction("add-learning", {
+          surface: handle.matchedText,
+          canonical,
+          button: status.button,
+          context: handle.contextText,
+          handle,
+          interactionOrigin: interactionOriginForHandle(handle),
+          capability
+        }) === true;
+      } catch {
+        succeeded = false;
+      }
+      if (normalize(state.activeLookupHandle?.canonical) === canonical) {
+        closeLookupTrigger({ reason: "quick-add-complete" });
+      }
+      if (status.actions.isConnected && succeeded) {
+        removeQuickAddStatus(status);
+      } else if (status.actions.isConnected) {
+        status.actions.dataset.state = "error";
+        status.actions.removeAttribute("aria-hidden");
+        status.actions.style.setProperty("visibility", "visible", "important");
+        status.button.disabled = false;
+        status.button.tabIndex = 0;
+        status.button.style.setProperty("cursor", "pointer", "important");
+        status.button.textContent = t("learning.retryAdd");
+        status.button.title = t("learning.addFailed");
+        scheduleQuickAddStatusClose(status, 6000);
+      } else {
+        disposeEphemeralHandle(handle, "quick-add-status-detached");
+      }
+      return succeeded;
+    })();
+    quickAddInFlight.set(canonical, operation);
+    void operation.finally(() => {
+      if (quickAddInFlight.get(canonical) === operation) {
+        quickAddInFlight.delete(canonical);
+      }
+    });
+    return operation;
+  }
+
+  function showQuickAddStatus(handle, pointer, label, stateName) {
+    const rect = preferredTargetRect(handle, pointer);
+    if (!rect) {
+      return null;
+    }
+    const width = 168;
+    const tone = lookupSurfaceTone(handle, rect);
+    const actions = document.createElement("div");
+    actions.setAttribute("data-owh-quick-actions", "");
+    actions.setAttribute("data-owh-quick-add-status", "");
+    actions.setAttribute("dir", extensionI18n.direction);
+    actions.setAttribute("role", "status");
+    actions.setAttribute("aria-live", "polite");
+    actions.dataset.state = stateName;
+    actions.dataset.owhGlassTone = tone;
+    applyLookupActionsStyle(actions, tone, ensureLiquidGlassFilter(width), width);
+    if (stateName === "pending") {
+      actions.setAttribute("aria-hidden", "true");
+      actions.style.setProperty("visibility", "hidden", "important");
+    }
+    actions.append(lookupTriggerSheen(tone));
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.disabled = stateName !== "error";
+    button.tabIndex = stateName === "error" ? 0 : -1;
+    button.setAttribute("data-owh-quick-add-status-button", "");
+    button.textContent = label;
+    button.title = label;
+    applyQuickAddStatusButtonStyle(button, stateName);
+    actions.append(button);
+
+    const status = {
+      actions,
+      button,
+      closeTimer: 0,
+      handle,
+      pointer,
+      unmount: null
+    };
+    button.addEventListener("click", (retryEvent) => {
+      if (!retryEvent.isTrusted || button.disabled) {
+        return;
+      }
+      retryEvent.preventDefault();
+      retryEvent.stopPropagation();
+      removeQuickAddStatus(status, { disposeHandle: false });
+      void quickAddLearning(handle, retryEvent, pointer);
+    });
+    document.documentElement.append(actions);
+    if (isCaptionScopedHandle(handle)) {
+      status.unmount = textSourceRuntime?.mountToolbar(actions) ?? null;
+    }
+    quickAddStatuses.add(status);
+    positionLookupTrigger(actions, rect);
+    return status;
+  }
+
+  function applyQuickAddStatusButtonStyle(button, stateName) {
+    const style = button.style;
+    style.setProperty("appearance", "none", "important");
+    style.setProperty("display", "inline-flex", "important");
+    style.setProperty("align-items", "center", "important");
+    style.setProperty("justify-content", "center", "important");
+    style.setProperty("position", "relative", "important");
+    style.setProperty("z-index", "1", "important");
+    style.setProperty("box-sizing", "border-box", "important");
+    style.setProperty("width", "100%", "important");
+    style.setProperty("height", "100%", "important");
+    style.setProperty("margin", "0", "important");
+    style.setProperty("padding", "0 12px", "important");
+    style.setProperty("border", "0", "important");
+    style.setProperty("border-radius", "999px", "important");
+    style.setProperty("background", "transparent", "important");
+    style.setProperty("box-shadow", "none", "important");
+    style.setProperty("color", "inherit", "important");
+    style.setProperty("font", "inherit", "important");
+    style.setProperty("white-space", "nowrap", "important");
+    style.setProperty("cursor", stateName === "error" ? "pointer" : stateName === "pending" ? "wait" : "default", "important");
+  }
+
+  function scheduleQuickAddStatusClose(status, delayMs) {
+    window.clearTimeout(status?.closeTimer);
+    if (!status) {
+      return;
+    }
+    status.closeTimer = window.setTimeout(() => removeQuickAddStatus(status), delayMs);
+  }
+
+  function removeQuickAddStatus(status, options = {}) {
+    if (!status || !quickAddStatuses.has(status)) {
+      return;
+    }
+    window.clearTimeout(status.closeTimer);
+    status.unmount?.();
+    status.actions.remove();
+    quickAddStatuses.delete(status);
+    if (options.disposeHandle !== false) {
+      disposeEphemeralHandle(status.handle, "quick-add-status-closed");
+    }
   }
 
   function showLookupTrigger(handle, pointer) {
@@ -689,6 +875,7 @@ export function createLookupToolbarController(options) {
     captureCaptionLearningSelection,
     closeLookupTrigger,
     forgetCaptionLearningSelection,
+    quickAddLearning,
     reconcileActiveInteractionPolicies,
     repositionActiveInteractionUi,
     retainCaptionLearningSelection,

@@ -84,7 +84,10 @@ export function createLearningService(options) {
     const surface = String(message.surface ?? message.word ?? message.canonical ?? "").trim();
     const canonical = normalizeWord(String(message.canonical ?? surface));
     const operationId = String(message.operationId ?? "") || null;
-    const definition = cachedLookupResult(message.definition ?? message.result, canonical);
+    const definitionInput = message.definition ?? message.result;
+    const definition = definitionInput && typeof definitionInput === "object"
+      ? cachedLookupResult(definitionInput, canonical)
+      : undefined;
     const session = await readLumoraSession();
     const ownerIdentity = lumoraSyncOwnerIdentity(session);
     const sourceId = httpPageUrlForSender(sender) || message.sourceId || message.pageUrl || null;
@@ -122,14 +125,16 @@ export function createLearningService(options) {
       return { list, entry, added, queued };
     });
 
-    const cacheKey = `${persisted.entry.canonical}|${definition.source}|${hashString("")}`;
-    void writeLookupCache(cacheKey, definition).catch((error) => {
-      warnLearningEvent("add:lookup-cache-failed", {
-        operationId,
-        category: "storage",
-        error: error instanceof Error ? error.message : String(error)
+    if (definition) {
+      const cacheKey = `${persisted.entry.canonical}|${definition.source}|${hashString("")}`;
+      void writeLookupCache(cacheKey, definition).catch((error) => {
+        warnLearningEvent("add:lookup-cache-failed", {
+          operationId,
+          category: "storage",
+          error: error instanceof Error ? error.message : String(error)
+        });
       });
-    });
+    }
     void broadcastEffectiveHighlightStateUpdate("add-learning-local-commit").catch((error) => {
       warnLearningEvent("add:broadcast-failed", {
         operationId,

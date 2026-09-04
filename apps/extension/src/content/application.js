@@ -700,6 +700,7 @@ export function startContentApplication() {
       normalize,
       normalizeSelectedText: (...args) => interactionGeometry.normalizeSelectedText(...args),
       positionPopup: (...args) => interactionGeometry.positionPopup(...args),
+      quickAddLearning: (...args) => lookupToolbar.quickAddLearning(...args),
       rangeFromPoint: (...args) => interactionGeometry.rangeFromPoint(...args),
       rectForSelectionRange: (...args) => interactionGeometry.rectForSelectionRange(...args),
       scheduleSelectionLookupTrigger: (...args) => interactionGeometry.scheduleSelectionLookupTrigger(...args),
