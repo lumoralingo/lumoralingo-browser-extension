@@ -44,11 +44,11 @@ export function createInlineGlossController(options) {
   let revealAllActive = false;
 
   function recordShouldPresent(record) {
-    return enabled && (revealAllActive || record.hovered);
+    return enabled && !document.hidden && (revealAllActive || record.hovered);
   }
 
   function presentationIsActive() {
-    if (!enabled) {
+    if (!enabled || document.hidden) {
       return false;
     }
     return revealAllActive || hoveredRecords.size > 0;
@@ -288,13 +288,16 @@ export function createInlineGlossController(options) {
     clearModifierTapSequence();
   }
 
-  function resetPageMode() {
+  function releaseTransientInteractions() {
     releaseModifiers();
-    revealAllActive = false;
-    for (const record of hoveredRecords) {
-      record.hovered = false;
+    for (const record of [...hoveredRecords]) {
+      setRecordHovered(record, false);
     }
-    hoveredRecords.clear();
+  }
+
+  function resetPageMode() {
+    revealAllActive = false;
+    releaseTransientInteractions();
     deactivatePresentations();
   }
 
@@ -1140,15 +1143,33 @@ export function createInlineGlossController(options) {
     }
   }, true);
   window.addEventListener("blur", (event) => {
+    // Capture also sees element blur during pointerdown. Changing the gloss
+    // layout there can move a word before Ctrl/Command-double-click completes.
+    if (event.isTrusted && event.target === window) {
+      releaseTransientInteractions();
+    }
+  }, true);
+  window.addEventListener("focus", (event) => {
+    if (event.isTrusted && event.target === window) {
+      handleViewportChange();
+    }
+  }, true);
+  window.addEventListener("pagehide", (event) => {
     if (event.isTrusted) {
       resetPageMode();
     }
   }, true);
   window.addEventListener("scroll", handleViewportChange, { capture: true, passive: true });
   window.addEventListener("resize", handleViewportChange, { passive: true });
-  document.addEventListener("visibilitychange", () => {
+  document.addEventListener("visibilitychange", (event) => {
+    if (!event.isTrusted) {
+      return;
+    }
     if (document.hidden) {
-      resetPageMode();
+      // Pause presentation/work, not the user's page-wide choice. Cached
+      // meanings are restored when the same document becomes visible again.
+      releaseTransientInteractions();
+      deactivatePresentations();
     } else {
       handleViewportChange();
     }

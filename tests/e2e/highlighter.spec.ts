@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { startBenchSite, type StartedBenchSite } from "../../apps/bench-site/src/server.js";
 import { startMockBackend, type StartedMockBackend } from "../../apps/mock-backend/src/server.js";
 import { CONFIG_SCHEMA_VERSION } from "../../packages/extension-config/src/index.js";
+import { parseWordListText } from "../../packages/local-wordbook/src/index.js";
 import {
   assertCleanDiagnostics,
   type Diagnostics,
@@ -350,6 +351,122 @@ test("Word Wise keeps inline word spacing and double-Control toggles page-wide d
     await saveOptions({ inlineGlossEnabled: false });
   }
 });
+
+test("Word Wise preserves show-all across trusted window blur and focus", async () => {
+  await clearLookupCache();
+  const profile = mockLlmProfile("mock-inline-gloss-focus-model");
+  await saveOptions({
+    inlineGlossEnabled: true,
+    llmProfiles: [profile],
+    activeLlmProfileId: profile.id,
+    sendContext: true
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${benchSite.baseUrl}/cases/word-wise-interactions.html`);
+    await waitForCleanDiagnostics(page);
+    await page.mouse.move(1, 1);
+    await doubleTapControl(page);
+    const meanings = page.locator(".owh-highlight[data-owh-inline-gloss-state='ready']");
+    await expect(meanings).toHaveCount(5);
+    const requestCount = mockBackend.requests.filter((request) =>
+      request.path === "/v1/llm/chat/completions" &&
+      (request.body as { model?: string })?.model === profile.model
+    ).length;
+    await page.evaluate(() => {
+      window.addEventListener("blur", (event) => {
+        if (event.target === window && event.isTrusted) {
+          document.body.dataset.trustedWindowBlur = "true";
+        }
+      }, true);
+      // Synthetic lifecycle events must not change the user's chosen mode.
+      window.dispatchEvent(new FocusEvent("blur"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(meanings).toHaveCount(5);
+
+    // Headless tabs stay focused. Entering an iframe produces a real, trusted
+    // window blur, exercising the same handler as switching applications.
+    await page.frameLocator("iframe").getByRole("button").click();
+    await expect(page.locator("body")).toHaveAttribute("data-trusted-window-blur", "true");
+    await page.getByTestId("focus-control").click();
+    await page.mouse.move(1, 1);
+    await expect(meanings).toHaveCount(5);
+    expect(mockBackend.requests.filter((request) =>
+      request.path === "/v1/llm/chat/completions" &&
+      (request.body as { model?: string })?.model === profile.model
+    )).toHaveLength(requestCount);
+
+    await page.keyboard.press("Escape");
+    await expect(meanings).toHaveCount(0);
+    await page.frameLocator("iframe").getByRole("button").click();
+    await page.getByTestId("focus-control").click();
+    await expect(meanings).toHaveCount(0);
+  } finally {
+    await page.close();
+    await saveOptions({ inlineGlossEnabled: false });
+  }
+});
+
+for (const modifier of ["Control", "Meta"] as const) {
+  test(`Word Wise preserves show-all during ${modifier}-double-click with element blur`, async () => {
+    await resetLocalWordbook();
+    // Keep the existing highlights in the local wordbook after quick-add;
+    // otherwise the first local entry replaces the internal backend fixture.
+    await setExtensionStorage(context, {
+      importedWordList: parseWordListText({
+        text: "resilient\nstudy\ncontext\nart\nrun",
+        format: "txt",
+        name: "Word Wise focus regression"
+      }).list
+    });
+    const profile = mockLlmProfile(`mock-inline-gloss-quick-add-${modifier}-model`);
+    await saveOptions({
+      inlineGlossEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id,
+      sendContext: true
+    });
+    const page = await context.newPage();
+    try {
+      await page.goto(`${benchSite.baseUrl}/cases/word-wise-interactions.html`);
+      await waitForCleanDiagnostics(page);
+      const control = page.getByTestId("focus-control");
+      await control.click();
+      await control.evaluate((element) => {
+        element.addEventListener("blur", (event) => {
+          if (event.isTrusted) {
+            element.setAttribute("data-trusted-blur", "true");
+          }
+        });
+      });
+      await doubleTapControl(page);
+      const meanings = page.locator(".owh-highlight[data-owh-inline-gloss-state='ready']");
+      await expect(meanings).toHaveCount(5);
+
+      await page.keyboard.down(modifier);
+      try {
+        await doubleClickWord(page, "before");
+      } finally {
+        await page.keyboard.up(modifier);
+      }
+      await expect(control).toHaveAttribute("data-trusted-blur", "true");
+      await expect(page.locator("[data-owh-canonical='before']")).toHaveCount(1);
+      await page.mouse.move(1, 1);
+      await expect(meanings).toHaveCount(6);
+      await expect(page.locator("[data-owh-lookup-trigger], [data-owh-popup]")).toHaveCount(0);
+      // The modifier+pointer gesture must not seed the next double-tap either.
+      await page.keyboard.press(modifier);
+      await expect(meanings).toHaveCount(6);
+      await page.keyboard.press("Escape");
+      await expect(meanings).toHaveCount(0);
+    } finally {
+      await page.close();
+      await resetLocalWordbook();
+      await saveOptions({ inlineGlossEnabled: false });
+    }
+  });
+}
 
 test("Word Wise mode hides loading placeholders and retries an invalid provider response once", async () => {
   await Promise.all(context.pages().map((existingPage) => existingPage.close()));
@@ -1268,6 +1385,57 @@ test("selected sentence sends surrounding context to the LLM without dictionary 
   );
   expect(log.requests.filter((request) => request.path === "/translate")).toHaveLength(1);
   await page.close();
+});
+
+test("word lookup keeps a late queried word inside the bounded context", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await clearLookupCache();
+  const model = "late-word-context-model";
+  const profile = mockLlmProfile(model);
+  let page: Page | undefined;
+  try {
+    await saveOptions({
+      providerId: "backend",
+      sendContext: true,
+      llmEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id
+    });
+    page = await context.newPage();
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await readDiagnostics(page);
+    await page.locator("article").evaluate((article) => {
+      const paragraph = document.createElement("p");
+      paragraph.textContent = "“I see.” Caitlyn squinted at her computer screen, finally digging out Vi’s file and expanding it to fully fit the monitor. She sucked in a shocked breath upon seeing the astronaut’s image displayed at the top of the document. Vi was… well she was stunning. Feathered pink hair and sharp features contrasted by the soft powder blue of her eyes. Cute freckles adorned her cheeks along with a small roman numeral tattoo, piercings lining the one visible ear and sticking out slightly from the neck of her space suit was unmistakable black ink etched into her skin. “Tattoos…”";
+      article.append(paragraph);
+    });
+
+    await doubleClickWord(page, "lining");
+    const trigger = page.locator("[data-owh-lookup-trigger]");
+    await expect(trigger).toBeVisible();
+    await trigger.click();
+    await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+
+    const logResponse = await fetch(`${mockBackend.baseUrl}/__requests`);
+    const log = (await logResponse.json()) as {
+      requests: Array<{
+        path: string;
+        body: { model?: string; messages?: Array<{ role?: string; content?: string }> };
+      }>;
+    };
+    const llmRequest = log.requests.find(
+      (request) => request.path === "/v1/llm/chat/completions" && request.body.model === model
+    );
+    const userPrompt = llmRequest?.body.messages?.find((message) => message.role === "user")?.content;
+    expect(userPrompt).toContain("Word: lining");
+    const lookupContext = userPrompt?.split("\nContext: ")[1] ?? "";
+    expect(lookupContext).toContain("piercings lining the one visible ear");
+    expect(lookupContext).not.toContain("Caitlyn squinted");
+    expect(lookupContext.length).toBeLessThanOrEqual(280);
+  } finally {
+    await page?.close();
+    await saveOptions({ providerId: "backend" });
+  }
 });
 
 test("highlight lookup shows authentication error on 401", async () => {

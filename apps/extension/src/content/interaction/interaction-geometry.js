@@ -188,16 +188,29 @@ export function createInteractionGeometry(options) {
 
   function textContextForNode(node) {
     const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    const selectedText = normalizeSelectedText(node.textContent ?? node.nodeValue);
+    if (selectedText) {
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return textContextForSelection(range, selectedText, { includeAdjacentBlocks: false });
+      } catch {
+        // Fall through to a block-level context when the node cannot be ranged.
+      }
+    }
     const text = element?.closest?.("p, li, article, section, main")?.textContent ?? element?.textContent ?? "";
     return normalizeSelectedText(text).slice(0, LOOKUP_CONTEXT_MAX_CHARS);
   }
 
-  function textContextForSelection(range, selectedText) {
+  function textContextForSelection(range, selectedText, contextOptions = {}) {
     const selectionText = normalizeSelectedText(selectedText ?? range?.toString());
     if (!range || !selectionText) {
       return selectionText.slice(0, LOOKUP_CONTEXT_MAX_CHARS);
     }
-    const scope = selectionContextScope(range);
+    const scope = selectionContextScope(
+      range,
+      contextOptions.includeAdjacentBlocks !== false
+    );
     if (!scope) {
       return selectionText.slice(0, LOOKUP_CONTEXT_MAX_CHARS);
     }
@@ -218,7 +231,7 @@ export function createInteractionGeometry(options) {
     }
   }
 
-  function selectionContextScope(range) {
+  function selectionContextScope(range, includeAdjacentBlocks) {
     const commonNode = range.commonAncestorContainer;
     const commonElement = commonNode.nodeType === Node.ELEMENT_NODE
       ? commonNode
@@ -227,6 +240,9 @@ export function createInteractionGeometry(options) {
       return null;
     }
     const block = commonElement.closest("p, li, blockquote, dd, dt, figcaption");
+    if (!includeAdjacentBlocks) {
+      return block ?? commonElement.closest("article, section, main") ?? commonElement;
+    }
     const broaderScope = (block?.parentElement ?? commonElement).closest("article, section, main");
     return broaderScope ?? block ?? commonElement;
   }
@@ -256,8 +272,7 @@ export function createInteractionGeometry(options) {
   }
 
   function nearestSentence(target) {
-    const text = target.closest("p, li, article, section, main")?.textContent ?? target.textContent ?? "";
-    return text.replace(/\s+/g, " ").trim().slice(0, 280);
+    return textContextForNode(target);
   }
 
   return Object.freeze({

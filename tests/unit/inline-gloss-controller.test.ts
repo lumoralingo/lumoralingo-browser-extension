@@ -1,0 +1,220 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+// @ts-expect-error Extension content helpers are shipped as browser-native JS modules.
+import { createInlineGlossController } from "../../apps/extension/src/content/gloss/inline-gloss-controller.js";
+
+type Input = { isTrusted?: boolean; target?: unknown; key?: string; composedPath?: () => unknown[] };
+
+function eventHub() {
+  const listeners = new Map<string, Array<(event: Input) => void>>();
+  return {
+    addEventListener(name: string, listener: (event: Input) => void) {
+      listeners.set(name, [...(listeners.get(name) ?? []), listener]);
+    },
+    emit(name: string, event: Input = {}) {
+      for (const listener of listeners.get(name) ?? []) {
+        listener({ isTrusted: true, target: this, ...event });
+      }
+    }
+  };
+}
+
+class FakeHighlight {
+  isConnected = true;
+  children: FakeHighlight[] = [];
+  childNodes = [];
+  firstChild = null;
+  parent: FakeHighlight | null = null;
+  ownerDocument = { createElement: () => new FakeHighlight() };
+  classList = { contains: () => true };
+  style = { setProperty() {}, removeProperty() {} };
+  attributes = new Map<string, string>();
+  hasAttribute(name: string) { return this.attributes.has(name); }
+  setAttribute(name: string, value: string) { this.attributes.set(name, value); }
+  removeAttribute(name: string) { this.attributes.delete(name); }
+  matches() { return false; }
+  append(child: FakeHighlight) { this.children.push(child); child.parent = this; }
+  replaceWith() {
+    if (this.parent) {
+      this.parent.children = this.parent.children.filter((child) => child !== this);
+    }
+  }
+}
+
+function setup() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  const window = Object.assign(eventHub(), {
+    setTimeout, clearTimeout,
+    requestAnimationFrame: (callback: () => void) => setTimeout(callback, 16),
+    cancelAnimationFrame: clearTimeout,
+    innerWidth: 1024,
+    innerHeight: 768
+  });
+  const document = Object.assign(eventHub(), { hidden: false });
+  vi.stubGlobal("window", window);
+  vi.stubGlobal("document", document);
+  vi.stubGlobal("HTMLElement", FakeHighlight);
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(readonly callback: (entries: unknown[]) => void) {}
+    observe(target: FakeHighlight) {
+      this.callback([{ target, isIntersecting: true, intersectionRatio: 1 }]);
+    }
+    unobserve() {}
+    disconnect() {}
+  });
+  const highlight = new FakeHighlight();
+  const sendMessage = vi.fn(async (message: { items: Array<{ id: string }> }) => ({
+    results: message.items.map(({ id }) => ({ id, gloss: "able to recover" }))
+  }));
+  const controller = createInlineGlossController({
+    highlightClass: "owh-highlight",
+    collectLegacyHighlights: () => [highlight],
+    resolveLegacyHandle: () => ({
+      isValid: () => true,
+      matchedText: "resilient",
+      contextText: "A resilient team.",
+      anchor: { getClientRects: () => [{ left: 10, right: 70, top: 10, bottom: 30, width: 60, height: 20 }] }
+    }),
+    sendMessage
+  });
+  const config = { siteEnabled: true, inlineGlossEnabled: true, sendContext: true };
+  controller.applyConfiguration(config);
+  const tap = (key = "Control") => {
+    window.emit("keydown", { key });
+    vi.advanceTimersByTime(35);
+    window.emit("keyup", { key });
+  };
+  const doubleTap = (key = "Control") => {
+    tap(key);
+    vi.advanceTimersByTime(70);
+    tap(key);
+  };
+  const settle = () => vi.advanceTimersByTimeAsync(250);
+  const isShown = () => highlight.hasAttribute("data-owh-inline-gloss");
+  return { window, document, highlight, controller, config, sendMessage, tap, doubleTap, settle, isShown };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("Word Wise interaction lifecycle", () => {
+  test("suspends a hidden page and restores show-all from cache", async () => {
+    const app = setup();
+    app.doubleTap();
+    await app.settle();
+    expect(app.isShown()).toBe(true);
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+
+    app.window.emit("blur");
+    expect(app.isShown()).toBe(true);
+    app.document.hidden = true;
+    app.document.emit("visibilitychange");
+    expect(app.isShown()).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+
+    app.document.hidden = false;
+    app.document.emit("visibilitychange");
+    app.window.emit("focus");
+    await app.settle();
+    expect(app.isShown()).toBe(true);
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+    app.doubleTap();
+    expect(app.isShown()).toBe(false);
+  });
+
+  test("caches an in-flight result without rendering or scheduling work while hidden", async () => {
+    const app = setup();
+    let resolve!: (result: { results: Array<{ id: string; gloss: string }> }) => void;
+    app.sendMessage.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    app.doubleTap();
+    await app.settle();
+    app.document.hidden = true;
+    app.document.emit("visibilitychange");
+    const id = app.sendMessage.mock.calls[0][0].items[0].id;
+    resolve({ results: [{ id, gloss: "able to recover" }] });
+    await app.settle();
+    expect(app.isShown()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    app.document.hidden = false;
+    app.document.emit("visibilitychange");
+    await app.settle();
+    expect(app.isShown()).toBe(true);
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  test("clears transient hover on window blur without enabling show-all on return", async () => {
+    const app = setup();
+    app.window.emit("pointerover", { composedPath: () => [app.highlight] });
+    await app.settle();
+    expect(app.isShown()).toBe(true);
+    app.window.emit("blur");
+    expect(app.isShown()).toBe(false);
+    app.window.emit("focus");
+    await app.settle();
+    expect(app.isShown()).toBe(false);
+  });
+
+  test.each(["Control", "Meta"])("element blur does not unblock a %s pointer gesture", async (key) => {
+    const app = setup();
+    app.doubleTap(key);
+    await app.settle();
+    app.window.emit("keydown", { key });
+    app.window.emit("pointerdown");
+    app.window.emit("blur", { target: app.highlight });
+    app.window.emit("keyup", { key });
+    app.tap(key);
+    expect(app.isShown()).toBe(true);
+    app.window.emit("keydown", { key: "Escape" });
+    expect(app.isShown()).toBe(false);
+  });
+
+  test.each(["blur", "visibilitychange"])("%s clears held keys and unfinished taps, not show-all", async (eventName) => {
+    const app = setup();
+    app.doubleTap();
+    await app.settle();
+    app.tap();
+    app.window.emit("keydown", { key: "Control" });
+    if (eventName === "blur") {
+      app.window.emit("blur");
+    } else {
+      app.document.hidden = true;
+      app.document.emit("visibilitychange");
+      app.document.hidden = false;
+      app.document.emit("visibilitychange");
+    }
+    // The key can be released outside the browser. A lone tap after returning
+    // must not combine with the previous tap or leave the modifier stuck.
+    app.tap();
+    await app.settle();
+    expect(app.isShown()).toBe(true);
+    await vi.advanceTimersByTimeAsync(400);
+    app.doubleTap();
+    expect(app.isShown()).toBe(false);
+  });
+
+  test("ignores untrusted lifecycle resets but resets on real navigation and disable", async () => {
+    const app = setup();
+    app.doubleTap();
+    await app.settle();
+    app.window.emit("pagehide", { isTrusted: false });
+    app.window.emit("blur", { isTrusted: false });
+    app.document.hidden = true;
+    app.document.emit("visibilitychange", { isTrusted: false });
+    expect(app.isShown()).toBe(true);
+    app.document.hidden = false;
+    app.window.emit("pagehide");
+    app.window.emit("focus");
+    await app.settle();
+    expect(app.isShown()).toBe(false);
+    app.doubleTap();
+    await app.settle();
+    expect(app.isShown()).toBe(true);
+    app.controller.applyConfiguration({ ...app.config, inlineGlossEnabled: false });
+    app.controller.applyConfiguration(app.config);
+    await app.settle();
+    expect(app.isShown()).toBe(false);
+  });
+});

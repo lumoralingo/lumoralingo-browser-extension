@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Word Wise Interaction Case</title>
+  </head>
+  <body data-owh-case-id="word-wise-interactions">
+    <script id="owh-expected" type="application/json">
+      {
+        "caseId": "word-wise-interactions",
+        "expectedHighlights": [
+          { "canonical": "resilient", "text": "resilient", "containerTestId": "wise-p1" },
+          { "canonical": "study", "text": "study", "containerTestId": "wise-p1" },
+          { "canonical": "context", "text": "context", "containerTestId": "wise-p1" },
+          { "canonical": "art", "text": "art", "containerTestId": "wise-p2" },
+          { "canonical": "run", "text": "run", "containerTestId": "wise-p2" }
+        ],
+        "mustNotHighlight": []
+      }
+    </script>
+    <main>
+      <button data-testid="focus-control">Focus here</button>
+      <article>
+        <p data-owh-container-id="wise-p1">A resilient team will study context.</p>
+        <p data-owh-container-id="wise-p2">The art workshop will run before lunch.</p>
+      </article>
+      <iframe title="Focus destination" srcdoc="<button>Focus inside frame</button>"></iframe>
+    </main>
+  </body>
+</html>

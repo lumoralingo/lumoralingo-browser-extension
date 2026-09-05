@@ -906,7 +906,7 @@ export function createInteractionTargetController(options) {
       return null;
     }
     return createRangeLookupTarget(range, token.text, "word", {
-      contextText: textContextForNode(range.startContainer)
+      contextText: textContextForSelection(range, token.text, { includeAdjacentBlocks: false })
     });
   }
 
@@ -932,9 +932,7 @@ export function createInteractionTargetController(options) {
     const isWord = isSingleToken(text);
     return createRangeLookupTarget(range, text, isWord ? "word" : "selection", {
       anchorPoint,
-      contextText: isWord
-        ? textContextForNode(range.commonAncestorContainer)
-        : textContextForSelection(range, text)
+      contextText: textContextForSelection(range, text, { includeAdjacentBlocks: !isWord })
     });
   }
 

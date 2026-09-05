@@ -1,0 +1,11 @@
+{
+  "caseId": "word-wise-interactions",
+  "expectedHighlights": [
+    { "canonical": "resilient", "text": "resilient", "containerTestId": "wise-p1" },
+    { "canonical": "study", "text": "study", "containerTestId": "wise-p1" },
+    { "canonical": "context", "text": "context", "containerTestId": "wise-p1" },
+    { "canonical": "art", "text": "art", "containerTestId": "wise-p2" },
+    { "canonical": "run", "text": "run", "containerTestId": "wise-p2" }
+  ],
+  "mustNotHighlight": []
+}
