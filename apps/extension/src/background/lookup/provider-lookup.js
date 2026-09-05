@@ -1,4 +1,5 @@
 import {
+  CONTEXT_GLOSS_PROMPT_VERSION,
   createAiSdkContextGlossProvider,
   createAiSdkContextProvider,
   createDatamuseProvider,
@@ -906,6 +907,7 @@ export function createProviderLookupService(options) {
   async function inlineGlossCacheKey(item, profile) {
     const identity = JSON.stringify({
       version: 1,
+      promptVersion: CONTEXT_GLOSS_PROMPT_VERSION,
       term: item.term.toLocaleLowerCase("en-US"),
       context: item.context,
       lookupKind: item.lookupKind,

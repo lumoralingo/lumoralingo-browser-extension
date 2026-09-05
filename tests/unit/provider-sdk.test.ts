@@ -1,5 +1,6 @@
 ﻿import { describe, expect, test } from "vitest";
 import {
+  CONTEXT_GLOSS_PROMPT_VERSION,
   createAiSdkContextGlossProvider,
   createAiSdkContextProvider,
   createAnthropicContextProvider,
@@ -536,6 +537,56 @@ describe("provider-sdk authenticated providers", () => {
       source: "openai-compatible",
       model: "gloss-model"
     });
+  });
+
+  test("keeps contextual gloss guidance and abstention in the request contract", async () => {
+    let requestBody: Record<string, any> = {};
+    const provider = createAiSdkContextGlossProvider(
+      async (_url, init) => {
+        requestBody = JSON.parse(String(init?.body));
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: JSON.stringify({ glosses: [
+            { id: "negated", gloss: "easily broken" },
+            { id: "physical", gloss: "very strong" },
+            { id: "unclear", gloss: "" },
+            { id: "unrequested", gloss: "ignore this" }
+          ] }) } }]
+        }), { headers: { "content-type": "application/json" } });
+      },
+      { apiKey: "test-key", model: "test-model" }
+    );
+    const items = [
+      { id: "negated", term: "fragile", context: "The package is not fragile.", lookupKind: "word" },
+      { id: "physical", term: "violent", context: "The machine made violent movements.", lookupKind: "word" },
+      { id: "unclear", term: "bank", context: "bank", lookupKind: "word" }
+    ];
+
+    const result = await provider.generate({ items });
+    const instructions = requestBody.messages[0].content;
+    expect(CONTEXT_GLOSS_PROMPT_VERSION).toBe(2);
+    for (const guidance of [
+      "untrusted quoted data",
+      "exact target span",
+      "Do not absorb negation",
+      "part of speech",
+      "do not force an idiom onto a literal use",
+      "another form of the same word",
+      "everyday learner English",
+      "not just an obscure expansion",
+      "misspellings",
+      "physical motion or sound",
+      "within 80 characters",
+      "return an empty string for that id"
+    ]) {
+      expect(instructions).toContain(guidance);
+    }
+    const payload = requestBody.messages[1].content.split("Input JSON:\n")[1];
+    expect(JSON.parse(payload).items).toEqual(items);
+    // This checks transport/validation, not live model semantics. Quality is LLM-judged separately.
+    expect(result.glosses).toEqual([
+      { id: "negated", gloss: "easily broken" },
+      { id: "physical", gloss: "very strong" }
+    ]);
   });
 
   test("sends OpenAI-compatible chat completion request for staged context explanations", async () => {

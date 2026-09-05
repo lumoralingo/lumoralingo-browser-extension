@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   INLINE_GLOSS_CACHE_STORAGE_KEY,
@@ -24,6 +25,16 @@ beforeEach(() => {
 });
 
 describe("inline gloss cache", () => {
+  test("versions provider cache identities with the shared gloss prompt revision", async () => {
+    const source = await readFile(new URL(
+      "../../apps/extension/src/background/lookup/provider-lookup.js", import.meta.url
+    ), "utf8");
+    expect(source).toMatch(/import\s*\{[^}]*CONTEXT_GLOSS_PROMPT_VERSION[^}]*\}\s*from "\.\.\/\.\.\/provider-sdk\.js"/s);
+    const identity = source.slice(source.indexOf("async function inlineGlossCacheKey"), source.indexOf("function shouldIncludeContextExplanation"));
+    expect(identity).toContain("promptVersion: CONTEXT_GLOSS_PROMPT_VERSION");
+    expect(identity).toContain('digest("SHA-256", new TextEncoder().encode(identity))');
+  });
+
   test("persists validated short meanings without storing page context", async () => {
     const first = createInlineGlossCacheService();
     await first.writeMany([
