@@ -99,7 +99,7 @@ test("Word Wise does not rewrite inactive highlights when hovering one word on a
   }
 });
 
-test("Word Wise keeps inline word spacing and double-Control toggles page-wide display", async () => {
+test("Word Wise keeps word spacing and double-Control toggles page-wide display", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
   const profile = mockLlmProfile("mock-inline-gloss-model");
@@ -224,6 +224,8 @@ test("Word Wise keeps inline word spacing and double-Control toggles page-wide d
       document.querySelector("article")?.append(fixture);
     });
     const layoutHighlight = page.locator("[data-testid='inline-gloss-term'] [data-owh-canonical='resilient']");
+    // Wait for the dynamic highlight before measuring sibling positions.
+    await expect(layoutHighlight).toBeVisible();
     const leftWord = page.locator("[data-testid='inline-gloss-left']");
     const rightWord = page.locator("[data-testid='inline-gloss-right']");
     const nextLine = page.locator("[data-testid='inline-gloss-next-line']");
@@ -351,6 +353,175 @@ test("Word Wise keeps inline word spacing and double-Control toggles page-wide d
     await saveOptions({ inlineGlossEnabled: false });
   }
 });
+
+for (const rootKind of ["document", "shadow"] as const) {
+  test(`Word Wise preserves prose and punctuation without overlapping meanings in ${rootKind} content`, async () => {
+    await clearLookupCache();
+    const profile = mockLlmProfile("mock-inline-gloss-single-line-model");
+    await saveOptions({
+      inlineGlossEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id,
+      sendContext: true
+    });
+    const page = await context.newPage();
+    try {
+      await page.goto(`${benchSite.baseUrl}/cases/word-wise-interactions.html`);
+      await waitForCleanDiagnostics(page);
+      await page.mouse.move(1, 1);
+      await page.evaluate((kind) => {
+        const host = document.createElement("div");
+        host.style.cssText = "width: min(480px, 100%); font: 20px/20px Arial, sans-serif;";
+        const root = kind === "shadow" ? host.attachShadow({ mode: "open" }) : host;
+        const row = document.createElement("p");
+        row.dataset.testid = "adjacent-gloss-words";
+        row.style.margin = "0";
+        row.textContent = "art run context resilient";
+        const sparse = document.createElement("p");
+        sparse.dataset.testid = "sparse-gloss-words";
+        sparse.style.margin = "0";
+        sparse.textContent = "That is art. This context stays clear.";
+        const nextLine = document.createElement("p");
+        nextLine.dataset.testid = "adjacent-gloss-next-line";
+        nextLine.style.margin = "0";
+        nextLine.textContent = "The following line stays readable.";
+        root.append(row, sparse, nextLine);
+        document.querySelector("article")!.replaceChildren(host);
+      }, rootKind);
+      const row = page.getByTestId("adjacent-gloss-words");
+      const sparse = page.getByTestId("sparse-gloss-words");
+      const highlights = row.locator(".owh-highlight");
+      await expect(highlights).toHaveCount(4);
+      await expect(sparse.locator(".owh-highlight")).toHaveCount(2);
+
+      // Measure actual prose (including punctuation), not just annotation boxes.
+      // Labels must not change horizontal advance or cause extra word wrapping.
+      for (const width of [800, 240, 100, 800]) {
+        await page.keyboard.press("Escape");
+        await expect(row.locator("[data-owh-inline-gloss]")).toHaveCount(0);
+        await page.setViewportSize({ width, height: 800 });
+        for (const fixture of [row, sparse]) {
+          await fixture.evaluate((element) => {
+            const samples: Array<{ node: Node; offset: number; left: number }> = [];
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+              const node = walker.currentNode;
+              for (const match of (node.textContent ?? "").matchAll(/\S/gu)) {
+                const range = document.createRange();
+                range.setStart(node, match.index);
+                range.setEnd(node, match.index + 1);
+                samples.push({ node, offset: match.index, left: range.getBoundingClientRect().left });
+              }
+            }
+            (element as Element & { glyphSamples?: typeof samples }).glyphSamples = samples;
+          });
+        }
+        await doubleTapControl(page);
+        await expect(row.locator("[data-owh-inline-gloss-state='ready']")).toHaveCount(4);
+        await expect(sparse.locator("[data-owh-inline-gloss-state='ready']")).toHaveCount(2);
+        await expect(row.locator("[data-owh-canonical='resilient']")).toHaveAttribute(
+          "data-owh-inline-gloss-text", "recovering quickly after difficulties"
+        );
+        await expect.poll(() => highlights.evaluateAll((elements) => elements.every((element) =>
+          getComputedStyle(element, "::after").visibility === "visible"
+        ))).toBe(true);
+        for (const fixture of [row, sparse]) {
+          const shift = await fixture.evaluate((element) => Math.max(...(element as Element & {
+            glyphSamples?: Array<{ node: Node; offset: number; left: number }>;
+          }).glyphSamples!.map(({ node, offset, left }) => {
+            // Live Ranges collapse when a text node is moved into the gloss base.
+            const range = document.createRange();
+            range.setStart(node, offset);
+            range.setEnd(node, offset + 1);
+            return Math.abs(range.getBoundingClientRect().left - left);
+          })));
+          expect(shift).toBeLessThanOrEqual(0.1);
+        }
+        const boxes = await highlights.evaluateAll((elements) => elements.map((element) => {
+          const host = element.getBoundingClientRect();
+          const base = element.querySelector("[data-owh-inline-gloss-base]")!.getBoundingClientRect();
+          const pseudo = getComputedStyle(element, "::after");
+          const width = Number.parseFloat(pseudo.width);
+          const height = Number.parseFloat(pseudo.height);
+          const offset = Number.parseFloat(pseudo.translate) || 0;
+          const left = host.left + (host.width - width) / 2 + offset;
+          const bottom = host.bottom - Number.parseFloat(getComputedStyle(element).paddingBottom);
+          const measure = document.createElement("canvas").getContext("2d")!;
+          measure.font = `${pseudo.fontStyle} ${pseudo.fontWeight} ${pseudo.fontSize} ${pseudo.fontFamily}`;
+          const textWidth = measure.measureText(element.getAttribute("data-owh-inline-gloss-text")!).width +
+            Number.parseFloat(pseudo.paddingLeft) + Number.parseFloat(pseudo.paddingRight);
+          return {
+            hostWidth: host.width,
+            hostHeight: host.height,
+            baseHeight: base.height,
+            baseWidth: base.width,
+            baseTop: base.top,
+            title: element.getAttribute("title"),
+            gloss: element.getAttribute("data-owh-inline-gloss-text"),
+            textWidth,
+            whiteSpace: pseudo.whiteSpace,
+            textOverflow: pseudo.textOverflow,
+            lineHeight: Number.parseFloat(pseudo.lineHeight),
+            width,
+            height,
+            left,
+            right: left + width,
+            top: bottom - height,
+            bottom
+          };
+        }));
+        for (const box of boxes) {
+          // Checking highlight bounds alone misses the overhanging ::after text.
+          expect(box.width).toBeGreaterThan(0);
+          expect(box.hostWidth).toBeLessThanOrEqual(box.baseWidth + 0.1);
+          expect(box.hostHeight).toBeGreaterThanOrEqual(box.baseHeight + box.height);
+          expect(box.height).toBeCloseTo(box.lineHeight, 1);
+          expect(box.whiteSpace).toBe("nowrap");
+          if (box.width < box.textWidth - 0.1) {
+            expect(box.textOverflow).toBe("ellipsis");
+            expect(box.title).toBe(box.gloss);
+          }
+        }
+        const textLines = new Set(boxes.map((box) => Math.round(box.baseTop)));
+        if (width === 800) {
+          expect(textLines.size).toBe(1);
+          expect(new Set(boxes.map((box) => Math.round(box.top))).size).toBe(1);
+          expect(boxes[3].width).toBeGreaterThanOrEqual(boxes[3].textWidth - 0.1);
+        } else if (width === 100) {
+          expect(textLines.size).toBeGreaterThan(1);
+        }
+        expect(await row.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+        for (let index = 0; index < boxes.length; index += 1) {
+          for (const other of boxes.slice(index + 1)) {
+            const box = boxes[index];
+            const overlaps = box.left < other.right - 0.1 && box.right > other.left + 0.1 &&
+              box.top < other.bottom - 0.1 && box.bottom > other.top + 0.1;
+            expect(overlaps).toBe(false);
+          }
+        }
+        const nextLine = await page.getByTestId("adjacent-gloss-next-line").boundingBox();
+        expect(nextLine!.y).toBeGreaterThanOrEqual(Math.max(...boxes.map((box) => box.bottom)) - 0.1);
+        await expect(row).toHaveText("art run context resilient");
+        await row.screenshot({ path: test.info().outputPath(`word-wise-${width}.png`) });
+        await sparse.screenshot({ path: test.info().outputPath(`word-wise-sparse-${width}.png`) });
+      }
+
+      await doubleTapControl(page);
+      await expect(row.locator("[data-owh-inline-gloss]")).toHaveCount(0);
+      await expect(row.locator("[data-owh-inline-gloss-base]")).toHaveCount(0);
+      await expect(row.locator("[data-owh-inline-gloss-layout]")).toHaveCount(0);
+      await expect(row.locator(".owh-highlight[title]")).toHaveCount(0);
+      expect(await highlights.evaluateAll((elements) => elements.every((element) =>
+        !(element as HTMLElement).style.getPropertyValue("--owh-inline-gloss-width")
+      ))).toBe(true);
+      await expect(highlights).toHaveCount(4);
+      await expect(row).toHaveText("art run context resilient");
+    } finally {
+      await page.close();
+      await saveOptions({ inlineGlossEnabled: false });
+    }
+  });
+}
 
 test("Word Wise preserves show-all across trusted window blur and focus", async () => {
   await clearLookupCache();

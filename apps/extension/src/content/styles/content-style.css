@@ -23,7 +23,7 @@
 .owh-highlight[data-owh-inline-gloss-state="ready"]:hover {
   display: inline-grid !important;
   grid-template-rows: auto auto !important;
-  grid-template-columns: max-content !important;
+  grid-template-columns: minmax(0, max-content) !important;
   align-items: baseline !important;
   justify-items: center !important;
   position: relative !important;
@@ -48,8 +48,8 @@
   box-sizing: border-box !important;
   width: max-content !important;
   max-width: none !important;
-  /* Keep the visual highlight padding without adding it to the inline advance. */
-  margin: 0 -1px !important;
+  /* Preserve the original highlight's padding and inline advance. */
+  margin: 0 !important;
   padding: 0 1px !important;
   border: 0 !important;
   border-bottom: 2px solid #0f766e !important;
@@ -81,10 +81,13 @@
   grid-column: 1 !important;
   justify-self: center !important;
   box-sizing: border-box !important;
-  width: min(168px, 70vw) !important;
+  /* Use measured space below the line without widening words or their punctuation. */
+  width: var(--owh-inline-gloss-width, 0px) !important;
+  min-width: 0 !important;
   max-width: none !important;
-  /* A zero-width margin box lets the gloss overhang without pushing adjacent words. */
-  margin: 1px max(-84px, -35vw) 0 !important;
+  margin: 1px calc(var(--owh-inline-gloss-width, 0px) * -0.5) 0 !important;
+  translate: var(--owh-inline-gloss-offset, 0px) 0 !important;
+  visibility: var(--owh-inline-gloss-visibility, hidden) !important;
   padding: 0 1px !important;
   overflow: hidden !important;
   border: 0 !important;
@@ -101,14 +104,14 @@
   line-height: 1.1 !important;
   opacity: 0.68 !important;
   pointer-events: none !important;
-  overflow-wrap: break-word !important;
   text-align: center !important;
   text-decoration: none !important;
+  text-overflow: ellipsis !important;
   text-shadow: none !important;
   text-transform: none !important;
-  text-wrap: balance !important;
   user-select: none !important;
-  white-space: normal !important;
+  white-space: nowrap !important;
+  word-spacing: 0 !important;
   -webkit-text-fill-color: currentColor !important;
 }
 

@@ -1,3 +1,5 @@
+import { layoutInlineGlossRow } from "./inline-gloss-layout.js";
+
 const GLOSS_BATCH_SIZE = 8;
 const GLOSS_REQUEST_DEBOUNCE_MS = 180;
 const MODIFIER_DOUBLE_TAP_WINDOW_MS = 360;
@@ -26,6 +28,7 @@ export function createInlineGlossController(options) {
   let captionLayer = null;
   let intersectionObserver = null;
   let resizeObserver = null;
+  let textMeasure = null;
   let enabled = false;
   let profileSignature = "";
   let generation = 0;
@@ -656,6 +659,7 @@ export function createInlineGlossController(options) {
     element.setAttribute("data-owh-inline-gloss", "");
     element.setAttribute("data-owh-inline-gloss-state", "ready");
     element.setAttribute("data-owh-inline-gloss-text", gloss);
+    element.setAttribute("data-owh-inline-gloss-layout", revealAllActive ? "page" : "hover");
     element.setAttribute(
       "data-owh-gloss-term",
       singleLine(record.handle?.matchedText, MAX_TERM_LENGTH)
@@ -664,7 +668,7 @@ export function createInlineGlossController(options) {
       display: "inline-grid",
       position: "relative",
       "box-sizing": "border-box",
-      "grid-template-columns": "max-content",
+      "grid-template-columns": "minmax(0, max-content)",
       "grid-template-rows": "auto auto",
       "justify-items": "center",
       "align-items": "baseline",
@@ -687,7 +691,7 @@ export function createInlineGlossController(options) {
       "justify-self": "center",
       width: "max-content",
       "max-width": "none",
-      margin: "0 -1px",
+      margin: "0",
       padding: "0 1px",
       color: "inherit",
       font: "inherit",
@@ -728,7 +732,9 @@ export function createInlineGlossController(options) {
     element.removeAttribute("data-owh-inline-gloss");
     element.removeAttribute("data-owh-inline-gloss-state");
     element.removeAttribute("data-owh-inline-gloss-text");
+    element.removeAttribute("data-owh-inline-gloss-layout");
     element.removeAttribute("data-owh-gloss-term");
+    element.removeAttribute("title");
     const base = Array.from(element.children).find((child) =>
       child.hasAttribute("data-owh-inline-gloss-base")
     );
@@ -736,6 +742,9 @@ export function createInlineGlossController(options) {
       base.replaceWith(...Array.from(base.childNodes));
     }
     for (const property of [
+      "--owh-inline-gloss-width",
+      "--owh-inline-gloss-offset",
+      "--owh-inline-gloss-visibility",
       "align-items",
       "background",
       "border",
@@ -850,8 +859,86 @@ export function createInlineGlossController(options) {
     });
   }
 
+  function positionInlineGlosses() {
+    const containers = new Map();
+    // Read geometry first, then write only changed layout variables. Annotation
+    // widths never participate in inline sizing, so this cannot rewrap the prose.
+    for (const record of legacyRecords.values()) {
+      const element = record.element;
+      if (!record.gloss || !recordIsVisible(record) || !element.hasAttribute("data-owh-inline-gloss")) {
+        continue;
+      }
+      const rect = element.getBoundingClientRect?.();
+      if (!rect?.width) {
+        continue;
+      }
+      let container = element.parentElement ?? element.getRootNode()?.host;
+      while (container && ["inline", "contents"].includes(getComputedStyle(container).display)) {
+        container = container.parentElement ?? container.getRootNode()?.host;
+      }
+      container ??= document.documentElement;
+      let group = containers.get(container);
+      if (!group) {
+        const bounds = container.getBoundingClientRect();
+        const style = getComputedStyle(container);
+        group = {
+          left: Math.max(0, bounds.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft)),
+          right: Math.min(window.innerWidth, bounds.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight)),
+          rows: []
+        };
+        containers.set(container, group);
+      }
+      if (group.right <= group.left) {
+        continue;
+      }
+      const pseudo = getComputedStyle(element, "::after");
+      textMeasure ??= document.createElement("canvas").getContext("2d");
+      if (!textMeasure) {
+        continue;
+      }
+      textMeasure.font = `${pseudo.fontStyle} ${pseudo.fontWeight} ${pseudo.fontSize} ${pseudo.fontFamily}`;
+      const width = Math.ceil(textMeasure.measureText(record.gloss).width +
+        parseFloat(pseudo.paddingLeft) + parseFloat(pseudo.paddingRight));
+      const bottom = rect.bottom - parseFloat(getComputedStyle(element).paddingBottom);
+      const top = bottom - parseFloat(pseudo.lineHeight);
+      let row = group.rows.find((candidate) => top < candidate.bottom && bottom > candidate.top);
+      if (!row) {
+        row = { top, bottom, items: [] };
+        group.rows.push(row);
+      }
+      row.items.push({ record, center: (rect.left + rect.right) / 2, width });
+    }
+    for (const group of containers.values()) {
+      for (const row of group.rows) {
+        for (const layout of layoutInlineGlossRow(row.items, group.left, group.right)) {
+          const { record, center } = row.items[layout.index];
+          const element = record.element;
+          const styles = {
+            "--owh-inline-gloss-width": `${layout.width}px`,
+            "--owh-inline-gloss-offset": `${layout.left + layout.width / 2 - center}px`,
+            "--owh-inline-gloss-visibility": layout.width > 2 ? "visible" : "hidden"
+          };
+          for (const [property, value] of Object.entries(styles)) {
+            if (element.style.getPropertyValue(property) !== value) {
+              element.style.setProperty(property, value, "important");
+            }
+          }
+          // Keep the complete meaning available even when a crowded slot clips it.
+          if (layout.clipped) {
+            if (element.getAttribute("title") !== record.gloss) {
+              element.setAttribute("title", record.gloss);
+            }
+          } else {
+            element.removeAttribute("title");
+          }
+        }
+      }
+    }
+  }
+
   function reposition() {
     refreshDisconnectedTargets();
+    positionInlineGlosses();
     const visible = [];
     for (const record of captionRecords) {
       if (!record.label || !recordIsVisible(record)) {

@@ -692,7 +692,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
                 content: JSON.stringify({
                   glosses: items.map((item) => ({
                     id: item.id,
-                    gloss: mockInlineGloss(item.term)
+                    gloss: mockInlineGloss(item.term, model)
                   }))
                 })
               }
@@ -1489,11 +1489,13 @@ function readInlineGlossItems(body: {
   }
 }
 
-function mockInlineGloss(term: string): string {
+function mockInlineGloss(term: string, model: string): string {
   const meanings: Record<string, string> = {
     art: "creative work",
     context: "surrounding information",
-    resilient: "able to recover",
+    resilient: model === "mock-inline-gloss-single-line-model"
+      ? "recovering quickly after difficulties"
+      : "able to recover",
     ran: "operate",
     run: "operate",
     studies: "learn about",

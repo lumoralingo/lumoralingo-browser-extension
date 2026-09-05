@@ -99,6 +99,24 @@ afterEach(() => {
 });
 
 describe("Word Wise interaction lifecycle", () => {
+  test("tracks page-wide and hover presentation and clears layout on dismissal", async () => {
+    const app = setup();
+    app.window.emit("pointerover", { composedPath: () => [app.highlight] });
+    await app.settle();
+    expect(app.highlight.attributes.get("data-owh-inline-gloss-layout")).toBe("hover");
+
+    app.doubleTap();
+    await app.settle();
+    expect(app.highlight.attributes.get("data-owh-inline-gloss-layout")).toBe("page");
+    app.doubleTap();
+    await app.settle();
+    expect(app.highlight.attributes.get("data-owh-inline-gloss-layout")).toBe("hover");
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+
+    app.window.emit("blur");
+    expect(app.highlight.hasAttribute("data-owh-inline-gloss-layout")).toBe(false);
+  });
+
   test("suspends a hidden page and restores show-all from cache", async () => {
     const app = setup();
     app.doubleTap();

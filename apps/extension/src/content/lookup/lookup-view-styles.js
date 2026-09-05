@@ -528,9 +528,13 @@ export function createLookupViewStyles(options) {
         grid-column: 1 !important;
         justify-self: center !important;
         box-sizing: border-box !important;
-        width: max-content !important;
-        max-width: min(168px, 70vw) !important;
-        margin: 1px 0 0 !important;
+        /* Match document labels without widening the source text. */
+        width: var(--owh-inline-gloss-width, 0px) !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        margin: 1px calc(var(--owh-inline-gloss-width, 0px) * -0.5) 0 !important;
+        translate: var(--owh-inline-gloss-offset, 0px) 0 !important;
+        visibility: var(--owh-inline-gloss-visibility, hidden) !important;
         padding: 0 1px !important;
         overflow: hidden !important;
         border: 0 !important;
@@ -547,14 +551,14 @@ export function createLookupViewStyles(options) {
         line-height: 1.1 !important;
         opacity: 0.68 !important;
         pointer-events: none !important;
-        overflow-wrap: break-word !important;
         text-align: center !important;
         text-decoration: none !important;
+        text-overflow: ellipsis !important;
         text-shadow: none !important;
         text-transform: none !important;
-        text-wrap: balance !important;
         user-select: none !important;
-        white-space: normal !important;
+        white-space: nowrap !important;
+        word-spacing: 0 !important;
         -webkit-text-fill-color: currentColor !important;
       }
     `;
