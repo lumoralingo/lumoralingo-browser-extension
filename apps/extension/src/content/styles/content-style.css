@@ -27,6 +27,7 @@
   align-items: baseline !important;
   justify-items: center !important;
   position: relative !important;
+  z-index: 0 !important;
   box-sizing: border-box !important;
   max-width: 100% !important;
   margin: 0 !important;
@@ -113,6 +114,17 @@
   white-space: nowrap !important;
   word-spacing: 0 !important;
   -webkit-text-fill-color: currentColor !important;
+}
+
+.owh-highlight[data-owh-inline-gloss-state="ready"][data-owh-inline-gloss-foreground] {
+  z-index: 1 !important;
+}
+
+.owh-highlight[data-owh-inline-gloss-state="ready"][data-owh-inline-gloss-foreground]::after {
+  /* An opaque backing prevents neighboring letters bleeding through the active tip. */
+  background: #fffbe6 !important;
+  color: #111827 !important;
+  opacity: 1 !important;
 }
 
 .owh-popup {

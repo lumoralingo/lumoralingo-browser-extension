@@ -355,7 +355,7 @@ test("Word Wise keeps word spacing and double-Control toggles page-wide display"
 });
 
 for (const rootKind of ["document", "shadow"] as const) {
-  test(`Word Wise preserves prose and punctuation without overlapping meanings in ${rootKind} content`, async () => {
+  test(`Word Wise preserves prose and switches crowded tips in ${rootKind} content`, async () => {
     await clearLookupCache();
     const profile = mockLlmProfile("mock-inline-gloss-single-line-model");
     await saveOptions({
@@ -506,7 +506,84 @@ for (const rootKind of ["document", "shadow"] as const) {
         await sparse.screenshot({ path: test.info().outputPath(`word-wise-sparse-${width}.png`) });
       }
 
+      const measureTips = () => highlights.evaluateAll((elements) => elements.map((element) => {
+        const host = element.getBoundingClientRect();
+        const pseudo = getComputedStyle(element, "::after");
+        const width = Number.parseFloat(pseudo.width);
+        const height = Number.parseFloat(pseudo.height);
+        const left = host.left + (host.width - width) / 2 + (Number.parseFloat(pseudo.translate) || 0);
+        const bottom = host.bottom - Number.parseFloat(getComputedStyle(element).paddingBottom);
+        const measure = document.createElement("canvas").getContext("2d")!;
+        measure.font = `${pseudo.fontStyle} ${pseudo.fontWeight} ${pseudo.fontSize} ${pseudo.fontFamily}`;
+        return {
+          host: { left: host.left, top: host.top, width: host.width, height: host.height },
+          foreground: element.hasAttribute("data-owh-inline-gloss-foreground"),
+          zIndex: Number(getComputedStyle(element).zIndex),
+          background: pseudo.backgroundColor,
+          opacity: pseudo.opacity,
+          textWidth: measure.measureText(element.getAttribute("data-owh-inline-gloss-text")!).width +
+            Number.parseFloat(pseudo.paddingLeft) + Number.parseFloat(pseudo.paddingRight),
+          left, right: left + width, top: bottom - height, bottom, width
+        };
+      }));
+      const resting = await measureTips();
+      const rowBefore = await row.boundingBox();
+      const requestCount = mockBackend.requests.filter((request) =>
+        request.path === "/v1/llm/chat/completions" &&
+        (request.body as { model?: string })?.model === profile.model
+      ).length;
+      for (const [index, action] of [[0, "hover"], [1, "hover"], [0, "click"], [1, "click"], [0, "hover"]] as const) {
+        const target = highlights.nth(index);
+        await target[action]({ position: { x: 5, y: 5 } });
+        await expect(target).toHaveAttribute("data-owh-inline-gloss-foreground", "");
+        await expect.poll(async () => (await measureTips())[index].width >= resting[index].textWidth).toBe(true);
+        const tips = await measureTips();
+        const active = tips[index];
+        expect(tips.filter((tip) => tip.foreground)).toHaveLength(1);
+        expect(active.background).toBe("rgb(255, 251, 230)");
+        expect(active.opacity).toBe("1");
+        await expect(target).not.toHaveAttribute("title");
+        for (let otherIndex = 0; otherIndex < tips.length; otherIndex += 1) {
+          expect(tips[otherIndex].host).toEqual(resting[otherIndex].host);
+          if (otherIndex !== index) {
+            expect(active.zIndex).toBeGreaterThan(tips[otherIndex].zIndex);
+            expect(tips[otherIndex].width).toBe(resting[otherIndex].width);
+          }
+        }
+        const neighbor = tips.find((tip, otherIndex) => otherIndex !== index &&
+          tip.left < active.right && tip.right > active.left &&
+          tip.top < active.bottom && tip.bottom > active.top
+        );
+        expect(neighbor).toBeTruthy();
+        // Temporarily enable pseudo hit-testing to check actual stacking order,
+        // not just z-index values. This does not change the rendered appearance.
+        const onTop = await target.evaluate((element, point) => {
+          const root = element.getRootNode() as Document | ShadowRoot;
+          const style = document.createElement("style");
+          style.textContent = ".owh-highlight[data-owh-inline-gloss-state='ready']::after { pointer-events: auto !important; }";
+          (root instanceof Document ? root.head : root).append(style);
+          try {
+            return root.elementFromPoint(point.x, point.y) === element;
+          } finally {
+            style.remove();
+          }
+        }, {
+          x: (Math.max(active.left, neighbor!.left) + Math.min(active.right, neighbor!.right)) / 2,
+          y: (Math.max(active.top, neighbor!.top) + Math.min(active.bottom, neighbor!.bottom)) / 2
+        });
+        expect(onTop).toBe(true);
+        expect(await row.boundingBox()).toEqual(rowBefore);
+        await row.screenshot({ path: test.info().outputPath(`word-wise-foreground-${index}-${action}.png`) });
+      }
+      await page.mouse.move(1, 1);
+      await expect(highlights.first()).toHaveAttribute("data-owh-inline-gloss-foreground", "");
+      expect(mockBackend.requests.filter((request) =>
+        request.path === "/v1/llm/chat/completions" &&
+        (request.body as { model?: string })?.model === profile.model
+      )).toHaveLength(requestCount);
+
       await doubleTapControl(page);
+      await expect(row.locator("[data-owh-inline-gloss-foreground]")).toHaveCount(0);
       await expect(row.locator("[data-owh-inline-gloss]")).toHaveCount(0);
       await expect(row.locator("[data-owh-inline-gloss-base]")).toHaveCount(0);
       await expect(row.locator("[data-owh-inline-gloss-layout]")).toHaveCount(0);

@@ -490,6 +490,9 @@ export function createLookupViewStyles(options) {
         text-shadow: none !important;
         -webkit-text-fill-color: #111827 !important;
       }
+      .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"] {
+        z-index: 0 !important;
+      }
       .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"] > [data-owh-inline-gloss-base] {
         display: block !important;
         grid-row: 1 !important;
@@ -560,6 +563,14 @@ export function createLookupViewStyles(options) {
         white-space: nowrap !important;
         word-spacing: 0 !important;
         -webkit-text-fill-color: currentColor !important;
+      }
+      .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"][data-owh-inline-gloss-foreground] {
+        z-index: 1 !important;
+      }
+      .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"][data-owh-inline-gloss-foreground]::after {
+        background: #fffbe6 !important;
+        color: #111827 !important;
+        opacity: 1 !important;
       }
     `;
     root.append(style);

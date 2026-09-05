@@ -36,6 +36,28 @@ describe("inline gloss row layout", () => {
     expect(items).toEqual([{ center: 100, width: 150 }, { center: 130, width: 150 }]);
   });
 
+  test.each([0, 1])("expands active label %s over its neighbor without moving the neighbor's slot", (activeIndex) => {
+    const items = [{ center: 100, width: 150 }, { center: 130, width: 150 }];
+    const resting = layoutInlineGlossRow(items, 0, 400);
+    const active = layoutInlineGlossRow(items.map((item, index) => ({
+      ...item, active: index === activeIndex
+    })), 0, 400);
+    expect(active[activeIndex]).toEqual({
+      index: activeIndex,
+      left: items[activeIndex].center - 75,
+      width: 150,
+      clipped: false
+    });
+    expect(active[1 - activeIndex]).toEqual(resting[1 - activeIndex]);
+    expect(active[0].left + active[0].width).toBeGreaterThan(active[1].left);
+  });
+
+  test("keeps an oversized active meaning inside the paragraph with a full-text fallback", () => {
+    expect(layoutInlineGlossRow([
+      { center: 15, width: 180, active: true }, { center: 60, width: 60 }
+    ], 10, 110)[0]).toEqual({ index: 0, left: 10, width: 100, clipped: true });
+  });
+
   test("uses physical order rather than DOM order", () => {
     expect(layoutInlineGlossRow([
       { center: 400, width: 160 }, { center: 100, width: 180 }

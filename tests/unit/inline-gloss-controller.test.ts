@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 // @ts-expect-error Extension content helpers are shipped as browser-native JS modules.
 import { createInlineGlossController } from "../../apps/extension/src/content/gloss/inline-gloss-controller.js";
 
-type Input = { isTrusted?: boolean; target?: unknown; key?: string; composedPath?: () => unknown[] };
+type Input = { isTrusted?: boolean; target?: unknown; relatedTarget?: unknown; key?: string; composedPath?: () => unknown[] };
 
 function eventHub() {
   const listeners = new Map<string, Array<(event: Input) => void>>();
@@ -33,6 +33,7 @@ class FakeHighlight {
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
   removeAttribute(name: string) { this.attributes.delete(name); }
   matches() { return false; }
+  contains(node: FakeHighlight): boolean { return node === this || this.children.some((child) => child.contains(node)); }
   append(child: FakeHighlight) { this.children.push(child); child.parent = this; }
   replaceWith() {
     if (this.parent) {
@@ -41,7 +42,7 @@ class FakeHighlight {
   }
 }
 
-function setup() {
+function setup(highlightCount = 1) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   const window = Object.assign(eventHub(), {
     setTimeout, clearTimeout,
@@ -54,6 +55,7 @@ function setup() {
   vi.stubGlobal("window", window);
   vi.stubGlobal("document", document);
   vi.stubGlobal("HTMLElement", FakeHighlight);
+  vi.stubGlobal("Node", FakeHighlight);
   let notifyIntersection: (entries: unknown[]) => void = () => {};
   vi.stubGlobal("IntersectionObserver", class {
     constructor(readonly callback: (entries: unknown[]) => void) { notifyIntersection = callback; }
@@ -63,16 +65,17 @@ function setup() {
     unobserve() {}
     disconnect() {}
   });
-  const highlight = new FakeHighlight();
+  const highlights = Array.from({ length: highlightCount }, () => new FakeHighlight());
+  const highlight = highlights[0];
   const sendMessage = vi.fn(async (message: { items: Array<{ id: string }> }) => ({
     results: message.items.map(({ id }) => ({ id, gloss: "able to recover" }))
   }));
   const controller = createInlineGlossController({
     highlightClass: "owh-highlight",
-    collectLegacyHighlights: () => [highlight],
-    resolveLegacyHandle: () => ({
+    collectLegacyHighlights: () => highlights,
+    resolveLegacyHandle: (element: FakeHighlight) => ({
       isValid: () => true,
-      matchedText: "resilient",
+      matchedText: element === highlight ? "resilient" : "context",
       contextText: "A resilient team.",
       anchor: { getClientRects: () => [{ left: 10, right: 70, top: 10, bottom: 30, width: 60, height: 20 }] }
     }),
@@ -95,7 +98,7 @@ function setup() {
   const setIntersecting = (visible: boolean) => notifyIntersection([
     { target: highlight, isIntersecting: visible, intersectionRatio: visible ? 1 : 0 }
   ]);
-  return { window, document, highlight, controller, config, sendMessage, tap, doubleTap, settle, isShown, setIntersecting };
+  return { window, document, highlight, highlights, controller, config, sendMessage, tap, doubleTap, settle, isShown, setIntersecting };
 }
 
 afterEach(() => {
@@ -122,6 +125,49 @@ describe("Word Wise interaction lifecycle", () => {
     expect(app.highlight.hasAttribute("data-owh-inline-gloss-layout")).toBe(false);
   });
 
+  test("gives only the last hovered or clicked page-wide tip foreground priority", async () => {
+    const app = setup(2);
+    const [left, right] = app.highlights;
+    const foreground = () => app.highlights.filter((element) => element.hasAttribute("data-owh-inline-gloss-foreground"));
+    app.doubleTap();
+    await app.settle();
+    expect(foreground()).toEqual([]);
+
+    app.window.emit("pointerover", { composedPath: () => [left.children[0], left] });
+    expect(foreground()).toEqual([left]);
+    app.window.emit("pointerout", { composedPath: () => [left], relatedTarget: right });
+    expect(foreground()).toEqual([left]);
+    app.window.emit("pointerover", { composedPath: () => [right] });
+    expect(foreground()).toEqual([right]);
+    app.window.emit("pointerout", { composedPath: () => [right] });
+
+    // A trusted click/down can activate a different word without pointerover.
+    app.window.emit("pointerdown", { composedPath: () => [left] });
+    expect(foreground()).toEqual([left]);
+    app.window.emit("click", { composedPath: () => [right] });
+    expect(foreground()).toEqual([right]);
+    for (const event of ["pointerover", "pointerdown", "click"]) {
+      app.window.emit(event, { isTrusted: false, composedPath: () => [left] });
+      expect(foreground()).toEqual([right]);
+    }
+    await app.settle();
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+
+    app.window.emit("keydown", { key: "Escape" });
+    expect(foreground()).toEqual([]);
+    app.doubleTap();
+    await app.settle();
+    expect(foreground()).toEqual([]);
+    app.window.emit("pointerover", { composedPath: () => [left] });
+    expect(foreground()).toEqual([left]);
+    app.controller.unregisterLegacyTarget(left);
+    expect(foreground()).toEqual([]);
+    app.window.emit("pointerover", { composedPath: () => [right] });
+    expect(foreground()).toEqual([right]);
+    app.controller.applyConfiguration({ ...app.config, inlineGlossEnabled: false });
+    expect(foreground()).toEqual([]);
+  });
+
   test.each(["blur-first", "hidden-first"])("retains page-wide DOM while hidden (%s)", async (order) => {
     const app = setup();
     app.doubleTap();
@@ -130,6 +176,7 @@ describe("Word Wise interaction lifecycle", () => {
     expect(app.sendMessage).toHaveBeenCalledTimes(1);
 
     app.window.emit("pointerover", { composedPath: () => [app.highlight] });
+    expect(app.highlight.hasAttribute("data-owh-inline-gloss-foreground")).toBe(true);
     const base = app.highlight.children[0];
     if (order === "blur-first") app.window.emit("blur");
     app.document.hidden = true;
@@ -148,6 +195,7 @@ describe("Word Wise interaction lifecycle", () => {
     // There must be no collapsed DOM between returning and the next timer/frame.
     expect(app.isShown()).toBe(true);
     expect(app.highlight.children[0]).toBe(base);
+    expect(app.highlight.hasAttribute("data-owh-inline-gloss-foreground")).toBe(true);
     await app.settle();
     expect(app.isShown()).toBe(true);
     expect(app.highlight.children[0]).toBe(base);

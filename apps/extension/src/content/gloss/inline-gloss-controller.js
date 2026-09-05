@@ -16,6 +16,7 @@ export function createInlineGlossController(options) {
   const records = new Set();
   const legacyRecords = new Map();
   const interactionRecords = new WeakMap();
+  const interactionRoots = new WeakSet();
   const hoveredRecords = new Set();
   const outcomesByKey = new Map();
   const requestedKeys = new Set();
@@ -45,6 +46,7 @@ export function createInlineGlossController(options) {
   let lastModifierTapKey = "";
   let lastModifierTapAt = 0;
   let revealAllActive = false;
+  let foregroundRecord = null;
 
   function recordShouldPresent(record) {
     // The user's presentation choice survives occlusion/minimization. Visibility
@@ -223,9 +225,13 @@ export function createInlineGlossController(options) {
     }
     revealAllActive = next;
     if (revealAllActive) {
+      for (const record of hoveredRecords) {
+        promoteInlineGloss(record);
+      }
       activatePresentations();
       return;
     }
+    foregroundRecord = null;
     for (const record of records) {
       if (record.hovered) {
         activateRecord(record);
@@ -352,6 +358,14 @@ export function createInlineGlossController(options) {
       return;
     }
     const record = createRecord(handle, "legacy", element);
+    const root = element.getRootNode?.();
+    if (root?.host && !interactionRoots.has(root)) {
+      // Pointer over/out between siblings in one shadow root are retargeted
+      // away before reaching window. Observe them locally as well.
+      interactionRoots.add(root);
+      root.addEventListener("pointerover", handlePointerOver, true);
+      root.addEventListener("pointerout", handlePointerOut, true);
+    }
     legacyRecords.set(element, record);
     records.add(record);
     intersectionObserver?.observe(element);
@@ -702,6 +716,11 @@ export function createInlineGlossController(options) {
     element.setAttribute("data-owh-inline-gloss-state", "ready");
     element.setAttribute("data-owh-inline-gloss-text", gloss);
     element.setAttribute("data-owh-inline-gloss-layout", revealAllActive ? "page" : "hover");
+    if (revealAllActive && record === foregroundRecord) {
+      element.setAttribute("data-owh-inline-gloss-foreground", "");
+    } else {
+      element.removeAttribute("data-owh-inline-gloss-foreground");
+    }
     element.setAttribute(
       "data-owh-gloss-term",
       singleLine(record.handle?.matchedText, MAX_TERM_LENGTH)
@@ -775,6 +794,7 @@ export function createInlineGlossController(options) {
     element.removeAttribute("data-owh-inline-gloss-state");
     element.removeAttribute("data-owh-inline-gloss-text");
     element.removeAttribute("data-owh-inline-gloss-layout");
+    element.removeAttribute("data-owh-inline-gloss-foreground");
     element.removeAttribute("data-owh-gloss-term");
     element.removeAttribute("title");
     const base = Array.from(element.children).find((child) =>
@@ -948,7 +968,12 @@ export function createInlineGlossController(options) {
         row = { top, bottom, items: [] };
         group.rows.push(row);
       }
-      row.items.push({ record, center: (rect.left + rect.right) / 2, width });
+      row.items.push({
+        record,
+        center: (rect.left + rect.right) / 2,
+        width,
+        active: revealAllActive && record === foregroundRecord
+      });
     }
     for (const group of containers.values()) {
       for (const row of group.rows) {
@@ -1150,6 +1175,9 @@ export function createInlineGlossController(options) {
   }
 
   function removeRecord(record) {
+    if (foregroundRecord === record) {
+      foregroundRecord = null;
+    }
     resetRecord(record);
     record.hovered = false;
     hoveredRecords.delete(record);
@@ -1198,6 +1226,20 @@ export function createInlineGlossController(options) {
     return null;
   }
 
+  function promoteInlineGloss(record) {
+    if (!enabled || !revealAllActive || record?.kind !== "legacy" || !records.has(record) || foregroundRecord === record) {
+      return;
+    }
+    foregroundRecord?.element?.removeAttribute("data-owh-inline-gloss-foreground");
+    // In page-wide mode the latest interaction wins, regardless of DOM order.
+    // Keep it readable until another word is chosen or the mode is dismissed.
+    foregroundRecord = record;
+    if (revealAllActive && record.element.hasAttribute("data-owh-inline-gloss")) {
+      record.element.setAttribute("data-owh-inline-gloss-foreground", "");
+    }
+    schedulePosition();
+  }
+
   function setRecordHovered(record, hovered) {
     if (!enabled || !records.has(record) || record.hovered === hovered) {
       return;
@@ -1205,6 +1247,7 @@ export function createInlineGlossController(options) {
     record.hovered = hovered;
     if (hovered) {
       hoveredRecords.add(record);
+      promoteInlineGloss(record);
       activateRecord(record);
     } else {
       hoveredRecords.delete(record);
@@ -1246,7 +1289,7 @@ export function createInlineGlossController(options) {
       finishModifierPress(event.key);
     }
   }, true);
-  window.addEventListener("pointerover", (event) => {
+  function handlePointerOver(event) {
     if (!event.isTrusted) {
       return;
     }
@@ -1254,8 +1297,9 @@ export function createInlineGlossController(options) {
     if (record) {
       setRecordHovered(record, true);
     }
-  }, true);
-  window.addEventListener("pointerout", (event) => {
+  }
+
+  function handlePointerOut(event) {
     if (!event.isTrusted) {
       return;
     }
@@ -1267,10 +1311,20 @@ export function createInlineGlossController(options) {
     ) {
       setRecordHovered(record, false);
     }
-  }, true);
+  }
+
+  window.addEventListener("pointerover", handlePointerOver, true);
+  window.addEventListener("pointerout", handlePointerOut, true);
   window.addEventListener("pointerdown", (event) => {
     if (event.isTrusted) {
       blockModifierGesture();
+      promoteInlineGloss(recordFromPointerEvent(event));
+    }
+  }, true);
+  window.addEventListener("click", (event) => {
+    if (event.isTrusted) {
+      // Also support trusted activation without a preceding pointerover/down.
+      promoteInlineGloss(recordFromPointerEvent(event));
     }
   }, true);
   window.addEventListener("blur", (event) => {
