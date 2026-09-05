@@ -4,6 +4,18 @@ This playbook records automation issues seen while validating the MV3 extension 
 
 Use it when E2E, benchmark, or manual extension automation behaves differently from normal product usage.
 
+## Shared Extension Build Output
+
+The full unit suite also rebuilds `apps/extension/dist`: `build-extension.test.ts`
+validates both test and production builds and leaves production output behind.
+Do not run it concurrently with E2E, benchmarks, or browser probes that load the
+extension. The security audit also generates production output.
+
+After either command, run `pnpm build:extension` before invoking Playwright or a
+browser probe directly. `pnpm test:e2e` and `pnpm bench` already do this. A missing
+service worker or test bridge during concurrent runs can be a dist race, not a
+runtime regression; do not mask it by increasing timeouts.
+
 ## Extension Startup And Storage
 
 MV3 startup can race with test setup. The extension `onInstalled` handler writes default `chrome.storage.local` values asynchronously. If a test writes storage immediately after launch, `onInstalled` may overwrite those values afterward.
