@@ -29,6 +29,7 @@ class FakeHighlight {
   style = { setProperty() {}, removeProperty() {} };
   attributes = new Map<string, string>();
   hasAttribute(name: string) { return this.attributes.has(name); }
+  getAttribute(name: string) { return this.attributes.get(name) ?? null; }
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
   removeAttribute(name: string) { this.attributes.delete(name); }
   matches() { return false; }
@@ -53,8 +54,9 @@ function setup() {
   vi.stubGlobal("window", window);
   vi.stubGlobal("document", document);
   vi.stubGlobal("HTMLElement", FakeHighlight);
+  let notifyIntersection: (entries: unknown[]) => void = () => {};
   vi.stubGlobal("IntersectionObserver", class {
-    constructor(readonly callback: (entries: unknown[]) => void) {}
+    constructor(readonly callback: (entries: unknown[]) => void) { notifyIntersection = callback; }
     observe(target: FakeHighlight) {
       this.callback([{ target, isIntersecting: true, intersectionRatio: 1 }]);
     }
@@ -90,7 +92,10 @@ function setup() {
   };
   const settle = () => vi.advanceTimersByTimeAsync(250);
   const isShown = () => highlight.hasAttribute("data-owh-inline-gloss");
-  return { window, document, highlight, controller, config, sendMessage, tap, doubleTap, settle, isShown };
+  const setIntersecting = (visible: boolean) => notifyIntersection([
+    { target: highlight, isIntersecting: visible, intersectionRatio: visible ? 1 : 0 }
+  ]);
+  return { window, document, highlight, controller, config, sendMessage, tap, doubleTap, settle, isShown, setIntersecting };
 }
 
 afterEach(() => {
@@ -117,18 +122,22 @@ describe("Word Wise interaction lifecycle", () => {
     expect(app.highlight.hasAttribute("data-owh-inline-gloss-layout")).toBe(false);
   });
 
-  test("suspends a hidden page and restores show-all from cache", async () => {
+  test.each(["blur-first", "hidden-first"])("retains page-wide DOM while hidden (%s)", async (order) => {
     const app = setup();
     app.doubleTap();
     await app.settle();
     expect(app.isShown()).toBe(true);
     expect(app.sendMessage).toHaveBeenCalledTimes(1);
 
-    app.window.emit("blur");
-    expect(app.isShown()).toBe(true);
+    app.window.emit("pointerover", { composedPath: () => [app.highlight] });
+    const base = app.highlight.children[0];
+    if (order === "blur-first") app.window.emit("blur");
     app.document.hidden = true;
     app.document.emit("visibilitychange");
-    expect(app.isShown()).toBe(false);
+    if (order === "hidden-first") app.window.emit("blur");
+    app.setIntersecting(false);
+    expect(app.isShown()).toBe(true);
+    expect(app.highlight.children[0]).toBe(base);
     await vi.advanceTimersByTimeAsync(2000);
     expect(app.sendMessage).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
@@ -136,8 +145,12 @@ describe("Word Wise interaction lifecycle", () => {
     app.document.hidden = false;
     app.document.emit("visibilitychange");
     app.window.emit("focus");
+    // There must be no collapsed DOM between returning and the next timer/frame.
+    expect(app.isShown()).toBe(true);
+    expect(app.highlight.children[0]).toBe(base);
     await app.settle();
     expect(app.isShown()).toBe(true);
+    expect(app.highlight.children[0]).toBe(base);
     expect(app.sendMessage).toHaveBeenCalledTimes(1);
     app.doubleTap();
     expect(app.isShown()).toBe(false);
@@ -158,6 +171,42 @@ describe("Word Wise interaction lifecycle", () => {
     expect(vi.getTimerCount()).toBe(0);
     app.document.hidden = false;
     app.document.emit("visibilitychange");
+    expect(app.isShown()).toBe(true);
+    await app.settle();
+    expect(app.isShown()).toBe(true);
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  test("still removes page-wide DOM when disabled while hidden", async () => {
+    const app = setup();
+    app.doubleTap();
+    await app.settle();
+    app.document.hidden = true;
+    app.document.emit("visibilitychange");
+    expect(app.isShown()).toBe(true);
+    app.controller.applyConfiguration({ ...app.config, inlineGlossEnabled: false });
+    expect(app.isShown()).toBe(false);
+    app.document.hidden = false;
+    app.document.emit("visibilitychange");
+    await app.settle();
+    expect(app.isShown()).toBe(false);
+  });
+
+  test.each([["Alt", "Tab"], ["Meta", "1"]])("%s+%s does not change page-wide mode across visibility transitions", async (modifier, key) => {
+    const app = setup();
+    app.doubleTap();
+    await app.settle();
+    app.window.emit("keydown", { key: modifier });
+    app.window.emit("keydown", { key });
+    app.document.hidden = true;
+    app.document.emit("visibilitychange");
+    app.window.emit("blur");
+    expect(app.isShown()).toBe(true);
+    app.document.hidden = false;
+    app.document.emit("visibilitychange");
+    app.window.emit("focus");
+    app.window.emit("keyup", { key });
+    app.window.emit("keyup", { key: modifier });
     await app.settle();
     expect(app.isShown()).toBe(true);
     expect(app.sendMessage).toHaveBeenCalledTimes(1);

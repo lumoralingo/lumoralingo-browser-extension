@@ -47,7 +47,9 @@ export function createInlineGlossController(options) {
   let revealAllActive = false;
 
   function recordShouldPresent(record) {
-    return enabled && !document.hidden && (revealAllActive || record.hovered);
+    // The user's presentation choice survives occlusion/minimization. Visibility
+    // gates background work, not the DOM that reserves the annotation line height.
+    return enabled && (revealAllActive || record.hovered);
   }
 
   function presentationIsActive() {
@@ -163,18 +165,55 @@ export function createInlineGlossController(options) {
     }
   }
 
-  function deactivatePresentations() {
+  function pauseWork() {
     window.clearTimeout(requestTimer);
     requestTimer = 0;
     if (positionFrame) {
       window.cancelAnimationFrame(positionFrame);
       positionFrame = 0;
     }
+  }
+
+  function deactivatePresentations() {
+    pauseWork();
     for (const record of records) {
       clearRecordPresentation(record);
     }
     captionLayer?.remove();
     captionLayer = null;
+  }
+
+  function resumePresentations() {
+    if (!presentationIsActive()) {
+      return;
+    }
+    refreshDisconnectedTargets();
+    let restored = false;
+    for (const record of records) {
+      if (!record.gloss || !recordShouldPresent(record)) {
+        continue;
+      }
+      // Occlusion can deliver a stale non-intersecting observer entry. Refresh
+      // cached targets before queued work can mistake them for offscreen content.
+      if (record.kind === "legacy") {
+        record.visible = recordIntersectsViewport(record);
+      }
+      if (!recordIsVisible(record)) {
+        continue;
+      }
+      const presentedGloss = record.kind === "legacy"
+        ? record.element?.getAttribute("data-owh-inline-gloss-text")
+        : record.label?.isConnected ? record.label.dataset.owhInlineGlossText : null;
+      if (presentedGloss !== record.gloss) {
+        showGloss(record, record.gloss);
+        restored = true;
+      }
+    }
+    // Results that arrived while hidden are ready before the first foreground
+    // paint, rather than after the viewport request debounce and another frame.
+    if (restored) {
+      reposition();
+    }
   }
 
   function setRevealAllActive(nextActive) {
@@ -420,7 +459,7 @@ export function createInlineGlossController(options) {
             continue;
           }
           record.visible = entry.isIntersecting && entry.intersectionRatio > 0;
-          if (!record.visible) {
+          if (!record.visible && !document.hidden) {
             hideRecord(record);
           }
         }
@@ -637,6 +676,9 @@ export function createInlineGlossController(options) {
     record.gloss = gloss;
     if (!recordShouldPresent(record)) {
       clearRecordPresentation(record);
+      return;
+    }
+    if (document.hidden) {
       return;
     }
     if (record.kind === "legacy" && record.element) {
@@ -1045,9 +1087,11 @@ export function createInlineGlossController(options) {
   }
 
   function recordIsVisible(record) {
-    if (!recordShouldPresent(record) || document.hidden || !record.visible || !record.handle?.isValid?.()) {
-      return false;
-    }
+    return recordShouldPresent(record) && !document.hidden && record.visible &&
+      record.handle?.isValid?.() && recordIntersectsViewport(record);
+  }
+
+  function recordIntersectsViewport(record) {
     try {
       return Array.from(record.handle.anchor?.getClientRects?.() ?? []).some(rectIntersectsViewport);
     } catch {
@@ -1253,11 +1297,12 @@ export function createInlineGlossController(options) {
       return;
     }
     if (document.hidden) {
-      // Pause presentation/work, not the user's page-wide choice. Cached
-      // meanings are restored when the same document becomes visible again.
+      // Preserve page-wide DOM and line height. Tearing it down here creates
+      // an unannotated frame and scroll/layout jump when the window returns.
       releaseTransientInteractions();
-      deactivatePresentations();
+      pauseWork();
     } else {
+      resumePresentations();
       handleViewportChange();
     }
   }, true);

@@ -545,6 +545,31 @@ test("Word Wise preserves show-all across trusted window blur and focus", async 
       (request.body as { model?: string })?.model === profile.model
     ).length;
     await page.evaluate(() => {
+      const article = document.querySelector("article")!;
+      const bases = new Set(article.querySelectorAll("[data-owh-inline-gloss-base]"));
+      const probe = {
+        frames: [] as Array<{ count: number; height: number }>,
+        removedBases: 0,
+        frame: 0,
+        observer: null as MutationObserver | null
+      };
+      probe.observer = new MutationObserver((records) => {
+        for (const record of records) {
+          probe.removedBases += Array.from(record.removedNodes).filter((node) => bases.has(node as Element)).length;
+        }
+      });
+      probe.observer.observe(article, { childList: true, subtree: true });
+      const sample = () => {
+        if (probe.frames.length < 120) {
+          probe.frames.push({
+            count: article.querySelectorAll("[data-owh-inline-gloss-state='ready']").length,
+            height: article.getBoundingClientRect().height
+          });
+          probe.frame = requestAnimationFrame(sample);
+        }
+      };
+      sample();
+      (window as Window & { __wordWiseFocusProbe?: typeof probe }).__wordWiseFocusProbe = probe;
       window.addEventListener("blur", (event) => {
         if (event.target === window && event.isTrusted) {
           document.body.dataset.trustedWindowBlur = "true";
@@ -563,6 +588,25 @@ test("Word Wise preserves show-all across trusted window blur and focus", async 
     await page.getByTestId("focus-control").click();
     await page.mouse.move(1, 1);
     await expect(meanings).toHaveCount(5);
+    const focusProbe = await page.evaluate(() => {
+      const probe = (window as Window & {
+        __wordWiseFocusProbe?: {
+          frames: Array<{ count: number; height: number }>;
+          removedBases: number;
+          frame: number;
+          observer: MutationObserver | null;
+        };
+      }).__wordWiseFocusProbe!;
+      cancelAnimationFrame(probe.frame);
+      probe.observer?.disconnect();
+      return { frames: probe.frames, removedBases: probe.removedBases };
+    });
+    expect(focusProbe.removedBases).toBe(0);
+    expect(focusProbe.frames.length).toBeGreaterThan(1);
+    for (const frame of focusProbe.frames) {
+      expect(frame.count).toBe(5);
+      expect(frame.height).toBeCloseTo(focusProbe.frames[0].height, 1);
+    }
     expect(mockBackend.requests.filter((request) =>
       request.path === "/v1/llm/chat/completions" &&
       (request.body as { model?: string })?.model === profile.model
