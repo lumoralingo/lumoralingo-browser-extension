@@ -151,6 +151,13 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
   private started = false;
   private disposed = false;
   private lastRouteKey = "";
+  private routeCache: {
+    protocol: string;
+    hostname: string;
+    pathname: string;
+    search: string;
+    classification: YouTubeRouteClassification;
+  } | null = null;
   private _playerGeneration = 0;
   private _selectionSurfaceEpoch = 0;
   private _reservedPlayerPruneCount = 0;
@@ -176,7 +183,19 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
   }
 
   get route(): YouTubeRouteClassification {
-    return classifyYouTubeRoute({ location: this.getLocation(), isTopFrame: this.isTopFrame });
+    const { protocol, hostname, pathname, search } = this.getLocation();
+    const cached = this.routeCache;
+    if (cached && cached.protocol === protocol && cached.hostname === hostname &&
+        cached.pathname === pathname && cached.search === search) {
+      return cached.classification;
+    }
+    // shouldSkip runs for every scanned node, including on non-YouTube pages.
+    // Cache parsing, not Location itself: SPA navigation mutates it in place and
+    // must affect the guard synchronously, before the next lifecycle signal.
+    const location = { protocol, hostname, pathname, search };
+    const classification = classifyYouTubeRoute({ location, isTopFrame: this.isTopFrame });
+    this.routeCache = { ...location, classification };
+    return classification;
   }
 
   get player(): HTMLElement | null {

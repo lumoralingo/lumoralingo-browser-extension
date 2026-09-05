@@ -3,7 +3,8 @@ import { expect, test, type BrowserContext } from "@playwright/test";
 import { startBenchSite, type StartedBenchSite } from "../../apps/bench-site/src/server.js";
 import {
   getExtensionId,
-  launchExtensionContext
+  launchExtensionContext,
+  setExtensionStorage
 } from "../../packages/test-harness/src/extension.js";
 import { validateRuntimeDiagnosticBundle } from "../../tools/inspect-runtime-diagnostics.js";
 
@@ -123,4 +124,46 @@ test("Diagnose is opt-in, mounts the right-edge panel, rotates status, and expor
   await diagnoseToggle.uncheck();
   await expect(optionsPage.locator("#runtime-diagnostics-recording")).toContainText("Off");
   await expect(page.locator("#__owh_runtime_diagnostics_panel__")).toHaveCount(0);
+});
+
+test("diagnostic exports target the main document instead of racing iframe replies", async () => {
+  await setExtensionStorage(context, { inlineGlossEnabled: true });
+  const page = await context.newPage();
+  const optionsPage = await context.newPage();
+  const worker = context.serviceWorkers()[0]!;
+  await worker.evaluate(`(() => {
+    const original = chrome.tabs.sendMessage.bind(chrome.tabs);
+    globalThis.__diagnosticMainFrameRequests = [];
+    globalThis.__restoreDiagnosticSendMessage = () => { chrome.tabs.sendMessage = original; };
+    chrome.tabs.sendMessage = (tabId, message, options) => {
+      if (message?.type === 'OWH_GET_REDACTED_RUNTIME_DIAGNOSTICS') {
+        globalThis.__diagnosticMainFrameRequests.push(options?.frameId === 0);
+      }
+      return original(tabId, message, options);
+    };
+  })()`);
+  try {
+    await page.goto(`${benchSite.baseUrl}/cases/iframe-same-origin.html`);
+    await expect.poll(() => page.frames().length).toBeGreaterThan(1);
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html#section-diagnostics`);
+    const downloadPromise = optionsPage.waitForEvent("download");
+    await optionsPage.locator("#export-runtime-diagnostics").click();
+    const download = await downloadPromise;
+    const bundle = JSON.parse(await readFile((await download.path())!, "utf8")) as {
+      configuration: { inlineGlossEnabled: boolean };
+      liveSnapshots: Array<{ topFrame: boolean; configuration: { inlineGlossEnabled: boolean } }>;
+    };
+    expect(validateRuntimeDiagnosticBundle(bundle)).toEqual([]);
+    const targetedMainFrames = await worker.evaluate<boolean[]>("globalThis.__diagnosticMainFrameRequests");
+    expect(targetedMainFrames.length).toBeGreaterThan(0);
+    expect(targetedMainFrames.every(Boolean)).toBe(true);
+    expect(bundle.configuration.inlineGlossEnabled).toBe(true);
+    expect(bundle.liveSnapshots.length).toBeGreaterThan(0);
+    expect(bundle.liveSnapshots.every((snapshot) => snapshot.topFrame)).toBe(true);
+  } finally {
+    await worker.evaluate("globalThis.__restoreDiagnosticSendMessage()");
+    await page.close();
+    await optionsPage.close();
+    await setExtensionStorage(context, { inlineGlossEnabled: false });
+  }
 });

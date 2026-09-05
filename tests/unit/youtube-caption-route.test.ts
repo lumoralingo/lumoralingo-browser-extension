@@ -4,7 +4,7 @@ import {
   SourceClaimRegistryImpl,
   YouTubeRouteBoundaryController
 } from "../../apps/extension/runtime-src/route.js";
-import type { YouTubeLocator } from "../../packages/text-source-adapters/src/index.js";
+import { classifyYouTubeRoute, type YouTubeLocator } from "../../packages/text-source-adapters/src/index.js";
 
 class FakeNode {
   readonly children: FakeNode[] = [];
@@ -141,6 +141,38 @@ function fakeWindow(): Window {
 }
 
 describe("YouTubeRouteBoundaryController", () => {
+  test("reuses route classification per document location without missing synchronous SPA changes", () => {
+    const window = fakeWindow();
+    const location = { protocol: "https:", hostname: "www.reddit.com", pathname: "/", search: "" };
+    const boundary = new YouTubeRouteBoundaryController({
+      document: { defaultView: window, documentElement: {} } as unknown as Document,
+      window,
+      isTopFrame: true,
+      getLocation: () => location
+    });
+    let previous = boundary.route;
+    for (let index = 0; index < 1000; index += 1) {
+      expect(boundary.shouldSkip(new FakeNode() as unknown as Node)).toEqual({ skip: false });
+      expect(boundary.route).toBe(previous);
+    }
+    for (const update of [
+      { hostname: "www.youtube.com" },
+      { pathname: "/watch" },
+      { search: "?v=one" },
+      { search: "?v=two" },
+      { protocol: "http:" },
+      { pathname: "/shorts/two" }
+    ]) {
+      // Location is a mutable browser object, not an immutable URL snapshot.
+      Object.assign(location, update);
+      const next = boundary.route;
+      expect(next).not.toBe(previous);
+      expect(next).toEqual(classifyYouTubeRoute({ location, isTopFrame: true }));
+      expect(boundary.route).toBe(next);
+      previous = next;
+    }
+  });
+
   test("suppresses watch scans synchronously until lifecycle discovery reserves a player", () => {
     const locator = new MutableLocator();
     const window = fakeWindow();

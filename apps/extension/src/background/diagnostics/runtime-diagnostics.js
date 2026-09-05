@@ -613,7 +613,8 @@ export function sanitizeConfigurationSummary(input) {
     sendContext: value.sendContext === true,
     dictionaryProviderCount: safeCount(value.dictionaryProviderCount),
     translationProviderCount: safeCount(value.translationProviderCount),
-    llmEnabled: value.llmEnabled === true
+    llmEnabled: value.llmEnabled === true,
+    inlineGlossEnabled: value.inlineGlossEnabled === true
   };
 }
 

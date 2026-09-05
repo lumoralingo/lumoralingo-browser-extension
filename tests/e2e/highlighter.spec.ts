@@ -54,6 +54,50 @@ for (const caseId of [
   });
 }
 
+test("Word Wise does not rewrite inactive highlights when hovering one word on a long page", async () => {
+  await clearLookupCache();
+  const profile = mockLlmProfile("mock-inline-gloss-inactive-style-model");
+  await saveOptions({
+    inlineGlossEnabled: true,
+    llmProfiles: [profile],
+    activeLlmProfileId: profile.id,
+    sendContext: true
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${benchSite.baseUrl}/cases/large-static-100k.html`);
+    await waitForCleanDiagnosticsCount(page, 600);
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(300);
+    const target = page.locator("[data-owh-canonical='resilient']").first();
+    await target.evaluate((element) => {
+      const inactive = new Set(document.querySelectorAll(".owh-highlight"));
+      inactive.delete(element);
+      const probe = { writes: 0, observer: null as MutationObserver | null };
+      probe.observer = new MutationObserver((records) => {
+        probe.writes += records.filter((record) => inactive.has(record.target as Element)).length;
+      });
+      probe.observer.observe(document.body, { attributes: true, attributeFilter: ["style"], subtree: true });
+      (window as Window & { __inactiveGlossStyleProbe?: typeof probe }).__inactiveGlossStyleProbe = probe;
+    });
+    await target.hover();
+    await expect(target).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+    await page.waitForTimeout(250);
+    const writes = await page.evaluate(() => {
+      const probe = (window as Window & {
+        __inactiveGlossStyleProbe?: { writes: number; observer: MutationObserver | null };
+      }).__inactiveGlossStyleProbe!;
+      probe.observer?.disconnect();
+      return probe.writes;
+    });
+    expect(writes).toBe(0);
+    await expect(page.locator(".owh-highlight[data-owh-inline-gloss-state='ready']")).toHaveCount(1);
+  } finally {
+    await page.close();
+    await saveOptions({ inlineGlossEnabled: false });
+  }
+});
+
 test("Word Wise keeps inline word spacing and double-Control toggles page-wide display", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();

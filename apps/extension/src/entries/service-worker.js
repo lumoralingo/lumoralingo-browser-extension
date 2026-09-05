@@ -809,7 +809,9 @@ async function collectLiveRuntimeDiagnosticSnapshots() {
     }
     try {
       const response = await withTimeout(
-        chrome.tabs.sendMessage(tab.id, { type: "OWH_GET_REDACTED_RUNTIME_DIAGNOSTICS" }),
+        // Untargeted messages race every frame; a fast empty iframe can hide
+        // the busy main document we are trying to diagnose.
+        chrome.tabs.sendMessage(tab.id, { type: "OWH_GET_REDACTED_RUNTIME_DIAGNOSTICS" }, { frameId: 0 }),
         1200
       );
       return response?.ok === true ? response.snapshot ?? null : null;

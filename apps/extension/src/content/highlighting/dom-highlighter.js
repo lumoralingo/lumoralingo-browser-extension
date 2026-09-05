@@ -1,4 +1,7 @@
 import { extensionI18n } from "../../i18n.js";
+import { recordRuntimeMetric } from "../state/runtime-values.js";
+
+const SCAN_WORK_BUDGET_MS = 8;
 
 // A scan already traverses light DOM and open shadow roots, so nested mutation
 // roots only repeat work. Keep the shallowest connected roots in stable order.
@@ -175,7 +178,9 @@ export function createDomHighlighter(options) {
       highlights.push(root);
     }
     if (typeof root?.querySelectorAll === "function") {
-      highlights.push(...root.querySelectorAll(`.${HIGHLIGHT_CLASS}`));
+      // Removing a host does not emit removal records inside its shadow tree.
+      // Release those handles too: the interaction registry holds strong refs.
+      highlights.push(...collectMatchingElements(`.${HIGHLIGHT_CLASS}`, root));
     }
     for (const highlight of highlights) {
       legacyHandleUnregister.get(highlight)?.();
@@ -214,10 +219,21 @@ export function createDomHighlighter(options) {
       const force = forceDocumentRescanPending;
       forceDocumentRescanPending = false;
       const startedAt = performance.now();
+      const insertedBefore = diagnostics.workload.domNodesInserted;
+      let sliceStartedAt = startedAt;
       scanInProgress = true;
       try {
-        for (const root of roots) {
-          await scanRoot(root, force ? "boundary-reserved" : "mutation", { force });
+        for (let index = 0; index < roots.length; index += 1) {
+          if (state.highlightingDisabled) {
+            break;
+          }
+          await scanRoot(roots[index], force ? "boundary-reserved" : "mutation", { force, notify: false });
+          // Many tiny roots otherwise chain microtasks without ever yielding to
+          // input. A node-count limit inside each root cannot bound this batch.
+          if (index < roots.length - 1 && performance.now() - sliceStartedAt >= SCAN_WORK_BUDGET_MS) {
+            await yieldToMainThread();
+            sliceStartedAt = performance.now();
+          }
         }
       } catch (error) {
         diagnostics.errors.push({
@@ -228,7 +244,12 @@ export function createDomHighlighter(options) {
         scanInProgress = false;
       }
 
-      mutationScanDurations.push(performance.now() - startedAt);
+      // Discovery walks the whole page (including shadows). Run it at most
+      // once per batch, and never for counters or our unmatched split text.
+      if (!state.highlightingDisabled && diagnostics.workload.domNodesInserted > insertedBefore) {
+        onHighlightsChanged?.(force ? "boundary-reserved" : "mutation");
+      }
+      recordRuntimeMetric(mutationScanDurations, performance.now() - startedAt);
       diagnostics.workload.mutationBatches += 1;
       diagnostics.timing.mutationScanP95Ms = percentile(mutationScanDurations, 95);
       closePopupIfTargetDetached();
@@ -248,8 +269,11 @@ export function createDomHighlighter(options) {
       diagnostics.timing.initialScanMs += scanElapsedMs;
     }
 
+    const insertedBefore = diagnostics.workload.domNodesInserted;
     diagnostics.timing.wrapMs += await highlightTextNodes(textNodes);
-    onHighlightsChanged?.(phase);
+    if (options.notify !== false && !state.highlightingDisabled && diagnostics.workload.domNodesInserted > insertedBefore) {
+      onHighlightsChanged?.(phase);
+    }
   }
 
   function collectTextNodes(root, options = {}) {
@@ -421,6 +445,9 @@ export function createDomHighlighter(options) {
     let chunkStartedAt = performance.now();
 
     for (let index = 0; index < textNodes.length; index += 1) {
+      if (state.highlightingDisabled) {
+        break;
+      }
       const textNode = textNodes[index];
       if (!textNode.isConnected || shouldSkipLegacyScanNode(textNode)) {
         continue;
@@ -481,7 +508,10 @@ export function createDomHighlighter(options) {
         }
       }
 
-      if ((index + 1) % WRAP_CHUNK_TEXT_NODE_COUNT === 0 && index < textNodes.length - 1) {
+      if (index < textNodes.length - 1 && (
+        (index + 1) % WRAP_CHUNK_TEXT_NODE_COUNT === 0 ||
+        performance.now() - chunkStartedAt >= SCAN_WORK_BUDGET_MS
+      )) {
         elapsedMs += performance.now() - chunkStartedAt;
         await yieldToMainThread();
         chunkStartedAt = performance.now();
@@ -492,6 +522,9 @@ export function createDomHighlighter(options) {
   }
 
   function yieldToMainThread() {
+    if (typeof window.scheduler?.yield === "function") {
+      return window.scheduler.yield();
+    }
     return new Promise((resolve) => window.setTimeout(resolve, 0));
   }
 
@@ -721,7 +754,12 @@ export function createDomHighlighter(options) {
     }
   }
 
-  function refreshDiagnostics() {
+  function refreshDiagnostics(options = {}) {
+    // Correctness collection traverses the whole document and all open shadows.
+    // Keep it off the production mutation/interaction path unless requested.
+    if (!state.diagnosticsEnabled && !state.runtimeDiagnosticsEnabled && !options.force) {
+      return;
+    }
     const expected = readExpected();
     diagnostics.expected = expected.expectedHighlights;
     diagnostics.actualHighlights = collectActualHighlights();
@@ -898,7 +936,7 @@ export function createDomHighlighter(options) {
       scanInProgress = false;
     }
 
-    mutationScanDurations.push(performance.now() - startedAt);
+    recordRuntimeMetric(mutationScanDurations, performance.now() - startedAt);
     diagnostics.workload.mutationBatches += 1;
     diagnostics.timing.mutationScanP95Ms = percentile(mutationScanDurations, 95);
     refreshDiagnostics();

@@ -717,7 +717,9 @@ export function createInlineGlossController(options) {
 
   function clearAnchoredGloss(record) {
     const element = record.element;
-    if (!element) {
+    // Most records never had a visible gloss. Restoring their styles on every
+    // visibility/hover pass needlessly invalidates layout across the whole page.
+    if (!element || !element.hasAttribute("data-owh-inline-gloss")) {
       return;
     }
     element.removeAttribute("data-owh-inline-gloss");

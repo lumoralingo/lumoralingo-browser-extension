@@ -78,6 +78,7 @@ describe("runtime diagnostic journal", () => {
       configuration: {
         diagnosticsEnabled: true,
         signedIn: true,
+        inlineGlossEnabled: true,
         allowlistCount: 2,
         lumoraBackendOrigin: "https://private.example",
         authToken: "secret-token"
@@ -94,6 +95,7 @@ describe("runtime diagnostic journal", () => {
     expect(result.bundle.configuration).toMatchObject({
       diagnosticsEnabled: true,
       signedIn: true,
+      inlineGlossEnabled: true,
       allowlistCount: 2
     });
     expect(result.bundle.events[1]).toMatchObject({
@@ -252,6 +254,7 @@ describe("runtime diagnostic journal", () => {
       configuration: {
         diagnosticsEnabled: true,
         signedIn: true,
+        inlineGlossEnabled: true,
         youtubePlaybackTrackingEnabled: true,
         sessionVersion: "private-session-version"
       },
@@ -289,6 +292,7 @@ describe("runtime diagnostic journal", () => {
     expect(snapshot).toMatchObject({
       pageKind: "youtube",
       topFrame: true,
+      configuration: { inlineGlossEnabled: true },
       highlighter: {
         correctness: { expectedCount: 2, actualCount: 1 }
       },

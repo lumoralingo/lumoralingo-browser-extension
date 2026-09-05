@@ -1109,6 +1109,7 @@ export function startContentApplication() {
     get activePopupElement() { return activePopupElement; },
     get captionActualHighlights() { return captionActualHighlights; },
     get diagnosticsEnabled() { return diagnosticsEnabled; },
+    get runtimeDiagnosticsEnabled() { return runtimeConfigState.runtimeDiagnosticsEnabled; },
     get highlightMatcher() { return wordbook.highlightMatcher; },
     get highlightingDisabled() { return highlightingDisabled; },
     get runtimeDiagnosticsSourceReady() { return runtimeDiagnostics.sourceReady; },
@@ -1403,6 +1404,7 @@ export function startContentApplication() {
   }
 
   function createRedactedRuntimeDiagnosticSnapshot() {
+    domHighlighter.refreshDiagnostics({ force: true });
     const correctness = diagnostics.correctness;
     return {
       capturedAt: Date.now(),
