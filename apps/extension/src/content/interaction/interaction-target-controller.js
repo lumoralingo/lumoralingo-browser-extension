@@ -72,7 +72,9 @@ export function createInteractionTargetController(options) {
         interactionId: `legacy:${occurrenceId}`,
         matchId: occurrenceId
       }),
-      wordId: element.dataset.owhWordId ?? "",
+      get wordId() {
+        return element.dataset.owhWordId ?? "";
+      },
       canonical: element.dataset.owhCanonical ?? normalize(element.textContent ?? ""),
       matchedText: element.dataset.owhWord ?? element.textContent ?? "",
       matchKind: element.dataset.owhMatchKind === "phrase" ? "phrase" : "word",

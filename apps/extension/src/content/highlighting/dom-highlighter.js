@@ -589,10 +589,17 @@ export function createDomHighlighter(options) {
     const validity = new Map();
     const highlightsToUnwrap = new Set();
     for (const highlight of highlights) {
-      const valid = highlightMatchesCurrentMatcher(highlight);
-      validity.set(highlight, valid);
-      if (!valid) {
+      const match = currentMatchForHighlight(highlight);
+      validity.set(highlight, Boolean(match));
+      if (!match) {
         highlightsToUnwrap.add(highlight);
+      } else {
+        // Sync can replace a local entry id without changing the matched word.
+        // Update metadata in place so its tip, focus, and interaction survive.
+        const wordId = String(match.wordId ?? "");
+        if (highlight.getAttribute("data-owh-word-id") !== wordId) {
+          highlight.setAttribute("data-owh-word-id", wordId);
+        }
       }
     }
 
@@ -685,17 +692,15 @@ export function createDomHighlighter(options) {
     };
   }
 
-  function highlightMatchesCurrentMatcher(highlight) {
+  function currentMatchForHighlight(highlight) {
     const text = highlight.textContent ?? "";
     const canonical = normalize(highlight.getAttribute("data-owh-canonical") ?? "");
     const kind = highlight.getAttribute("data-owh-match-kind") ?? "word";
-    const wordId = highlight.getAttribute("data-owh-word-id") ?? "";
-    return findMatches(text).some((match) =>
+    return findMatches(text).find((match) =>
       match.start === 0 &&
       match.end === text.length &&
       normalize(match.canonical) === canonical &&
-      (match.kind ?? "word") === kind &&
-      String(match.wordId ?? "") === wordId
+      (match.kind ?? "word") === kind
     );
   }
 

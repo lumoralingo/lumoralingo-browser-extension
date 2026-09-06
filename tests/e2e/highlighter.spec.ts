@@ -735,6 +735,21 @@ for (const modifier of ["Control", "Meta"] as const) {
       await doubleTapControl(page);
       const meanings = page.locator(".owh-highlight[data-owh-inline-gloss-state='ready']");
       await expect(meanings).toHaveCount(5);
+      await page.evaluate(() => {
+        const removed: string[] = [];
+        const observer = new MutationObserver((mutations) => {
+          for (const mutation of mutations) {
+            for (const node of mutation.removedNodes) {
+              if (node instanceof Element && node.hasAttribute("data-owh-inline-gloss-base")) {
+                removed.push(node.textContent ?? "");
+              }
+            }
+          }
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        (window as Window & { __glossContinuityProbe?: { removed: string[]; observer: MutationObserver } })
+          .__glossContinuityProbe = { removed, observer };
+      });
 
       await page.keyboard.down(modifier);
       try {
@@ -746,6 +761,15 @@ for (const modifier of ["Control", "Meta"] as const) {
       await expect(page.locator("[data-owh-canonical='before']")).toHaveCount(1);
       await page.mouse.move(1, 1);
       await expect(meanings).toHaveCount(6);
+      await page.waitForTimeout(500);
+      const removedGlosses = await page.evaluate(() => {
+        const probe = (window as Window & {
+          __glossContinuityProbe?: { removed: string[]; observer: MutationObserver };
+        }).__glossContinuityProbe!;
+        probe.observer.disconnect();
+        return probe.removed;
+      });
+      expect(removedGlosses).toEqual([]);
       await expect(page.locator("[data-owh-lookup-trigger], [data-owh-popup]")).toHaveCount(0);
       // The modifier+pointer gesture must not seed the next double-tap either.
       await page.keyboard.press(modifier);
@@ -1309,6 +1333,68 @@ test("Ctrl-double-click adds a word without opening lookup or toggling Word Wise
     expect(mockBackend.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(1);
   } finally {
     await page.close();
+    await resetLocalWordbook();
+    await saveOptions({ inlineGlossEnabled: false });
+  }
+});
+
+test("Word Wise keeps a quick-added tip mounted when cloud sync replaces its local word id", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await resetLocalWordbook();
+  await clearLookupCache();
+  const profile = mockLlmProfile("mock-inline-gloss-sync-model");
+  await saveOptions({
+    inlineGlossEnabled: true,
+    llmProfiles: [profile],
+    activeLlmProfileId: profile.id,
+    sendContext: true
+  });
+  const extensionId = await getExtensionId(context);
+  const optionsPage = await context.newPage();
+  const page = await context.newPage();
+  let signedIn = false;
+  try {
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
+    await optionsPage.locator("#lumoraPassword").fill("secret");
+    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    signedIn = true;
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await expect(page.locator("[data-owh-canonical='resilient']").first()).toBeVisible();
+    await doubleTapControl(page);
+
+    // Hold the local-to-cloud handoff until the first meaning is visible.
+    await fetch(`${mockBackend.baseUrl}/__fail-next-lumora-vocabulary`, { method: "POST" });
+    await page.keyboard.down("Control");
+    try {
+      await doubleClickWord(page, "before");
+    } finally {
+      await page.keyboard.up("Control");
+    }
+    const highlight = page.locator("[data-owh-canonical='before']");
+    await expect(highlight).toHaveAttribute("data-owh-inline-gloss-text", "plain meaning");
+    await expect.poll(async () => (await getWordListStatus()).sync.pendingCount).toBe(1);
+    const originalHighlight = await highlight.elementHandle();
+    const originalBase = await highlight.locator("[data-owh-inline-gloss-base]").elementHandle();
+    const localWordId = await highlight.getAttribute("data-owh-word-id");
+    const occurrence = await highlight.getAttribute("data-owh-occurrence");
+
+    await sendExtensionRuntimeMessage(optionsPage, { type: "OWH_SYNC_PENDING_WORDS" });
+    await expect.poll(async () => (await getWordListStatus()).sync.pendingCount).toBe(0);
+    await expect(highlight).toHaveAttribute("data-owh-word-id", "unfamiliar:word:before");
+    expect(localWordId).not.toBe("unfamiliar:word:before");
+    expect(await originalHighlight!.evaluate((node) => node.isConnected)).toBe(true);
+    expect(await originalBase!.evaluate((node) => node.isConnected)).toBe(true);
+    await expect(highlight).toHaveAttribute("data-owh-occurrence", occurrence!);
+    await expect(highlight).toHaveAttribute("data-owh-inline-gloss-text", "plain meaning");
+  } finally {
+    await page.close();
+    if (signedIn) {
+      await optionsPage.locator("#lumora-logout").click().catch(() => undefined);
+    }
+    await optionsPage.close();
     await resetLocalWordbook();
     await saveOptions({ inlineGlossEnabled: false });
   }
