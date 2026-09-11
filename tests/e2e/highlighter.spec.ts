@@ -355,6 +355,114 @@ test("Word Wise keeps word spacing and double-Control toggles page-wide display"
 });
 
 for (const rootKind of ["document", "shadow"] as const) {
+  test(`Word Wise isolates paragraph indentation in ${rootKind} content`, async () => {
+    await clearLookupCache();
+    const profile = mockLlmProfile("mock-inline-gloss-indent-model");
+    await saveOptions({
+      inlineGlossEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id,
+      sendContext: true
+    });
+    const page = await context.newPage();
+    try {
+      await page.goto(`${benchSite.baseUrl}/cases/word-wise-interactions.html`);
+      await waitForCleanDiagnostics(page);
+      await page.mouse.move(1, 1);
+      await page.evaluate((kind) => {
+        const host = document.createElement("div");
+        host.style.cssText = "width: 800px; font: 16px/1.3 'Times New Roman', serif;";
+        const root = kind === "shadow" ? host.attachShadow({ mode: "open" }) : host;
+        const style = document.createElement("style");
+        // Real-page failure: the generated blocks inherited the paragraph's
+        // first-line indent, while the site's noindent table prose worked.
+        style.textContent = ".indent-prose { text-indent: 32px; } .indent-prose.noindent { text-indent: 0; }";
+        root.append(style);
+        for (const noindent of [false, true]) {
+          const paragraph = document.createElement("p");
+          paragraph.className = `indent-prose${noindent ? " noindent" : ""}`;
+          paragraph.dataset.testid = "indent-prose";
+          // Cover a highlight at the paragraph start as well as mid-sentence.
+          paragraph.textContent = "run before lunch; we run after lunch.";
+          root.append(paragraph);
+        }
+        document.querySelector("article")!.replaceChildren(host);
+      }, rootKind);
+      const paragraphs = page.getByTestId("indent-prose");
+      const highlights = paragraphs.locator(".owh-highlight");
+      await expect(highlights).toHaveCount(4);
+      const measureProse = () => paragraphs.evaluateAll((elements) => elements.map((element) => {
+        const glyphs: number[] = [];
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          for (const match of (node.textContent ?? "").matchAll(/\S/gu)) {
+            const range = document.createRange();
+            range.setStart(node, match.index);
+            range.setEnd(node, match.index + 1);
+            glyphs.push(range.getBoundingClientRect().left);
+          }
+        }
+        return {
+          indent: getComputedStyle(element).textIndent,
+          firstInset: glyphs[0] - element.getBoundingClientRect().left,
+          glyphs,
+          widths: Array.from(element.querySelectorAll(".owh-highlight"), (word) => word.getBoundingClientRect().width)
+        };
+      }));
+      const before = await measureProse();
+      expect(before.map((paragraph) => paragraph.indent)).toEqual(["32px", "0px"]);
+      expect(before[0].firstInset - before[1].firstInset).toBe(32);
+
+      await doubleTapControl(page);
+      await expect(paragraphs.locator("[data-owh-inline-gloss-state='ready']")).toHaveCount(4);
+      await expect.poll(() => highlights.evaluateAll((elements) => elements.every((element) =>
+        getComputedStyle(element, "::after").visibility === "visible"
+      ))).toBe(true);
+      expect(await measureProse()).toEqual(before);
+      const meanings = await highlights.evaluateAll((elements) => elements.map((element) => {
+        const pseudo = getComputedStyle(element, "::after");
+        const measure = document.createElement("canvas").getContext("2d")!;
+        measure.font = `${pseudo.fontStyle} ${pseudo.fontWeight} ${pseudo.fontSize} ${pseudo.fontFamily}`;
+        return {
+          hostIndent: getComputedStyle(element).textIndent,
+          baseIndent: getComputedStyle(element.querySelector("[data-owh-inline-gloss-base]")!).textIndent,
+          meaningIndent: pseudo.textIndent,
+          content: pseudo.content,
+          width: Number.parseFloat(pseudo.width),
+          textWidth: measure.measureText(element.getAttribute("data-owh-inline-gloss-text")!).width +
+            Number.parseFloat(pseudo.paddingLeft) + Number.parseFloat(pseudo.paddingRight)
+        };
+      }));
+      for (const meaning of meanings) {
+        expect(meaning.hostIndent).toBe("0px");
+        expect(meaning.baseIndent).toBe("0px");
+        expect(meaning.meaningIndent).toBe("0px");
+        expect(meaning.content).toBe('"operate"');
+        expect(meaning.width).toBeGreaterThanOrEqual(meaning.textWidth);
+        // A 32px inherited indent used to consume nearly this entire label.
+        expect(meaning.width).toBeLessThan(40);
+      }
+
+      await doubleTapControl(page);
+      await expect(paragraphs.locator("[data-owh-inline-gloss]")).toHaveCount(0);
+      await expect(paragraphs.locator("[data-owh-inline-gloss-base]")).toHaveCount(0);
+      expect(await measureProse()).toEqual(before);
+      expect(await highlights.evaluateAll((elements) => elements.map((element) => ({
+        inlineIndent: (element as HTMLElement).style.getPropertyValue("text-indent"),
+        inheritedIndent: getComputedStyle(element).textIndent
+      })))).toEqual([
+        { inlineIndent: "", inheritedIndent: "32px" },
+        { inlineIndent: "", inheritedIndent: "32px" },
+        { inlineIndent: "", inheritedIndent: "0px" },
+        { inlineIndent: "", inheritedIndent: "0px" }
+      ]);
+    } finally {
+      await page.close();
+      await saveOptions({ inlineGlossEnabled: false });
+    }
+  });
+
   test(`Word Wise preserves prose and switches crowded tips in ${rootKind} content`, async () => {
     await clearLookupCache();
     const profile = mockLlmProfile("mock-inline-gloss-single-line-model");

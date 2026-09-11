@@ -741,6 +741,8 @@ export function createInlineGlossController(options) {
       "border-radius": "0",
       background: "transparent",
       overflow: "visible",
+      // Paragraph indentation must not become padding inside either grid row.
+      "text-indent": "0",
       "white-space": "nowrap"
     });
     setImportantStyles(base, {
@@ -760,6 +762,7 @@ export function createInlineGlossController(options) {
       opacity: "1",
       "pointer-events": "none",
       "text-align": "inherit",
+      "text-indent": "0",
       "text-shadow": "none",
       "text-transform": "inherit",
       "white-space": "inherit",
@@ -821,6 +824,7 @@ export function createInlineGlossController(options) {
       "overflow",
       "padding",
       "position",
+      "text-indent",
       "vertical-align",
       "white-space"
     ]) {

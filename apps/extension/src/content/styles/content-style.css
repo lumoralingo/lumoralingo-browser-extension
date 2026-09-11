@@ -37,6 +37,8 @@
   background: transparent !important;
   outline: 0 !important;
   overflow: visible !important;
+  /* Keep paragraph indentation outside the generated word/meaning boxes. */
+  text-indent: 0 !important;
   vertical-align: baseline !important;
   white-space: nowrap !important;
 }
@@ -62,6 +64,7 @@
   opacity: 1 !important;
   pointer-events: none !important;
   text-align: inherit !important;
+  text-indent: 0 !important;
   text-shadow: none !important;
   text-transform: inherit !important;
   white-space: inherit !important;
@@ -107,6 +110,7 @@
   pointer-events: none !important;
   text-align: center !important;
   text-decoration: none !important;
+  text-indent: 0 !important;
   text-overflow: ellipsis !important;
   text-shadow: none !important;
   text-transform: none !important;

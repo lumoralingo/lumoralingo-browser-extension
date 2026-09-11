@@ -491,6 +491,7 @@ export function createLookupViewStyles(options) {
         -webkit-text-fill-color: #111827 !important;
       }
       .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"] {
+        text-indent: 0 !important;
         z-index: 0 !important;
       }
       .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"] > [data-owh-inline-gloss-base] {
@@ -513,6 +514,7 @@ export function createLookupViewStyles(options) {
         opacity: 1 !important;
         pointer-events: none !important;
         text-align: inherit !important;
+        text-indent: 0 !important;
         text-shadow: none !important;
         text-transform: inherit !important;
         white-space: inherit !important;
@@ -556,6 +558,7 @@ export function createLookupViewStyles(options) {
         pointer-events: none !important;
         text-align: center !important;
         text-decoration: none !important;
+        text-indent: 0 !important;
         text-overflow: ellipsis !important;
         text-shadow: none !important;
         text-transform: none !important;
