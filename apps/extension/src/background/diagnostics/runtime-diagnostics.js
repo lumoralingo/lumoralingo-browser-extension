@@ -632,6 +632,23 @@ export function diagnosticMessageCategory(messageType) {
   return "runtime";
 }
 
+// Learning logs also contain selected text, revisions and raw error messages.
+// Only forward explicitly non-secret progress fields to the persisted journal.
+export function diagnosticLearningContext(details = {}) {
+  return {
+    operationId: details.operationId,
+    ok: details.ok,
+    stale: details.stale,
+    durationMs: details.durationMs,
+    actualCount: details.actualCount,
+    reasonCode: details.category,
+    state: typeof details.mastered === "boolean"
+      ? details.mastered ? "mastered" : "learning"
+      : undefined,
+    revisionPresent: details.revision == null ? undefined : true
+  };
+}
+
 export function diagnosticResponseContext(response) {
   const value = isRecord(response) ? response : {};
   return {

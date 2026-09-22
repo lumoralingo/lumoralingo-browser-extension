@@ -654,10 +654,12 @@ export function createLearningService(options) {
       termLength: canonical.length
     });
     const storedSession = await readLumoraSession();
+    logLearningEvent("mastery:session-read", { operationId, ok: Boolean(storedSession) });
     const opaqueWordbookKey = storedSession
       ? lumoraOpaqueWordbookKey(storedSession)
       : LOCAL_OPAQUE_WORDBOOK_KEY;
     const validSession = await ensureValidLumoraAccessToken(storedSession);
+    logLearningEvent("mastery:session-ready", { operationId, ok: Boolean(validSession?.accessToken) });
     if (!validSession?.accessToken) {
       return {
         ok: false,
@@ -669,6 +671,7 @@ export function createLearningService(options) {
     }
 
     try {
+      logLearningEvent("mastery:request-start", { operationId, mastered });
       const request = await runLumoraAuthenticated(validSession, (session) =>
         new LumoraAuthClient({ backendOrigin: session.backendOrigin }).setLexicalMastery(
           session.accessToken,
@@ -679,6 +682,7 @@ export function createLearningService(options) {
         )
       );
       const result = request.value;
+      logLearningEvent("mastery:request-complete", { operationId, mastered: result.mastered, ok: true });
       const sync = await afterWordbookMutation(request.session, {
         operationId,
         action: mastered ? "mark-known" : "mark-learning",

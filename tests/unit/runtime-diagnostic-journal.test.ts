@@ -4,6 +4,7 @@ import {
   RUNTIME_DIAGNOSTIC_STORAGE_KEY,
   createRuntimeDiagnosticJournal,
   diagnosticMessageCategory,
+  diagnosticLearningContext,
   diagnosticResponseContext,
   isAllowedDiagnosticContentSender,
   runtimeDiagnosticSenderContext,
@@ -124,6 +125,47 @@ describe("runtime diagnostic journal", () => {
     }
     expect(serialized).toContain("operationHash");
     expect(serialized).toContain("requestHash");
+  });
+
+  test("exports correlated learning checkpoints without copying private log details", async () => {
+    const journal = createRuntimeDiagnosticJournal({
+      storage: new MemoryStorage(),
+      buildConfig: { mode: "test", buildId: "test-learning" },
+      recordingEnabled: true
+    });
+    for (const event of ["mastery:request-start", "mastery:request-complete", "snapshot:refresh-start"]) {
+      await journal.record({
+        source: "service-worker",
+        category: "learning",
+        event,
+        context: diagnosticLearningContext({
+          operationId: "private-operation",
+          canonical: "private-phrase",
+          termLength: 14,
+          revision: "private-revision",
+          error: "private-error",
+          refreshError: "private-refresh-error",
+          opaqueWordbookKey: "private-account",
+          mastered: true,
+          ok: true,
+          stale: false,
+          durationMs: 12,
+          actualCount: 3
+        })
+      });
+    }
+    const result = await journal.exportBundle();
+    if (!result.ok) throw new Error("expected diagnostics export");
+    expect(result.bundle.events).toHaveLength(3);
+    const operationHashes = new Set(result.bundle.events.map((event) => event.context.operationHash));
+    expect(operationHashes.size).toBe(1);
+    expect(operationHashes.has(undefined)).toBe(false);
+    expect(result.bundle.events[0].context).toMatchObject({
+      state: "mastered", ok: true, stale: false, revisionPresent: true,
+      durationMs: 12, actualCount: 3
+    });
+    expect(JSON.stringify(result.bundle)).not.toContain("private-");
+    expect(JSON.stringify(result.bundle)).not.toContain("termLength");
   });
 
   test("expires old events and resets the capture when the build changes", async () => {

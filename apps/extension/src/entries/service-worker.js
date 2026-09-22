@@ -8,6 +8,7 @@ import { createYoutubeActivityService } from "../background/activity/youtube-act
 import {
   createRuntimeDiagnosticJournal,
   diagnosticMessageCategory,
+  diagnosticLearningContext,
   diagnosticResponseContext,
   isAllowedDiagnosticContentSender,
   runtimeDiagnosticSenderContext
@@ -156,10 +157,24 @@ const runtimeDiagnosticStateReady = ensureConfigReady()
 
 function logLearningEvent(event, details = {}) {
   console.info(`[LumoraLingo][learning-worker] ${event}`, details);
+  recordLearningDiagnostic(event, details, "info");
 }
 
 function warnLearningEvent(event, details = {}) {
   console.warn(`[LumoraLingo][learning-worker] ${event}`, details);
+  recordLearningDiagnostic(event, details, "warning");
+}
+
+function recordLearningDiagnostic(event, details, level) {
+  void runtimeDiagnosticJournal.record({
+    source: "service-worker",
+    category: "learning",
+    event,
+    level,
+    context: diagnosticLearningContext(details)
+  }).catch(() => {
+    // Diagnostic storage must never block or fail a learning mutation.
+  });
 }
 
 function logSessionEvent(event, context = {}, level = "info") {

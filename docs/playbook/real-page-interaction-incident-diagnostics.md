@@ -177,6 +177,28 @@ Compare a failed operation with a successful operation from the same build and e
 
 Do not continue down later stages after the first divergence is identified.
 
+### Mastery succeeds remotely but the page keeps highlighting
+
+A successful mastery `PUT` or mastered history item does not prove the page received a
+new highlight snapshot. Capture the click before refreshing. If `OWH_MARK_KNOWN` has a
+`message-start` but no completion, inspect the learning-worker checkpoints:
+
+- `mastery:session-read` / `mastery:session-ready`: account access resolved;
+- `mastery:request-start` / `mastery:request-complete`: mastery API response parsed;
+- `snapshot:wait-start` / `snapshot:wait-complete`: a prior refresh is still running;
+- `snapshot:request-start` / `snapshot:request-complete`: highlight API response parsed;
+- `snapshot:cache-commit-queued` / `snapshot:cache-commit-start`: serialized cache write;
+- `snapshot:broadcast-dispatch` / `snapshot:broadcast-tab-complete` /
+  `snapshot:broadcast-complete`: notification delivery (counts only, no tab identity);
+- `snapshot:refresh-complete` / `mastery:mutation-complete`: response ready for the page.
+
+Mastery and its forced snapshot request share an operation hash. Background cache/broadcast
+checkpoints may not have that hash; compare their ordering and aggregate counts. These
+checkpoints intentionally omit selected text, revisions, account identity and raw errors.
+A missing checkpoint narrows the unresolved await; it is not by itself proof of a network,
+backend, or suspended-tab cause. A local frozen-tab test is a negative control, not evidence
+that an unresponsive notification caused a real incident.
+
 ### 4. Map the reason back to a unique caller
 
 Search every producer of the terminal reason. If several unrelated callers emit the same reason, fix the diagnostics taxonomy before changing behavior. A reason that cannot identify its caller is not sufficient evidence for a patch.

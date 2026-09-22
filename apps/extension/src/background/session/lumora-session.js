@@ -227,7 +227,8 @@ export function createLumoraSessionService(options) {
     const highlight = await refreshLumoraHighlightState({
       force: true,
       bypassEtag: true,
-      session
+      session,
+      operationId: options.operationId
     });
     let remoteWordbook = highlight.cache ? buildWordbookFromHighlightSnapshot(highlight.cache) : null;
     const result = {
@@ -819,7 +820,9 @@ export function createLumoraSessionService(options) {
       if (!options.force) {
         return activeTask;
       }
+      logLearningEvent("snapshot:wait-start", { operationId: options.operationId });
       await activeTask.catch(() => undefined);
+      logLearningEvent("snapshot:wait-complete", { operationId: options.operationId });
       const currentSession = await readLumoraSession();
       let currentIdentity = null;
       try {
@@ -901,6 +904,7 @@ export function createLumoraSessionService(options) {
       const etag = options.bypassEtag ? null : options.etag ?? existing?.etag ?? null;
 
       try {
+        logLearningEvent("snapshot:request-start", { operationId: options.operationId });
         const request = await runLumoraAuthenticated(validSession, (session) =>
           new LumoraAuthClient({ backendOrigin: session.backendOrigin }).getHighlightState(
             session.accessToken,
@@ -909,6 +913,7 @@ export function createLumoraSessionService(options) {
           )
         );
         const result = request.value;
+        logLearningEvent("snapshot:request-complete", { operationId: options.operationId, ok: true });
         if (result.notModified && existing) {
           const refreshed = {
             ...existing,
@@ -956,6 +961,11 @@ export function createLumoraSessionService(options) {
           cache
         };
       } catch (error) {
+        logLearningEvent("snapshot:request-failed", {
+          operationId: options.operationId,
+          ok: false,
+          category: error instanceof LumoraApiError ? error.category : "network"
+        });
         if (existing) {
           const staleCache = {
             ...existing,
@@ -1027,7 +1037,9 @@ export function createLumoraSessionService(options) {
   }
 
   async function writeLumoraHighlightCache(cache, options = {}) {
+    logLearningEvent("snapshot:cache-commit-queued");
     return serializeLumoraHighlightCacheCommit(async () => {
+      logLearningEvent("snapshot:cache-commit-start");
       if (
         (options.generation !== undefined && options.generation !== lumoraSessionGeneration) ||
         !(await storedLumoraIdentityMatches(cache?.identity))
@@ -1063,6 +1075,7 @@ export function createLumoraSessionService(options) {
         wordbook: await effectiveLumoraWordbook(remoteWordbook, session),
         reason: "remote-refresh"
       });
+      logLearningEvent("snapshot:cache-commit-complete");
       return true;
     });
   }
@@ -1163,7 +1176,9 @@ export function createLumoraSessionService(options) {
     if (!chrome.tabs?.query) {
       return descriptor;
     }
+    logLearningEvent("snapshot:broadcast-start");
     const tabs = await chrome.tabs.query({}).catch(() => []);
+    logLearningEvent("snapshot:broadcast-dispatch", { actualCount: tabs.length });
     await Promise.all(
       (tabs ?? []).map(
         (tab) =>
@@ -1173,12 +1188,13 @@ export function createLumoraSessionService(options) {
               return;
             }
             chrome.tabs.sendMessage(tab.id, message, () => {
-              void chrome.runtime.lastError;
+              logLearningEvent("snapshot:broadcast-tab-complete", { ok: !chrome.runtime.lastError });
               resolve();
             });
           })
       )
     );
+    logLearningEvent("snapshot:broadcast-complete");
     return descriptor;
   }
 

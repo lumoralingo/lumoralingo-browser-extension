@@ -116,6 +116,7 @@ export function sanitizeLiveSnapshot(input: unknown): Record<string, any> | null
 export function sanitizeConfigurationSummary(input: unknown): Record<string, unknown>;
 export function diagnosticMessageCategory(messageType: unknown): string;
 export function diagnosticResponseContext(response: unknown): Record<string, unknown>;
+export function diagnosticLearningContext(details?: Record<string, unknown>): Record<string, unknown>;
 export function runtimeDiagnosticSenderContext(sender: any, runtimeId: string): {
   pageKind: string;
   topFrame: boolean;

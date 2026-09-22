@@ -2609,6 +2609,86 @@ test("transient Lumora token refresh failure preserves the signed-in session", a
   }
 });
 
+test("Lumora mastery records progress and completes with another highlighted tab frozen", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await saveOptions({ providerId: "backend", sendContext: true });
+  const extensionId = await getExtensionId(context);
+  const optionsPage = await context.newPage();
+  const frozenPage = await context.newPage();
+  const contentPage = await context.newPage();
+  const frozenSession = await context.newCDPSession(frozenPage);
+  let signedIn = false;
+
+  try {
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await sendExtensionRuntimeMessage(optionsPage, {
+      type: "OWH_SET_RUNTIME_DIAGNOSTICS_ENABLED", enabled: true
+    });
+    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
+    await optionsPage.locator("#lumoraPassword").fill("secret");
+    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    signedIn = true;
+
+    await frozenPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await expect(frozenPage.locator("[data-owh-canonical='resilient']").first()).toBeVisible();
+    await frozenSession.send("Page.setWebLifecycleState", { state: "frozen" });
+
+    await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    const word = contentPage.locator("[data-owh-canonical='resilient']").first();
+    await expect(word).toBeVisible();
+    await openHighlightLookup(contentPage, word);
+    const popup = contentPage.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    await popup.locator("[data-owh-popup-wordbook-toggle]").click();
+    await expect.poll(() => mockBackend.requests.some((request) =>
+      request.path === "/api/vocabulary/mastery" &&
+      (request.body as { mastered?: boolean })?.mastered === true
+    )).toBe(true);
+    await expect(contentPage.locator("[data-owh-canonical='resilient']")).toHaveCount(0);
+    await expect(contentPage.locator("[data-owh-popup-wordbook-toggle][data-owh-state='saving']")).toHaveCount(0);
+
+    await contentPage.reload();
+    await contentPage.evaluate(() => document.body.append(" Please take care."));
+    await expect(contentPage.locator("[data-owh-canonical='take care']")).toBeVisible();
+    await expect(contentPage.locator("[data-owh-canonical='resilient']")).toHaveCount(0);
+    const exported = await sendExtensionRuntimeMessage<{
+      ok: boolean;
+      bundle: { events: Array<{ event: string; context: { operationHash?: string } }> };
+    }>(optionsPage, { type: "OWH_EXPORT_RUNTIME_DIAGNOSTICS" });
+    expect(exported.ok).toBe(true);
+    const masteryStart = exported.bundle.events.find((entry) => entry.event === "mastery:mutation-start");
+    expect(masteryStart?.context.operationHash).toBeTruthy();
+    const operationEvents = exported.bundle.events.filter((entry) =>
+      entry.context.operationHash === masteryStart?.context.operationHash
+    ).map((entry) => entry.event);
+    expect(operationEvents).toEqual(expect.arrayContaining([
+      "mastery:session-read", "mastery:session-ready",
+      "mastery:request-start", "mastery:request-complete",
+      "snapshot:refresh-start", "snapshot:request-start", "snapshot:request-complete",
+      "snapshot:refresh-complete", "mastery:mutation-complete", "message-complete"
+    ]));
+    expect(exported.bundle.events.map((entry) => entry.event)).toEqual(expect.arrayContaining([
+      "snapshot:cache-commit-start", "snapshot:cache-commit-complete",
+      "snapshot:broadcast-start", "snapshot:broadcast-dispatch", "snapshot:broadcast-complete"
+    ]));
+    expect(JSON.stringify(exported.bundle)).not.toContain("resilient");
+  } finally {
+    await sendExtensionRuntimeMessage(optionsPage, {
+      type: "OWH_SET_RUNTIME_DIAGNOSTICS_ENABLED", enabled: false
+    }).catch(() => undefined);
+    await frozenSession.send("Page.setWebLifecycleState", { state: "active" }).catch(() => undefined);
+    await frozenSession.detach();
+    await contentPage.close();
+    await frozenPage.close();
+    if (signedIn) {
+      await optionsPage.locator("#lumora-logout").click().catch(() => undefined);
+    }
+    await optionsPage.close();
+  }
+});
+
 test("Lumora learning actions update page highlights and subsequent lookup state", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await setExtensionStorage(context, { [QUICK_MARK_KNOWN_USED_KEY]: false });
