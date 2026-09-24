@@ -725,8 +725,12 @@ export function createInlineGlossController(options) {
       "data-owh-gloss-term",
       singleLine(record.handle?.matchedText, MAX_TERM_LENGTH)
     );
+    // Hover must keep the original inline formatting and hit area. Atomic
+    // inline-grid creates new breaks beside punctuation/citations: a word can
+    // jump to the previous line, emit pointerout, collapse, then repeat forever
+    // under a stationary pointer. Only explicit page-wide mode reserves a row.
     setImportantStyles(element, {
-      display: "inline-grid",
+      display: revealAllActive ? "inline-grid" : "inline",
       position: "relative",
       "box-sizing": "border-box",
       "grid-template-columns": "minmax(0, max-content)",
@@ -736,17 +740,18 @@ export function createInlineGlossController(options) {
       "vertical-align": "baseline",
       "max-width": "100%",
       margin: "0",
-      padding: "0 0 2px",
+      padding: revealAllActive ? "0 0 2px" : "0 1px",
       border: "0",
+      "border-bottom": revealAllActive ? "0" : "2px solid #0f766e",
       "border-radius": "0",
       background: "transparent",
       overflow: "visible",
       // Paragraph indentation must not become padding inside either grid row.
       "text-indent": "0",
-      "white-space": "nowrap"
+      "white-space": revealAllActive ? "nowrap" : "inherit"
     });
     setImportantStyles(base, {
-      display: "block",
+      display: revealAllActive ? "block" : "inline",
       position: "relative",
       "box-sizing": "border-box",
       "grid-column": "1",
@@ -755,7 +760,8 @@ export function createInlineGlossController(options) {
       width: "max-content",
       "max-width": "none",
       margin: "0",
-      padding: "0 1px",
+      padding: revealAllActive ? "0 1px" : "0",
+      "border-bottom": revealAllActive ? "2px solid #0f766e" : "0",
       color: "inherit",
       font: "inherit",
       "line-height": "inherit",
@@ -965,8 +971,12 @@ export function createInlineGlossController(options) {
       textMeasure.font = `${pseudo.fontStyle} ${pseudo.fontWeight} ${pseudo.fontSize} ${pseudo.fontFamily}`;
       const width = Math.ceil(textMeasure.measureText(record.gloss).width +
         parseFloat(pseudo.paddingLeft) + parseFloat(pseudo.paddingRight));
-      const bottom = rect.bottom - parseFloat(getComputedStyle(element).paddingBottom);
-      const top = bottom - parseFloat(pseudo.lineHeight);
+      const style = getComputedStyle(element);
+      const height = parseFloat(pseudo.lineHeight);
+      const top = revealAllActive
+        ? rect.bottom - parseFloat(style.paddingBottom) - height
+        : rect.bottom - parseFloat(style.borderBottomWidth) + parseFloat(pseudo.marginTop);
+      const bottom = top + height;
       let row = group.rows.find((candidate) => top < candidate.bottom && bottom > candidate.top);
       if (!row) {
         row = { top, bottom, items: [] };

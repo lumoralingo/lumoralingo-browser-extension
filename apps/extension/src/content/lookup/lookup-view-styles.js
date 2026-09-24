@@ -567,9 +567,16 @@ export function createLookupViewStyles(options) {
         word-spacing: 0 !important;
         -webkit-text-fill-color: currentColor !important;
       }
+      .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"][data-owh-inline-gloss-layout="hover"]::after {
+        position: absolute !important;
+        top: 100% !important;
+        left: 50% !important;
+      }
+      .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"][data-owh-inline-gloss-layout="hover"],
       .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"][data-owh-inline-gloss-foreground] {
         z-index: 1 !important;
       }
+      .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"][data-owh-inline-gloss-layout="hover"]::after,
       .${HIGHLIGHT_CLASS}[data-owh-inline-gloss-state="ready"][data-owh-inline-gloss-foreground]::after {
         background: #fffbe6 !important;
         color: #111827 !important;

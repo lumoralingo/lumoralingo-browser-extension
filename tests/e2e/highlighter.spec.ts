@@ -99,6 +99,76 @@ test("Word Wise does not rewrite inactive highlights when hovering one word on a
   }
 });
 
+for (const rootKind of ["document", "shadow"] as const) {
+  test(`Word Wise keeps a stationary hover stable beside punctuation and a citation in ${rootKind} content`, async () => {
+    const profile = mockLlmProfile(`mock-inline-gloss-stationary-${rootKind}`);
+    await saveOptions({
+      inlineGlossEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id,
+      sendContext: true
+    });
+    const page = await context.newPage();
+    try {
+      await page.goto(`${benchSite.baseUrl}/cases/word-wise-interactions.html`);
+      await waitForCleanDiagnostics(page);
+      await page.mouse.move(1, 1);
+      await page.evaluate((kind) => {
+        const host = document.createElement("section");
+        host.dataset.testid = "stationary-gloss";
+        const root = kind === "shadow" ? host.attachShadow({ mode: "open" }) : host;
+        const paragraph = document.createElement("p");
+        paragraph.style.cssText = "width: 600px; font: 16px/26px Arial, sans-serif;";
+        paragraph.innerHTML = '<span data-prefix>They remain </span><span data-term>resilient</span>.<sup>[84]</sup> The next sentence follows.';
+        root.append(paragraph);
+        document.querySelector("article")!.append(host);
+      }, rootKind);
+      const fixture = page.getByTestId("stationary-gloss");
+      const target = fixture.locator(".owh-highlight");
+      await expect(target).toBeVisible();
+      await target.evaluate((element) => {
+        const paragraph = element.closest("p")!;
+        const prefix = paragraph.querySelector("[data-prefix]")!;
+        // The word alone fits at the line end; word + punctuation/citation do not.
+        // Turning it into an atomic inline-grid creates a new break opportunity.
+        paragraph.style.width = `${prefix.getBoundingClientRect().width + element.getBoundingClientRect().width + 1}px`;
+      });
+      await target.scrollIntoViewIfNeeded();
+      const before = (await target.boundingBox())!;
+      const prefix = (await fixture.locator("[data-prefix]").boundingBox())!;
+      expect(before.y).toBeGreaterThan(prefix.y);
+      await target.evaluate((element) => {
+        const counts = { over: 0, out: 0 };
+        element.addEventListener("pointerover", () => { counts.over += 1; });
+        element.addEventListener("pointerout", () => { counts.out += 1; });
+        (window as Window & { __stationaryHoverCounts?: typeof counts }).__stationaryHoverCounts = counts;
+      });
+      // One real input event only: locator.hover() retries could hide the loop.
+      await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+      await expect(target).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+      await page.waitForTimeout(700);
+      expect(await page.evaluate(() => (window as Window & {
+        __stationaryHoverCounts?: { over: number; out: number };
+      }).__stationaryHoverCounts)).toEqual({ over: 1, out: 0 });
+      expect(await target.boundingBox()).toEqual(before);
+      await expect(target).toHaveText("resilient");
+      await page.mouse.move(1, 1);
+      await expect(target).not.toHaveAttribute("data-owh-inline-gloss");
+      // Cached re-entry must be just as stable as the first response.
+      await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+      await expect(target).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+      await page.waitForTimeout(350);
+      expect(await target.boundingBox()).toEqual(before);
+      expect(await page.evaluate(() => (window as Window & {
+        __stationaryHoverCounts?: { over: number; out: number };
+      }).__stationaryHoverCounts)).toEqual({ over: 2, out: 1 });
+    } finally {
+      await page.close();
+      await saveOptions({ inlineGlossEnabled: false });
+    }
+  });
+}
+
 test("Word Wise keeps word spacing and double-Control toggles page-wide display", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
@@ -183,14 +253,16 @@ test("Word Wise keeps word spacing and double-Control toggles page-wide display"
         hostWidth: hostRect.width,
         pseudoBackground: pseudo.backgroundColor,
         pseudoBorderWidth: pseudo.borderTopWidth,
-        pseudoContent: pseudo.content
+        pseudoContent: pseudo.content,
+        pseudoPosition: pseudo.position
       };
     });
-    expect(layout.display).toBe("inline-grid");
+    expect(layout.display).toBe("inline");
     expect(layout.pseudoContent).toContain("able to recover");
-    expect(layout.hostHeight).toBeGreaterThan(layout.baseHeight);
-    expect(layout.hostWidth).toBeLessThanOrEqual(layout.baseWidth);
-    expect(layout.pseudoBackground === "transparent" || layout.pseudoBackground === "rgba(0, 0, 0, 0)").toBe(true);
+    expect(layout.pseudoPosition).toBe("absolute");
+    expect(layout.hostHeight).toBeCloseTo(layout.baseHeight + 2, 1);
+    expect(layout.hostWidth).toBeCloseTo(layout.baseWidth + 2, 1);
+    expect(layout.pseudoBackground).toBe("rgb(255, 251, 230)");
     expect(layout.pseudoBorderWidth).toBe("0px");
 
     const requestCountAfterFirstHover = mockBackend.requests.filter((request) =>
@@ -229,10 +301,11 @@ test("Word Wise keeps word spacing and double-Control toggles page-wide display"
     const leftWord = page.locator("[data-testid='inline-gloss-left']");
     const rightWord = page.locator("[data-testid='inline-gloss-right']");
     const nextLine = page.locator("[data-testid='inline-gloss-next-line']");
-    const [highlightBefore, leftBefore, rightBefore] = await Promise.all([
+    const [highlightBefore, leftBefore, rightBefore, nextLineBefore] = await Promise.all([
       layoutHighlight.boundingBox(),
       leftWord.boundingBox(),
-      rightWord.boundingBox()
+      rightWord.boundingBox(),
+      nextLine.boundingBox()
     ]);
     await layoutHighlight.hover();
     await expect(layoutHighlight).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
@@ -251,11 +324,23 @@ test("Word Wise keeps word spacing and double-Control toggles page-wide display"
     expect(rightBefore).toBeTruthy();
     expect(rightAfter).toBeTruthy();
     expect(nextLineAfter).toBeTruthy();
-    expect(baseAfter!.width).toBeCloseTo(highlightBefore!.width, 1);
+    expect(highlightAfter).toEqual(highlightBefore);
     expect(leftAfter!.x + leftAfter!.width).toBeCloseTo(leftBefore!.x + leftBefore!.width, 1);
     expect(rightAfter!.x).toBeCloseTo(rightBefore!.x, 1);
-    expect(nextLineAfter!.y).toBeGreaterThanOrEqual(highlightAfter!.y + highlightAfter!.height - 1.1);
-    expect(nextLineAfter!.y).toBeGreaterThan(baseAfter!.y + baseAfter!.height + 8);
+    expect(nextLineAfter).toEqual(nextLineBefore);
+
+    // Explicit page-wide mode still reserves a meaning row between prose lines.
+    await doubleTapControl(page);
+    await expect(layoutHighlight).toHaveAttribute("data-owh-inline-gloss-layout", "page");
+    const [pageHighlight, pageBase, pageNextLine] = await Promise.all([
+      layoutHighlight.boundingBox(),
+      layoutHighlight.locator("[data-owh-inline-gloss-base]").boundingBox(),
+      nextLine.boundingBox()
+    ]);
+    expect(pageBase!.width).toBeCloseTo(highlightBefore!.width, 1);
+    expect(pageNextLine!.y).toBeGreaterThanOrEqual(pageHighlight!.y + pageHighlight!.height - 1.1);
+    expect(pageNextLine!.y).toBeGreaterThan(pageBase!.y + pageBase!.height + 8);
+    await doubleTapControl(page);
 
     await page.mouse.move(1, 1);
     await page.evaluate(() => {

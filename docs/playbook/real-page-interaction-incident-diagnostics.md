@@ -199,6 +199,22 @@ A missing checkpoint narrows the unresolved await; it is not by itself proof of 
 backend, or suspended-tab cause. A local frozen-tab test is a negative control, not evidence
 that an unresponsive notification caused a real incident.
 
+### Stationary Word Wise hover flickers or stalls
+
+A fast cached gloss response does not rule out rendering work after completion. Probe
+trusted `pointerover`/`pointerout`, target rectangles, and DOM mutation counts while
+leaving the pointer stationary. Use a single `mouse.move`, not a retrying locator hover.
+Try the word beside punctuation and a superscript citation near a line-wrap boundary.
+
+An atomic `inline-grid` introduces different line-break opportunities from inline text.
+The word can jump to the previous line when the hint appears, emit `pointerout`, collapse
+back under the pointer, and repeat without another input. Avoid delays or pointer-out
+exemptions: hover hints must preserve inline text flow and hit geometry, with the meaning
+positioned out of flow. Reserve the extra annotation row only in explicit page-wide mode.
+Cover document and open-shadow styles, first response and cached re-entry, and verify the
+same real-page position again. Keep DOM mutation counts separate from network timings;
+this loop need not produce an individual long task or a diagnostics error.
+
 ### 4. Map the reason back to a unique caller
 
 Search every producer of the terminal reason. If several unrelated callers emit the same reason, fix the diagnostics taxonomy before changing behavior. A reason that cannot identify its caller is not sufficient evidence for a patch.

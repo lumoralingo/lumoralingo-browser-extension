@@ -26,7 +26,11 @@ class FakeHighlight {
   parent: FakeHighlight | null = null;
   ownerDocument = { createElement: () => new FakeHighlight() };
   classList = { contains: () => true };
-  style = { setProperty() {}, removeProperty() {} };
+  styles = new Map<string, string>();
+  style = {
+    setProperty: (name: string, value: string) => { this.styles.set(name, value); },
+    removeProperty: (name: string) => { this.styles.delete(name); }
+  };
   attributes = new Map<string, string>();
   hasAttribute(name: string) { return this.attributes.has(name); }
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
@@ -112,13 +116,20 @@ describe("Word Wise interaction lifecycle", () => {
     app.window.emit("pointerover", { composedPath: () => [app.highlight] });
     await app.settle();
     expect(app.highlight.attributes.get("data-owh-inline-gloss-layout")).toBe("hover");
+    expect(app.highlight.styles.get("display")).toBe("inline");
+    expect(app.highlight.styles.get("white-space")).toBe("inherit");
+    expect(app.highlight.children[0].styles.get("display")).toBe("inline");
 
     app.doubleTap();
     await app.settle();
     expect(app.highlight.attributes.get("data-owh-inline-gloss-layout")).toBe("page");
+    expect(app.highlight.styles.get("display")).toBe("inline-grid");
+    expect(app.highlight.children[0].styles.get("display")).toBe("block");
     app.doubleTap();
     await app.settle();
     expect(app.highlight.attributes.get("data-owh-inline-gloss-layout")).toBe("hover");
+    expect(app.highlight.styles.get("display")).toBe("inline");
+    expect(app.highlight.children[0].styles.get("display")).toBe("inline");
     expect(app.sendMessage).toHaveBeenCalledTimes(1);
 
     app.window.emit("blur");
