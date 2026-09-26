@@ -120,7 +120,8 @@ export function createLookupToolbarController(options) {
     reconcilePopupLearningActions(popup, learningActionsFor(context.handle));
   }
 
-  function quickAddLearning(handle, event, pointer) {
+  function quickAddLearning(handle, event, pointer, action = "add-learning") {
+    const markingKnown = action === "mark-known";
     state.suppressHoverLookupUntil = Math.max(
       state.suppressHoverLookupUntil,
       performance.now() + 1000
@@ -138,12 +139,20 @@ export function createLookupToolbarController(options) {
       disposeEphemeralHandle(handle, "quick-add-invalid-target");
       return Promise.resolve(false);
     }
-    if (wordbook.containsCanonical(canonical)) {
+    if (!markingKnown && wordbook.containsCanonical(canonical)) {
       disposeEphemeralHandle(handle, "quick-add-already-added");
       return Promise.resolve(true);
     }
-    if (!validateTargetAction(handle, "add-learning")) {
-      const status = showQuickAddStatus(handle, pointer, t("learning.addFailed"), "error");
+    if (markingKnown && !wordbook.isLumoraWordbook()) {
+      const status = showQuickAddStatus(handle, pointer, t("options.account.signIn"), "error", action);
+      if (status) {
+        status.button.dataset.signInRequired = "true";
+        status.button.title = t("history.signInSummary");
+      }
+      return Promise.resolve(false);
+    }
+    if (!validateTargetAction(handle, action)) {
+      const status = showQuickAddStatus(handle, pointer, t(markingKnown ? "learning.markKnownFailed" : "learning.addFailed"), "error", action);
       scheduleQuickAddStatusClose(status, 3200);
       return Promise.resolve(false);
     }
@@ -153,7 +162,7 @@ export function createLookupToolbarController(options) {
       return Promise.resolve(false);
     }
 
-    const status = showQuickAddStatus(handle, pointer, t("learning.adding"), "pending");
+    const status = showQuickAddStatus(handle, pointer, t(markingKnown ? "learning.saving" : "learning.adding"), "pending", action);
     if (!status) {
       disposeEphemeralHandle(handle, "quick-add-status-unavailable");
       return Promise.resolve(false);
@@ -161,7 +170,7 @@ export function createLookupToolbarController(options) {
     const operation = (async () => {
       let succeeded = false;
       try {
-        succeeded = await runLearningAction("add-learning", {
+        succeeded = await runLearningAction(action, {
           surface: handle.matchedText,
           canonical,
           button: status.button,
@@ -185,9 +194,11 @@ export function createLookupToolbarController(options) {
         status.button.disabled = false;
         status.button.tabIndex = 0;
         status.button.style.setProperty("cursor", "pointer", "important");
-        status.button.textContent = t("learning.retryAdd");
-        status.button.title = t("learning.addFailed");
-        scheduleQuickAddStatusClose(status, 6000);
+        if (status.button.dataset.signInRequired !== "true") {
+          status.button.textContent = t(markingKnown ? "learning.retryMarkKnown" : "learning.retryAdd");
+          status.button.title = t(markingKnown ? "learning.markKnownFailed" : "learning.addFailed");
+        }
+        if (!markingKnown) scheduleQuickAddStatusClose(status, 6000);
       } else {
         disposeEphemeralHandle(handle, "quick-add-status-detached");
       }
@@ -202,7 +213,7 @@ export function createLookupToolbarController(options) {
     return operation;
   }
 
-  function showQuickAddStatus(handle, pointer, label, stateName) {
+  function showQuickAddStatus(handle, pointer, label, stateName, action = "add-learning") {
     const rect = preferredTargetRect(handle, pointer);
     if (!rect) {
       return null;
@@ -248,8 +259,12 @@ export function createLookupToolbarController(options) {
       }
       retryEvent.preventDefault();
       retryEvent.stopPropagation();
+      if (button.dataset.signInRequired === "true") {
+        void chrome.runtime.sendMessage({ type: "OWH_OPEN_ACCOUNT_SETTINGS" });
+        return;
+      }
       removeQuickAddStatus(status, { disposeHandle: false });
-      void quickAddLearning(handle, retryEvent, pointer);
+      void quickAddLearning(handle, retryEvent, pointer, action);
     });
     document.documentElement.append(actions);
     if (isCaptionScopedHandle(handle)) {

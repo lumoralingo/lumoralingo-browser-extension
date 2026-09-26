@@ -667,12 +667,17 @@ export function createInteractionTargetController(options) {
           if (eventTargetsNativeQuickAddControl(event)) {
             return;
           }
-          const target = readLookupTarget(event);
+          // Resolve the rendered target before the browser's word selection:
+          // double-clicking inside a highlighted phrase acts on the whole phrase.
+          const highlighted = highlightTargetFromEvent(event);
+          const target = highlighted ?? readLookupTarget(event);
           if (!target) {
             return;
           }
           closeLookupTrigger({ reason: "quick-add-double-click" });
-          void quickAddLearning(target, event, { x: event.clientX, y: event.clientY });
+          void quickAddLearning(target, event, { x: event.clientX, y: event.clientY },
+            highlighted && wordbook.containsCanonical(target.canonical)
+              ? "mark-known" : "add-learning");
           return;
         }
         if (highlightTargetFromEvent(event)) {
@@ -798,10 +803,14 @@ export function createInteractionTargetController(options) {
 
   function eventTargetsNativeQuickAddControl(event) {
     const path = event.composedPath?.() ?? [event.target].filter(Boolean);
-    return path.some((node) => node instanceof Element && node.matches(
-      "a[href], button, input, textarea, select, option, [contenteditable]:not([contenteditable='false']), " +
-      "[role='button'], [role='link'], [role='textbox']"
-    ));
+    return path.some((node) => node instanceof Element &&
+      // Our lexical spans have role=button for keyboard lookup; they are not
+      // website controls. Still reject a real link/control anywhere above them.
+      !(node.classList.contains(HIGHLIGHT_CLASS) && node.hasAttribute("data-owh-canonical")) &&
+      node.matches(
+        "a[href], button, input, textarea, select, option, [contenteditable]:not([contenteditable='false']), " +
+        "[role='button'], [role='link'], [role='textbox']"
+      ));
   }
 
   function installPopupDismissHandlers() {

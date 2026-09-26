@@ -354,6 +354,11 @@ export function createLearningController(options) {
         button.textContent = retryLabel;
       }
       button.title = t("learning.markKnownFailed");
+      if (response?.category === "signed_out" && button.hasAttribute("data-owh-quick-add-status-button")) {
+        button.dataset.signInRequired = "true";
+        button.textContent = t("options.account.signIn");
+        button.title = t("history.signInSummary");
+      }
       releaseTargetRetention();
       return false;
     }

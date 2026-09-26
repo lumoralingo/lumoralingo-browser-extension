@@ -511,6 +511,13 @@ function recordMessageDiagnostic(event, bestEffort) {
 }
 
 async function dispatchMessage(message, sender) {
+  if (message?.type === "OWH_OPEN_ACCOUNT_SETTINGS") {
+    if (!isAllowedDiagnosticContentSender(sender, chrome.runtime.id)) {
+      return { ok: false, status: "sender-not-allowed" };
+    }
+    await chrome.runtime.openOptionsPage();
+    return { ok: true };
+  }
   if (message?.type === "OWH_RECORD_RUNTIME_DIAGNOSTIC_EVENTS") {
     if (!isAllowedDiagnosticContentSender(sender, chrome.runtime.id)) {
       return { ok: false, status: "sender-not-allowed" };

@@ -514,6 +514,11 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     }
 
     if (requestUrl.pathname === "/api/vocabulary/mastery" && request.method === "PUT") {
+      if (failNextLumoraVocabularyMutation) {
+        failNextLumoraVocabularyMutation = false;
+        writeJson(response, 503, { detail: "Simulated mastery failure" });
+        return;
+      }
       if (!isLumoraAuthorized(request, lumoraAccessToken)) {
         writeJson(response, 401, { detail: "Not authenticated" });
         return;

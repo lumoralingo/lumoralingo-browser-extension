@@ -2774,6 +2774,87 @@ test("Lumora mastery records progress and completes with another highlighted tab
   }
 });
 
+test("modifier double-click masters whole highlighted lexical targets and preserves highlights on failure", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await saveOptions({ providerId: "backend", sendContext: true });
+  const extensionId = await getExtensionId(context);
+  const optionsPage = await context.newPage();
+  const page = await context.newPage();
+  let signedIn = false;
+  try {
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
+    await optionsPage.locator("#lumoraPassword").fill("secret");
+    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    signedIn = true;
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await page.evaluate(() => {
+      const phrase = document.createElement("p");
+      phrase.textContent = "Please take care.";
+      document.body.append(phrase);
+    });
+    for (const [canonical, modifier] of [["resilient", "Control"], ["take care", "Meta"]] as const) {
+      const target = page.locator(`[data-owh-canonical='${canonical}']`).first();
+      await expect(target).toBeVisible();
+      if (canonical === "resilient") {
+        // Unmodified double-click retains website/lookup behavior, never mastery.
+        await target.dblclick();
+        expect(mockBackend.requests.filter((r) => r.path === "/api/vocabulary/mastery")).toHaveLength(0);
+        await page.keyboard.press("Escape");
+        await fetch(`${mockBackend.baseUrl}/__fail-next-lumora-vocabulary`, { method: "POST" });
+      }
+      await target.dblclick({ modifiers: [modifier], position: { x: 5, y: 5 } });
+      if (canonical === "resilient") {
+        const retry = page.locator("[data-owh-quick-add-status-button]");
+        await expect(retry).toHaveText("Retry Mark Known");
+        await expect(target).toBeVisible();
+        await retry.click();
+      }
+      await expect(page.locator(`[data-owh-canonical='${canonical}']`)).toHaveCount(0);
+      await expect(page.locator("[data-owh-popup], [data-owh-lookup-trigger]")).toHaveCount(0);
+    }
+    expect(mockBackend.requests.filter((r) => r.path === "/api/vocabulary/mastery").map((r) => r.body)).toEqual([
+      { text: "resilient", mastered: true },
+      { text: "resilient", mastered: true },
+      { text: "take care", mastered: true }
+    ]);
+    expect(mockBackend.requests.filter((r) => r.path === "/api/vocabulary/log" || r.path === "/v1/lookup")).toHaveLength(0);
+    await page.reload();
+    await readDiagnostics(page);
+    await expect(page.locator("[data-owh-canonical='resilient']")).toHaveCount(0);
+  } finally {
+    await page.close();
+    if (signedIn) await optionsPage.locator("#lumora-logout").click();
+    await optionsPage.close();
+  }
+});
+
+test("signed-out modifier double-click keeps the highlight and offers account sign-in", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await resetLocalWordbook();
+  const page = await context.newPage();
+  try {
+    await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    const target = page.locator("[data-owh-canonical='resilient']").first();
+    await expect(target).toBeVisible();
+    await target.dblclick({ modifiers: ["Control"] });
+    const signIn = page.locator("[data-owh-quick-add-status-button]");
+    await expect(signIn).toHaveText("Sign in");
+    await expect(target).toBeVisible();
+    const opened = context.waitForEvent("page");
+    await signIn.click();
+    const accountPage = await opened;
+    await expect(accountPage).toHaveURL(/options\.html/);
+    await expect(accountPage.locator("#lumoraEmail")).toBeVisible();
+    await accountPage.close();
+    expect(mockBackend.requests.filter((r) => r.path === "/api/vocabulary/mastery")).toHaveLength(0);
+  } finally {
+    await page.close();
+  }
+});
+
 test("Lumora learning actions update page highlights and subsequent lookup state", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await setExtensionStorage(context, { [QUICK_MARK_KNOWN_USED_KEY]: false });
