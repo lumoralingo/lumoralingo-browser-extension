@@ -681,16 +681,26 @@ export function parseDictionarySelectionResponses(
   const readySourceIds = new Set(
     readySources.map((source) => stringField(source, "source_id")).filter((sourceId): sourceId is string => Boolean(sourceId))
   );
-  const usesDefaults = configuredSourceIds.length === 0;
+  const fieldUpdatedAt = isRecord(preferencesBody.field_updated_at) ? preferencesBody.field_updated_at : {};
+  const usesDefaults = configuredSourceIds.length === 0 &&
+    !Object.prototype.hasOwnProperty.call(fieldUpdatedAt, "enabledDictionarySourceIds");
   let sourceIds: string[];
   if (!usesDefaults) {
     sourceIds = configuredSourceIds.filter((sourceId) => readySourceIds.has(sourceId));
   } else {
-    const defaultSources = readySources.filter((source) => {
+    const isFreeSource = (source: Record<string, unknown>) => {
       const license = isRecord(source.license) ? source.license : null;
       return source.kind === "free" || license?.redistributable === true;
-    });
-    sourceIds = (defaultSources.length > 0 ? defaultSources : readySources)
+    };
+    // Match the app defaults; explicitly selected translated sources remain valid.
+    const defaultSources = readySources.filter((source) =>
+      isFreeSource(source) && !source.is_synthetic &&
+      normalizeStringValues(source.translation_languages).length === 0
+    );
+    const fallbackSources = readySources.filter((source) =>
+      !source.is_synthetic && !isFreeSource(source)
+    );
+    sourceIds = (defaultSources.length > 0 ? defaultSources : fallbackSources)
       .map((source) => stringField(source, "source_id"))
       .filter((sourceId): sourceId is string => Boolean(sourceId));
   }
