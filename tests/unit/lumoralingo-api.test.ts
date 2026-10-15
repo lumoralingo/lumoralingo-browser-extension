@@ -892,6 +892,23 @@ describe("dictionary lookup helpers", () => {
     });
   });
 
+  test("preserves an explicit empty account selection instead of restoring defaults", () => {
+    const selection = parseDictionarySelectionResponses(
+      {
+        revision: 5,
+        preferences: { enabledDictionarySourceIds: [] },
+        field_updated_at: { enabledDictionarySourceIds: "2026-10-15T00:00:00Z" }
+      },
+      { items: [dictionarySource("free_ecdict", "free")] }
+    );
+    expect(selection).toMatchObject({
+      sourceIds: [],
+      configuredSourceIds: [],
+      usesDefaults: false,
+      sources: [{ sourceId: "free_ecdict", enabled: false, queryable: true }]
+    });
+  });
+
   test("does not fall back when explicitly enabled sources are unavailable", () => {
     expect(
       parseDictionarySelectionResponses(
