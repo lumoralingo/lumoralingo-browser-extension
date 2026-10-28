@@ -133,7 +133,7 @@ describe("PlaybackLeaseController", () => {
 
     expect(lease.pointerEnter(owner(), { x: 10, y: 10 })).toBe(true);
     expect(lease.pendingTimerCount).toBe(1);
-    clock.advance(149);
+    clock.advance(99);
     expect(media.pauseCalls).toBe(0);
     expect(lease.state).toBe("ARMING");
 
@@ -162,7 +162,7 @@ describe("PlaybackLeaseController", () => {
     const media = new FakeMedia(false);
     const lease = controller(media, clock);
 
-    lease.pointerEnter(owner(), { x: 10, y: 10 }, 100);
+    lease.pointerEnter(owner(), { x: 10, y: 10 }, 50);
     clock.advance(49);
     expect(media.pauseCalls).toBe(0);
 
@@ -171,7 +171,7 @@ describe("PlaybackLeaseController", () => {
     expect(lease.state).toBe("HELD_OWNED");
   });
 
-  test("restarts hover intent after natural pointer drift instead of getting stuck idle", () => {
+  test("keeps hover intent after natural pointer drift within one target", () => {
     const clock = new FakeClock();
     const media = new FakeMedia(false);
     const lease = controller(media, clock);
@@ -182,7 +182,7 @@ describe("PlaybackLeaseController", () => {
 
     expect(lease.state).toBe("ARMING");
     expect(lease.snapshot.holdReasons).toEqual(["highlight-pointer"]);
-    clock.advance(149);
+    clock.advance(24);
     expect(media.pauseCalls).toBe(0);
     clock.advance(1);
     expect(media.pauseCalls).toBe(1);
@@ -363,13 +363,13 @@ describe("PlaybackLeaseController", () => {
     expect(lease.snapshot.holdReasons).toEqual(["highlight-pointer"]);
   });
 
-  test("target removal during hover intent cancels arming before 150ms", () => {
+  test("target removal during hover intent cancels arming before 100ms", () => {
     const clock = new FakeClock();
     const media = new FakeMedia(false);
     const lease = controller(media, clock);
 
     lease.pointerEnter(owner());
-    clock.advance(149);
+    clock.advance(99);
     lease.release("target-removed", true);
     clock.advance(1);
 

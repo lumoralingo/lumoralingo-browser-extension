@@ -309,9 +309,7 @@ export function createInteractionEventRouter(options) {
           syncCaptionTargetVisual();
           return;
         }
-        if (textSourceRuntime?.pointerMoveInteraction({ x: event.clientX, y: event.clientY })) {
-          state.captionPauseIntentStartedAt = performance.now();
-        }
+        textSourceRuntime?.pointerMoveInteraction({ x: event.clientX, y: event.clientY });
         return;
       }
       if (isCaptionHandle(state.pointerCaptionHandle)) {

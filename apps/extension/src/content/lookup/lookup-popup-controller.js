@@ -1960,7 +1960,8 @@ export function createLookupPopupController(options) {
     if (lookupOperation && options.terminateOperation !== false) {
       finishCaptionLookupOperation(
         lookupOperation,
-        options.reason ?? "popup-closed-unspecified"
+        options.reason ?? "popup-closed-unspecified",
+        { immediatePlayback: options.resumePlaybackImmediately === true }
       );
     }
     disposeEphemeralHandle(handle, options.reason ?? "popup-closed");

@@ -1,4 +1,4 @@
-export const PAUSE_HOVER_INTENT_MS = 150;
+export const PAUSE_HOVER_INTENT_MS = 100;
 export const INTERACTION_LEAVE_GRACE_MS = 220;
 export const MAX_POINTER_DRIFT_PX = 6;
 export const MEDIA_OPERATION_EVENT_TIMEOUT_MS = 1000;
@@ -247,7 +247,10 @@ export class PlaybackLeaseController {
       const owner = this.armOwner;
       const pointerOwner = this.holds.get("highlight-pointer");
       if (owner && pointerOwner && sameOwner(pointerOwner, owner)) {
-        this.arm(owner, point);
+        // Keep the original hover intent while the pointer settles inside the
+        // same logical caption target. Crossing into another target still
+        // leaves the old owner and starts a fresh intent for the new target.
+        this.armPoint = point;
         return true;
       }
     }

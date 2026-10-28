@@ -950,20 +950,44 @@ describe("text source runtime API", () => {
     expect(abandon).toHaveBeenCalledWith("route-change");
   });
 
-  test("a caption mutation at 100ms cancels hover arming before 150ms", () => {
+  test("a caption mutation before the 100ms hover intent cancels arming", () => {
     vi.useFakeTimers();
     const harness = generationHarness();
     try {
       const playback = harness.session.playback!;
       playback.pointerEnter(harness.session.holdOwner("target-1"));
-      vi.advanceTimersByTime(100);
+      vi.advanceTimersByTime(99);
 
       harness.hooks.onSurfaceMutation();
-      vi.advanceTimersByTime(50);
+      vi.advanceTimersByTime(1);
 
       expect(harness.video.pauseCalls).toBe(0);
       expect(playback.state).toBe("IDLE");
       expect(playback.pendingTimerCount).toBe(0);
+    } finally {
+      harness.session.dispose("test-complete", "abandon");
+      harness.runtime.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  test("immediate lookup release resumes without the leave grace", async () => {
+    vi.useFakeTimers();
+    const harness = generationHarness();
+    try {
+      expect(harness.session.acquireLookupPlaybackIntent("lookup-immediate")).toBe(true);
+      expect(harness.video.pauseCalls).toBe(1);
+
+      expect(harness.session.releaseLookupPlaybackIntent(
+        "lookup-immediate",
+        "outside-dismiss",
+        true
+      )).toBeUndefined();
+      expect(harness.video.playCalls).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(10);
+      expect(harness.video.playCalls).toBe(1);
+      expect(harness.session.playback?.state).toBe("IDLE");
     } finally {
       harness.session.dispose("test-complete", "abandon");
       harness.runtime.dispose();

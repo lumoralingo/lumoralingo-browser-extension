@@ -363,14 +363,15 @@ export function createCaptionLookupController(options) {
     return acquired;
   }
 
-  function releaseCaptionLookupPlaybackIntent(operation, reason) {
+  function releaseCaptionLookupPlaybackIntent(operation, reason, immediate = false) {
     if (!operation || operation.playbackIntentState === "RELEASED") {
       return;
     }
     textSourceRuntime?.releaseLookupPlaybackIntent?.(
       operation.id,
       operation.stableMediaKey,
-      reason
+      reason,
+      immediate
     );
     operation.playbackIntentState = "RELEASED";
     recordLookupTimeline("playback-pin-release", {
@@ -693,7 +694,7 @@ export function createCaptionLookupController(options) {
     for (const interactionId of operation.visualInteractionIds ?? []) {
       releaseCaptionInteractionReasons(interactionId, ALL_CAPTION_HOLD_REASONS, true);
     }
-    releaseCaptionLookupPlaybackIntent(operation, reason);
+    releaseCaptionLookupPlaybackIntent(operation, reason, options.immediatePlayback === true);
     if (activeCaptionLookupOperation === operation) {
       activeCaptionLookupOperation = null;
     }
@@ -775,7 +776,7 @@ export function createCaptionLookupController(options) {
     recordCaptionLookupOperationEvent("reanchor", operation);
   }
 
-  function finishCaptionLookupOperation(operation, reason) {
+  function finishCaptionLookupOperation(operation, reason, finishOptions = {}) {
     if (!operation || operation.intentState === "TERMINAL") {
       return;
     }
@@ -783,7 +784,8 @@ export function createCaptionLookupController(options) {
     options.releaseSelectedCaptionHandle(visualHandle);
     cancelCaptionLookupOperation(operation, reason, {
       closed: true,
-      restoreToolbarHold: false
+      restoreToolbarHold: false,
+      immediatePlayback: finishOptions.immediatePlayback === true
     });
     disposeEphemeralHandle(visualHandle, reason);
   }

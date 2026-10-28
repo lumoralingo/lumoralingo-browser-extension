@@ -93,6 +93,61 @@ test("caption hover pauses after intent without lookup and popup-open holds unti
   await page.close();
 });
 
+test("mouse outside-dismiss resumes a caption lookup without the leave grace", async () => {
+  const page = await openYouTubeFixture();
+  const video = page.locator("#fixture-video");
+  await ensurePlaying(page);
+
+  await page.getByRole("button", { name: "Look up resilient", exact: true }).click();
+  await page.locator("[data-owh-lookup-trigger]").click();
+  const popup = page.locator("[data-owh-popup]");
+  await expect(popup).toHaveAttribute("data-state", "success");
+  await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+
+  await page.evaluate(() => {
+    const media = document.querySelector<HTMLVideoElement>("#fixture-video");
+    if (!media) {
+      throw new Error("The fixture video is unavailable.");
+    }
+    const probe = { pointerDownAt: 0, playAt: 0, playCount: 0, nativeClickCount: 0 };
+    (window as Window & { __owhOutsideDismissProbe?: typeof probe }).__owhOutsideDismissProbe = probe;
+    window.addEventListener("pointerdown", () => {
+      probe.pointerDownAt = performance.now();
+    }, { capture: true, once: true });
+    media.addEventListener("play", () => {
+      probe.playAt = performance.now();
+      probe.playCount += 1;
+    });
+    // Reproduce the host player's click-to-toggle behavior. Dismissing the
+    // popup must consume this gesture instead of pausing the resumed video.
+    document.getElementById("movie_player")!.addEventListener("click", () => {
+      probe.nativeClickCount += 1;
+      if (media.paused) void media.play();
+      else media.pause();
+    });
+  });
+  const player = page.locator("#movie_player");
+  const playerBox = await player.boundingBox();
+  expect(playerBox).not.toBeNull();
+  await page.mouse.click(playerBox!.x + 8, playerBox!.y + 8);
+
+  await expect(popup).toHaveCount(0);
+  await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.playback.leaseState)
+    .toBe("IDLE");
+  const probe = await page.evaluate(() => (window as Window & {
+    __owhOutsideDismissProbe?: {
+      pointerDownAt: number; playAt: number; playCount: number; nativeClickCount: number;
+    };
+  }).__owhOutsideDismissProbe!);
+  expect(probe.pointerDownAt).toBeGreaterThan(0);
+  expect(probe.playAt).toBeGreaterThanOrEqual(probe.pointerDownAt);
+  expect(probe.playAt - probe.pointerDownAt).toBeLessThan(150);
+  expect(probe.playCount).toBe(1);
+  expect(probe.nativeClickCount).toBe(0);
+  await page.close();
+});
+
 test("caption hover reveals one dimmed previous sentence and sends it as lookup context", async () => {
   const page = await openYouTubeFixture();
   const video = page.locator("#fixture-video");
@@ -409,6 +464,54 @@ test("caption hover paints a stable highlight through a same-text rebuild", asyn
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-owh-popup]")).toHaveCount(0);
   await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+  await page.close();
+});
+
+test("caption hover retains its deadline through repeated native surface replacements", async () => {
+  const page = await openYouTubeFixture();
+  const video = page.locator("#fixture-video");
+  await ensurePlaying(page);
+  const target = page.getByRole("button", { name: "Look up resilient", exact: true });
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+
+  await page.evaluate(() => {
+    const media = document.querySelector<HTMLVideoElement>("#fixture-video")!;
+    const probe = { rebuildCount: 0, rebuildsBeforePause: -1 };
+    (window as Window & { __owhHoverRebuildProbe?: typeof probe }).__owhHoverRebuildProbe = probe;
+    const start = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) ||
+          !event.target.closest("[data-owh-interaction-target^='caption-']")) {
+        return;
+      }
+      window.removeEventListener("pointerover", start, true);
+      const timer = window.setInterval(() => {
+        if (media.paused || probe.rebuildCount >= 8) {
+          window.clearInterval(timer);
+          return;
+        }
+        const caption = document.querySelector(".caption-window")!;
+        caption.replaceWith(caption.cloneNode(true));
+        probe.rebuildCount += 1;
+      }, 25);
+      media.addEventListener("pause", () => {
+        probe.rebuildsBeforePause = probe.rebuildCount;
+        window.clearInterval(timer);
+      }, { once: true });
+    };
+    window.addEventListener("pointerover", start, true);
+  });
+  // One real pointer input: locator retries must not renew the hover intent.
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+  const probe = await page.evaluate(() => (window as Window & {
+    __owhHoverRebuildProbe?: { rebuildCount: number; rebuildsBeforePause: number };
+  }).__owhHoverRebuildProbe!);
+  expect(probe.rebuildsBeforePause).toBeGreaterThan(0);
+  expect(probe.rebuildsBeforePause).toBeLessThan(8);
+  await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.playback.leaseState)
+    .toBe("HELD_OWNED");
+  expect(lookupRequestCount()).toBe(0);
   await page.close();
 });
 

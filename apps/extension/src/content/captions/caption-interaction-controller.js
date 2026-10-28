@@ -561,9 +561,10 @@ export function createCaptionInteractionController(options) {
     if (state.pendingCaptionHoverContinuation) {
       return state.pendingCaptionHoverContinuation;
     }
+    // A content mutation may already have detached the old caption roots.
+    // Capture the trusted hover state; restore validates the replacement target.
     if (
       isCaptionHandle(state.pointerCaptionHandle) &&
-      state.pointerCaptionHandle.isValid?.() &&
       isFinitePoint(state.lastTrustedPointer)
     ) {
       const playback = textSourceRuntime?.snapshot?.playback;
@@ -606,9 +607,10 @@ export function createCaptionInteractionController(options) {
       state.blockedCaptionHoverPoint = continuation.point;
       return;
     }
-    const intentStartedAt = continuation.wasHeld || sameWord
-      ? continuation.intentStartedAt
-      : performance.now();
+    // Keep the dwell time accumulated before a caption surface rebuild. The
+    // pointer is still stationary, so replacing the word under it should not
+    // make the user wait for a brand-new hover intent.
+    const intentStartedAt = continuation.intentStartedAt ?? performance.now();
     const elapsedIntentMs = continuation.wasHeld
       ? CAPTION_HOVER_INTENT_MS
       : Math.max(0, performance.now() - intentStartedAt);

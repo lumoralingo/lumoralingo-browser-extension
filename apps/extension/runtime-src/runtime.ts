@@ -665,7 +665,8 @@ export class YouTubeRuntimeController {
   releaseLookupPlaybackIntent(
     intentId: string,
     expectedMediaKey: StableMediaKey,
-    reason = "lookup-intent-released"
+    reason = "lookup-intent-released",
+    immediate = false
   ): boolean {
     const intent = this.lookupPlaybackIntent;
     if (
@@ -675,7 +676,7 @@ export class YouTubeRuntimeController {
     ) {
       return false;
     }
-    this.pageSession?.videoSession?.releaseLookupPlaybackIntent(intentId, reason);
+    this.pageSession?.videoSession?.releaseLookupPlaybackIntent(intentId, reason, immediate);
     this.lookupPlaybackIntent = null;
     return true;
   }
@@ -1532,12 +1533,12 @@ export class YouTubeVideoSession {
     return accepted;
   }
 
-  releaseLookupPlaybackIntent(intentId: string, reason: string): void {
+  releaseLookupPlaybackIntent(intentId: string, reason: string, immediate = false): void {
     const playback = this.playback;
     if (!playback || playback.snapshot.activeInteractionId !== intentId) {
       return;
     }
-    playback.release(reason, false);
+    playback.release(reason, immediate);
   }
 
   invalidateGeometry(reason: string): void {
