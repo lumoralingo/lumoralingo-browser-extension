@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 // @ts-expect-error Extension content helpers are shipped as browser-native JS modules.
 import { createInlineGlossController } from "../../apps/extension/src/content/gloss/inline-gloss-controller.js";
 
-type Input = { isTrusted?: boolean; target?: unknown; relatedTarget?: unknown; key?: string; composedPath?: () => unknown[] };
+type Input = { isTrusted?: boolean; target?: unknown; relatedTarget?: unknown; key?: string; clientX?: number; clientY?: number; composedPath?: () => unknown[] };
 
 function eventHub() {
   const listeners = new Map<string, Array<(event: Input) => void>>();
@@ -24,6 +24,8 @@ class FakeHighlight {
   childNodes = [];
   firstChild = null;
   parent: FakeHighlight | null = null;
+  textContent = "";
+  get parentNode() { return this.parent; }
   ownerDocument = { createElement: () => new FakeHighlight() };
   classList = { contains: () => true };
   styles = new Map<string, string>();
@@ -38,7 +40,12 @@ class FakeHighlight {
   removeAttribute(name: string) { this.attributes.delete(name); }
   matches() { return false; }
   contains(node: FakeHighlight): boolean { return node === this || this.children.some((child) => child.contains(node)); }
-  append(child: FakeHighlight) { this.children.push(child); child.parent = this; }
+  append(child: FakeHighlight) { child.remove(); this.children.push(child); child.parent = this; child.isConnected = true; }
+  remove() {
+    if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);
+    this.parent = null;
+    this.isConnected = false;
+  }
   replaceWith() {
     if (this.parent) {
       this.parent.children = this.parent.children.filter((child) => child !== this);
@@ -55,7 +62,13 @@ function setup(highlightCount = 1) {
     innerWidth: 1024,
     innerHeight: 768
   });
-  const document = Object.assign(eventHub(), { hidden: false });
+  const document = Object.assign(eventHub(), {
+    hidden: false,
+    documentElement: new FakeHighlight(),
+    createElement: () => Object.assign(new FakeHighlight(), {
+      getBoundingClientRect: () => ({ width: 140, height: 32 })
+    })
+  });
   vi.stubGlobal("window", window);
   vi.stubGlobal("document", document);
   vi.stubGlobal("HTMLElement", FakeHighlight);
@@ -98,11 +111,14 @@ function setup(highlightCount = 1) {
     tap(key);
   };
   const settle = () => vi.advanceTimersByTimeAsync(250);
-  const isShown = () => highlight.hasAttribute("data-owh-inline-gloss");
+  const tooltip = () => document.documentElement.children.find((element) =>
+    element.getAttribute("data-owh-inline-gloss-layout") === "hover"
+  );
+  const isShown = () => highlight.hasAttribute("data-owh-inline-gloss") || Boolean(tooltip());
   const setIntersecting = (visible: boolean) => notifyIntersection([
     { target: highlight, isIntersecting: visible, intersectionRatio: visible ? 1 : 0 }
   ]);
-  return { window, document, highlight, highlights, controller, config, sendMessage, tap, doubleTap, settle, isShown, setIntersecting };
+  return { window, document, highlight, highlights, controller, config, sendMessage, tap, doubleTap, settle, isShown, setIntersecting, tooltip };
 }
 
 afterEach(() => {
@@ -115,25 +131,72 @@ describe("Word Wise interaction lifecycle", () => {
     const app = setup();
     app.window.emit("pointerover", { composedPath: () => [app.highlight] });
     await app.settle();
-    expect(app.highlight.attributes.get("data-owh-inline-gloss-layout")).toBe("hover");
-    expect(app.highlight.styles.get("display")).toBe("inline");
-    expect(app.highlight.styles.get("white-space")).toBe("inherit");
-    expect(app.highlight.children[0].styles.get("display")).toBe("inline");
+    expect(app.tooltip()?.textContent).toBe("able to recover");
+    expect(app.highlight.hasAttribute("data-owh-inline-gloss")).toBe(false);
+    expect(app.highlight.styles.size).toBe(0);
+    expect(app.highlight.children).toHaveLength(0);
 
     app.doubleTap();
     await app.settle();
     expect(app.highlight.attributes.get("data-owh-inline-gloss-layout")).toBe("page");
+    expect(app.tooltip()).toBeUndefined();
     expect(app.highlight.styles.get("display")).toBe("inline-grid");
     expect(app.highlight.children[0].styles.get("display")).toBe("block");
     app.doubleTap();
     await app.settle();
-    expect(app.highlight.attributes.get("data-owh-inline-gloss-layout")).toBe("hover");
-    expect(app.highlight.styles.get("display")).toBe("inline");
-    expect(app.highlight.children[0].styles.get("display")).toBe("inline");
+    expect(app.highlight.hasAttribute("data-owh-inline-gloss-layout")).toBe(false);
+    expect(app.highlight.children).toHaveLength(0);
+    expect(app.tooltip()?.textContent).toBe("able to recover");
     expect(app.sendMessage).toHaveBeenCalledTimes(1);
 
     app.window.emit("blur");
     expect(app.highlight.hasAttribute("data-owh-inline-gloss-layout")).toBe(false);
+  });
+
+  test("positions the tooltip near trusted pointer input and clears it on Escape and disable", async () => {
+    const app = setup();
+    const path = { composedPath: () => [app.highlight] };
+    app.window.emit("pointerover", { ...path, clientX: 30, clientY: 20 });
+    await app.settle();
+    expect(app.tooltip()?.styles.get("left")).toBe("40px");
+    expect(app.tooltip()?.styles.get("top")).toBe("44px");
+    expect(app.tooltip()?.styles.get("pointer-events")).toBe("none");
+    app.window.emit("pointermove", { ...path, clientX: 50, clientY: 22 });
+    await app.settle();
+    expect(app.tooltip()?.styles.get("left")).toBe("60px");
+    app.window.emit("pointermove", { ...path, isTrusted: false, clientX: 999, clientY: 999 });
+    await app.settle();
+    expect(app.tooltip()?.styles.get("left")).toBe("60px");
+    app.window.emit("keydown", { key: "Escape" });
+    expect(app.tooltip()).toBeUndefined();
+    app.window.emit("pointermove", { ...path, clientX: 55, clientY: 22 });
+    await app.settle();
+    expect(app.tooltip()).toBeUndefined();
+    app.window.emit("pointerover", path);
+    await app.settle();
+    expect(app.isShown()).toBe(true);
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+    app.controller.applyConfiguration({ ...app.config, inlineGlossEnabled: false });
+    expect(app.tooltip()).toBeUndefined();
+  });
+
+  test("does not show a late hover response after the pointer has left", async () => {
+    const app = setup();
+    let resolve!: (result: { results: Array<{ id: string; gloss: string }> }) => void;
+    app.sendMessage.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    app.window.emit("pointerover", { composedPath: () => [app.highlight] });
+    await app.settle();
+    app.window.emit("pointerout", { composedPath: () => [app.highlight] });
+    resolve({ results: [{ id: app.sendMessage.mock.calls[0][0].items[0].id, gloss: "able to recover" }] });
+    await app.settle();
+    expect(app.tooltip()).toBeUndefined();
+    expect(app.highlight.hasAttribute("aria-description")).toBe(false);
+    app.window.emit("pointerover", { composedPath: () => [app.highlight] });
+    await app.settle();
+    expect(app.tooltip()?.textContent).toBe("able to recover");
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+    app.controller.unregisterLegacyTarget(app.highlight);
+    expect(app.tooltip()).toBeUndefined();
   });
 
   test("gives only the last hovered or clicked page-wide tip foreground priority", async () => {

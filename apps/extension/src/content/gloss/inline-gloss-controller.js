@@ -1,4 +1,4 @@
-import { layoutInlineGlossRow } from "./inline-gloss-layout.js";
+import { layoutHoverGloss, layoutInlineGlossRow } from "./inline-gloss-layout.js";
 
 const GLOSS_BATCH_SIZE = 8;
 const GLOSS_REQUEST_DEBOUNCE_MS = 180;
@@ -203,9 +203,9 @@ export function createInlineGlossController(options) {
       if (!recordIsVisible(record)) {
         continue;
       }
-      const presentedGloss = record.kind === "legacy"
+      const presentedGloss = record.kind === "legacy" && revealAllActive
         ? record.element?.getAttribute("data-owh-inline-gloss-text")
-        : record.label?.isConnected ? record.label.dataset.owhInlineGlossText : null;
+        : record.label?.isConnected ? record.label.getAttribute("data-owh-inline-gloss-text") : null;
       if (presentedGloss !== record.gloss) {
         showGloss(record, record.gloss);
         restored = true;
@@ -365,6 +365,7 @@ export function createInlineGlossController(options) {
       interactionRoots.add(root);
       root.addEventListener("pointerover", handlePointerOver, true);
       root.addEventListener("pointerout", handlePointerOut, true);
+      root.addEventListener("pointermove", handlePointerMove, true);
     }
     legacyRecords.set(element, record);
     records.add(record);
@@ -455,6 +456,7 @@ export function createInlineGlossController(options) {
       key: "",
       kind,
       label: null,
+      pointer: null,
       state: "idle",
       visible: kind === "caption"
     };
@@ -696,7 +698,18 @@ export function createInlineGlossController(options) {
       return;
     }
     if (record.kind === "legacy" && record.element) {
-      renderAnchoredGloss(record, gloss);
+      if (revealAllActive) {
+        record.label?.remove();
+        record.label = null;
+        renderAnchoredGloss(record, gloss);
+      } else {
+        clearAnchoredGloss(record);
+        const label = ensureHoverLabel(record);
+        label.textContent = gloss;
+        label.setAttribute("data-owh-inline-gloss-text", gloss);
+        label.style.setProperty("display", "block", "important");
+        positionHoverGloss(record);
+      }
     } else {
       const label = ensureCaptionLabel(record);
       if (label) {
@@ -715,7 +728,7 @@ export function createInlineGlossController(options) {
     element.setAttribute("data-owh-inline-gloss", "");
     element.setAttribute("data-owh-inline-gloss-state", "ready");
     element.setAttribute("data-owh-inline-gloss-text", gloss);
-    element.setAttribute("data-owh-inline-gloss-layout", revealAllActive ? "page" : "hover");
+    element.setAttribute("data-owh-inline-gloss-layout", "page");
     if (revealAllActive && record === foregroundRecord) {
       element.setAttribute("data-owh-inline-gloss-foreground", "");
     } else {
@@ -725,12 +738,10 @@ export function createInlineGlossController(options) {
       "data-owh-gloss-term",
       singleLine(record.handle?.matchedText, MAX_TERM_LENGTH)
     );
-    // Hover must keep the original inline formatting and hit area. Atomic
-    // inline-grid creates new breaks beside punctuation/citations: a word can
-    // jump to the previous line, emit pointerout, collapse, then repeat forever
-    // under a stationary pointer. Only explicit page-wide mode reserves a row.
+    // Only explicit page-wide mode changes text flow to reserve a meaning row.
+    // Ordinary hover uses an external tooltip and never rewrites the source.
     setImportantStyles(element, {
-      display: revealAllActive ? "inline-grid" : "inline",
+      display: "inline-grid",
       position: "relative",
       "box-sizing": "border-box",
       "grid-template-columns": "minmax(0, max-content)",
@@ -740,18 +751,18 @@ export function createInlineGlossController(options) {
       "vertical-align": "baseline",
       "max-width": "100%",
       margin: "0",
-      padding: revealAllActive ? "0 0 2px" : "0 1px",
+      padding: "0 0 2px",
       border: "0",
-      "border-bottom": revealAllActive ? "0" : "2px solid #0f766e",
+      "border-bottom": "0",
       "border-radius": "0",
       background: "transparent",
       overflow: "visible",
       // Paragraph indentation must not become padding inside either grid row.
       "text-indent": "0",
-      "white-space": revealAllActive ? "nowrap" : "inherit"
+      "white-space": "nowrap"
     });
     setImportantStyles(base, {
-      display: revealAllActive ? "block" : "inline",
+      display: "block",
       position: "relative",
       "box-sizing": "border-box",
       "grid-column": "1",
@@ -760,8 +771,8 @@ export function createInlineGlossController(options) {
       width: "max-content",
       "max-width": "none",
       margin: "0",
-      padding: revealAllActive ? "0 1px" : "0",
-      "border-bottom": revealAllActive ? "2px solid #0f766e" : "0",
+      padding: "0 1px",
+      "border-bottom": "2px solid #0f766e",
       color: "inherit",
       font: "inherit",
       "line-height": "inherit",
@@ -837,6 +848,83 @@ export function createInlineGlossController(options) {
       element.style.removeProperty(property);
     }
     options.applyHighlightStyle?.(element);
+  }
+
+  function ensureHoverLabel(record) {
+    if (!record.label) {
+      const label = document.createElement("div");
+      label.setAttribute("data-owh-inline-gloss-layer", "document");
+      label.setAttribute("data-owh-inline-gloss", "");
+      label.setAttribute("data-owh-inline-gloss-layout", "hover");
+      label.setAttribute("data-owh-inline-gloss-state", "ready");
+      label.setAttribute("data-owh-gloss-term", singleLine(record.handle.matchedText, MAX_TERM_LENGTH));
+      label.setAttribute("role", "tooltip");
+      // The source carries aria-description, without duplicating the gloss in AT.
+      label.setAttribute("aria-hidden", "true");
+      setImportantStyles(label, {
+        all: "initial",
+        display: "block",
+        position: "fixed",
+        "box-sizing": "border-box",
+        width: "max-content",
+        "max-width": "min(320px, calc(100vw - 16px))",
+        margin: "0",
+        padding: "6px 9px",
+        border: "1px solid #c8c8c8",
+        "border-radius": "4px",
+        background: "#fafafa",
+        color: "#171717",
+        font: "400 13px/1.4 'Segoe UI', system-ui, sans-serif",
+        direction: "ltr",
+        "text-align": "left",
+        "text-indent": "0",
+        "text-transform": "none",
+        "text-shadow": "none",
+        "white-space": "normal",
+        "overflow-wrap": "anywhere",
+        "box-shadow": "0 2px 8px rgba(0, 0, 0, 0.15)",
+        "pointer-events": "none",
+        "user-select": "none",
+        "-webkit-text-fill-color": "currentColor",
+        "z-index": "2147483201"
+      });
+      record.label = label;
+    }
+    // Mount outside line-clamped titles and comment expanders. No source-node
+    // children, styles, title attribute, or scrollable overflow change on hover.
+    if (record.label.parentNode !== document.documentElement) {
+      document.documentElement.append(record.label);
+    }
+    return record.label;
+  }
+
+  function positionHoverGloss(record) {
+    if (!record.label || !recordIsVisible(record)) {
+      hideRecord(record, { preserveState: true });
+      return;
+    }
+    const rects = Array.from(record.handle.anchor.getClientRects()).filter(rectIntersectsViewport);
+    const pointer = record.pointer;
+    const anchor = rects.find((rect) => pointer && pointer.x >= rect.left && pointer.x <= rect.right &&
+      pointer.y >= rect.top && pointer.y <= rect.bottom) ?? rects[0];
+    if (!anchor) {
+      hideRecord(record, { preserveState: true });
+      return;
+    }
+    const label = ensureHoverLabel(record);
+    const { width, height } = label.getBoundingClientRect();
+    const position = layoutHoverGloss({
+      anchor,
+      pointer,
+      width,
+      height,
+      viewportWidth: document.documentElement.clientWidth || window.innerWidth,
+      viewportHeight: window.innerHeight,
+      avoid: options.getLookupToolbarRect?.()
+    });
+    for (const [property, value] of Object.entries(position)) {
+      label.style.setProperty(property, `${value}px`, "important");
+    }
   }
 
   function ensureCaptionLabel(record) {
@@ -1019,7 +1107,15 @@ export function createInlineGlossController(options) {
 
   function reposition() {
     refreshDisconnectedTargets();
-    positionInlineGlosses();
+    if (revealAllActive) {
+      positionInlineGlosses();
+    } else {
+      for (const record of hoveredRecords) {
+        if (record.kind === "legacy" && record.label) {
+          positionHoverGloss(record);
+        }
+      }
+    }
     const visible = [];
     for (const record of captionRecords) {
       if (!record.label || !recordIsVisible(record)) {
@@ -1290,6 +1386,11 @@ export function createInlineGlossController(options) {
     if (event.key === "Escape") {
       clearModifierTapSequence();
       setRevealAllActive(false);
+      for (const record of [...hoveredRecords]) {
+        if (record.kind === "legacy") {
+          setRecordHovered(record, false);
+        }
+      }
       return;
     }
     if (event.key === "Control" || event.key === "Meta") {
@@ -1309,7 +1410,28 @@ export function createInlineGlossController(options) {
     }
     const record = recordFromPointerEvent(event);
     if (record) {
+      updatePointer(record, event);
       setRecordHovered(record, true);
+    }
+  }
+
+  function updatePointer(record, event) {
+    record.pointer = event.pointerType !== "touch" &&
+      Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+      ? { x: event.clientX, y: event.clientY }
+      : null;
+  }
+
+  function handlePointerMove(event) {
+    if (!enabled || !event.isTrusted) {
+      return;
+    }
+    const record = recordFromPointerEvent(event);
+    if (record?.kind === "legacy" && record.hovered) {
+      updatePointer(record, event);
+      if (!revealAllActive && record.label) {
+        schedulePosition();
+      }
     }
   }
 
@@ -1329,6 +1451,7 @@ export function createInlineGlossController(options) {
 
   window.addEventListener("pointerover", handlePointerOver, true);
   window.addEventListener("pointerout", handlePointerOut, true);
+  window.addEventListener("pointermove", handlePointerMove, true);
   window.addEventListener("pointerdown", (event) => {
     if (event.isTrusted) {
       blockModifierGesture();

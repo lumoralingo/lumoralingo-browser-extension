@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 // @ts-expect-error Extension content helpers are shipped as browser-native JS modules.
-import { layoutInlineGlossRow } from "../../apps/extension/src/content/gloss/inline-gloss-layout.js";
+import { layoutHoverGloss, layoutInlineGlossRow } from "../../apps/extension/src/content/gloss/inline-gloss-layout.js";
 
 describe("inline gloss row layout", () => {
   test("lets an isolated meaning overhang its word without reserving prose width", () => {
@@ -74,5 +74,40 @@ describe("inline gloss row layout", () => {
       expect(label.left + label.width).toBeLessThanOrEqual(width);
       previousRight = label.left + label.width;
     }
+  });
+});
+
+describe("hover gloss tooltip layout", () => {
+  const input = {
+    anchor: { left: 100, right: 180, top: 100, bottom: 120 },
+    pointer: { x: 120, y: 110 },
+    width: 140,
+    height: 32,
+    viewportWidth: 800,
+    viewportHeight: 600,
+    avoid: null
+  };
+
+  test("uses a small cursor offset, independent of the word's width", () => {
+    expect(layoutHoverGloss(input)).toEqual({ left: 130, top: 134 });
+    expect(layoutHoverGloss({ ...input, anchor: { ...input.anchor, right: 650 } }))
+      .toEqual({ left: 130, top: 134 });
+  });
+
+  test("flips above at the bottom and clamps to the right edge", () => {
+    expect(layoutHoverGloss({ ...input, pointer: { x: 795, y: 580 } }))
+      .toEqual({ left: 652, top: 540 });
+  });
+
+  test("anchors below the word when there is no mouse cursor", () => {
+    expect(layoutHoverGloss({ ...input, pointer: null })).toEqual({ left: 100, top: 124 });
+  });
+
+  test("avoids the existing toolbar without moving it", () => {
+    const avoid = { left: 130, right: 200, top: 134, bottom: 170 };
+    expect(layoutHoverGloss({ ...input, avoid })).toEqual({ left: 206, top: 134 });
+    expect(avoid).toEqual({ left: 130, right: 200, top: 134, bottom: 170 });
+    expect(layoutHoverGloss({ ...input, viewportWidth: 280, avoid }))
+      .toEqual({ left: 130, top: 174 });
   });
 });

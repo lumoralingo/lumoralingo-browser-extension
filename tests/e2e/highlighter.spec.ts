@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { startBenchSite, type StartedBenchSite } from "../../apps/bench-site/src/server.js";
 import { startMockBackend, type StartedMockBackend } from "../../apps/mock-backend/src/server.js";
 import { CONFIG_SCHEMA_VERSION } from "../../packages/extension-config/src/index.js";
-import { parseWordListText } from "../../packages/local-wordbook/src/index.js";
+import { addUnknownWordToList, parseWordListText } from "../../packages/local-wordbook/src/index.js";
 import {
   assertCleanDiagnostics,
   type Diagnostics,
@@ -18,6 +18,7 @@ let mockBackend: StartedMockBackend;
 let context: BrowserContext;
 const QUICK_MARK_KNOWN_USED_KEY = "quickMarkKnownUsed";
 const TEST_SITE_ALLOWLIST = ["127.0.0.1"];
+const HOVER_GLOSS_SELECTOR = "[data-owh-inline-gloss-layer='document'][data-owh-inline-gloss-layout='hover']";
 
 test.beforeAll(async () => {
   benchSite = await startBenchSite();
@@ -82,7 +83,7 @@ test("Word Wise does not rewrite inactive highlights when hovering one word on a
       (window as Window & { __inactiveGlossStyleProbe?: typeof probe }).__inactiveGlossStyleProbe = probe;
     });
     await target.hover();
-    await expect(target).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+    await expect(page.locator(HOVER_GLOSS_SELECTOR)).toHaveText("able to recover");
     await page.waitForTimeout(250);
     const writes = await page.evaluate(() => {
       const probe = (window as Window & {
@@ -92,7 +93,8 @@ test("Word Wise does not rewrite inactive highlights when hovering one word on a
       return probe.writes;
     });
     expect(writes).toBe(0);
-    await expect(page.locator(".owh-highlight[data-owh-inline-gloss-state='ready']")).toHaveCount(1);
+    await expect(page.locator(".owh-highlight[data-owh-inline-gloss-state='ready']")).toHaveCount(0);
+    await expect(page.locator(HOVER_GLOSS_SELECTOR)).toHaveCount(1);
   } finally {
     await page.close();
     await saveOptions({ inlineGlossEnabled: false });
@@ -145,7 +147,8 @@ for (const rootKind of ["document", "shadow"] as const) {
       });
       // One real input event only: locator.hover() retries could hide the loop.
       await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
-      await expect(target).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+      await expect(page.locator(HOVER_GLOSS_SELECTOR)).toHaveText("able to recover");
+      await expect(target.locator("[data-owh-inline-gloss-base]")).toHaveCount(0);
       await page.waitForTimeout(700);
       expect(await page.evaluate(() => (window as Window & {
         __stationaryHoverCounts?: { over: number; out: number };
@@ -156,7 +159,7 @@ for (const rootKind of ["document", "shadow"] as const) {
       await expect(target).not.toHaveAttribute("data-owh-inline-gloss");
       // Cached re-entry must be just as stable as the first response.
       await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
-      await expect(target).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+      await expect(page.locator(HOVER_GLOSS_SELECTOR)).toHaveText("able to recover");
       await page.waitForTimeout(350);
       expect(await target.boundingBox()).toEqual(before);
       expect(await page.evaluate(() => (window as Window & {
@@ -164,6 +167,88 @@ for (const rootKind of ["document", "shadow"] as const) {
       }).__stationaryHoverCounts)).toEqual({ over: 2, out: 1 });
     } finally {
       await page.close();
+      await saveOptions({ inlineGlossEnabled: false });
+    }
+  });
+}
+
+for (const rootKind of ["document", "shadow"] as const) {
+  test(`Word Wise hover escapes clipped titles and comments without changing their layout in ${rootKind} content`, async () => {
+    await resetLocalWordbook();
+    await setExtensionStorage(context, {
+      importedWordList: parseWordListText({
+        text: "resilient\nstudy\ncontext\nart\nrun",
+        format: "txt",
+        name: "Hover tooltip regression"
+      }).list,
+      // TXT import accepts single words; seed the phrase through its supported list.
+      unknownWordList: addUnknownWordToList({ surface: "make up for" }).list
+    });
+    const profile = mockLlmProfile(`mock-inline-gloss-clipping-${rootKind}`);
+    await saveOptions({
+      inlineGlossEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id,
+      sendContext: true
+    });
+    const page = await context.newPage();
+    try {
+      await page.goto(`${benchSite.baseUrl}/cases/word-wise-interactions.html`);
+      await waitForCleanDiagnostics(page);
+      await page.mouse.move(1, 1);
+      await page.evaluate((kind) => {
+        const host = document.createElement("section");
+        host.dataset.testid = "clipped-hover-fixture";
+        const root = kind === "shadow" ? host.attachShadow({ mode: "open" }) : host;
+        const template = document.getElementById("clipped-hover-template") as HTMLTemplateElement;
+        root.append(template.content.cloneNode(true));
+        document.querySelector("article")!.append(host);
+      }, rootKind);
+      const fixture = page.getByTestId("clipped-hover-fixture");
+      const readMore = fixture.getByTestId("clipped-read-more");
+      const tip = page.locator(HOVER_GLOSS_SELECTOR);
+      for (const [id, term, gloss] of [
+        ["clipped-title", "resilient", "able to recover"],
+        ["clipped-comment", "make up for", "plain meaning"]
+      ]) {
+        const container = fixture.getByTestId(id);
+        const target = container.locator(".owh-highlight");
+        await expect(target).toBeVisible();
+        await target.scrollIntoViewIfNeeded();
+        const before = (await target.boundingBox())!;
+        const readMoreBefore = await readMore.boundingBox();
+        const dimensions = () => container.evaluate((element) => ({
+          height: element.getBoundingClientRect().height,
+          scrollHeight: element.scrollHeight,
+          scrollWidth: element.scrollWidth
+        }));
+        const dimensionsBefore = await dimensions();
+        const point = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+        await page.mouse.move(point.x, point.y);
+        await expect(tip).toHaveText(gloss);
+        await expect(tip).toHaveAttribute("data-owh-gloss-term", term);
+        await expect(tip).toBeVisible();
+        await expect.poll(async () => Math.abs((await tip.boundingBox())!.y - (point.y + 24))).toBeLessThanOrEqual(1);
+        expect(await tip.evaluate((element) => element.parentElement === document.documentElement)).toBe(true);
+        expect(await tip.evaluate((element) => element.childElementCount)).toBe(0);
+        expect(await target.boundingBox()).toEqual(before);
+        expect(await dimensions()).toEqual(dimensionsBefore);
+        expect(await readMore.boundingBox()).toEqual(readMoreBefore);
+        await expect(readMore).toHaveAttribute("aria-expanded", "false");
+        await expect(target.locator("[data-owh-inline-gloss-base]")).toHaveCount(0);
+        await expect(target).not.toHaveAttribute("title");
+        await page.mouse.move(point.x + 2, point.y);
+        await expect.poll(async () => Math.abs((await tip.boundingBox())!.x - (point.x + 12))).toBeLessThanOrEqual(1);
+        await page.keyboard.press("Escape");
+        await expect(tip).toHaveCount(0);
+        await page.mouse.move(1, 1);
+      }
+      await expect(fixture.locator(".owh-highlight")).toHaveCount(2);
+      await expect(fixture.getByTestId("clipped-comment").locator(".owh-highlight"))
+        .toHaveAttribute("data-owh-match-kind", "phrase");
+    } finally {
+      await page.close();
+      await resetLocalWordbook();
       await saveOptions({ inlineGlossEnabled: false });
     }
   });
@@ -221,9 +306,10 @@ test("Word Wise keeps word spacing and double-Control toggles page-wide display"
     )).toHaveLength(0);
 
     await resilientHighlight.hover();
-    await expect(resilientHighlight).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+    const hoverGloss = page.locator(HOVER_GLOSS_SELECTOR);
+    await expect(hoverGloss).toHaveText("able to recover");
     await expect(resilientHighlight).toBeVisible();
-    await expect(page.locator(".owh-highlight[data-owh-inline-gloss-state='ready']")).toHaveCount(1);
+    await expect(page.locator(".owh-highlight[data-owh-inline-gloss-state='ready']")).toHaveCount(0);
     const initialGlossRequests = mockBackend.requests.filter(
       (request) => request.path === "/v1/llm/chat/completions" &&
         JSON.stringify(request.body).includes("A resilient team studies context before each release.")
@@ -238,32 +324,14 @@ test("Word Wise keeps word spacing and double-Control toggles page-wide display"
     await expect(resilientHighlight).toHaveText("resilient");
     await expect(resilientHighlight.locator("[data-owh-inline-gloss]")).toHaveCount(0);
     await expect(resilientHighlight).toHaveAttribute("aria-description", "Short meaning: able to recover");
-    await expect(page.locator("[data-owh-inline-gloss-layer='document']")).toHaveCount(0);
-
-    const layout = await resilientHighlight.evaluate((element) => {
-      const base = element.querySelector("[data-owh-inline-gloss-base]");
-      const hostRect = element.getBoundingClientRect();
-      const baseRect = base?.getBoundingClientRect();
-      const pseudo = getComputedStyle(element, "::after");
-      return {
-        baseHeight: baseRect?.height ?? 0,
-        baseWidth: baseRect?.width ?? 0,
-        display: getComputedStyle(element).display,
-        hostHeight: hostRect.height,
-        hostWidth: hostRect.width,
-        pseudoBackground: pseudo.backgroundColor,
-        pseudoBorderWidth: pseudo.borderTopWidth,
-        pseudoContent: pseudo.content,
-        pseudoPosition: pseudo.position
-      };
-    });
-    expect(layout.display).toBe("inline");
-    expect(layout.pseudoContent).toContain("able to recover");
-    expect(layout.pseudoPosition).toBe("absolute");
-    expect(layout.hostHeight).toBeCloseTo(layout.baseHeight + 2, 1);
-    expect(layout.hostWidth).toBeCloseTo(layout.baseWidth + 2, 1);
-    expect(layout.pseudoBackground).toBe("rgb(255, 251, 230)");
-    expect(layout.pseudoBorderWidth).toBe("0px");
+    await expect(hoverGloss).toHaveCount(1);
+    await expect(hoverGloss).toHaveCSS("position", "fixed");
+    await expect(hoverGloss).toHaveCSS("font-size", "13px");
+    await expect(hoverGloss).toHaveCSS("background-color", "rgb(250, 250, 250)");
+    await expect(hoverGloss).toHaveCSS("pointer-events", "none");
+    await expect(resilientHighlight.locator("[data-owh-inline-gloss-base]")).toHaveCount(0);
+    await expect(resilientHighlight).not.toHaveAttribute("data-owh-inline-gloss");
+    await expect(resilientHighlight).not.toHaveAttribute("title");
 
     const requestCountAfterFirstHover = mockBackend.requests.filter((request) =>
       request.path === "/v1/llm/chat/completions" &&
@@ -273,7 +341,7 @@ test("Word Wise keeps word spacing and double-Control toggles page-wide display"
     await expect(page.locator("[data-owh-inline-gloss]")).toHaveCount(0);
     await expect(resilientHighlight).not.toHaveAttribute("aria-description", /.+/u);
     await resilientHighlight.hover();
-    await expect(resilientHighlight).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+    await expect(hoverGloss).toHaveText("able to recover");
     await page.waitForTimeout(250);
     expect(mockBackend.requests.filter((request) =>
       request.path === "/v1/llm/chat/completions" &&
@@ -308,17 +376,16 @@ test("Word Wise keeps word spacing and double-Control toggles page-wide display"
       nextLine.boundingBox()
     ]);
     await layoutHighlight.hover();
-    await expect(layoutHighlight).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
-    const [highlightAfter, baseAfter, leftAfter, rightAfter, nextLineAfter] = await Promise.all([
+    await expect(hoverGloss).toHaveText("able to recover");
+    await expect(layoutHighlight.locator("[data-owh-inline-gloss-base]")).toHaveCount(0);
+    const [highlightAfter, leftAfter, rightAfter, nextLineAfter] = await Promise.all([
       layoutHighlight.boundingBox(),
-      layoutHighlight.locator("[data-owh-inline-gloss-base]").boundingBox(),
       leftWord.boundingBox(),
       rightWord.boundingBox(),
       nextLine.boundingBox()
     ]);
     expect(highlightBefore).toBeTruthy();
     expect(highlightAfter).toBeTruthy();
-    expect(baseAfter).toBeTruthy();
     expect(leftBefore).toBeTruthy();
     expect(leftAfter).toBeTruthy();
     expect(rightBefore).toBeTruthy();
@@ -332,6 +399,7 @@ test("Word Wise keeps word spacing and double-Control toggles page-wide display"
     // Explicit page-wide mode still reserves a meaning row between prose lines.
     await doubleTapControl(page);
     await expect(layoutHighlight).toHaveAttribute("data-owh-inline-gloss-layout", "page");
+    await expect(hoverGloss).toHaveCount(0);
     const [pageHighlight, pageBase, pageNextLine] = await Promise.all([
       layoutHighlight.boundingBox(),
       layoutHighlight.locator("[data-owh-inline-gloss-base]").boundingBox(),
@@ -352,7 +420,7 @@ test("Word Wise keeps word spacing and double-Control toggles page-wide display"
     const timeoutHighlight = page.locator("[data-testid='dynamic-inline-gloss'] [data-owh-canonical='timeout']");
     await expect(timeoutHighlight).toBeVisible();
     await timeoutHighlight.hover();
-    await expect(timeoutHighlight).toHaveAttribute("data-owh-inline-gloss-text", "time limit");
+    await expect(hoverGloss).toHaveText("time limit");
     await expect.poll(() => mockBackend.requests.filter(
       (request) => request.path === "/v1/llm/chat/completions" &&
         JSON.stringify(request.body).includes("The timeout protects this request.")
@@ -376,12 +444,9 @@ test("Word Wise keeps word spacing and double-Control toggles page-wide display"
     await expect(duplicateHighlights).toHaveCount(10);
     await page.mouse.move(1, 1);
     await duplicateHighlights.last().hover();
-    await expect(duplicateHighlights.last()).toHaveAttribute(
-      "data-owh-inline-gloss-text",
-      "able to recover"
-    );
+    await expect(hoverGloss).toHaveText("able to recover");
     await expect(duplicateHighlights.filter({ has: page.locator("[data-owh-inline-gloss-base]") }))
-      .toHaveCount(1);
+      .toHaveCount(0);
     await page.mouse.move(1, 1);
     await expect(page.locator("[data-owh-inline-gloss]")).toHaveCount(0);
 
@@ -411,7 +476,7 @@ test("Word Wise keeps word spacing and double-Control toggles page-wide display"
     await expect(resilientHighlight).not.toHaveAttribute("aria-description", /.+/u);
 
     await resilientHighlight.hover();
-    await expect(resilientHighlight).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+    await expect(hoverGloss).toHaveText("able to recover");
     await page.waitForTimeout(250);
     expect(mockBackend.requests.filter((request) =>
       request.path === "/v1/llm/chat/completions" &&
@@ -1003,7 +1068,7 @@ test("Word Wise mode hides loading placeholders and retries an invalid provider 
     expect(await page.locator("[data-owh-inline-gloss-state='loading']").count()).toBe(0);
     expect(await page.getByText("…", { exact: true }).count()).toBe(0);
 
-    await expect(resilient).toHaveAttribute("data-owh-inline-gloss-text", "able to recover");
+    await expect(page.locator(HOVER_GLOSS_SELECTOR)).toHaveText("able to recover");
     await expect.poll(() => mockBackend.requests.filter((request) =>
       request.path === "/v1/llm/chat/completions" &&
       (request.body as { model?: string })?.model === profile.model
@@ -1510,16 +1575,14 @@ test("Ctrl-double-click adds a word without opening lookup or toggling Word Wise
     await expect(page.locator("[data-owh-lookup-trigger], [data-owh-popup]")).toHaveCount(0);
     await expect.poll(async () => (await getWordListStatus()).unknown.wordCount).toBe(1);
     await expectNoBackendRequests("/v1/lookup");
-    await expect(page.locator("[data-owh-canonical='before']")).toHaveAttribute(
-      "data-owh-inline-gloss-text",
-      "plain meaning"
-    );
+    await expect(page.locator(HOVER_GLOSS_SELECTOR)).toHaveText("plain meaning");
     expect(mockBackend.requests.filter((request) =>
       request.path === "/v1/llm/chat/completions" &&
       (request.body as { model?: string })?.model === profile.model
     )).toHaveLength(1);
+    await expect(page.locator(HOVER_GLOSS_SELECTOR)).toHaveCount(1);
     await expect(page.locator(".owh-highlight[data-owh-inline-gloss-state='ready']"))
-      .toHaveCount(1);
+      .toHaveCount(0);
 
     await openHighlightLookup(page, page.locator("[data-owh-canonical='before']"));
     await expect(page.locator("[data-owh-popup]")).toContainText("mock definition for before");

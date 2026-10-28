@@ -1152,6 +1152,7 @@ export function startContentApplication() {
     collectLegacyHighlights: () => domHighlighter.collectMatchingElements(`.${HIGHLIGHT_CLASS}`),
     document,
     highlightClass: HIGHLIGHT_CLASS,
+    getLookupToolbarRect: () => activeLookupTrigger?.getBoundingClientRect() ?? null,
     isPriorityTarget: (handle) => handle === activeLookupHandle || handle === activePopupHandle,
     resolveLegacyHandle: (element) =>
       legacyHandleByElement.get(element) ?? registerLegacyHighlightTarget(element),

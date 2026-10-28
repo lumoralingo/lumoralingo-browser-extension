@@ -18,6 +18,15 @@
         "mustNotHighlight": []
       }
     </script>
+    <!-- Tests mount this in document or open shadow DOM. Hover must not alter
+         the expander's scroll height or clip its external meaning tooltip. -->
+    <template id="clipped-hover-template">
+      <div style="width: 320px; max-width: 100%; font: 20px/26px Arial, sans-serif;">
+        <p data-testid="clipped-title" style="overflow: hidden; white-space: nowrap; text-overflow: ellipsis;">A resilient team keeps going through a long week.</p>
+        <p data-testid="clipped-comment" style="margin: 0; height: 26px; overflow: hidden;">We make up for the delay.<br>The rest of this comment is collapsed.</p>
+        <button data-testid="clipped-read-more" aria-expanded="false">Read more</button>
+      </div>
+    </template>
     <main>
       <button data-testid="focus-control">Focus here</button>
       <article>
