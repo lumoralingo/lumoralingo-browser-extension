@@ -23,6 +23,7 @@ export function createInlineGlossController(options) {
   const attemptsByKey = new Map();
   const retryAfterByKey = new Map();
   const inFlightKeys = new Set();
+  const captionHistoryHandles = new Set();
   let captionRecords = [];
   let latestCaptionHandles = [];
   let captionPortal = null;
@@ -409,6 +410,36 @@ export function createInlineGlossController(options) {
     schedulePosition();
   }
 
+  function registerCaptionHistoryTarget(handle) {
+    if (handle?.primaryElement?.getAttribute?.("data-owh-interaction-target") !== "caption-history-highlight" ||
+      captionHistoryHandles.has(handle)) {
+      return;
+    }
+    captionHistoryHandles.add(handle);
+    if (enabled) {
+      // History registers its buttons while assembling a fragment. Geometry and
+      // validity are checked after mounting, when hover or scheduled work runs.
+      const record = createRecord(handle, "caption", null);
+      captionRecords.push(record);
+      records.add(record);
+      scheduleRequest();
+      schedulePosition();
+    }
+  }
+
+  function unregisterCaptionHistoryTarget(handle) {
+    captionHistoryHandles.delete(handle);
+    const record = captionRecords.find((candidate) => candidate.handle === handle);
+    if (record) {
+      captionRecords = captionRecords.filter((candidate) => candidate !== record);
+      removeRecord(record);
+    }
+    if (!captionRecords.some(recordShouldPresent)) {
+      captionLayer?.remove();
+      captionLayer = null;
+    }
+  }
+
   function setCaptionPortal(portal) {
     captionPortal = portal?.root?.isConnected ? portal : null;
     captionLayer?.remove();
@@ -424,23 +455,33 @@ export function createInlineGlossController(options) {
   }
 
   function rebuildCaptionTargets() {
-    for (const record of captionRecords) {
-      removeRecord(record);
-    }
+    const previous = new Map(captionRecords.map((record) => [record.handle, record]));
     captionRecords = [];
-    if (!enabled || !captionPortal) {
-      return;
-    }
-    for (const handle of latestCaptionHandles) {
-      const isLearningHighlight =
-        handle?.primaryElement?.getAttribute?.("data-owh-interaction-target") === "caption-highlight";
-      if (!handle?.isValid?.() || !isLearningHighlight) {
-        continue;
+    if (enabled && captionPortal) {
+      for (const handle of [...latestCaptionHandles, ...captionHistoryHandles]) {
+        const isLearningHighlight = ["caption-highlight", "caption-history-highlight"].includes(
+          handle?.primaryElement?.getAttribute?.("data-owh-interaction-target")
+        );
+        if (!handle?.isValid?.() || !isLearningHighlight) {
+          continue;
+        }
+        // Preserve hover across mode switches and portal remounts, but release
+        // it when a live handle has been rebound to a different hitbox element.
+        const previousRecord = previous.get(handle);
+        const record = previousRecord?.interactionElement === handle.primaryElement
+          ? previousRecord
+          : createRecord(handle, "caption", null);
+        if (previousRecord && record !== previousRecord) {
+          removeRecord(previousRecord);
+        }
+        previous.delete(handle);
+        record.visible = true;
+        captionRecords.push(record);
+        records.add(record);
       }
-      const record = createRecord(handle, "caption", null);
-      record.visible = true;
-      captionRecords.push(record);
-      records.add(record);
+    }
+    for (const record of previous.values()) {
+      removeRecord(record);
     }
   }
 
@@ -697,19 +738,19 @@ export function createInlineGlossController(options) {
     if (document.hidden) {
       return;
     }
-    if (record.kind === "legacy" && record.element) {
-      if (revealAllActive) {
-        record.label?.remove();
-        record.label = null;
-        renderAnchoredGloss(record, gloss);
-      } else {
-        clearAnchoredGloss(record);
-        const label = ensureHoverLabel(record);
+    if (!revealAllActive) {
+      clearAnchoredGloss(record);
+      const label = ensureHoverLabel(record);
+      if (label) {
         label.textContent = gloss;
         label.setAttribute("data-owh-inline-gloss-text", gloss);
         label.style.setProperty("display", "block", "important");
         positionHoverGloss(record);
       }
+    } else if (record.kind === "legacy" && record.element) {
+      record.label?.remove();
+      record.label = null;
+      renderAnchoredGloss(record, gloss);
     } else {
       const label = ensureCaptionLabel(record);
       if (label) {
@@ -851,20 +892,33 @@ export function createInlineGlossController(options) {
   }
 
   function ensureHoverLabel(record) {
+    const parent = record.kind === "caption" ? ensureCaptionLayer() : document.documentElement;
+    if (!parent) {
+      return null;
+    }
+    if (record.label?.getAttribute("data-owh-inline-gloss-layout") !== "hover") {
+      record.label?.remove();
+      record.label = null;
+    }
     if (!record.label) {
       const label = document.createElement("div");
-      label.setAttribute("data-owh-inline-gloss-layer", "document");
+      if (record.kind === "legacy") {
+        label.setAttribute("data-owh-inline-gloss-layer", "document");
+      }
       label.setAttribute("data-owh-inline-gloss", "");
       label.setAttribute("data-owh-inline-gloss-layout", "hover");
       label.setAttribute("data-owh-inline-gloss-state", "ready");
       label.setAttribute("data-owh-gloss-term", singleLine(record.handle.matchedText, MAX_TERM_LENGTH));
+      if (record.kind === "caption") {
+        label.setAttribute("data-owh-gloss-source", record.handle.captionHistory ? "caption-history" : "caption");
+      }
       label.setAttribute("role", "tooltip");
       // The source carries aria-description, without duplicating the gloss in AT.
       label.setAttribute("aria-hidden", "true");
       setImportantStyles(label, {
         all: "initial",
         display: "block",
-        position: "fixed",
+        position: record.kind === "caption" ? "absolute" : "fixed",
         "box-sizing": "border-box",
         width: "max-content",
         "max-width": "min(320px, calc(100vw - 16px))",
@@ -892,8 +946,8 @@ export function createInlineGlossController(options) {
     }
     // Mount outside line-clamped titles and comment expanders. No source-node
     // children, styles, title attribute, or scrollable overflow change on hover.
-    if (record.label.parentNode !== document.documentElement) {
-      document.documentElement.append(record.label);
+    if (record.label.parentNode !== parent) {
+      parent.append(record.label);
     }
     return record.label;
   }
@@ -912,8 +966,11 @@ export function createInlineGlossController(options) {
       return;
     }
     const label = ensureHoverLabel(record);
+    if (!label) {
+      return;
+    }
     const { width, height } = label.getBoundingClientRect();
-    const position = layoutHoverGloss({
+    let position = layoutHoverGloss({
       anchor,
       pointer,
       width,
@@ -922,6 +979,22 @@ export function createInlineGlossController(options) {
       viewportHeight: window.innerHeight,
       avoid: options.getLookupToolbarRect?.()
     });
+    if (record.kind === "caption") {
+      // Pointer, anchor, tooltip size and toolbar use viewport pixels. Convert
+      // only the final position for the portal, including scaled fullscreen hosts.
+      try {
+        const { p1 } = captionPortal.viewportToLocal({
+          left: position.left,
+          top: position.top,
+          right: position.left + width,
+          bottom: position.top + height
+        });
+        position = { left: p1.x, top: p1.y };
+      } catch {
+        hideRecord(record, { preserveState: true });
+        return;
+      }
+    }
     for (const [property, value] of Object.entries(position)) {
       label.style.setProperty(property, `${value}px`, "important");
     }
@@ -929,13 +1002,16 @@ export function createInlineGlossController(options) {
 
   function ensureCaptionLabel(record) {
     const expectedLayer = ensureCaptionLayer();
-    if (record.label?.parentNode !== expectedLayer) {
+    if (record.label?.parentNode !== expectedLayer ||
+      record.label?.getAttribute("data-owh-inline-gloss-layout") !== "page") {
       record.label?.remove();
       record.label = null;
     }
     if (!record.label && expectedLayer) {
       const label = document.createElement("span");
       label.setAttribute("data-owh-inline-gloss", "");
+      label.setAttribute("data-owh-inline-gloss-layout", "page");
+      label.setAttribute("data-owh-gloss-source", record.handle.captionHistory ? "caption-history" : "caption");
       label.setAttribute("aria-hidden", "true");
       applyCaptionLabelStyles(label);
       expectedLayer.append(label);
@@ -1111,10 +1187,11 @@ export function createInlineGlossController(options) {
       positionInlineGlosses();
     } else {
       for (const record of hoveredRecords) {
-        if (record.kind === "legacy" && record.label) {
+        if (record.label) {
           positionHoverGloss(record);
         }
       }
+      return;
     }
     const visible = [];
     for (const record of captionRecords) {
@@ -1387,9 +1464,7 @@ export function createInlineGlossController(options) {
       clearModifierTapSequence();
       setRevealAllActive(false);
       for (const record of [...hoveredRecords]) {
-        if (record.kind === "legacy") {
-          setRecordHovered(record, false);
-        }
+        setRecordHovered(record, false);
       }
       return;
     }
@@ -1427,7 +1502,7 @@ export function createInlineGlossController(options) {
       return;
     }
     const record = recordFromPointerEvent(event);
-    if (record?.kind === "legacy" && record.hovered) {
+    if (record?.hovered) {
       updatePointer(record, event);
       if (!revealAllActive && record.label) {
         schedulePosition();
@@ -1503,8 +1578,10 @@ export function createInlineGlossController(options) {
     invalidateProvider,
     refreshLegacyTargets,
     registerLegacyTarget,
+    registerCaptionHistoryTarget,
     setCaptionHandles,
     setCaptionPortal,
+    unregisterCaptionHistoryTarget,
     unregisterLegacyTarget
   });
 }

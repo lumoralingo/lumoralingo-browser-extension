@@ -1283,38 +1283,184 @@ test("synthetic YouTube captions use range overlays and close a stale popup afte
   await expect(page.locator("#movie_player [data-owh-canonical]")).toHaveCount(0);
 });
 
-test("Word Wise mode annotates highlighted caption ranges through the caption portal", async () => {
-  await clearLookupCache();
-  const profile = mockLlmProfile("mock-inline-gloss-caption-model");
-  await saveOptions({
-    inlineGlossEnabled: true,
-    llmProfiles: [profile],
-    activeLlmProfileId: profile.id,
-    sendContext: true,
-    youtubeCaptionsEnabled: true
-  });
-  const page = await context.newPage();
-  try {
-    await page.goto(`${benchSite.baseUrl}/cases/youtube-captions.html`);
-    await waitForCleanDiagnosticsCount(page, 2);
-    await expect(page.locator("[data-owh-inline-gloss]")).toHaveCount(0);
-    await page.getByRole("button", { name: "Look up resilient", exact: true }).hover();
+for (const portalMode of ["document", "scaled-fullscreen"] as const) {
+  test(`Word Wise caption hover follows the cursor and switches presentation in ${portalMode}`, async () => {
+    await clearLookupCache();
+    const profile = mockLlmProfile(`mock-inline-gloss-caption-${portalMode}-model`);
+    await saveOptions({
+      inlineGlossEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id,
+      sendContext: true,
+      youtubeCaptionsEnabled: true
+    });
+    const page = await context.newPage();
+    try {
+      await page.goto(`${benchSite.baseUrl}/cases/youtube-captions.html`);
+      await page.locator(".captions-text").evaluate((captions) => {
+        const line = document.createElement("span");
+        line.className = "caption-visual-line";
+        const segment = document.createElement("span");
+        segment.className = "ytp-caption-segment";
+        segment.textContent = "We go to restaurants for dinner.";
+        line.append(segment);
+        captions.prepend(line);
+      });
+      if (portalMode === "scaled-fullscreen") {
+        await page.locator("#movie_player").evaluate(async (player) => {
+          await (player as HTMLElement).requestFullscreen();
+          (player as HTMLElement).style.setProperty("transform", "scale(0.85)", "important");
+          (player as HTMLElement).style.setProperty("transform-origin", "top left", "important");
+        });
+      }
+      await waitForCleanDiagnosticsCount(page, 2);
+      const portal = page.locator("[data-owh-caption-portal]");
+      await expect(portal).toHaveAttribute(
+        "data-owh-caption-portal", portalMode === "document" ? "document" : "fullscreen"
+      );
+      await expect(page.locator("[data-owh-inline-gloss]")).toHaveCount(0);
+      const source = page.locator(".captions-text");
+      const originalMarkup = await source.innerHTML();
+      const originalBox = await source.boundingBox();
+      const target = page.getByRole("button", { name: "Look up resilient", exact: true });
+      const targetBox = (await target.boundingBox())!;
+      const pointer = {
+        x: Math.floor(targetBox.x + targetBox.width / 2),
+        y: Math.floor(targetBox.y + targetBox.height / 2)
+      };
+      await page.mouse.move(pointer.x, pointer.y);
 
-    const gloss = page.locator("[data-owh-caption-portal] [data-owh-inline-gloss][data-owh-gloss-term='resilient']");
-    await expect(gloss).toHaveText("able to recover");
-    await expect(gloss).toBeVisible();
-    await expect(page.locator("#movie_player [data-owh-inline-gloss]")).toHaveCount(0);
-    await page.mouse.move(1, 1);
-    await expect(gloss).toHaveCount(0);
-    await doubleTapControl(page);
-    await expect(page.locator(
-      "[data-owh-caption-portal] [data-owh-inline-gloss][data-owh-gloss-term='resilient']"
-    )).toBeVisible();
-  } finally {
-    await page.close();
-    await saveOptions({ inlineGlossEnabled: false, youtubeCaptionsEnabled: false });
-  }
-});
+      const gloss = portal.locator(
+        "[data-owh-inline-gloss][data-owh-gloss-source='caption'][data-owh-gloss-term='resilient']"
+      );
+      await expect(gloss).toHaveText("able to recover");
+      await expect(gloss).toBeVisible();
+      await expect(gloss).toHaveAttribute("data-owh-inline-gloss-layout", "hover");
+      await expect(gloss).toHaveCSS("font-size", "13px");
+      await expect(gloss).toHaveCSS("background-color", "rgb(250, 250, 250)");
+      await expect(gloss).toHaveCSS("pointer-events", "none");
+      await expect.poll(async () => {
+        const box = (await gloss.boundingBox())!;
+        return Math.abs(box.x - pointer.x - 10) + Math.abs(box.y - pointer.y - 24);
+      }).toBeLessThan(3);
+      await expect(page.locator("[data-owh-inline-gloss-layer='document']")).toHaveCount(0);
+      if (portalMode === "document") {
+        await expect(page.locator("#movie_player [data-owh-inline-gloss]")).toHaveCount(0);
+      }
+      // Caption actions appear on click; hover alone only reveals the meaning.
+      const trigger = page.locator("[data-owh-lookup-trigger]");
+      await expect(trigger).toHaveCount(0);
+      await page.mouse.click(pointer.x, pointer.y);
+      await expect(trigger).toBeVisible();
+      await expect(gloss).toBeVisible();
+      const triggerBox = (await trigger.boundingBox())!;
+      const hoverBox = (await gloss.boundingBox())!;
+      expect(hoverBox.x + hoverBox.width <= triggerBox.x ||
+        triggerBox.x + triggerBox.width <= hoverBox.x ||
+        hoverBox.y + hoverBox.height <= triggerBox.y ||
+        triggerBox.y + triggerBox.height <= hoverBox.y).toBe(true);
+      expect(await source.innerHTML()).toBe(originalMarkup);
+      expect(await source.boundingBox()).toEqual(originalBox);
+      await page.screenshot({ path: test.info().outputPath(`caption-hover-${portalMode}.png`) });
+
+      await page.mouse.move(pointer.x + 10, pointer.y);
+      await expect.poll(async () => (await gloss.boundingBox())!.x).toBeCloseTo(hoverBox.x + 10, 0);
+      await doubleTapControl(page);
+      await expect(gloss).toHaveAttribute("data-owh-inline-gloss-layout", "page");
+      await expect(gloss).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await doubleTapControl(page);
+      await expect(gloss).toHaveAttribute("data-owh-inline-gloss-layout", "hover");
+      await expect(gloss).toHaveCSS("font-size", "13px");
+      await expect.poll(async () => (await gloss.boundingBox())!.x).toBeCloseTo(hoverBox.x + 10, 0);
+      await page.keyboard.press("Escape");
+      await expect(gloss).toHaveCount(0);
+      await page.mouse.move(1, 1);
+      await target.hover();
+      await expect(gloss).toBeVisible();
+      await page.mouse.move(1, 1);
+      await expect(gloss).toHaveCount(0);
+      await doubleTapControl(page);
+      await expect(gloss).toHaveAttribute("data-owh-inline-gloss-layout", "page");
+      await expect(gloss).toBeVisible();
+    } finally {
+      await page.close();
+      await saveOptions({ inlineGlossEnabled: false, youtubeCaptionsEnabled: false });
+    }
+  });
+}
+
+for (const portalMode of ["document", "scaled-fullscreen"] as const) {
+  test(`Word Wise previous caption hover shows meanings only for highlights in ${portalMode}`, async () => {
+    await clearLookupCache();
+    const profile = mockLlmProfile(`mock-inline-gloss-history-${portalMode}-model`);
+    await saveOptions({
+      inlineGlossEnabled: true,
+      llmProfiles: [profile],
+      activeLlmProfileId: profile.id,
+      sendContext: true,
+      youtubeCaptionsEnabled: true
+    });
+    const page = await context.newPage();
+    try {
+      await page.goto(`${benchSite.baseUrl}/cases/youtube-captions.html`);
+      await waitForCleanDiagnosticsCount(page, 2);
+      if (portalMode === "scaled-fullscreen") {
+        await page.locator("#movie_player").evaluate(async (player) => {
+          await (player as HTMLElement).requestFullscreen();
+          (player as HTMLElement).style.setProperty("transform", "scale(0.85)", "important");
+          (player as HTMLElement).style.setProperty("transform-origin", "top left", "important");
+        });
+      }
+      await page.locator("#next-caption").evaluate((button) => (button as HTMLButtonElement).click());
+      await waitForCleanDiagnosticsCount(page, 4);
+      await page.getByRole("button", { name: "Look up studies", exact: true }).hover();
+      const history = page.locator("[data-owh-caption-history-window]");
+      await expect(history).toBeVisible();
+      await expect(history.locator("[data-owh-caption-history-word][title]")).toHaveCount(0);
+      const previousWord = history.getByRole("button", {
+        name: "Look up resilient from previous caption", exact: true
+      });
+      await expect(previousWord).toHaveAttribute("data-owh-caption-history-highlighted", "true");
+      const wordBox = (await previousWord.boundingBox())!;
+      const pointer = {
+        x: Math.floor(wordBox.x + wordBox.width / 2),
+        y: Math.floor(wordBox.y + wordBox.height / 2)
+      };
+      await page.mouse.move(pointer.x, pointer.y);
+      const gloss = page.locator(
+        "[data-owh-caption-portal] [data-owh-inline-gloss][data-owh-gloss-source='caption-history'][data-owh-gloss-term='resilient']"
+      );
+      await expect(gloss).toBeVisible();
+      await expect(gloss).toHaveText("able to recover");
+      await expect(gloss).toHaveAttribute("data-owh-inline-gloss-layout", "hover");
+      await expect(gloss).toHaveCSS("font-size", "13px");
+      await expect(gloss).toHaveCSS("background-color", "rgb(250, 250, 250)");
+      await expect.poll(async () => {
+        const box = (await gloss.boundingBox())!;
+        return Math.abs(box.x - pointer.x - 10) + Math.abs(box.y - pointer.y - 24);
+      }).toBeLessThan(3);
+      await expect(previousWord).toHaveAttribute("aria-description", "Short meaning: able to recover");
+      await page.screenshot({ path: test.info().outputPath(`previous-caption-hover-${portalMode}.png`) });
+      const plainWord = history.getByRole("button", {
+        name: "Look up The from previous caption", exact: true
+      });
+      await expect(plainWord).toHaveAttribute("data-owh-caption-history-highlighted", "false");
+      await plainWord.hover();
+      await expect(gloss).toHaveCount(0);
+      await expect(page.locator("[data-owh-inline-gloss-layout='hover']")).toHaveCount(0);
+      await previousWord.hover();
+      await expect(gloss).toBeVisible();
+      // Remove the panel while the cursor stays over its word; disposal must
+      // clear the tooltip without relying on another pointerout event.
+      await page.locator("#fixture-subtitles-toggle").evaluate((button) => (button as HTMLButtonElement).click());
+      await expect(history).toBeHidden();
+      await expect(gloss).toHaveCount(0);
+    } finally {
+      await page.close();
+      await saveOptions({ inlineGlossEnabled: false, youtubeCaptionsEnabled: false });
+    }
+  });
+}
 
 test("highlight hover shows a lookup trigger and its click reuses cache", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });

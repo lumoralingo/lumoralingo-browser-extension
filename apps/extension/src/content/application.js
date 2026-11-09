@@ -739,6 +739,8 @@ export function startContentApplication() {
     isValidPhraseSurface,
     legacyHandleByElement,
     legacyHandleUnregister,
+    onCaptionHistoryHandleRegistered: (handle) => inlineGloss?.registerCaptionHistoryTarget(handle),
+    onCaptionHistoryHandleDisposed: (handle) => inlineGloss?.unregisterCaptionHistoryTarget(handle),
     scanGuard,
     state: interactionEventState,
     textSourceRuntime,

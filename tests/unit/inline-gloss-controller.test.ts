@@ -25,6 +25,7 @@ class FakeHighlight {
   firstChild = null;
   parent: FakeHighlight | null = null;
   textContent = "";
+  dataset: Record<string, string> = {};
   get parentNode() { return this.parent; }
   ownerDocument = { createElement: () => new FakeHighlight() };
   classList = { contains: () => true };
@@ -66,6 +67,8 @@ function setup(highlightCount = 1) {
     hidden: false,
     documentElement: new FakeHighlight(),
     createElement: () => Object.assign(new FakeHighlight(), {
+      offsetWidth: 140,
+      offsetHeight: 32,
       getBoundingClientRect: () => ({ width: 140, height: 32 })
     })
   });
@@ -118,7 +121,39 @@ function setup(highlightCount = 1) {
   const setIntersecting = (visible: boolean) => notifyIntersection([
     { target: highlight, isIntersecting: visible, intersectionRatio: visible ? 1 : 0 }
   ]);
-  return { window, document, highlight, highlights, controller, config, sendMessage, tap, doubleTap, settle, isShown, setIntersecting, tooltip };
+  const addCaption = (history = false, highlighted = true) => {
+    const target = new FakeHighlight();
+    target.setAttribute("data-owh-interaction-target", history
+      ? highlighted ? "caption-history-highlight" : "caption-history-word"
+      : "caption-highlight");
+    const root = new FakeHighlight();
+    document.documentElement.append(root);
+    const portal = {
+      root,
+      mountOverlay: (layer: FakeHighlight) => root.append(layer),
+      viewportToLocal: ({ left, top, right, bottom }: { left: number; top: number; right: number; bottom: number }) => ({
+        p1: { x: left, y: top }, p2: { x: right, y: top },
+        p3: { x: right, y: bottom }, p4: { x: left, y: bottom }
+      })
+    };
+    const handle = {
+      primaryElement: target,
+      captionHistory: history,
+      isValid: () => true,
+      matchedText: "resilient",
+      contextText: "A resilient team.",
+      anchor: { getClientRects: () => [{ left: 100, right: 180, top: 100, bottom: 120, width: 80, height: 20 }] }
+    };
+    controller.setCaptionPortal(portal);
+    if (history) {
+      controller.registerCaptionHistoryTarget(handle);
+    } else {
+      controller.setCaptionHandles([handle]);
+    }
+    const label = () => root.children[0]?.children[0];
+    return { target, root, portal, handle, label };
+  };
+  return { window, document, highlight, highlights, controller, config, sendMessage, tap, doubleTap, settle, isShown, setIntersecting, tooltip, addCaption };
 }
 
 afterEach(() => {
@@ -178,6 +213,156 @@ describe("Word Wise interaction lifecycle", () => {
     expect(app.sendMessage).toHaveBeenCalledTimes(1);
     app.controller.applyConfiguration({ ...app.config, inlineGlossEnabled: false });
     expect(app.tooltip()).toBeUndefined();
+  });
+
+  test("caption hover follows the cursor in the portal and uses the shared tooltip lifecycle", async () => {
+    const app = setup();
+    const caption = app.addCaption();
+    const path = { composedPath: () => [caption.target] };
+    app.window.emit("pointerover", { ...path, clientX: 120, clientY: 110 });
+    await app.settle();
+    expect(caption.label()?.textContent).toBe("able to recover");
+    expect(caption.label()?.getAttribute("data-owh-inline-gloss-layout")).toBe("hover");
+    expect(caption.label()?.styles.get("left")).toBe("130px");
+    expect(caption.label()?.styles.get("top")).toBe("134px");
+    expect(caption.label()?.styles.get("background")).toBe("#fafafa");
+    expect(caption.label()?.getAttribute("data-owh-gloss-source")).toBe("caption");
+    expect(caption.label()?.styles.get("pointer-events")).toBe("none");
+    expect(app.tooltip()).toBeUndefined();
+
+    app.window.emit("pointermove", { ...path, clientX: 150, clientY: 115 });
+    await app.settle();
+    expect(caption.label()?.styles.get("left")).toBe("160px");
+    expect(caption.label()?.styles.get("top")).toBe("139px");
+    app.window.emit("pointermove", { ...path, isTrusted: false, clientX: 900, clientY: 700 });
+    await app.settle();
+    expect(caption.label()?.styles.get("left")).toBe("160px");
+
+    app.window.emit("keydown", { key: "Escape" });
+    expect(caption.label()).toBeUndefined();
+    app.window.emit("pointerover", { ...path, clientX: 120, clientY: 110 });
+    await app.settle();
+    expect(caption.label()?.textContent).toBe("able to recover");
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+    app.window.emit("pointerout", path);
+    expect(caption.label()).toBeUndefined();
+  });
+
+  test("highlighted previous-caption words keep hover support across frame updates and clear on disposal", async () => {
+    const app = setup();
+    const caption = app.addCaption(true);
+    const path = { composedPath: () => [caption.target], clientX: 120, clientY: 110 };
+    app.window.emit("pointerover", path);
+    await app.settle();
+    expect(caption.label()?.textContent).toBe("able to recover");
+    expect(caption.label()?.getAttribute("data-owh-gloss-source")).toBe("caption-history");
+    expect(caption.label()?.getAttribute("data-owh-inline-gloss-layout")).toBe("hover");
+    expect(caption.label()?.styles.get("left")).toBe("130px");
+    expect(caption.label()?.styles.get("top")).toBe("134px");
+    app.controller.setCaptionHandles([]);
+    await app.settle();
+    expect(caption.label()?.textContent).toBe("able to recover");
+    app.doubleTap();
+    await app.settle();
+    expect(caption.label()?.getAttribute("data-owh-inline-gloss-layout")).toBe("page");
+    app.doubleTap();
+    await app.settle();
+    expect(caption.label()?.getAttribute("data-owh-inline-gloss-layout")).toBe("hover");
+    app.controller.unregisterCaptionHistoryTarget(caption.handle);
+    expect(caption.label()).toBeUndefined();
+    expect(caption.target.hasAttribute("aria-description")).toBe(false);
+    app.window.emit("pointerover", path);
+    await app.settle();
+    expect(caption.label()).toBeUndefined();
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  test("previous-caption words without highlights do not request Word Wise meanings", async () => {
+    const app = setup();
+    const caption = app.addCaption(true, false);
+    app.window.emit("pointerover", {
+      composedPath: () => [caption.target], clientX: 120, clientY: 110
+    });
+    await app.settle();
+    expect(caption.label()).toBeUndefined();
+    expect(app.sendMessage).not.toHaveBeenCalled();
+  });
+
+  test("caption show-all switches back to the hovered tooltip without another pointerover or request", async () => {
+    const app = setup();
+    const caption = app.addCaption();
+    app.window.emit("pointerover", {
+      composedPath: () => [caption.target], clientX: 120, clientY: 110
+    });
+    await app.settle();
+    const hoverLabel = caption.label();
+    app.doubleTap();
+    await app.settle();
+    expect(caption.label()?.getAttribute("data-owh-inline-gloss-layout")).toBe("page");
+    expect(caption.label()).not.toBe(hoverLabel);
+    expect(caption.label()?.styles.get("background")).toBe("transparent");
+    app.doubleTap();
+    await app.settle();
+    expect(caption.label()?.getAttribute("data-owh-inline-gloss-layout")).toBe("hover");
+    expect(caption.label()?.styles.get("left")).toBe("130px");
+    expect(caption.label()?.styles.get("top")).toBe("134px");
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+    app.controller.applyConfiguration({ ...app.config, inlineGlossEnabled: false });
+    expect(caption.label()).toBeUndefined();
+  });
+
+  test("caption hover converts viewport coordinates when remounted in a scaled fullscreen portal", async () => {
+    const app = setup();
+    const caption = app.addCaption();
+    app.window.emit("pointerover", {
+      composedPath: () => [caption.target], clientX: 120, clientY: 110
+    });
+    await app.settle();
+    const oldLabel = caption.label();
+    const root = new FakeHighlight();
+    app.document.documentElement.append(root);
+    const viewportToLocal = vi.fn(({ left, top }: { left: number; top: number }) => ({
+      p1: { x: (left - 40) / 2, y: (top - 60) / 2 }
+    }));
+    app.controller.setCaptionPortal({
+      root,
+      mountOverlay: (layer: FakeHighlight) => root.append(layer),
+      viewportToLocal
+    });
+    await app.settle();
+    const label = root.children[0]?.children[0];
+    expect(label).toBe(oldLabel);
+    expect(caption.root.children).toHaveLength(0);
+    expect(label?.getAttribute("data-owh-inline-gloss-layout")).toBe("hover");
+    expect(label?.styles.get("left")).toBe("45px");
+    expect(label?.styles.get("top")).toBe("37px");
+    expect(viewportToLocal).toHaveBeenCalled();
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  test("caption rebinding releases the old hitbox hover and listens to the replacement", async () => {
+    const app = setup();
+    const caption = app.addCaption();
+    const oldPath = { composedPath: () => [caption.target], clientX: 120, clientY: 110 };
+    app.window.emit("pointerover", oldPath);
+    await app.settle();
+    expect(caption.label()?.textContent).toBe("able to recover");
+
+    const replacement = new FakeHighlight();
+    replacement.setAttribute("data-owh-interaction-target", "caption-highlight");
+    caption.handle.primaryElement = replacement;
+    app.controller.setCaptionHandles([caption.handle]);
+    await app.settle();
+    expect(caption.label()).toBeUndefined();
+    app.window.emit("pointerover", oldPath);
+    await app.settle();
+    expect(caption.label()).toBeUndefined();
+    app.window.emit("pointerover", { ...oldPath, composedPath: () => [replacement] });
+    await app.settle();
+    expect(caption.label()?.textContent).toBe("able to recover");
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+    app.controller.setCaptionHandles([]);
+    expect(caption.label()).toBeUndefined();
   });
 
   test("does not show a late hover response after the pointer has left", async () => {

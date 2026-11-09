@@ -586,7 +586,7 @@ export function createCaptionHistoryWindow(options) {
         "aria-label",
         t("captionHistory.lookUpPrevious", { term: word })
       );
-      button.title = t("lookup.lookUp", { term: word });
+      // Native title tooltips overlap Word Wise; the aria-label describes lookup.
       button.tabIndex = 0;
       applyHistoryWordStyle(button, false, false, interaction.highlighted);
       button.addEventListener("pointerenter", () =>

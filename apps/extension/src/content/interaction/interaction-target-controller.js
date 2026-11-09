@@ -422,6 +422,7 @@ export function createInteractionTargetController(options) {
         }
         disposed = true;
         captionHistoryHandles.delete(handle);
+        options.onCaptionHistoryHandleDisposed?.(handle);
         releaseCaptionHistoryHandleInteraction(handle);
         try {
           highlightRange?.detach?.();
@@ -432,6 +433,7 @@ export function createInteractionTargetController(options) {
       }
     };
     captionHistoryHandles.add(handle);
+    options.onCaptionHistoryHandleRegistered?.(handle);
     const unregister = textSourceRuntime?.targets?.register?.(handle) ?? null;
     return () => {
       captionHistoryHandles.delete(handle);
