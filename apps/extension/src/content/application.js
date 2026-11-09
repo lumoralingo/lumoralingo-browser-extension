@@ -2,6 +2,7 @@ import { extensionI18n } from "../i18n.js";
 import { createCaptionHistoryWindow } from "./captions/caption-history.js";
 import { createCaptionInteractionController } from "./captions/caption-interaction-controller.js";
 import { createCaptionLookupController } from "./captions/caption-lookup-controller.js";
+import { createCaptionPositionController } from "./captions/caption-position-controller.js";
 import { createConfigurationController } from "./state/configuration-controller.js";
 import { createLookupView } from "./lookup/lookup-view.js";
 import { createLookupPopupController } from "./lookup/lookup-popup-controller.js";
@@ -377,6 +378,13 @@ export function startContentApplication() {
     createWordHandle: (...args) => interactionTargets.createCaptionHistoryWordHandle(...args),
     onContextChange: (...args) => interactionTargets.refreshCaptionLookupContexts(...args)
   });
+  const captionPosition = textSourceRuntimeShouldStart
+    ? createCaptionPositionController({
+        document,
+        window,
+        onChange: (reason) => textSourceRuntime?.invalidateGeometry(reason)
+      })
+    : null;
 
   const {
     actionableProviderErrors,
@@ -1039,6 +1047,7 @@ export function startContentApplication() {
     set captionResumeStartedAt(value) { captionResumeStartedAt = value; },
     get currentCaptionFrame() { return currentCaptionFrame; },
     set currentCaptionFrame(value) {
+      captionPosition?.setFrame(value);
       if (value) {
         acceptCaptionHistoryFrame(value);
       } else {
@@ -1067,6 +1076,7 @@ export function startContentApplication() {
     get currentCaptionPortal() { return currentCaptionPortal; },
     set currentCaptionPortal(value) {
       currentCaptionPortal = value;
+      captionPosition?.refresh();
       inlineGloss?.setCaptionPortal(value);
       captionHistory.setPortal(value);
       handleCaptionLookupPortalChange(value);
@@ -1226,7 +1236,7 @@ export function startContentApplication() {
 
   runtimeUiReady = true;
   for (const event of pendingRuntimeUiEvents.splice(0)) {
-    handleRuntimeUiEvent(event.type, ...event.args);
+    enqueueRuntimeUiEvent(event.type, ...event.args);
   }
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -1356,6 +1366,9 @@ export function startContentApplication() {
     if (!runtimeUiReady) {
       pendingRuntimeUiEvents.push({ type, args });
       return;
+    }
+    if (type === "playback") {
+      captionPosition?.setPlayback(args[0]);
     }
     handleRuntimeUiEvent(type, ...args);
   }

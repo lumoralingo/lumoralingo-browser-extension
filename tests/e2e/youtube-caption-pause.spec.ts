@@ -231,6 +231,133 @@ test("caption hover reveals one dimmed previous sentence and sends it as lookup 
   await page.close();
 });
 
+for (const portalMode of ["document", "scaled-fullscreen"] as const) {
+  for (const hoverSource of ["current", "previous"] as const) {
+    test(`caption positions stay under a stationary ${hoverSource} pointer when controls hide in ${portalMode}`, async () => {
+      const page = await openYouTubeFixture();
+      try {
+        if (portalMode === "scaled-fullscreen") {
+          await page.locator("#movie_player").evaluate(async (element) => {
+            const player = element as HTMLElement;
+            await player.requestFullscreen();
+            player.style.transform = "scale(0.85)";
+            player.style.transformOrigin = "top left";
+          });
+          await expect(page.locator("[data-owh-caption-portal]")).toHaveAttribute(
+            "data-owh-caption-portal", "fullscreen"
+          );
+        }
+        await page.locator("#next-caption").evaluate((element) => (element as HTMLButtonElement).click());
+        await waitForCleanDiagnosticsCount(page, 4);
+        await installAutoHidingControls(page);
+        await ensurePlaying(page);
+        const currentWord = page.getByRole("button", { name: "Look up studies", exact: true });
+        await currentWord.hover();
+        const history = page.locator("[data-owh-caption-history-window]");
+        await expect(history).toBeVisible();
+        const target = hoverSource === "current" ? currentWord : history.getByRole("button", {
+          name: "Look up resilient from previous caption", exact: true
+        });
+        const targetBox = (await target.boundingBox())!;
+        const pointer = { x: targetBox.x + targetBox.width / 2, y: targetBox.y + targetBox.height / 2 };
+        await page.mouse.move(pointer.x, pointer.y);
+        await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.playback.leaseState)
+          .toBe("HELD_OWNED");
+        const source = page.locator(".captions-text");
+        const nativeBox = (await source.boundingBox())!;
+        const currentBox = (await currentWord.boundingBox())!;
+        const historyBox = (await history.boundingBox())!;
+        const originalMarkup = await source.innerHTML();
+        const expectedLabel = await target.getAttribute("aria-label");
+
+        // No further mouse movement or retrying hover: the controls timer alone
+        // changes native class/inline layout, as in the reported recording.
+        const samples = await hideControlsUnderStationaryPointer(page, pointer);
+        await expect(page.locator(".ytp-chrome-bottom")).toHaveCSS("opacity", "0");
+        for (const sample of samples) {
+          expect(Math.abs(sample.captionTop - nativeBox.y)).toBeLessThan(1);
+          expect(Math.abs(sample.historyTop - historyBox.y)).toBeLessThan(1);
+          expect(sample.hoveredLabel).toBe(expectedLabel);
+        }
+        expect((await currentWord.boundingBox())!.y).toBeCloseTo(currentBox.y, 0);
+        expect(await source.innerHTML()).toBe(originalMarkup);
+        await page.screenshot({ path: test.info().outputPath(`caption-position-${hoverSource}-${portalMode}.png`) });
+
+        await page.mouse.move(1, 1);
+        await expect(page.locator("[data-owh-caption-position-style]")).toHaveCount(0);
+        await expect(page.locator("[data-owh-caption-position-held]")).toHaveCount(0);
+        await expect(history).toBeHidden();
+        await expect.poll(async () => (await source.boundingBox())!.y - nativeBox.y).toBeGreaterThan(40);
+        const shift = (await source.boundingBox())!.y - nativeBox.y;
+        expect((await currentWord.boundingBox())!.y - currentBox.y).toBeCloseTo(shift, 0);
+        await expect(page.locator("#caption-layer")).toHaveCSS("bottom", "20px");
+        expect(await source.innerHTML()).toBe(originalMarkup);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+}
+
+test("caption position remains held through the lookup toolbar and popup until dismissal", async () => {
+  const page = await openYouTubeFixture();
+  try {
+    await installAutoHidingControls(page);
+    const source = page.locator(".captions-text");
+    await page.getByRole("button", { name: "Look up resilient", exact: true }).click();
+    const originalTop = (await source.boundingBox())!.y;
+    const trigger = page.locator("[data-owh-lookup-trigger]");
+    await trigger.hover();
+    const triggerBox = (await trigger.boundingBox())!;
+    await hideControlsUnderStationaryPointer(page, {
+      x: triggerBox.x + triggerBox.width / 2, y: triggerBox.y + triggerBox.height / 2
+    });
+    expect((await source.boundingBox())!.y).toBeCloseTo(originalTop, 0);
+    await trigger.click();
+    const popup = page.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    await page.mouse.move(1, 1);
+    await expect(page.locator("[data-owh-caption-position-style]")).toHaveCount(1);
+    expect((await source.boundingBox())!.y).toBeCloseTo(originalTop, 0);
+    await page.keyboard.press("Escape");
+    await expect(popup).toHaveCount(0);
+    await expect(page.locator("[data-owh-caption-position-style]")).toHaveCount(0);
+    await expect.poll(async () => (await source.boundingBox())!.y - originalTop).toBeGreaterThan(40);
+  } finally {
+    await page.close();
+  }
+});
+
+test("caption position recalibrates for fullscreen and viewport changes during selection", async () => {
+  const page = await openYouTubeFixture();
+  try {
+    await installAutoHidingControls(page);
+    await page.getByRole("button", { name: "Look up resilient", exact: true }).click();
+    await hideControlsUnderStationaryPointer(page, { x: 1, y: 1 });
+    await expect(page.locator("#caption-layer")).toHaveCSS("bottom", "80px");
+    await page.locator("#movie_player").evaluate(async (element) => (element as HTMLElement).requestFullscreen());
+    await expect(page.locator("[data-owh-caption-portal]")).toHaveAttribute("data-owh-caption-portal", "fullscreen");
+    await expect(page.locator("#caption-layer")).toHaveCSS("bottom", "20px");
+    await expect(page.locator("[data-owh-caption-position-style]")).toHaveCount(1);
+    await page.setViewportSize({ width: 900, height: 650 });
+    await expect(page.locator("#caption-layer")).toHaveCSS("bottom", "20px");
+    await expect(page.locator("[data-owh-caption-position-style]")).toHaveCount(1);
+    await expect.poll(async () => {
+      const sourceBox = (await page.locator(".ytp-caption-segment").first().boundingBox())!;
+      const hitbox = (await page.locator("[data-owh-interaction-target='caption-highlight'][aria-label='Look up resilient']").boundingBox())!;
+      return hitbox.y <= sourceBox.y && hitbox.y + hitbox.height >= sourceBox.y + sourceBox.height;
+    }).toBe(true);
+    await page.evaluate(() => document.exitFullscreen());
+    await expect(page.locator("[data-owh-caption-portal]")).toHaveAttribute("data-owh-caption-portal", "document");
+    await expect(page.locator("#caption-layer")).toHaveCSS("bottom", "20px");
+    await page.keyboard.press("Escape");
+    await page.mouse.move(1, 1);
+    await expect(page.locator("[data-owh-caption-position-style]")).toHaveCount(0);
+  } finally {
+    await page.close();
+  }
+});
+
 test("automatic rollup history retires a completed line instead of echoing the growing frame", async () => {
   const page = await openYouTubeFixture();
   await ensurePlaying(page);
@@ -2080,6 +2207,36 @@ test("user seek overrides an owned caption pause without an extension resume", a
   )).toBe(0);
   await page.close();
 });
+
+async function installAutoHidingControls(page: Page): Promise<void> {
+  await page.addStyleTag({ content: `
+    #caption-layer { bottom: 80px; }
+    #movie_player.ytp-autohide #caption-layer { bottom: 16px; }
+    #movie_player.ytp-autohide .ytp-chrome-bottom { opacity: 0; }
+  ` });
+  await page.locator("#movie_player").evaluate((player) => player.classList.remove("ytp-autohide"));
+  await expect(page.locator("#caption-layer")).toHaveCSS("bottom", "80px");
+}
+
+async function hideControlsUnderStationaryPointer(page: Page, pointer: { x: number; y: number }) {
+  return page.evaluate(async (point) => {
+    // A shortened idle timer models the host transition without moving input.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    document.getElementById("movie_player")!.classList.add("ytp-autohide");
+    document.getElementById("caption-layer")!.style.bottom = "20px";
+    document.querySelector<HTMLElement>(".caption-window")!.style.transform = "translateY(8px)";
+    const samples: Array<{ captionTop: number; historyTop: number; hoveredLabel: string | null }> = [];
+    for (let index = 0; index < 12; index += 1) {
+      await new Promise(requestAnimationFrame);
+      samples.push({
+        captionTop: document.querySelector(".captions-text")!.getBoundingClientRect().top,
+        historyTop: document.querySelector("[data-owh-caption-history-window]")?.getBoundingClientRect().top ?? 0,
+        hoveredLabel: document.elementFromPoint(point.x, point.y)?.getAttribute("aria-label") ?? null
+      });
+    }
+    return samples;
+  }, pointer);
+}
 
 async function openYouTubeFixture(): Promise<Page> {
   const page = await context.newPage();
