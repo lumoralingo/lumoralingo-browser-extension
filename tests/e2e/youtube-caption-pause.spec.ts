@@ -93,6 +93,97 @@ test("caption hover pauses after intent without lookup and popup-open holds unti
   await page.close();
 });
 
+for (const portalMode of ["document", "scaled-fullscreen"] as const) {
+  test(`whole subtitle block pauses over blank space without selecting a word in ${portalMode}`, async () => {
+    const page = await openYouTubeFixture();
+    try {
+      const video = page.locator("#fixture-video");
+      await page.locator("#ragged-caption").click();
+      await waitForCleanDiagnosticsCount(page, 1);
+      if (portalMode === "scaled-fullscreen") {
+        await page.locator("#movie_player").evaluate(async (element) => {
+          const player = element as HTMLElement;
+          await player.requestFullscreen();
+          player.style.transform = "scale(0.85)";
+          player.style.transformOrigin = "top left";
+        });
+        await expect(page.locator("[data-owh-caption-portal]")).toHaveAttribute(
+          "data-owh-caption-portal", "fullscreen"
+        );
+      }
+      await page.mouse.move(1, 1);
+      await ensurePlaying(page);
+
+      const blankPoints = await page.evaluate(() => {
+        const caption = document.querySelector(".caption-window")!;
+        const segment = document.querySelector("[data-caption-segment-id='seg-ragged-b']")!;
+        const range = document.createRange();
+        range.selectNodeContents(segment);
+        const textRect = range.getBoundingClientRect();
+        const captionRect = caption.getBoundingClientRect();
+        if (captionRect.right - textRect.right < 60) {
+          throw new Error("The ragged caption must leave a clear empty area beside its second line.");
+        }
+        const y = (textRect.top + textRect.bottom) / 2;
+        return {
+          inside: [
+            { x: (textRect.right + captionRect.right) / 2, y },
+            { x: captionRect.right - 4, y }
+          ],
+          outside: { x: (textRect.left + textRect.right) / 2, y: captionRect.bottom + 12 }
+        };
+      });
+      // The complete caption rectangle is a pause target, but blank space must
+      // not be converted into a nearby word's highlight or lookup selection.
+      for (const point of blankPoints.inside) {
+        await page.mouse.move(point.x, point.y);
+        await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+        await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.playback.leaseState)
+          .toBe("HELD_OWNED");
+        expect(await page.evaluate(() => CSS.highlights?.get("owh-caption-hover")?.size ?? 0)).toBe(0);
+        await expect(page.locator("[data-owh-quick-actions], [data-owh-popup]")).toHaveCount(0);
+        await expect(page.locator("[data-owh-caption-history-window]")).toBeVisible();
+      }
+      await page.mouse.move(blankPoints.outside.x, blankPoints.outside.y);
+      await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+      await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.playback.leaseState)
+        .toBe("IDLE");
+      expect(lookupRequestCount()).toBe(0);
+
+      // Moving from a word into blank space in the same block must keep the
+      // pause. Only leaving the entire block releases this hover-only hold.
+      for (const word of ["ordinary", "resilient"]) {
+        await page.getByRole("button", { name: `Look up ${word}`, exact: true }).hover();
+        await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+        expect(await page.evaluate(() => CSS.highlights?.get("owh-caption-hover")?.size ?? 0)).toBeGreaterThan(0);
+        await page.mouse.move(blankPoints.inside[0].x, blankPoints.inside[0].y);
+        await page.waitForTimeout(300);
+        expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+        expect((await readDiagnostics(page)).youtubeCaptions.playback.leaseState).toBe("HELD_OWNED");
+        expect(await page.evaluate(() => CSS.highlights?.get("owh-caption-hover")?.size ?? 0)).toBe(0);
+        await page.mouse.move(blankPoints.outside.x, blankPoints.outside.y);
+        await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+      }
+
+      await page.mouse.move(blankPoints.inside[0].x, blankPoints.inside[0].y);
+      await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+      const surfaceEpoch = Number((await readDiagnostics(page)).youtubeCaptions.frame.surfaceEpoch ?? 0);
+      await page.locator("#rebuild-caption").evaluate((element) => (element as HTMLButtonElement).click());
+      await expect.poll(async () => Number((await readDiagnostics(page)).youtubeCaptions.frame.surfaceEpoch ?? 0))
+        .toBeGreaterThan(surfaceEpoch);
+      await page.waitForTimeout(300);
+      expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+      await page.locator("#hide-caption").evaluate((element) => (element as HTMLButtonElement).click());
+      await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+      await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.playback.leaseState)
+        .toBe("IDLE");
+      expect(lookupRequestCount()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  });
+}
+
 test("mouse outside-dismiss resumes a caption lookup without the leave grace", async () => {
   const page = await openYouTubeFixture();
   const video = page.locator("#fixture-video");

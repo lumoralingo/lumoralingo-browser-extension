@@ -332,6 +332,7 @@ export function createInteractionTargetController(options) {
         captionLookup.activeOperation.intentState !== "TERMINAL"
       ) ||
       isCaptionHandle(state.pointerCaptionHandle) ||
+      state.pointerCaptionBlock ||
       captionHistory.canRevealAt(state.lastTrustedPointer)
     );
   }
@@ -499,7 +500,7 @@ export function createInteractionTargetController(options) {
     if (
       nativeCaptionHoverHandle?.isValid?.() &&
       Array.from(nativeCaptionHoverHandle.anchor?.getClientRects?.() ?? []).some((rect) =>
-        pointInsideExpandedRect(point, rect, 8, 5)
+        pointInsideRect(point, rect)
       )
     ) {
       return nativeCaptionHoverHandle;
@@ -520,6 +521,11 @@ export function createInteractionTargetController(options) {
     try {
       range.setStart(range.startContainer, token.start);
       range.setEnd(range.startContainer, token.end);
+      // Caret hit testing returns the nearest text even in empty caption space.
+      // Only arm hover intent when the pointer actually intersects the word.
+      if (!Array.from(range.getClientRects()).some((rect) => pointInsideRect(point, rect))) {
+        return null;
+      }
     } catch {
       return null;
     }

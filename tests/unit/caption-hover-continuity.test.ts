@@ -33,7 +33,7 @@ function captionHandle(interactionId: string, canonical = "resilient") {
 
 type Handle = ReturnType<typeof captionHandle>;
 
-function setup() {
+function setup(captionBlock = false) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   vi.stubGlobal("document", { hidden: false });
   vi.advanceTimersByTime(1);
@@ -42,10 +42,12 @@ function setup() {
   const owner = (interactionId: string) => ({ ...provenance, interactionId });
   const playback = new PlaybackLeaseController({ media, provenance });
   const handle = captionHandle("old-surface");
+  const blockContainsPoint = vi.fn(() => true);
   const state = {
     currentCaptionFrame: {},
     currentCaptionHandles: [handle],
-    pointerCaptionHandle: handle as Handle | null,
+    pointerCaptionHandle: (captionBlock ? null : handle) as Handle | null,
+    pointerCaptionBlock: captionBlock,
     captionPauseIntentStartedAt: performance.now(),
     lastTrustedPointer: { x: 40, y: 20 },
     selectedCaptionHandles: [],
@@ -64,6 +66,9 @@ function setup() {
       pointerEnterInteraction: (id: string, point: { x: number; y: number }, elapsed = 0) =>
         playback.pointerEnter(owner(id), point, elapsed),
       pointerLeaveInteraction: (id: string) => playback.pointerLeave(owner(id)),
+      pointerEnterCaptionBlock: (point: { x: number; y: number }, elapsed = 0) =>
+        blockContainsPoint() && playback.pointerEnter(owner("caption-block-hover"), point, elapsed),
+      pointerLeaveCaptionBlock: () => playback.pointerLeave(owner("caption-block-hover")),
       releaseInteraction: (id: string, reason: InteractionHoldReason) => playback.removeHold(reason, owner(id))
     },
     actions: {
@@ -76,7 +81,7 @@ function setup() {
       syncYouTubeRuntimeDiagnostics() {}
     }
   });
-  playback.pointerEnter(owner(handle.token.interactionId), state.lastTrustedPointer);
+  playback.pointerEnter(owner(captionBlock ? "caption-block-hover" : handle.token.interactionId), state.lastTrustedPointer);
 
   const replaceSurface = (canonical = handle.canonical) => {
     // Match runtime ordering: the native DOM is already detached when its
@@ -89,7 +94,7 @@ function setup() {
     controller.restoreCaptionHoverContinuation();
     return replacement;
   };
-  return { media, playback, state, handle, controller, replaceSurface };
+  return { media, playback, state, handle, controller, replaceSurface, blockContainsPoint };
 }
 
 afterEach(() => {
@@ -98,6 +103,51 @@ afterEach(() => {
 });
 
 describe("caption hover continuation across surface replacement", () => {
+  test("preserves blank-block hover dwell across a surface replacement", () => {
+    const app = setup(true);
+    vi.advanceTimersByTime(70);
+    app.replaceSurface("context");
+    vi.advanceTimersByTime(29);
+    expect(app.media.pause).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(app.media.pause).toHaveBeenCalledTimes(1);
+    expect(app.playback.snapshot.activeInteractionId).toBe("caption-block-hover");
+    expect(app.state.pointerCaptionHandle).toBeNull();
+  });
+
+  test("keeps a blank-block pause across changed text without selecting a word", () => {
+    const app = setup(true);
+    vi.advanceTimersByTime(100);
+    app.replaceSurface("context");
+    vi.advanceTimersByTime(300);
+    expect(app.media.paused).toBe(true);
+    expect(app.media.pause).toHaveBeenCalledTimes(1);
+    expect(app.media.play).not.toHaveBeenCalled();
+    expect(app.state.pointerCaptionBlock).toBe(true);
+    expect(app.state.pointerCaptionHandle).toBeNull();
+  });
+
+  test("releases a blank-block hover on pointer cancellation", () => {
+    const app = setup(true);
+    vi.advanceTimersByTime(100);
+    app.controller.cancelCaptionPointerInteraction();
+    vi.advanceTimersByTime(220);
+    expect(app.media.play).toHaveBeenCalledTimes(1);
+    expect(app.state.pointerCaptionBlock).toBe(false);
+    expect(app.playback.state).toBe("IDLE");
+  });
+
+  test("does not retain a blank-block pause outside the replacement caption", () => {
+    const app = setup(true);
+    vi.advanceTimersByTime(100);
+    app.blockContainsPoint.mockReturnValue(false);
+    app.replaceSurface();
+    vi.advanceTimersByTime(220);
+    expect(app.media.play).toHaveBeenCalledTimes(1);
+    expect(app.state.pointerCaptionBlock).toBe(false);
+    expect(app.playback.state).toBe("IDLE");
+  });
+
   test.each(["resilient", "context"])(
     "preserves elapsed intent when the detached surface rebinds to %s",
     (canonical) => {

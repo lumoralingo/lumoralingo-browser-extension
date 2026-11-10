@@ -59,7 +59,8 @@ export function createInteractionEventRouter(options) {
     showLookupTrigger,
     syncCaptionTargetVisual,
     toggleCaptionClickSelection,
-    transferCaptionHoldToUi
+    transferCaptionHoldToUi,
+    updateCaptionBlockHover
   } = options.actions;
   function installHighlightLookupHandlers() {
     if (installed) {
@@ -206,8 +207,11 @@ export function createInteractionEventRouter(options) {
       }
       state.lastTrustedPointer = { x: event.clientX, y: event.clientY };
       const handle = highlightTargetFromEvent(event);
+      const blockHovered = updateCaptionBlockHover(
+        !handle && !isLookupUiEvent(event) ? state.lastTrustedPointer : null
+      );
       if (!handle) {
-        if (captionHistory.canRevealAt(state.lastTrustedPointer)) {
+        if (blockHovered || captionHistory.canRevealAt(state.lastTrustedPointer)) {
           showCaptionHistoryWindow();
         } else {
           scheduleCaptionHistoryWindowHide();
@@ -269,7 +273,10 @@ export function createInteractionEventRouter(options) {
         return;
       }
       const handle = highlightTargetFromEvent(event);
-      if (isCaptionHandle(handle) || captionHistory.canRevealAt(state.lastTrustedPointer)) {
+      const blockHovered = updateCaptionBlockHover(
+        !handle && !isLookupUiEvent(event) ? state.lastTrustedPointer : null
+      );
+      if (blockHovered || isCaptionHandle(handle) || captionHistory.canRevealAt(state.lastTrustedPointer)) {
         showCaptionHistoryWindow();
       } else {
         scheduleCaptionHistoryWindowHide();

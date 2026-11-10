@@ -86,6 +86,15 @@
         gap: 3px;
       }
 
+      .caption-window[data-caption-layout="ragged"] {
+        text-align: left;
+        pointer-events: auto;
+      }
+
+      .caption-window[data-caption-layout="ragged"] .captions-text {
+        align-items: flex-start;
+      }
+
       .caption-visual-line {
         display: block;
         width: fit-content;
@@ -266,6 +275,7 @@
         <div class="fixture-controls" aria-label="Fixture controls">
           <button id="initial-caption" data-owh-fixture-action="initial" type="button">Initial</button>
           <button id="next-caption" data-owh-fixture-action="update" type="button">Update</button>
+          <button id="ragged-caption" data-owh-fixture-action="ragged" type="button">Uneven lines</button>
           <button id="rebuild-caption" data-owh-fixture-action="same-text-rebuild" type="button">Rebuild same text</button>
           <button id="hide-caption" data-owh-fixture-action="hide" type="button">Hide</button>
           <button id="dispose-caption" data-owh-fixture-action="dispose" type="button">Dispose</button>
@@ -294,6 +304,11 @@
         <span class="captions-text"><span class="caption-visual-line"><span class="ytp-caption-segment" data-caption-segment-id="seg-2-a">The next caption </span><span class="ytp-caption-segment" data-caption-segment-id="seg-2-b">studies art</span></span><span class="caption-visual-line"><span class="ytp-caption-segment" data-caption-segment-id="seg-2-c">and ran context.</span></span></span>
       </div>
     </template>
+    <template id="caption-ragged-template">
+      <div class="caption-window ytp-caption-window-bottom" data-owh-container-id="caption-seg-ragged" data-caption-layout="ragged">
+        <span class="captions-text"><span class="caption-visual-line"><span class="ytp-caption-segment" data-caption-segment-id="seg-ragged-a">The resilient caption has more words</span></span><span class="caption-visual-line"><span class="ytp-caption-segment" data-caption-segment-id="seg-ragged-b">Hover ordinary words</span></span></span>
+      </div>
+    </template>
     <script>
       const captionStates = {
         initial: {
@@ -301,6 +316,12 @@
           expectedHighlights: [
             { canonical: "resilient", text: "resilient", containerTestId: "caption-seg-1" },
             { canonical: "context", text: "context", containerTestId: "caption-seg-1" }
+          ]
+        },
+        ragged: {
+          templateId: "caption-ragged-template",
+          expectedHighlights: [
+            { canonical: "resilient", text: "resilient", containerTestId: "caption-seg-ragged" }
           ]
         },
         updated: {
@@ -353,6 +374,10 @@
 
       document.getElementById("next-caption").addEventListener("click", () => {
         showCaption(captionStates.updated, "updated");
+      });
+
+      document.getElementById("ragged-caption").addEventListener("click", () => {
+        showCaption(captionStates.ragged, "ragged");
       });
 
       document.getElementById("rebuild-caption").addEventListener("click", () => {

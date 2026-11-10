@@ -475,7 +475,33 @@ export function createCaptionInteractionController(options) {
     releaseCaptionInteractionReasons(handle, POPUP_CAPTION_HOLD_REASONS);
   }
 
+  function updateCaptionBlockHover(point) {
+    if (point && !state.captionClickSelectionHandle?.isValid?.()) {
+      const intentStartedAt = state.captionPauseIntentStartedAt || performance.now();
+      if (textSourceRuntime?.pointerEnterCaptionBlock?.(
+        point,
+        Math.max(0, performance.now() - intentStartedAt)
+      )) {
+        state.pointerCaptionBlock = true;
+        state.pointerCaptionHandle = null;
+        state.stationaryCaptionExit = null;
+        state.captionPauseIntentStartedAt = intentStartedAt;
+        syncCaptionTargetVisual();
+        return true;
+      }
+    }
+    if (state.pointerCaptionBlock) {
+      textSourceRuntime?.pointerLeaveCaptionBlock?.();
+      state.pointerCaptionBlock = false;
+    }
+    if (point) {
+      state.captionPauseIntentStartedAt = 0;
+    }
+    return false;
+  }
+
   function cancelCaptionInteractionState(handles = [], options = {}) {
+    state.pointerCaptionBlock = false;
     state.pointerCaptionHandle = null;
     state.stationaryCaptionExit = null;
     const preservedInteractionIds = new Set(options.preserveInteractionIds ?? []);
@@ -505,6 +531,10 @@ export function createCaptionInteractionController(options) {
   }
 
   function cancelCaptionPointerInteraction(options = {}) {
+    if (state.pointerCaptionBlock) {
+      textSourceRuntime?.pointerLeaveCaptionBlock?.();
+      state.pointerCaptionBlock = false;
+    }
     const handle = state.pointerCaptionHandle;
     state.pointerCaptionHandle = null;
     state.stationaryCaptionExit = null;
@@ -564,18 +594,20 @@ export function createCaptionInteractionController(options) {
     // A content mutation may already have detached the old caption roots.
     // Capture the trusted hover state; restore validates the replacement target.
     if (
-      isCaptionHandle(state.pointerCaptionHandle) &&
+      (state.pointerCaptionBlock || isCaptionHandle(state.pointerCaptionHandle)) &&
       isFinitePoint(state.lastTrustedPointer)
     ) {
       const playback = textSourceRuntime?.snapshot?.playback;
-      const wasHeld = playback?.activeInteractionId === state.pointerCaptionHandle.token.interactionId &&
-        ["HELD_OWNED", "HELD_PASSIVE", "RELEASE_PENDING", "RESUMING"].includes(playback.state);
+      const wasHeld = (state.pointerCaptionBlock ||
+        playback?.activeInteractionId === state.pointerCaptionHandle?.token.interactionId) &&
+        ["HELD_OWNED", "HELD_PASSIVE", "RELEASE_PENDING", "RESUMING"].includes(playback?.state);
       if (state.captionPauseIntentStartedAt || wasHeld) {
         return {
           point: { ...state.lastTrustedPointer },
           intentStartedAt: state.captionPauseIntentStartedAt,
           wasHeld,
-          canonical: state.pointerCaptionHandle.canonical
+          captionBlock: state.pointerCaptionBlock === true,
+          canonical: state.pointerCaptionHandle?.canonical
         };
       }
     }
@@ -596,6 +628,18 @@ export function createCaptionInteractionController(options) {
         continuation.point.y - state.lastTrustedPointer.y
       ) > 0
     ) {
+      return;
+    }
+    if (continuation.captionBlock) {
+      const intentStartedAt = continuation.intentStartedAt ?? performance.now();
+      const elapsedIntentMs = continuation.wasHeld
+        ? CAPTION_HOVER_INTENT_MS
+        : Math.max(0, performance.now() - intentStartedAt);
+      if (textSourceRuntime?.pointerEnterCaptionBlock?.(continuation.point, elapsedIntentMs)) {
+        state.pointerCaptionBlock = true;
+        state.captionPauseIntentStartedAt = continuation.wasHeld ? 0 : intentStartedAt;
+        syncCaptionTargetVisual();
+      }
       return;
     }
     const handle = captionHandleAtPoint(continuation.point);
@@ -957,6 +1001,7 @@ export function createCaptionInteractionController(options) {
     restorePendingCaptionSelectionInteraction,
     shouldIgnoreBlockedCaptionHover,
     toggleCaptionClickSelection,
-    transferCaptionHoldToUi
+    transferCaptionHoldToUi,
+    updateCaptionBlockHover
   });
 }

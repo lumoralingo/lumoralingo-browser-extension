@@ -77,6 +77,7 @@ export type YouTubePageSessionState =
 
 export const PLAYER_LOSS_GRACE_MS = 250;
 export const VIDEO_LOSS_GRACE_MS = 150;
+const CAPTION_BLOCK_HOVER_ID = "caption-block-hover";
 
 export type InvalidationClass =
   | "visual"
@@ -628,6 +629,45 @@ export class YouTubeRuntimeController {
       return false;
     }
     return video.playback.pointerEnter(video.holdOwner(interactionId), point, elapsedIntentMs);
+  }
+
+  pointerEnterCaptionBlock(
+    point: { readonly x: number; readonly y: number },
+    elapsedIntentMs = 0
+  ): boolean {
+    const video = this.pageSession?.videoSession;
+    const frame = video?.coordinator?.activeFrame;
+    if (!video?.playback || !frame || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+      return false;
+    }
+    const inside = frame.surface.captionRoots.some((root) => {
+      try {
+        const rect = root.getBoundingClientRect();
+        return root.isConnected && rect.width > 0 && rect.height > 0 &&
+          point.x >= rect.left && point.x <= rect.right &&
+          point.y >= rect.top && point.y <= rect.bottom;
+      } catch {
+        return false;
+      }
+    });
+    if (!inside) {
+      return false;
+    }
+    // A caption block is a playback hover region, not a lexical lookup target.
+    // Moving within its empty space must not restart the existing intent timer.
+    const playback = video.playback.snapshot;
+    if (
+      playback.activeInteractionId === CAPTION_BLOCK_HOVER_ID &&
+      playback.holdReasons.includes("highlight-pointer")
+    ) {
+      video.playback.pointerMove(point);
+      return true;
+    }
+    return video.playback.pointerEnter(video.holdOwner(CAPTION_BLOCK_HOVER_ID), point, elapsedIntentMs);
+  }
+
+  pointerLeaveCaptionBlock(): void {
+    this.pointerLeaveInteraction(CAPTION_BLOCK_HOVER_ID);
   }
 
   pointerMoveInteraction(point: { readonly x: number; readonly y: number }): boolean {

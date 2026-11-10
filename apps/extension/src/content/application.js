@@ -262,6 +262,7 @@ export function startContentApplication() {
   let activePopupUnmount = null;
   let activePopupElement = null;
   let pointerCaptionHandle = null;
+  let pointerCaptionBlock = false;
   let captionPointerGesture = null;
   let stationaryCaptionExit = null;
   let pendingCaptionHoverContinuation = null;
@@ -346,6 +347,8 @@ export function startContentApplication() {
     set pendingContextProgress(value) { pendingContextProgress = value; },
     get pointerCaptionHandle() { return pointerCaptionHandle; },
     set pointerCaptionHandle(value) { pointerCaptionHandle = value; },
+    get pointerCaptionBlock() { return pointerCaptionBlock; },
+    set pointerCaptionBlock(value) { pointerCaptionBlock = value; },
     get quickMarkKnownUsed() { return quickMarkKnownUsed; },
     set quickMarkKnownUsed(value) { quickMarkKnownUsed = value; },
     get selectedCaptionHandles() { return selectedCaptionHandles; },
@@ -710,7 +713,8 @@ export function startContentApplication() {
     restorePendingCaptionSelectionInteraction,
     shouldIgnoreBlockedCaptionHover,
     toggleCaptionClickSelection,
-    transferCaptionHoldToUi
+    transferCaptionHoldToUi,
+    updateCaptionBlockHover
   } = captionInteraction;
   interactionTargets = createInteractionTargetController({
     actions: {
@@ -1025,7 +1029,8 @@ export function startContentApplication() {
       showLookupTrigger,
       syncCaptionTargetVisual,
       toggleCaptionClickSelection,
-      transferCaptionHoldToUi
+      transferCaptionHoldToUi,
+      updateCaptionBlockHover
     },
     captionClickDragThresholdPx: CAPTION_CLICK_DRAG_THRESHOLD_PX,
     captionHistory,
