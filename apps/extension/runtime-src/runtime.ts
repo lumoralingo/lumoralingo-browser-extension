@@ -637,10 +637,14 @@ export class YouTubeRuntimeController {
   ): boolean {
     const video = this.pageSession?.videoSession;
     const frame = video?.coordinator?.activeFrame;
-    if (!video?.playback || !frame || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+    if (!video?.playback || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
       return false;
     }
-    const inside = frame.surface.captionRoots.some((root) => {
+    const hoverRegions = [
+      ...(frame?.surface.captionRoots ?? []),
+      ...Array.from(video.portal?.root.querySelectorAll<HTMLElement>("[data-owh-caption-history-window]") ?? [])
+    ];
+    const inside = hoverRegions.some((root) => {
       try {
         const rect = root.getBoundingClientRect();
         return root.isConnected && rect.width > 0 && rect.height > 0 &&
@@ -653,8 +657,8 @@ export class YouTubeRuntimeController {
     if (!inside) {
       return false;
     }
-    // A caption block is a playback hover region, not a lexical lookup target.
-    // Moving within its empty space must not restart the existing intent timer.
+    // Native captions and the complete history card share the same hover hold.
+    // Labels and empty space must not restart the existing intent timer.
     const playback = video.playback.snapshot;
     if (
       playback.activeInteractionId === CAPTION_BLOCK_HOVER_ID &&

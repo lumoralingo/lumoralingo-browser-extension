@@ -4,6 +4,7 @@ const t = (key, values) => extensionI18n.t(key, values);
 const CAPTION_WORD_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
 const DEFAULT_CONTEXT_LIMIT = 280;
 const DEFAULT_HIDE_DELAY_MS = 180;
+const MAX_PREVIOUS_CAPTIONS = 2;
 
 export function normalizeCaptionHistoryText(value, maximumCodePoints = 500) {
   const normalized = String(value ?? "")
@@ -163,9 +164,9 @@ export function createCaptionHistoryWindow(options) {
   let portal = null;
   let panel = null;
   let label = null;
-  let line = null;
+  let lines = null;
   let current = null;
-  let previous = null;
+  let previousEntries = [];
   let mediaKey = "";
   let frameAvailable = false;
   let visible = false;
@@ -216,13 +217,14 @@ export function createCaptionHistoryWindow(options) {
       });
     } else {
       if (current && transition?.retiredText) {
-        previous = transition.retiredText === current.text
+        const retiredEntry = transition.retiredText === current.text
           ? current
           : Object.freeze({
               ...current,
               id: `caption-history-entry:${++entryOrdinal}`,
               text: transition.retiredText
             });
+        previousEntries = [...previousEntries, retiredEntry].slice(-MAX_PREVIOUS_CAPTIONS);
       }
       current = Object.freeze({
         id: `caption-history-entry:${++entryOrdinal}`,
@@ -354,13 +356,13 @@ export function createCaptionHistoryWindow(options) {
     panel?.remove();
     panel = null;
     label = null;
-    line = null;
+    lines = null;
     portal = null;
   }
 
   function contextText() {
     return mergeCaptionHistoryContext(
-      [previous?.text, current?.text],
+      [...previousEntries.map((entry) => entry.text), current?.text],
       contextLimit
     );
   }
@@ -390,22 +392,28 @@ export function createCaptionHistoryWindow(options) {
 
   function snapshot() {
     return Object.freeze({
-      retainedSentenceCount: previous ? 1 : 0,
+      retainedSentenceCount: previousEntries.length,
       visible,
       frameAvailable,
-      displayText: displayEntry()?.text ?? "",
+      displayText: displayEntries().map((entry) => entry.text).join("\n"),
       contextText: contextText(),
       wordHandleCount: handleReleases.length
     });
   }
 
+  function displayEntries() {
+    return frameAvailable
+      ? previousEntries
+      : [...previousEntries, current].filter(Boolean).slice(-MAX_PREVIOUS_CAPTIONS);
+  }
+
   function displayEntry() {
-    return frameAvailable ? previous : current;
+    return displayEntries().at(-1) ?? null;
   }
 
   function clearEntries() {
     current = null;
-    previous = null;
+    previousEntries = [];
     mediaKey = "";
     frameAvailable = false;
     anchorRect = null;
@@ -436,21 +444,24 @@ export function createCaptionHistoryWindow(options) {
       t(frameAvailable ? "captionHistory.previousCaption" : "captionHistory.lastCaption")
     );
     label.textContent = t(frameAvailable ? "captionHistory.previous" : "captionHistory.last");
-    const interactions = resolveInteractions(entry.text);
-    const interactionSignature = JSON.stringify(interactions.map((interaction) => [
-      interaction.start,
-      interaction.end,
-      interaction.wordId,
-      interaction.canonical,
-      interaction.kind,
-      interaction.highlighted
-    ]));
+    const entries = displayEntries();
+    const entryId = JSON.stringify(entries.map((item) => [item.id, item.text]));
+    const interactionsByEntry = entries.map((item) => resolveInteractions(item.text));
+    const interactionSignature = JSON.stringify(interactionsByEntry.map((interactions) =>
+      interactions.map((interaction) => [
+        interaction.start,
+        interaction.end,
+        interaction.wordId,
+        interaction.canonical,
+        interaction.kind,
+        interaction.highlighted
+      ])
+    ));
     if (
-      renderedEntryId !== entry.id ||
-      line?.textContent !== entry.text ||
+      renderedEntryId !== entryId ||
       renderedInteractionSignature !== interactionSignature
     ) {
-      renderEntry(entry, interactions, interactionSignature);
+      renderEntries(entries, interactionsByEntry, entryId, interactionSignature);
     } else {
       refreshHandleContexts();
     }
@@ -498,7 +509,7 @@ export function createCaptionHistoryWindow(options) {
       "text-shadow": "0 1px 2px rgba(0, 0, 0, 0.9)",
       "white-space": "pre-wrap",
       "overflow-wrap": "anywhere",
-      "pointer-events": "none",
+      "pointer-events": "auto",
       "z-index": "3",
       opacity: "1",
       visibility: "visible",
@@ -524,26 +535,13 @@ export function createCaptionHistoryWindow(options) {
       "pointer-events": "none"
     });
 
-    line = document.createElement("div");
-    line.setAttribute("data-owh-caption-history-line", "");
-    setImportantStyles(line, {
-      all: "initial",
+    lines = document.createElement("div");
+    setImportantStyles(lines, {
+      all: "unset",
       display: "block",
-      margin: "0",
-      padding: "0",
-      color: "rgba(255, 255, 255, 0.68)",
-      "font-family": "Arial, Helvetica, sans-serif",
-      "font-size": "inherit",
-      "font-weight": "500",
-      "line-height": "1.35",
-      "letter-spacing": "0",
-      "text-align": "center",
-      "text-shadow": "0 1px 2px rgba(0, 0, 0, 0.9)",
-      "white-space": "pre-wrap",
-      "overflow-wrap": "anywhere",
       "pointer-events": "none"
     });
-    panel.append(label, line);
+    panel.append(label, lines);
   }
 
   function ensurePanelMounted() {
@@ -558,11 +556,38 @@ export function createCaptionHistoryWindow(options) {
     }
   }
 
-  function renderEntry(entry, interactions, interactionSignature) {
+  function renderEntries(entries, interactionsByEntry, entryId, interactionSignature) {
     releaseHandles();
-    renderedEntryId = entry.id;
+    renderedEntryId = entryId;
     renderedInteractionSignature = interactionSignature;
     const generation = ++renderOrdinal;
+    const fragment = document.createDocumentFragment();
+    for (const [index, entry] of entries.entries()) {
+      fragment.append(renderEntry(entry, interactionsByEntry[index], generation, index));
+    }
+    lines.replaceChildren(fragment);
+  }
+
+  function renderEntry(entry, interactions, generation, index) {
+    const line = document.createElement("div");
+    line.setAttribute("data-owh-caption-history-line", "");
+    setImportantStyles(line, {
+      all: "initial",
+      display: "block",
+      margin: index > 0 ? "4px 0 0" : "0",
+      padding: "0",
+      color: "rgba(255, 255, 255, 0.68)",
+      "font-family": "Arial, Helvetica, sans-serif",
+      "font-size": "inherit",
+      "font-weight": "500",
+      "line-height": "1.35",
+      "letter-spacing": "0",
+      "text-align": "center",
+      "text-shadow": "0 1px 2px rgba(0, 0, 0, 0.9)",
+      "white-space": "pre-wrap",
+      "overflow-wrap": "anywhere",
+      "pointer-events": "none"
+    });
     const fragment = document.createDocumentFragment();
     let offset = 0;
     for (const [wordIndex, interaction] of interactions.entries()) {
@@ -604,7 +629,6 @@ export function createCaptionHistoryWindow(options) {
       fragment.append(button);
       const isActive = () => Boolean(
         visible &&
-        renderedEntryId === entry.id &&
         generation === renderOrdinal &&
         button.isConnected
       );
@@ -628,6 +652,7 @@ export function createCaptionHistoryWindow(options) {
       fragment.append(document.createTextNode(entry.text.slice(offset)));
     }
     line.replaceChildren(fragment);
+    return line;
   }
 
   function refreshHandleContexts() {

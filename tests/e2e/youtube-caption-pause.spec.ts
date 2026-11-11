@@ -323,6 +323,119 @@ test("caption hover reveals one dimmed previous sentence and sends it as lookup 
 });
 
 for (const portalMode of ["document", "scaled-fullscreen"] as const) {
+  test(`history card keeps two previous captions paused over its label and blank space in ${portalMode}`, async () => {
+    const page = await openYouTubeFixture();
+    try {
+      const video = page.locator("#fixture-video");
+      await page.locator("#next-caption").click();
+      await waitForCleanDiagnosticsCount(page, 4);
+      await page.locator("#ragged-caption").click();
+      await waitForCleanDiagnosticsCount(page, 1);
+      if (portalMode === "scaled-fullscreen") {
+        await page.locator("#movie_player").evaluate(async (element) => {
+          const player = element as HTMLElement;
+          await player.requestFullscreen();
+          player.style.transform = "scale(0.85)";
+          player.style.transformOrigin = "top left";
+        });
+        await expect(page.locator("[data-owh-caption-portal]")).toHaveAttribute(
+          "data-owh-caption-portal", "fullscreen"
+        );
+      }
+      await ensurePlaying(page);
+      await page.getByRole("button", { name: "Look up resilient", exact: true }).hover();
+      await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+
+      const history = page.locator("[data-owh-caption-history-window]");
+      const historyLines = history.locator("[data-owh-caption-history-line]");
+      await expect(historyLines).toHaveText([
+        "The resilient context starts here.",
+        "The next caption studies art\nand ran context."
+      ]);
+      await page.evaluate(() => {
+        const probe = { playCount: 0 };
+        (window as Window & { __owhHistoryHoverProbe?: typeof probe }).__owhHistoryHoverProbe = probe;
+        document.querySelector("#fixture-video")!.addEventListener("play", () => {
+          probe.playCount += 1;
+        });
+      });
+
+      // Both generations remain lookup targets, and crossing their surrounding
+      // label, padding or row gap must never release the owned pause.
+      for (const word of ["resilient", "studies"]) {
+        await history.getByRole("button", {
+          name: `Look up ${word} from previous caption`, exact: true
+        }).hover();
+        await page.waitForTimeout(250);
+        expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+      }
+      const blankPoints = await history.evaluate((panel) => {
+        const rect = panel.getBoundingClientRect();
+        const label = panel.querySelector("[data-owh-caption-history-label]")!.getBoundingClientRect();
+        const rows = panel.querySelectorAll("[data-owh-caption-history-line]");
+        const first = rows[0].getBoundingClientRect();
+        const second = rows[1].getBoundingClientRect();
+        return [
+          { x: label.left + label.width / 2, y: label.top + label.height / 2 },
+          { x: rect.left + 4, y: rect.top + 4 },
+          { x: rect.right - 4, y: rect.bottom - 4 },
+          { x: rect.left + rect.width / 2, y: (first.bottom + second.top) / 2 }
+        ];
+      });
+      for (const point of blankPoints) {
+        await page.mouse.move(point.x, point.y, { steps: 8 });
+        await page.waitForTimeout(250);
+        expect(await video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(true);
+        expect((await readDiagnostics(page)).youtubeCaptions.playback.leaseState).toBe("HELD_OWNED");
+        expect(await page.evaluate(() => CSS.highlights?.get("owh-caption-hover")?.size ?? 0)).toBe(0);
+        await expect(history).toBeVisible();
+      }
+      expect(await page.evaluate(() => (window as Window & {
+        __owhHistoryHoverProbe?: { playCount: number };
+      }).__owhHistoryHoverProbe!.playCount)).toBe(0);
+      expect(lookupRequestCount()).toBe(0);
+      await page.screenshot({ path: test.info().outputPath(`caption-history-two-${portalMode}.png`) });
+
+      // Use distinct terms so the shared extension cache cannot hide either
+      // mode's request from the backend payload assertion.
+      const lookupWord = portalMode === "document" ? "resilient" : "context";
+      await historyLines.first().getByRole("button", {
+        name: `Look up ${lookupWord} from previous caption`, exact: true
+      }).click();
+      await page.locator("[data-owh-lookup-trigger]").click();
+      await expect(page.locator("[data-owh-popup]")).toHaveAttribute("data-state", "success");
+      expect(mockBackend.requests.find((request) => request.path === "/v1/lookup")?.body).toMatchObject({
+        word: lookupWord,
+        sentence: "The resilient context starts here.\nThe next caption studies art\nand ran context.\nThe resilient caption has more words\nHover ordinary words"
+      });
+      await page.mouse.move(1, 1);
+      await page.keyboard.press("Escape");
+      await expect(history).toBeHidden();
+      await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+
+      // A third transition evicts the oldest cue. Rebuilding an unchanged cue
+      // keeps the same two entries instead of consuming another history slot.
+      await page.locator("#initial-caption").evaluate((element) => (element as HTMLButtonElement).click());
+      await waitForCleanDiagnosticsCount(page, 2);
+      await page.locator("#rebuild-caption").evaluate((element) => (element as HTMLButtonElement).click());
+      await waitForCleanDiagnosticsCount(page, 2);
+      await page.getByRole("button", { name: "Look up resilient", exact: true }).hover();
+      await expect(historyLines).toHaveText([
+        "The next caption studies art\nand ran context.",
+        "The resilient caption has more words\nHover ordinary words"
+      ]);
+      await page.mouse.move(1, 1);
+      await expect(history).toBeHidden();
+      await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
+      await expect.poll(async () => (await readDiagnostics(page)).youtubeCaptions.playback.leaseState)
+        .toBe("IDLE");
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+for (const portalMode of ["document", "scaled-fullscreen"] as const) {
   for (const hoverSource of ["current", "previous"] as const) {
     test(`caption positions stay under a stationary ${hoverSource} pointer when controls hide in ${portalMode}`, async () => {
       const page = await openYouTubeFixture();
@@ -502,9 +615,10 @@ test("automatic rollup history retires a completed line instead of echoing the g
   await page.getByRole("button", { name: "Look up now", exact: true }).hover();
   const historyWindow = page.locator("[data-owh-caption-history-window]");
   await expect(historyWindow).toBeVisible();
-  await expect(historyWindow.locator("[data-owh-caption-history-line]")).toHaveText(
+  await expect(historyWindow.locator("[data-owh-caption-history-line]")).toHaveText([
+    "The resilient context starts here.",
     "An earlier completed line."
-  );
+  ]);
   await expect(historyWindow).not.toContainText("The current automatic caption");
 
   await page.mouse.move(1, 1);
