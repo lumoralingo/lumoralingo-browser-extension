@@ -236,6 +236,7 @@ function renderContentGroup(group, initiallyOpen, bucketId) {
   const meta = document.createElement("span");
   meta.className = "content-meta";
   meta.textContent = [group.typeLabel, group.sourceHint].filter(Boolean).join(" · ");
+  meta.title = group.sourceUrl || meta.textContent;
   const preview = document.createElement("span");
   preview.className = "content-preview";
   preview.setAttribute("aria-hidden", "true");
@@ -255,7 +256,19 @@ function renderContentGroup(group, initiallyOpen, bucketId) {
   for (const item of group.items) {
     list.append(renderActivityItem(item, group.title));
   }
-  details.append(summary, list);
+  details.append(summary);
+  if (group.sourceUrl) {
+    const source = document.createElement("div");
+    source.className = "content-source";
+    const link = document.createElement("a");
+    link.href = group.sourceUrl;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = group.sourceUrl;
+    source.append(link);
+    details.append(source);
+  }
+  details.append(list);
   return details;
 }
 

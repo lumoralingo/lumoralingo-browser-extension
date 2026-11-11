@@ -152,6 +152,9 @@
 .content-count { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink-faint); padding: 3px 7px; font-size: 10px; font-weight: 500; white-space: nowrap; }
 .content-chevron { width: 7px; height: 7px; margin-inline-start: 2px; transform: rotate(45deg); border-right: 1.5px solid var(--ink-faint); border-bottom: 1.5px solid var(--ink-faint); transition: transform 180ms var(--ease-out); }
 .content-group[open] .content-chevron { transform: rotate(225deg) translate(-2px, -2px); }
+.content-source { border-bottom: 1px solid var(--line); background: var(--surface); padding: 10px 18px; }
+.content-source a { color: var(--ink-soft); font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; text-decoration-color: #bfc6d0; text-underline-offset: 3px; }
+.content-source a:hover { color: var(--ink); text-decoration-color: currentColor; }
 
 .activity-list { margin: 0; padding: 0; list-style: none; }
 .content-group[open] .activity-list { animation: disclosure-enter 180ms var(--ease-out); }

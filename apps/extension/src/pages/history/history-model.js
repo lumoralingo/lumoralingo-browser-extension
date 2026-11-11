@@ -191,8 +191,12 @@ export function historySourceTypeLabel(sourceType) {
 }
 
 function historyContentDescriptor(item) {
-  const sourceType = normalizedText(item?.sourceType).toLowerCase() || "unknown";
+  const recordedSourceType = normalizedText(item?.sourceType).toLowerCase() || "unknown";
   const sourceId = normalizedText(item?.sourceId);
+  const sourceUrl = parseWebContentUrl(sourceId);
+  const sourceType = ["browser_extension", "unknown"].includes(recordedSourceType) && sourceUrl && isYouTubeUrl(sourceUrl)
+    ? "youtube"
+    : recordedSourceType;
   const sourceTitle = normalizedText(item?.sourceTitle);
   const sourceLabel = normalizedText(item?.sourceLabel);
   const chapterTitle = normalizedText(item?.chapterTitle);
@@ -210,7 +214,8 @@ function historyContentDescriptor(item) {
     title,
     sourceType,
     typeLabel,
-    sourceHint
+    sourceHint,
+    sourceUrl: sourceUrl?.href ?? ""
   };
 }
 
@@ -270,16 +275,36 @@ function youtubeVideoId(url) {
 }
 
 function readableWebContentLabel(value) {
-  if (!looksLikeHttpUrl(value)) {
+  const url = parseWebContentUrl(value);
+  if (!url) {
     return "";
   }
+  // The video identity is in the query string on YouTube's /watch pages.
+  if (isYouTubeUrl(url)) {
+    return url.href;
+  }
   try {
-    const url = new URL(value);
     const pathname = decodeURIComponent(url.pathname).replace(/\/+$/u, "");
     return `${url.hostname}${pathname && pathname !== "/" ? pathname : ""}`;
   } catch {
-    return "";
+    return `${url.hostname}${url.pathname}`;
   }
+}
+
+function parseWebContentUrl(value) {
+  if (!looksLikeHttpUrl(value)) {
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function isYouTubeUrl(url) {
+  return url.hostname === "youtu.be" || url.hostname === "youtube.com" || url.hostname.endsWith(".youtube.com");
 }
 
 function looksLikeHttpUrl(value) {
