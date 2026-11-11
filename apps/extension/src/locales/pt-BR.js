@@ -122,6 +122,8 @@ const messages = {
     "As configurações de acesso a sites foram atualizadas, então a opção anterior para todos os sites foi desativada. Escolha hosts permitidos ou ative novamente o acesso a todos os sites.",
   "options.sites.localhost": "Ativar localhost automaticamente",
   "options.sites.youtubeCaptions": "Ativar destaques em legendas do YouTube",
+  "options.sites.youtubeCaptionHistoryCount": "Legendas anteriores ao passar o cursor",
+  "options.sites.youtubeCaptionHistoryHint": "Escolha quantas legendas anteriores aparecem ao passar o cursor sobre as legendas do YouTube. Padrão: 2. Defina como 0 para ocultá-las.",
   "options.sites.youtubeTracking":
     "Contar a reprodução ativa do YouTube como tempo de estudo",
   "options.sites.youtubeTrackingHint":

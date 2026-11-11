@@ -110,6 +110,7 @@ describe("service worker v5 config and protocol contracts", () => {
       "inlineGlossEnabled",
       "activeLlmProfileRevision",
       "youtubeCaptionsEnabled",
+      "youtubeCaptionHistoryCount",
       "youtubePlaybackTrackingEnabled",
       "runtimeDiagnosticsEnabled",
       "lumoraSessionVersion",

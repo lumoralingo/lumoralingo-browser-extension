@@ -136,6 +136,7 @@ export function publicConfig(config) {
     diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
     runtimeDiagnosticsEnabled: Boolean(config.runtimeDiagnosticsEnabled),
     youtubeCaptionsEnabled: Boolean(config.youtubeCaptionsEnabled),
+    youtubeCaptionHistoryCount: config.youtubeCaptionHistoryCount,
     youtubePlaybackTrackingEnabled: Boolean(config.youtubePlaybackTrackingEnabled),
     globalAccessNeedsReconfirmation: Boolean(config.globalAccessNeedsReconfirmation),
     ...(Number.isSafeInteger(config.userConfirmedEnableAllSitesAt) && config.userConfirmedEnableAllSitesAt > 0

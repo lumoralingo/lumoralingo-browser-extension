@@ -1,10 +1,10 @@
 import { extensionI18n } from "../../i18n.js";
+import { normalizeYouTubeCaptionHistoryCount } from "../../../../../packages/extension-config/src/index.js";
 
 const t = (key, values) => extensionI18n.t(key, values);
 const CAPTION_WORD_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
 const DEFAULT_CONTEXT_LIMIT = 280;
 const DEFAULT_HIDE_DELAY_MS = 180;
-const MAX_PREVIOUS_CAPTIONS = 2;
 
 export function normalizeCaptionHistoryText(value, maximumCodePoints = 500) {
   const normalized = String(value ?? "")
@@ -161,6 +161,7 @@ export function createCaptionHistoryWindow(options) {
     ? options.hideDelayMs
     : DEFAULT_HIDE_DELAY_MS;
 
+  let previousCaptionCount = normalizeYouTubeCaptionHistoryCount(options.previousCaptionCount);
   let portal = null;
   let panel = null;
   let label = null;
@@ -224,7 +225,9 @@ export function createCaptionHistoryWindow(options) {
               id: `caption-history-entry:${++entryOrdinal}`,
               text: transition.retiredText
             });
-        previousEntries = [...previousEntries, retiredEntry].slice(-MAX_PREVIOUS_CAPTIONS);
+        previousEntries = previousCaptionCount > 0
+          ? [...previousEntries, retiredEntry].slice(-previousCaptionCount)
+          : [];
       }
       current = Object.freeze({
         id: `caption-history-entry:${++entryOrdinal}`,
@@ -275,6 +278,21 @@ export function createCaptionHistoryWindow(options) {
     if (visible) {
       positionPanel();
     }
+  }
+
+  function setPreviousCaptionCount(value) {
+    const next = normalizeYouTubeCaptionHistoryCount(value);
+    if (disposed || previousCaptionCount === next) {
+      return;
+    }
+    previousCaptionCount = next;
+    previousEntries = next > 0 ? previousEntries.slice(-next) : [];
+    if (next === 0) {
+      hide();
+    } else if (visible) {
+      render();
+    }
+    refreshHandleContexts();
   }
 
   function refreshLocale() {
@@ -402,9 +420,12 @@ export function createCaptionHistoryWindow(options) {
   }
 
   function displayEntries() {
+    if (previousCaptionCount === 0) {
+      return [];
+    }
     return frameAvailable
       ? previousEntries
-      : [...previousEntries, current].filter(Boolean).slice(-MAX_PREVIOUS_CAPTIONS);
+      : [...previousEntries, current].filter(Boolean).slice(-previousCaptionCount);
   }
 
   function displayEntry() {
@@ -752,6 +773,7 @@ export function createCaptionHistoryWindow(options) {
     reset,
     scheduleHide,
     setPortal,
+    setPreviousCaptionCount,
     show,
     snapshot,
     updateGeometry,

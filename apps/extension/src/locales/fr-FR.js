@@ -124,6 +124,8 @@ const messages = {
   "options.sites.localhost": "Activer localhost automatiquement",
   "options.sites.youtubeCaptions":
     "Activer le surlignage dans les sous-titres YouTube",
+  "options.sites.youtubeCaptionHistoryCount": "Sous-titres précédents affichés au survol",
+  "options.sites.youtubeCaptionHistoryHint": "Choisissez le nombre de sous-titres précédents affichés au survol des sous-titres YouTube. Valeur par défaut : 2. Réglez sur 0 pour les masquer.",
   "options.sites.youtubeTracking":
     "Compter la lecture active de YouTube comme temps d’étude",
   "options.sites.youtubeTrackingHint":

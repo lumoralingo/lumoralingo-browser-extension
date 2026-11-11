@@ -10,7 +10,8 @@ import {
 } from "./llm-provider-config.js";
 import {
   EXTENSION_CONFIG_STORAGE_KEYS,
-  extensionConfigDefaultsForMode
+  extensionConfigDefaultsForMode,
+  normalizeYouTubeCaptionHistoryCount
 } from "./extension-config.js";
 import { normalizeBackendOrigin } from "./lumoralingo-api.js";
 import {
@@ -392,6 +393,7 @@ async function loadOptions() {
   setChecked("enableAllSites", values.enableAllSites);
   setChecked("enableLocalhostByDefault", values.enableLocalhostByDefault);
   setChecked("youtubeCaptionsEnabled", values.youtubeCaptionsEnabled);
+  setValue("youtubeCaptionHistoryCount", normalizeYouTubeCaptionHistoryCount(values.youtubeCaptionHistoryCount));
   setChecked("youtubePlaybackTrackingEnabled", values.youtubePlaybackTrackingEnabled);
   setChecked("sendContext", values.sendContext);
   setChecked("llmEnabled", values.llmEnabled);
@@ -427,6 +429,10 @@ async function ensureConfigReady() {
 }
 
 function readForm() {
+  const captionHistoryCountInput = byId("youtubeCaptionHistoryCount");
+  if (!captionHistoryCountInput.reportValidity()) {
+    throw new Error("Invalid YouTube caption history count.");
+  }
   captureActiveLlmProfile();
   llmProfiles = normalizeLlmProfiles(llmProfiles);
   if (!llmProfiles.some((profile) => profile.id === activeLlmProfileId)) {
@@ -485,6 +491,7 @@ function readForm() {
     enableAllSites: byId("enableAllSites").checked,
     enableLocalhostByDefault: byId("enableLocalhostByDefault").checked,
     youtubeCaptionsEnabled: byId("youtubeCaptionsEnabled").checked,
+    youtubeCaptionHistoryCount: normalizeYouTubeCaptionHistoryCount(Number(captionHistoryCountInput.value)),
     youtubePlaybackTrackingEnabled: byId("youtubePlaybackTrackingEnabled").checked,
     globalAccessNeedsReconfirmation,
     ...(userConfirmedEnableAllSitesAt === undefined ? {} : { userConfirmedEnableAllSitesAt }),

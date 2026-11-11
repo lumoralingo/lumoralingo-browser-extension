@@ -1,12 +1,86 @@
 import { describe, expect, test } from "vitest";
 import {
   buildCaptionHistoryInteractions,
+  createCaptionHistoryWindow,
+  type CaptionHistoryWindow,
   mergeCaptionHistoryContext,
   normalizeCaptionHistoryText,
   resolveCaptionHistoryTransition
 } from "../../apps/extension/src/content/captions/caption-history.js";
 
+function createHistory(previousCaptionCount?: number): CaptionHistoryWindow {
+  return createCaptionHistoryWindow({
+    document: { defaultView: {} } as Document,
+    previousCaptionCount
+  });
+}
+
+function recordCaptions(history: CaptionHistoryWindow, texts: string[]): void {
+  for (const [index, text] of texts.entries()) {
+    history.acceptFrame({
+      text,
+      mediaKey: "video:history-settings",
+      token: {
+        sourceSessionId: "history-settings",
+        sourceGeneration: 1,
+        segmentId: text,
+        segmentRevision: index
+      }
+    });
+  }
+}
+
 describe("YouTube caption history context", () => {
+  test("keeps the default two previous captions", () => {
+    const history = createHistory();
+    recordCaptions(history, ["First.", "Second.", "Third.", "Current."]);
+    expect(history.snapshot()).toMatchObject({
+      retainedSentenceCount: 2,
+      displayText: "Second.\nThird.",
+      contextText: "Second.\nThird.\nCurrent."
+    });
+  });
+
+  test("keeps a custom number of captions and applies count changes to the existing history", () => {
+    const history = createHistory(3);
+    recordCaptions(history, ["First.", "Second.", "Third.", "Current."]);
+    expect(history.snapshot()).toMatchObject({
+      retainedSentenceCount: 3,
+      displayText: "First.\nSecond.\nThird."
+    });
+
+    history.setPreviousCaptionCount(1);
+    expect(history.snapshot()).toMatchObject({
+      retainedSentenceCount: 1,
+      displayText: "Third."
+    });
+    history.setPreviousCaptionCount(0);
+    expect(history.snapshot()).toMatchObject({
+      retainedSentenceCount: 0,
+      displayText: "",
+      contextText: "Current."
+    });
+    history.markFrameUnavailable();
+    expect(history.snapshot().displayText).toBe("");
+    expect(history.show()).toBe(false);
+
+    history.setPreviousCaptionCount(3);
+    recordCaptions(history, ["Next.", "Later.", "Newest."]);
+    expect(history.snapshot()).toMatchObject({
+      retainedSentenceCount: 3,
+      displayText: "Current.\nNext.\nLater."
+    });
+  });
+
+  test.each([0, 1, 3])("limits retained captions during gaps to the configured count of %s", (count) => {
+    const history = createHistory(count);
+    recordCaptions(history, ["First.", "Second.", "Third.", "Current."]);
+    history.markFrameUnavailable();
+    expect(history.snapshot().displayText).toBe(
+      count === 0 ? "" : ["First.", "Second.", "Third.", "Current."].slice(-count).join("\n")
+    );
+  });
+
   test("normalizes caption lines without flattening their order", () => {
     expect(normalizeCaptionHistoryText("  Earlier   words  \n\n current   line ")).toBe(
       "Earlier words\ncurrent line"

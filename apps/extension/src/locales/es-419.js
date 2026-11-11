@@ -123,6 +123,8 @@ const messages = {
   "options.sites.localhost": "Habilitar localhost automáticamente",
   "options.sites.youtubeCaptions":
     "Habilitar el resaltado en subtítulos de YouTube",
+  "options.sites.youtubeCaptionHistoryCount": "Subtítulos anteriores al pasar el cursor",
+  "options.sites.youtubeCaptionHistoryHint": "Elige cuántos subtítulos anteriores se muestran al pasar el cursor sobre los subtítulos de YouTube. Valor predeterminado: 2. Usa 0 para ocultarlos.",
   "options.sites.youtubeTracking":
     "Contar la reproducción activa de YouTube como tiempo de estudio",
   "options.sites.youtubeTrackingHint":

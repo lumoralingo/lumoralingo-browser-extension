@@ -116,6 +116,8 @@ const messages = {
     "网站权限设置已升级，因此此前的全站启用已关闭。请设置允许的主机，或重新主动启用全站权限。",
   "options.sites.localhost": "自动启用本机网站",
   "options.sites.youtubeCaptions": "在 YouTube 字幕中启用高亮",
+  "options.sites.youtubeCaptionHistoryCount": "悬停时显示的前文句数",
+  "options.sites.youtubeCaptionHistoryHint": "设置鼠标悬停在 YouTube 字幕上时显示多少句前文。默认为 2 句，设为 0 则不显示前文。",
   "options.sites.youtubeTracking": "将有效的 YouTube 播放计为学习时长",
   "options.sites.youtubeTrackingHint":
     "新安装默认启用播放学习时长统计，且可随时关闭。启用并登录后，扩展只会向已连接的 LumoraLingo 后端发送汇总的有效秒数和本地日期，不会发送视频标识、标题、网址或字幕。",

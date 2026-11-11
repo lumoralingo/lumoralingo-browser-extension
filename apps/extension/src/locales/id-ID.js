@@ -122,6 +122,8 @@ const messages = {
     "Pengaturan akses situs telah ditingkatkan sehingga pengaturan semua situs sebelumnya dimatikan. Pilih host yang diizinkan atau aktifkan kembali akses semua situs secara langsung.",
   "options.sites.localhost": "Aktifkan localhost otomatis",
   "options.sites.youtubeCaptions": "Aktifkan penyorotan pada takarir YouTube",
+  "options.sites.youtubeCaptionHistoryCount": "Jumlah takarir sebelumnya saat kursor diarahkan",
+  "options.sites.youtubeCaptionHistoryHint": "Pilih jumlah takarir sebelumnya yang muncul saat kursor diarahkan ke takarir YouTube. Default: 2. Atur ke 0 untuk menyembunyikannya.",
   "options.sites.youtubeTracking":
     "Hitung pemutaran YouTube aktif sebagai waktu belajar",
   "options.sites.youtubeTrackingHint":

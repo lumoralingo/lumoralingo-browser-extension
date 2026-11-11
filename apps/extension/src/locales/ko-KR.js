@@ -120,6 +120,8 @@ const messages = {
     "사이트 접근 설정이 업그레이드되어 이전의 모든 사이트 설정이 꺼졌습니다. 허용할 호스트를 선택하거나 모든 사이트 접근을 다시 직접 활성화하세요.",
   "options.sites.localhost": "localhost 자동 활성화",
   "options.sites.youtubeCaptions": "YouTube 자막에서 강조 표시 활성화",
+  "options.sites.youtubeCaptionHistoryCount": "마우스를 올릴 때 표시할 이전 자막 수",
+  "options.sites.youtubeCaptionHistoryHint": "YouTube 자막에 마우스를 올렸을 때 표시할 이전 자막 수를 설정합니다. 기본값은 2이며, 0으로 설정하면 이전 자막을 숨깁니다.",
   "options.sites.youtubeTracking": "활성 YouTube 재생을 학습 시간으로 계산",
   "options.sites.youtubeTrackingHint":
     "새 설치에서는 재생 학습 시간 추적이 기본적으로 활성화되며 언제든 끌 수 있습니다. 활성화되고 로그인한 동안 확장 프로그램은 집계된 활성 초와 현지 날짜만 연결된 LumoraLingo 백엔드로 보냅니다. 동영상 식별자, 제목, URL 또는 자막은 보내지 않습니다.",

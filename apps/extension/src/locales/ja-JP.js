@@ -121,6 +121,8 @@ const messages = {
     "サイトアクセス設定が更新されたため、以前の全サイト設定はオフになりました。許可するホストを選ぶか、全サイトアクセスをもう一度明示的に有効にしてください。",
   "options.sites.localhost": "localhost を自動的に有効にする",
   "options.sites.youtubeCaptions": "YouTube 字幕で強調表示を有効にする",
+  "options.sites.youtubeCaptionHistoryCount": "ホバー時に表示する過去の字幕数",
+  "options.sites.youtubeCaptionHistoryHint": "YouTube 字幕にマウスを重ねたときに表示する過去の字幕数を設定します。既定は 2 です。0 にすると過去の字幕を非表示にします。",
   "options.sites.youtubeTracking": "有効な YouTube 再生を学習時間として記録",
   "options.sites.youtubeTrackingHint":
     "新規インストールでは再生学習時間の追跡が既定で有効ですが、いつでも無効にできます。有効かつログイン中は、集計した有効秒数とローカル日付だけを接続先 LumoraLingo バックエンドへ送信します。動画 ID、タイトル、URL、字幕は送信しません。",

@@ -123,6 +123,8 @@ const messages = {
     "Настройки доступа к сайтам обновлены, поэтому прежний доступ ко всем сайтам отключён. Выберите разрешённые хосты или явно включите доступ ко всем сайтам снова.",
   "options.sites.localhost": "Автоматически включать localhost",
   "options.sites.youtubeCaptions": "Включить выделение в субтитрах YouTube",
+  "options.sites.youtubeCaptionHistoryCount": "Число предыдущих субтитров при наведении",
+  "options.sites.youtubeCaptionHistoryHint": "Выберите, сколько предыдущих субтитров показывать при наведении на субтитры YouTube. По умолчанию: 2. Укажите 0, чтобы скрыть их.",
   "options.sites.youtubeTracking":
     "Учитывать активное воспроизведение YouTube как время обучения",
   "options.sites.youtubeTrackingHint":

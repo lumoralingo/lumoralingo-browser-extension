@@ -124,6 +124,8 @@ const messages = {
   "options.sites.localhost": "Localhost automatisch aktivieren",
   "options.sites.youtubeCaptions":
     "Markierung in YouTube-Untertiteln aktivieren",
+  "options.sites.youtubeCaptionHistoryCount": "Vorherige Untertitel beim Darüberfahren",
+  "options.sites.youtubeCaptionHistoryHint": "Wähle, wie viele vorherige Untertitel beim Darüberfahren über YouTube-Untertitel angezeigt werden. Standard: 2. Mit 0 werden sie ausgeblendet.",
   "options.sites.youtubeTracking":
     "Aktive YouTube-Wiedergabe als Lernzeit zählen",
   "options.sites.youtubeTrackingHint":

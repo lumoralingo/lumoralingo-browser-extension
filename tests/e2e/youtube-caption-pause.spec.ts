@@ -322,6 +322,68 @@ test("caption hover reveals one dimmed previous sentence and sends it as lookup 
   await page.close();
 });
 
+test("caption history count saves in options and updates the open video without a reload", async () => {
+  const page = await openYouTubeFixture();
+  const optionsPage = await context.newPage();
+  try {
+    const extensionId = await getExtensionId(context);
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html#section-sites`);
+    await expect(optionsPage.locator("#providerId")).toHaveValue("backend");
+    const countInput = optionsPage.getByLabel("Previous captions shown on hover", { exact: true });
+    await expect(countInput).toHaveValue("2");
+
+    const saveCount = async (count: number) => {
+      await countInput.fill(String(count));
+      await countInput.press("Tab");
+      await expect.poll(() => optionsPage.evaluate(
+        "chrome.storage.local.get('youtubeCaptionHistoryCount').then(values => values.youtubeCaptionHistoryCount)"
+      )).toBe(count);
+    };
+    await saveCount(3);
+    await page.bringToFront();
+    await page.locator("#next-caption").click();
+    await waitForCleanDiagnosticsCount(page, 4);
+    await page.locator("#ragged-caption").click();
+    await waitForCleanDiagnosticsCount(page, 1);
+    await page.locator("#initial-caption").click();
+    await waitForCleanDiagnosticsCount(page, 2);
+    await page.getByRole("button", { name: "Look up resilient", exact: true }).hover();
+    const history = page.locator("[data-owh-caption-history-window]");
+    const historyLines = history.locator("[data-owh-caption-history-line]");
+    await expect(history).toBeVisible();
+    await expect(historyLines).toHaveText([
+      "The resilient context starts here.",
+      "The next caption studies art\nand ran context.",
+      "The resilient caption has more words\nHover ordinary words"
+    ]);
+
+    await optionsPage.bringToFront();
+    await saveCount(1);
+    await page.bringToFront();
+    await page.getByRole("button", { name: "Look up resilient", exact: true }).hover();
+    await expect(historyLines).toHaveText([
+      "The resilient caption has more words\nHover ordinary words"
+    ]);
+
+    await optionsPage.bringToFront();
+    await saveCount(0);
+    await optionsPage.reload();
+    await expect(optionsPage.locator("#providerId")).toHaveValue("backend");
+    await expect(countInput).toHaveValue("0");
+    await page.bringToFront();
+    await page.getByRole("button", { name: "Look up resilient", exact: true }).hover();
+    await expect(history).toBeHidden();
+    await page.mouse.move(1, 1);
+    await page.locator("#next-caption").click();
+    await waitForCleanDiagnosticsCount(page, 4);
+    await page.getByRole("button", { name: "Look up context", exact: true }).hover();
+    await expect(history).toBeHidden();
+  } finally {
+    await optionsPage.close();
+    await page.close();
+  }
+});
+
 for (const portalMode of ["document", "scaled-fullscreen"] as const) {
   test(`history card keeps two previous captions paused over its label and blank space in ${portalMode}`, async () => {
     const page = await openYouTubeFixture();
@@ -2565,6 +2627,7 @@ async function enableYouTubeFixture(): Promise<void> {
     siteAllowlist: ["127.0.0.1"],
     siteBlocklist: [],
     youtubeCaptionsEnabled: false,
+    youtubeCaptionHistoryCount: 2,
     sendContext: true
   });
 }

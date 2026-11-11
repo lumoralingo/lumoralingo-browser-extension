@@ -92,6 +92,7 @@ export interface CaptionHistoryWindow {
     readonly playerRect?: CaptionHistoryRect | null;
   }): void;
   refreshLocale(): void;
+  setPreviousCaptionCount(count: number): void;
   setPortal(portal: CaptionHistoryPortal | null): void;
   show(): boolean;
   hide(): void;
@@ -133,6 +134,7 @@ export function createCaptionHistoryWindow(options: {
   readonly window?: Window;
   readonly contextLimit?: number;
   readonly hideDelayMs?: number;
+  readonly previousCaptionCount?: number;
   readonly resolveMatches?: (text: string) => readonly CaptionHistoryTextMatch[];
   readonly createWordHandle?: (descriptor: CaptionHistoryWordDescriptor) => (() => void) | void;
   readonly onContextChange?: (contextText: string) => void;

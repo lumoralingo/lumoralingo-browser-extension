@@ -121,6 +121,8 @@ const messages = {
     "Site access settings were upgraded, so the previous all-sites setting was turned off. Choose allowed hosts or actively enable all-sites access again.",
   "options.sites.localhost": "Enable localhost automatically",
   "options.sites.youtubeCaptions": "Enable highlighting in YouTube captions",
+  "options.sites.youtubeCaptionHistoryCount": "Previous captions shown on hover",
+  "options.sites.youtubeCaptionHistoryHint": "Choose how many previous captions appear when hovering over YouTube subtitles. Default: 2. Set to 0 to hide previous captions.",
   "options.sites.youtubeTracking":
     "Count active YouTube playback as study time",
   "options.sites.youtubeTrackingHint":

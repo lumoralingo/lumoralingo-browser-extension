@@ -9,6 +9,31 @@ import {
 } from "../../packages/extension-config/src/index.js";
 
 describe("extension config schema v5", () => {
+  test("defaults caption history to two entries and fills the setting for existing installs", () => {
+    for (const mode of ["prod", "dev", "test"] as const) {
+      expect(extensionConfigDefaultsForMode(mode).youtubeCaptionHistoryCount).toBe(2);
+    }
+    const { youtubeCaptionHistoryCount, ...stored } = extensionConfigDefaultsForMode("prod");
+    expect(youtubeCaptionHistoryCount).toBe(2);
+    expect(createConfigMigrationPlan(stored, "prod").steps).toEqual([
+      { phase: "defaults", values: { youtubeCaptionHistoryCount: 2 } }
+    ]);
+    expect(normalizeExtensionConfig(stored, "prod").youtubeCaptionHistoryCount).toBe(2);
+  });
+
+  test.each([0, 1, 2, 5, 20])("preserves a caption history count of %s", (count) => {
+    const stored = { ...extensionConfigDefaultsForMode("prod"), youtubeCaptionHistoryCount: count };
+    expect(createConfigMigrationPlan(stored, "prod").steps).toEqual([]);
+    expect(normalizeExtensionConfig(stored, "prod").youtubeCaptionHistoryCount).toBe(count);
+  });
+
+  test.each([undefined, null, "3", -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
+    "falls back to two captions for an invalid history count of %s",
+    (count) => {
+      expect(normalizeExtensionConfig({ youtubeCaptionHistoryCount: count }, "prod").youtubeCaptionHistoryCount).toBe(2);
+    }
+  );
+
   test("defaults YouTube playback tracking on and uses explicit fallback locales in every mode", () => {
     expect(extensionConfigDefaultsForMode("prod")).toMatchObject({
       configSchemaVersion: CONFIG_SCHEMA_VERSION,
@@ -128,6 +153,7 @@ describe("extension config schema v5", () => {
       uiLocale: "en-US",
       explanationLocale: "en-US",
       inlineGlossEnabled: false,
+      youtubeCaptionHistoryCount: 2,
       enableAllSites: false,
       enableLocalhostByDefault: false,
       siteAllowlist: [],
@@ -156,7 +182,8 @@ describe("extension config schema v5", () => {
       youtubePlaybackTrackingEnabled: true,
       uiLocale: "en-US",
       explanationLocale: "en-US",
-      inlineGlossEnabled: false
+      inlineGlossEnabled: false,
+      youtubeCaptionHistoryCount: 2
     });
 
     for (const explicitChoice of [false, true]) {
@@ -171,7 +198,8 @@ describe("extension config schema v5", () => {
         configSchemaVersion: CONFIG_SCHEMA_VERSION,
         uiLocale: "en-US",
         explanationLocale: "en-US",
-        inlineGlossEnabled: false
+        inlineGlossEnabled: false,
+        youtubeCaptionHistoryCount: 2
       });
     }
   });
@@ -323,6 +351,7 @@ describe("extension config schema v5", () => {
       siteAllowlist: ["learning.example"],
       siteBlocklist: [],
       youtubeCaptionsEnabled: true,
+      youtubeCaptionHistoryCount: 2,
       youtubePlaybackTrackingEnabled: true,
       globalAccessNeedsReconfirmation: false,
       userConfirmedEnableAllSitesAt: 1234

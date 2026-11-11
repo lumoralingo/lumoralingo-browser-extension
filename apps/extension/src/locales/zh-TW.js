@@ -117,6 +117,8 @@ const messages = {
     "網站存取設定已升級，因此先前的全站設定已關閉。請選擇允許的主機，或再次主動啟用所有網站。",
   "options.sites.localhost": "自動啟用 localhost",
   "options.sites.youtubeCaptions": "在 YouTube 字幕中啟用醒目提示",
+  "options.sites.youtubeCaptionHistoryCount": "懸停時顯示的前文句數",
+  "options.sites.youtubeCaptionHistoryHint": "設定滑鼠懸停在 YouTube 字幕上時顯示多少句前文。預設為 2 句，設為 0 則不顯示前文。",
   "options.sites.youtubeTracking": "將有效的 YouTube 播放計入學習時間",
   "options.sites.youtubeTrackingHint":
     "新安裝預設啟用播放學習時間追蹤，且可隨時停用。啟用並登入時，擴充功能只會向已連線的 LumoraLingo 後端傳送彙總的有效秒數和本機日期；不會傳送影片識別、標題、URL 或字幕。",

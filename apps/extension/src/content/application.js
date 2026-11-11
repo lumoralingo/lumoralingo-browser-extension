@@ -1,4 +1,5 @@
 import { extensionI18n } from "../i18n.js";
+import { DEFAULT_YOUTUBE_CAPTION_HISTORY_COUNT } from "../../../../packages/extension-config/src/index.js";
 import { createCaptionHistoryWindow } from "./captions/caption-history.js";
 import { createCaptionInteractionController } from "./captions/caption-interaction-controller.js";
 import { createCaptionLookupController } from "./captions/caption-lookup-controller.js";
@@ -201,6 +202,7 @@ export function startContentApplication() {
     "siteAllowlist",
     "siteBlocklist",
     "youtubeCaptionsEnabled",
+    "youtubeCaptionHistoryCount",
     "youtubePlaybackTrackingEnabled",
     "sendContext",
     "inlineGlossEnabled",
@@ -227,6 +229,7 @@ export function startContentApplication() {
     initialized: false,
     siteEnabled: false,
     youtubeCaptionsEnabled: false,
+    youtubeCaptionHistoryCount: DEFAULT_YOUTUBE_CAPTION_HISTORY_COUNT,
     youtubePlaybackTrackingEnabled: false,
     lumoraSignedIn: false,
     lumoraSessionVersion: "",
@@ -377,6 +380,7 @@ export function startContentApplication() {
     document,
     window,
     contextLimit: 280,
+    previousCaptionCount: runtimeConfigState.youtubeCaptionHistoryCount,
     resolveMatches: (...args) => interactionTargets.resolveCaptionHistoryMatches(...args),
     createWordHandle: (...args) => interactionTargets.createCaptionHistoryWordHandle(...args),
     onContextChange: (...args) => interactionTargets.refreshCaptionLookupContexts(...args)
@@ -536,6 +540,7 @@ export function startContentApplication() {
     loadWordbook: (...args) => highlightState.loadAndApplyWordbook(...args),
     location,
     onApplied: (next, reason, transition) => {
+      captionHistory.setPreviousCaptionCount(next.youtubeCaptionHistoryCount);
       if (transition.localeChanged) {
         lookupPopup?.closePopup?.("ui-locale-changed");
         lookupToolbar?.closeLookupTrigger?.();

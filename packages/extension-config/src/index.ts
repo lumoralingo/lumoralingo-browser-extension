@@ -1,4 +1,5 @@
 export const CONFIG_SCHEMA_VERSION = 5 as const;
+export const DEFAULT_YOUTUBE_CAPTION_HISTORY_COUNT = 2;
 
 export type ExtensionConfigMode = "test" | "dev" | "prod";
 export const SUPPORTED_EXTENSION_LOCALES = [
@@ -42,6 +43,7 @@ export interface ExtensionConfigModeDefaults {
 export interface ExtensionConfig extends ExtensionConfigModeDefaults, ExtensionLocaleDefaults {
   configSchemaVersion: number;
   inlineGlossEnabled: boolean;
+  youtubeCaptionHistoryCount: number;
   siteAllowlist: string[];
   siteBlocklist: string[];
   globalAccessNeedsReconfirmation: boolean;
@@ -94,6 +96,7 @@ export const EXTENSION_CONFIG_STORAGE_KEYS = [
   "siteAllowlist",
   "siteBlocklist",
   "youtubeCaptionsEnabled",
+  "youtubeCaptionHistoryCount",
   "youtubePlaybackTrackingEnabled",
   "globalAccessNeedsReconfirmation",
   "userConfirmedEnableAllSitesAt"
@@ -116,6 +119,7 @@ export function extensionConfigDefaultsForMode(
     uiLocale: normalizeExtensionLocale(localeDefaults.uiLocale, "en-US"),
     explanationLocale: normalizeExtensionLocale(localeDefaults.explanationLocale, "en-US"),
     inlineGlossEnabled: false,
+    youtubeCaptionHistoryCount: DEFAULT_YOUTUBE_CAPTION_HISTORY_COUNT,
     ...modeDefaults,
     siteAllowlist: [],
     siteBlocklist: [],
@@ -200,6 +204,7 @@ export function normalizeExtensionConfig(
     siteAllowlist: normalizeStringList(migrated.siteAllowlist),
     siteBlocklist: normalizeStringList(migrated.siteBlocklist),
     youtubeCaptionsEnabled: booleanOrDefault(migrated.youtubeCaptionsEnabled, defaults.youtubeCaptionsEnabled),
+    youtubeCaptionHistoryCount: normalizeYouTubeCaptionHistoryCount(migrated.youtubeCaptionHistoryCount),
     youtubePlaybackTrackingEnabled: booleanOrDefault(
       migrated.youtubePlaybackTrackingEnabled,
       defaults.youtubePlaybackTrackingEnabled
@@ -218,6 +223,12 @@ export function normalizeExtensionConfig(
 
 export function normalizeExtensionLocale(value: unknown, fallback: ExtensionLocale = "en-US"): ExtensionLocale {
   return typeof value === "string" && SUPPORTED_EXTENSION_LOCALE_SET.has(value) ? (value as ExtensionLocale) : fallback;
+}
+
+export function normalizeYouTubeCaptionHistoryCount(value: unknown): number {
+  return Number.isSafeInteger(value) && Number(value) >= 0
+    ? Number(value)
+    : DEFAULT_YOUTUBE_CAPTION_HISTORY_COUNT;
 }
 
 function booleanOrDefault(value: unknown, fallback: boolean): boolean {

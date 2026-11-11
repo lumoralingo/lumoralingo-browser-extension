@@ -239,6 +239,11 @@
                 <input id="youtubeCaptionsEnabled" name="youtubeCaptionsEnabled" type="checkbox" />
                 <span data-i18n="options.sites.youtubeCaptions">Enable highlighting in YouTube captions</span>
               </label>
+              <label class="field">
+                <span class="field-label" id="youtube-caption-history-label" data-i18n="options.sites.youtubeCaptionHistoryCount">Previous captions shown on hover</span>
+                <input id="youtubeCaptionHistoryCount" name="youtubeCaptionHistoryCount" type="number" min="0" max="9007199254740991" step="1" value="2" required aria-labelledby="youtube-caption-history-label" aria-describedby="youtube-caption-history-hint" />
+                <span class="field-hint" id="youtube-caption-history-hint" data-i18n="options.sites.youtubeCaptionHistoryHint">Choose how many previous captions appear when hovering over YouTube subtitles. Default: 2. Set to 0 to hide previous captions.</span>
+              </label>
               <label class="inline-check">
                 <input id="youtubePlaybackTrackingEnabled" name="youtubePlaybackTrackingEnabled" type="checkbox" aria-describedby="youtube-playback-tracking-disclosure" />
                 <span data-i18n="options.sites.youtubeTracking">Count active YouTube playback as study time</span>

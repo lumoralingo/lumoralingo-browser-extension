@@ -1,4 +1,5 @@
 import { extensionI18n, resolveSupportedLocale } from "../../i18n.js";
+import { normalizeYouTubeCaptionHistoryCount } from "../../../../../packages/extension-config/src/index.js";
 
 export function createConfigurationController(options) {
   const state = options.state;
@@ -120,6 +121,9 @@ export function createConfigurationController(options) {
         config.youtubeCaptionsEnabled,
         state.youtubeCaptionsEnabled
       ) ?? false,
+      youtubeCaptionHistoryCount: normalizeYouTubeCaptionHistoryCount(
+        payload?.youtubeCaptionHistoryCount ?? config.youtubeCaptionHistoryCount ?? state.youtubeCaptionHistoryCount
+      ),
       youtubePlaybackTrackingEnabled: options.firstBoolean(
         payload?.youtubePlaybackTrackingEnabled,
         config.youtubePlaybackTrackingEnabled,
@@ -212,6 +216,7 @@ export function createConfigurationController(options) {
       !state.initialized ||
       next.siteEnabled !== previous.siteEnabled ||
       next.youtubeCaptionsEnabled !== previous.youtubeCaptionsEnabled ||
+      next.youtubeCaptionHistoryCount !== previous.youtubeCaptionHistoryCount ||
       next.youtubePlaybackTrackingEnabled !== previous.youtubePlaybackTrackingEnabled ||
       next.lumoraSignedIn !== previous.lumoraSignedIn ||
       next.lumoraSessionVersion !== previous.lumoraSessionVersion ||
