@@ -1016,18 +1016,21 @@ function isRequiredHost(url) {
 
 function initializeSectionToggles() {
   const collapsedSections = readCollapsedSections();
-  for (const section of document.querySelectorAll("[data-section-id]")) {
+  for (const [index, section] of [...document.querySelectorAll("[data-section-id]")].entries()) {
     const sectionId = section.dataset.sectionId;
     const toggle = section.querySelector("[data-section-toggle]");
     const body = section.querySelector("[data-section-body]");
     if (!sectionId || !toggle || !body) {
       continue;
     }
-    const collapsed = collapsedSections.includes(sectionId);
+    body.id = `${section.id}-body`;
+    toggle.setAttribute("aria-controls", body.id);
+    toggle.dataset.sectionNumber = String(index + 1).padStart(2, "0");
+    const collapsed = collapsedSections.includes(sectionId) && location.hash !== `#${section.id}`;
     setSectionCollapsed(section, collapsed);
     toggle.addEventListener("click", () => {
       const nextCollapsed = toggle.getAttribute("aria-expanded") === "true";
-      setSectionCollapsed(section, nextCollapsed);
+      setSectionCollapsed(section, nextCollapsed, true);
       writeCollapsedSections();
     });
   }
@@ -1041,10 +1044,16 @@ function initializeSectionNavigation() {
   }
 
   const sectionById = new Map(sections.map((section) => [section.dataset.sectionId, section]));
+  const indicator = document.querySelector(".settings-nav-indicator");
   const setActiveSection = (sectionId) => {
     for (const link of links) {
       if (link.dataset.sectionNav === sectionId) {
         link.setAttribute("aria-current", "location");
+        if (indicator) {
+          indicator.style.transform = `translate(${link.offsetLeft}px, ${link.offsetTop}px)`;
+          indicator.style.width = `${link.offsetWidth}px`;
+          indicator.style.height = `${link.offsetHeight}px`;
+        }
       } else {
         link.removeAttribute("aria-current");
       }
@@ -1070,8 +1079,9 @@ function initializeSectionNavigation() {
   const updateActiveSection = () => {
     updateScheduled = false;
     const viewportAnchor = window.innerWidth <= 980 ? 84 : 32;
-    let activeSection = sections[0];
-    for (const section of sections) {
+    const visibleSections = sections.filter((section) => !section.hidden);
+    let activeSection = visibleSections[0];
+    for (const section of visibleSections) {
       if (section.getBoundingClientRect().top <= viewportAnchor) {
         activeSection = section;
       } else {
@@ -1079,7 +1089,7 @@ function initializeSectionNavigation() {
       }
     }
     if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) {
-      activeSection = sections.at(-1) ?? activeSection;
+      activeSection = visibleSections.at(-1) ?? activeSection;
     }
     setActiveSection(activeSection.dataset.sectionId);
   };
@@ -1093,15 +1103,20 @@ function initializeSectionNavigation() {
 
   window.addEventListener("scroll", scheduleActiveSectionUpdate, { passive: true });
   window.addEventListener("resize", scheduleActiveSectionUpdate);
+  new ResizeObserver(scheduleActiveSectionUpdate).observe(document.querySelector(".settings-nav-list"));
   updateActiveSection();
 }
 
-function setSectionCollapsed(section, collapsed) {
+function setSectionCollapsed(section, collapsed, animate = false) {
   const toggle = section.querySelector("[data-section-toggle]");
   const body = section.querySelector("[data-section-body]");
   if (!toggle || !body) {
     return;
   }
+  if (collapsed && body.contains(document.activeElement)) {
+    toggle.focus();
+  }
+  body.classList.toggle("is-revealing", !collapsed && animate);
   body.hidden = collapsed;
   toggle.setAttribute("aria-expanded", String(!collapsed));
   section.dataset.collapsed = String(collapsed);

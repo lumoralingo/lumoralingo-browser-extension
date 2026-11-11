@@ -20,13 +20,20 @@
             <p class="page-subtitle" data-i18n="options.subtitle">Manage highlighting, lookup, and AI providers. Your configuration stays in extension storage.</p>
           </div>
         </div>
-        <span class="header-badge" data-i18n="options.localBadge">Settings stored locally</span>
+        <div class="page-tabs">
+          <a class="page-tab" href="history.html">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 5v5h5M4.5 9a8 8 0 1 1-.2 6M12 7v5l3 2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            <span data-i18n="history.title">Learning history</span>
+          </a>
+          <span class="page-tab" aria-current="page" data-i18n="common.settings">Settings</span>
+        </div>
       </header>
 
       <main class="settings-layout" id="settings">
         <nav class="settings-nav" aria-label="Settings sections" data-i18n-aria-label="options.sections.aria">
           <p class="settings-nav-label" data-i18n="options.sections.label">Sections</p>
           <div class="settings-nav-list">
+            <span class="settings-nav-indicator" aria-hidden="true"></span>
             <a class="settings-nav-link" href="#section-language" data-section-nav="language" aria-current="location" data-i18n="localization.heading">Language</a>
             <a class="settings-nav-link" href="#section-account" data-section-nav="account" data-i18n="common.account">Account</a>
             <a class="settings-nav-link" href="#section-wordlists" data-section-nav="wordlists" data-i18n="options.nav.wordLists">Word lists</a>
@@ -35,6 +42,7 @@
             <a class="settings-nav-link" href="#section-llm" data-section-nav="llm" data-i18n="options.nav.aiExplanations">AI explanations</a>
             <a class="settings-nav-link" href="#section-diagnostics" data-section-nav="diagnostics" hidden data-i18n="common.diagnostics">Diagnostics</a>
           </div>
+          <p class="settings-storage-note" data-i18n="options.localBadge">Settings stored locally</p>
         </nav>
         <div id="options-form">
           <section class="panel" id="section-language" aria-labelledby="language-heading" data-section-id="language">
@@ -133,7 +141,7 @@
                   </label>
                 </div>
                 <div class="button-row">
-                  <button class="button" id="lumora-login" type="submit" data-i18n="options.account.signIn">Sign in</button>
+                  <button class="button primary" id="lumora-login" type="submit" data-i18n="options.account.signIn">Sign in</button>
                   <button class="button soft" id="lumora-refresh-highlight" type="button" data-i18n="options.account.refreshHighlight">Refresh highlight state</button>
                   <button class="button soft" id="lumora-logout" type="button" data-i18n="options.account.signOut">Sign out</button>
                 </div>
@@ -239,7 +247,7 @@
                 <input id="youtubeCaptionsEnabled" name="youtubeCaptionsEnabled" type="checkbox" />
                 <span data-i18n="options.sites.youtubeCaptions">Enable highlighting in YouTube captions</span>
               </label>
-              <label class="field">
+              <label class="field setting-number-row">
                 <span class="field-label" id="youtube-caption-history-label" data-i18n="options.sites.youtubeCaptionHistoryCount">Previous captions shown on hover</span>
                 <input id="youtubeCaptionHistoryCount" name="youtubeCaptionHistoryCount" type="number" min="0" max="9007199254740991" step="1" value="2" required aria-labelledby="youtube-caption-history-label" aria-describedby="youtube-caption-history-hint" />
                 <span class="field-hint" id="youtube-caption-history-hint" data-i18n="options.sites.youtubeCaptionHistoryHint">Choose how many previous captions appear when hovering over YouTube subtitles. Default: 2. Set to 0 to hide previous captions.</span>

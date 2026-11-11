@@ -20,16 +20,30 @@
             <p class="page-subtitle" data-i18n="history.subtitle">Your lookups, organized first by time and then by the content you studied.</p>
           </div>
         </div>
-        <button class="button secondary" id="open-settings" type="button" data-i18n="common.settings">Settings</button>
+        <div class="page-tabs">
+          <span class="page-tab" aria-current="page" data-i18n="history.title">Learning history</span>
+          <button class="page-tab" id="open-settings" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 4v16M12 4v16M19 4v16M2 8h6M9 16h6M16 9h6" stroke-linecap="round" /></svg>
+            <span data-i18n="common.settings">Settings</span>
+          </button>
+        </div>
       </header>
 
       <main id="history-content">
         <section class="history-summary" aria-label="History summary" data-i18n-aria-label="history.summaryAria">
-          <div>
+          <div class="summary-primary">
             <p class="summary-label" data-i18n="history.activity">Activity</p>
             <p class="summary-value" id="history-count">—</p>
+            <p class="summary-note" id="history-summary-note" data-i18n="history.loadingSummary">Loading your learning activity…</p>
           </div>
-          <p class="summary-note" id="history-summary-note" data-i18n="history.loadingSummary">Loading your learning activity…</p>
+          <div class="summary-metric">
+            <p class="summary-label" data-i18n="history.today">Today</p>
+            <p class="summary-value" id="history-today-count">—</p>
+          </div>
+          <div class="summary-metric">
+            <p class="summary-label" data-i18n="history.mastered">Mastered</p>
+            <p class="summary-value" id="history-mastered-count">—</p>
+          </div>
           <button class="button secondary compact" id="refresh-history" type="button" data-i18n="common.refresh">Refresh</button>
         </section>
 
@@ -41,7 +55,13 @@
           </div>
         </div>
 
-        <div class="history-timeline" id="history-timeline" hidden></div>
+        <div class="history-workspace" id="history-workspace" hidden>
+          <aside class="history-sidebar">
+            <p class="sidebar-label" data-i18n="history.activity">Activity</p>
+            <div class="history-periods" id="history-periods" role="group" aria-label="History summary" data-i18n-aria-label="history.summaryAria"></div>
+          </aside>
+          <div class="history-timeline" id="history-timeline" hidden></div>
+        </div>
 
         <div class="load-more-row" id="load-more-row" hidden>
           <button class="button secondary" id="load-more" type="button" data-i18n="history.loadMore">Load more</button>

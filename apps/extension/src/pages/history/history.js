@@ -13,6 +13,8 @@ const historyCountNode = byId("history-count");
 const summaryNoteNode = byId("history-summary-note");
 const stateNode = byId("history-state");
 const timelineNode = byId("history-timeline");
+const workspaceNode = byId("history-workspace");
+const periodsNode = byId("history-periods");
 const refreshButton = byId("refresh-history");
 const loadMoreButton = byId("load-more");
 const loadMoreRow = byId("load-more-row");
@@ -23,10 +25,23 @@ let nextCursor = null;
 let paginationMode = "cursor";
 let loading = false;
 let hasMore = false;
+let selectedBucket = "all";
+let currentBuckets = [];
+let hasRenderedHistory = false;
+const expandedGroups = new Map();
 
 byId("open-settings").addEventListener("click", openSettings);
 refreshButton.addEventListener("click", () => void loadHistory({ reset: true }));
 loadMoreButton.addEventListener("click", () => void loadHistory());
+periodsNode.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-period]");
+  if (!button || button.dataset.period === selectedBucket) return;
+  selectedBucket = button.dataset.period;
+  for (const item of periodsNode.querySelectorAll("[data-period]")) {
+    item.setAttribute("aria-pressed", String(item.dataset.period === selectedBucket));
+  }
+  renderTimeline(currentBuckets);
+});
 
 void initializeHistory();
 chrome.storage.onChanged?.addListener((changes, areaName) => {
@@ -58,9 +73,12 @@ async function loadHistory(options = {}) {
     paginationMode = "cursor";
     hasMore = false;
     timelineNode.hidden = true;
+    workspaceNode.hidden = true;
     loadMoreRow.hidden = true;
     showState("loading", t("history.loadingTitle"), t("history.loadingMessage"));
     historyCountNode.textContent = "—";
+    byId("history-today-count").textContent = "—";
+    byId("history-mastered-count").textContent = "—";
     summaryNoteNode.textContent = t("history.loadingSummary");
   }
 
@@ -107,8 +125,16 @@ async function loadHistory(options = {}) {
 
 function renderHistory() {
   const buckets = groupHistoryItems(historyItems);
+  currentBuckets = buckets;
   const totalLookups = buckets.reduce((total, bucket) => total + bucket.count, 0);
   historyCountNode.textContent = extensionI18n.number(totalLookups);
+  byId("history-today-count").textContent = extensionI18n.number(
+    buckets.find((bucket) => bucket.id === "today")?.count ?? 0
+  );
+  byId("history-mastered-count").textContent = extensionI18n.number(new Set(
+    historyItems.filter((item) => item.isMastered && cleanText(item.word))
+      .map((item) => cleanText(item.word).toLocaleLowerCase(extensionI18n.locale))
+  ).size);
   summaryNoteNode.textContent = t(pluralKey("history.lookup", totalLookups), {
     count: extensionI18n.number(totalLookups),
     more: hasMore ? t("history.lookup.more") : ""
@@ -117,6 +143,7 @@ function renderHistory() {
 
   if (buckets.length === 0) {
     timelineNode.hidden = true;
+    workspaceNode.hidden = true;
     showState(
       "empty",
       t("history.emptyTitle"),
@@ -126,13 +153,44 @@ function renderHistory() {
   }
 
   stateNode.hidden = true;
-  timelineNode.hidden = false;
-  timelineNode.replaceChildren();
+  workspaceNode.hidden = false;
+  if (!buckets.some((bucket) => bucket.id === selectedBucket)) {
+    selectedBucket = "all";
+  }
+  renderPeriods(buckets, totalLookups);
+  renderTimeline(buckets);
+}
 
-  for (const bucket of buckets) {
+function renderPeriods(buckets, totalLookups) {
+  const focusedPeriod = document.activeElement?.dataset.period;
+  periodsNode.replaceChildren();
+  for (const period of [{ id: "all", label: t("history.activity"), count: totalLookups }, ...buckets]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "period-button";
+    button.dataset.period = period.id;
+    button.setAttribute("aria-pressed", String(period.id === selectedBucket));
+    button.setAttribute("aria-controls", "history-timeline");
+    const label = document.createElement("span");
+    label.textContent = period.label;
+    const count = document.createElement("span");
+    count.textContent = extensionI18n.number(period.count);
+    button.append(label, count);
+    periodsNode.append(button);
+    if (focusedPeriod === period.id) button.focus({ preventScroll: true });
+  }
+}
+
+function renderTimeline(buckets) {
+  timelineNode.hidden = false;
+  timelineNode.classList.toggle("is-entering", !hasRenderedHistory);
+  timelineNode.replaceChildren();
+  const visibleBuckets = selectedBucket === "all" ? buckets : buckets.filter((bucket) => bucket.id === selectedBucket);
+  for (const [bucketIndex, bucket] of visibleBuckets.entries()) {
     const section = document.createElement("section");
     section.className = "time-section";
     section.dataset.timeBucket = bucket.id;
+    section.style.setProperty("--enter-delay", `${Math.min(bucketIndex * 30, 90)}ms`);
     section.setAttribute("aria-labelledby", `time-heading-${bucket.id}`);
 
     const heading = document.createElement("h2");
@@ -146,22 +204,27 @@ function renderHistory() {
 
     const groups = document.createElement("div");
     groups.className = "content-groups";
-    bucket.groups.forEach((group, index) => groups.append(renderContentGroup(group, index === 0)));
+    bucket.groups.forEach((group, index) => groups.append(renderContentGroup(group, index === 0, bucket.id)));
     section.append(heading, groups);
     timelineNode.append(section);
   }
+  hasRenderedHistory = true;
 }
 
-function renderContentGroup(group, initiallyOpen) {
+function renderContentGroup(group, initiallyOpen, bucketId) {
   const details = document.createElement("details");
   details.className = "content-group";
   details.dataset.contentKey = group.key;
-  details.open = initiallyOpen;
+  const expansionKey = `${bucketId}:${group.key}`;
+  details.open = expandedGroups.get(expansionKey) ?? initiallyOpen;
+  details.addEventListener("toggle", () => {
+    if (details.isConnected) expandedGroups.set(expansionKey, details.open);
+  });
 
   const summary = document.createElement("summary");
   const icon = document.createElement("span");
   icon.className = "content-icon";
-  icon.textContent = contentInitial(group.typeLabel);
+  icon.append(createSourceIcon(group.sourceType));
   icon.setAttribute("aria-hidden", "true");
 
   const copy = document.createElement("span");
@@ -169,10 +232,15 @@ function renderContentGroup(group, initiallyOpen) {
   const title = document.createElement("span");
   title.className = "content-title";
   title.textContent = group.title;
+  title.title = group.title;
   const meta = document.createElement("span");
   meta.className = "content-meta";
   meta.textContent = [group.typeLabel, group.sourceHint].filter(Boolean).join(" · ");
-  copy.append(title, meta);
+  const preview = document.createElement("span");
+  preview.className = "content-preview";
+  preview.setAttribute("aria-hidden", "true");
+  preview.textContent = [...new Set(group.items.map((item) => cleanText(item.word)).filter(Boolean))].slice(0, 4).join(" · ");
+  copy.append(title, meta, preview);
 
   const count = document.createElement("span");
   count.className = "content-count";
@@ -251,6 +319,7 @@ function renderActivityItem(item, groupTitle) {
 
 function renderLoadError(response = {}) {
   timelineNode.hidden = true;
+  workspaceNode.hidden = true;
   loadMoreRow.hidden = true;
   historyCountNode.textContent = historyItems.length
     ? extensionI18n.number(historyItems.reduce(
@@ -279,6 +348,12 @@ function showState(state, title, message, action) {
     spinner.className = "state-spinner";
     spinner.setAttribute("aria-hidden", "true");
     stateNode.append(spinner);
+  } else {
+    const icon = document.createElement("span");
+    icon.className = "state-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.append(createSourceIcon("reading"));
+    stateNode.append(icon);
   }
   const copy = document.createElement("div");
   const heading = document.createElement("h2");
@@ -304,6 +379,7 @@ function showState(state, title, message, action) {
 
 function setControlsBusy(busy) {
   refreshButton.disabled = busy;
+  byId("history-content").setAttribute("aria-busy", String(busy));
   loadMoreButton.disabled = busy;
   loadMoreButton.textContent = busy && hasMore ? t("common.loading") : t("history.loadMore");
 }
@@ -342,9 +418,28 @@ function normalizedLookupCount(value) {
   return Number.isSafeInteger(count) && count >= 1 ? count : 1;
 }
 
-function contentInitial(label) {
-  const words = cleanText(label).split(/\s+/u).filter(Boolean);
-  return words.slice(0, 2).map((word) => word[0]).join("") || "•";
+function createSourceIcon(sourceType) {
+  const namespace = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(namespace, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("fill", "none");
+  icon.setAttribute("stroke", "currentColor");
+  icon.setAttribute("stroke-width", "1.5");
+  icon.setAttribute("stroke-linecap", "round");
+  icon.setAttribute("stroke-linejoin", "round");
+  icon.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(namespace, "path");
+  let drawing = "M3 4.5h6l3 2 3-2h6v15h-6l-3 2-3-2H3zM12 6.5v15";
+  if (sourceType === "youtube") {
+    drawing = "M3 5h18v14H3zM10 9l5 3-5 3z";
+  } else if (sourceType === "podcast" || sourceType === "audiobook") {
+    drawing = "M4 14v-3a8 8 0 0 1 16 0v3M4 12h3v8H4zM17 12h3v8h-3z";
+  } else if (sourceType === "browser_extension" || sourceType === "rss") {
+    drawing = "M3 4h18v16H3zM3 9h18M7 6.5h.01M10 6.5h.01M7 13h10M7 16h7";
+  }
+  path.setAttribute("d", drawing);
+  icon.append(path);
+  return icon;
 }
 
 function cleanText(value) {
