@@ -694,7 +694,7 @@ export function createCaptionHistoryWindow(options) {
     panel.style.setProperty("max-width", `${maximumWidth}px`, "important");
     const width = Math.min(maximumWidth, panel.offsetWidth || panel.getBoundingClientRect().width || maximumWidth);
     const height = panel.offsetHeight || panel.getBoundingClientRect().height || 48;
-    const center = (localAnchor.left + localAnchor.right) / 2;
+    const center = (localPlayer.left + localPlayer.right) / 2;
     const minimumLeft = localPlayer.left + 12;
     const maximumLeft = Math.max(minimumLeft, localPlayer.right - width - 12);
     const left = clamp(center - width / 2, minimumLeft, maximumLeft);
