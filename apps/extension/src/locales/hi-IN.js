@@ -70,18 +70,15 @@ const messages = {
   "options.nav.lookupProviders": "खोज प्रदाता",
   "options.nav.aiExplanations": "AI व्याख्याएँ",
   "options.account.title": "LumoraLingo खाता",
-  "options.account.description":
-    "मौजूदा खाते से क्लाउड या स्वयं होस्ट किए गए बैकएंड को जोड़ें।",
+  "options.account.description": "LumoraLingo वेबसाइट से अपना खाता जोड़ें।",
   "options.account.status": "स्थिति",
   "options.account.highlightSync": "हाइलाइट सिंक",
-  "options.account.backendOrigin": "बैकएंड ओरिजिन",
-  "options.account.backendOriginHint":
-    "केवल ओरिजिन। प्रोडक्शन बैकएंड के लिए HTTPS ज़रूरी है। localhost पर HTTP चल सकता है।",
-  "options.account.signIn": "साइन इन",
+  "options.account.backendOrigin": "वेबसाइट का पता",
+  "options.account.backendOriginHint": "वेबसाइट का मूल पता दर्ज करें। स्थानीय विकास के लिए http://localhost:5173 का उपयोग करें।",
+  "options.account.signIn": "वेबसाइट पर साइन इन करें",
   "options.account.refreshHighlight": "हाइलाइट स्थिति रीफ़्रेश करें",
   "options.account.signOut": "साइन आउट",
-  "options.account.passwordHint":
-    "पासवर्ड केवल मौजूदा साइन-इन अनुरोध के लिए है और एक्सटेंशन इसे सहेजता नहीं है। इस संस्करण में पंजीकरण उपलब्ध नहीं है।",
+  "options.account.authorizationHint": "वेबसाइट विंडो में साइन इन करें या खाता बनाएँ, फिर इस एक्सटेंशन को अनुमति दें।",
   "options.account.syncHint":
     "साइन इन होने पर शब्द और हाइलाइट किए गए वाक्यांश की खोज LumoraLingo खाते में चालू शब्दकोशों को साथ-साथ खोजती है। सीखने में जोड़ें पहले स्थानीय रूप से सहेजता है, फिर चुना शब्द, पेज URL व शीर्षक और वाक्य का संदर्भ सिंक करता है।",
   "options.account.wordbooks": "साझा शब्द-पुस्तिकाएँ",
@@ -357,7 +354,8 @@ const messages = {
   "options.status.wordbookState": "{name} अब {state} है।",
   "options.status.wordbookDeleteFailed": "शब्द-पुस्तिका हटाई नहीं जा सकी।",
   "options.status.wordbookDeleted": "शब्द-पुस्तिका हटा दी गई।",
-  "options.status.loginRequired": "बैकएंड ओरिजिन, ईमेल और पासवर्ड आवश्यक हैं।",
+  "options.status.loginRequired": "LumoraLingo वेबसाइट का पता दर्ज करें।",
+  "options.status.signInCancelled": "वेबसाइट साइन-इन बंद या रद्द कर दिया गया।",
   "options.status.backendOriginInvalid":
     "मान्य HTTP या HTTPS बैकएंड ओरिजिन दर्ज करें।",
   "options.status.signingIn": "साइन इन हो रहा है…",

@@ -71,18 +71,15 @@ const messages = {
   "options.nav.lookupProviders": "検索プロバイダー",
   "options.nav.aiExplanations": "AI 解説",
   "options.account.title": "LumoraLingo アカウント",
-  "options.account.description":
-    "既存のアカウントでクラウドまたはセルフホストのバックエンドに接続します。",
+  "options.account.description": "LumoraLingo のウェブサイトでアカウントを接続します。",
   "options.account.status": "状態",
   "options.account.highlightSync": "強調表示の同期",
-  "options.account.backendOrigin": "バックエンドのオリジン",
-  "options.account.backendOriginHint":
-    "オリジンのみを入力します。本番バックエンドには HTTPS が必要です。localhost では HTTP を使用できます。",
-  "options.account.signIn": "ログイン",
+  "options.account.backendOrigin": "ウェブサイトのURL",
+  "options.account.backendOriginHint": "ウェブサイトのオリジンを入力してください。ローカル開発では http://localhost:5173 を使えます。",
+  "options.account.signIn": "ウェブサイトでログイン",
   "options.account.refreshHighlight": "強調表示の状態を更新",
   "options.account.signOut": "ログアウト",
-  "options.account.passwordHint":
-    "パスワードは今回のログイン要求にのみ使用され、この拡張機能には保存されません。このバージョンでは登録できません。",
+  "options.account.authorizationHint": "ウェブサイトのウィンドウでログインまたは登録し、この拡張機能を承認してください。",
   "options.account.syncHint":
     "ログインすると、単語や強調表示したフレーズは LumoraLingo アカウントで有効な辞書を並行して検索します。「学習に追加」はまずローカルに保存し、選択語、ページ URL、タイトル、文脈文を同期します。",
   "options.account.wordbooks": "共有単語帳",
@@ -359,8 +356,8 @@ const messages = {
   "options.status.wordbookState": "{name} は{state}になりました。",
   "options.status.wordbookDeleteFailed": "単語帳を削除できません。",
   "options.status.wordbookDeleted": "単語帳を削除しました。",
-  "options.status.loginRequired":
-    "バックエンドのオリジン、メール、パスワードが必要です。",
+  "options.status.loginRequired": "LumoraLingo のウェブサイトのURLを入力してください。",
+  "options.status.signInCancelled": "ウェブサイトでのログインを閉じたか、キャンセルしました。",
   "options.status.backendOriginInvalid":
     "有効な HTTP または HTTPS のバックエンドオリジンを入力してください。",
   "options.status.signingIn": "ログイン中…",

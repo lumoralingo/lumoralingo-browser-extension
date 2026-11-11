@@ -71,18 +71,15 @@ const messages = {
   "options.nav.lookupProviders": "Lookup providers",
   "options.nav.aiExplanations": "AI explanations",
   "options.account.title": "LumoraLingo account",
-  "options.account.description":
-    "Connect a Cloud or self-hosted backend with an existing account.",
+  "options.account.description": "Connect your account through the LumoraLingo website.",
   "options.account.status": "Status",
   "options.account.highlightSync": "Highlight sync",
-  "options.account.backendOrigin": "Backend origin",
-  "options.account.backendOriginHint":
-    "Origin only. Production backends require HTTPS. Localhost may use HTTP.",
-  "options.account.signIn": "Sign in",
+  "options.account.backendOrigin": "Website address",
+  "options.account.backendOriginHint": "Enter the website origin. For local development, use http://localhost:5173.",
+  "options.account.signIn": "Sign in on website",
   "options.account.refreshHighlight": "Refresh highlight state",
   "options.account.signOut": "Sign out",
-  "options.account.passwordHint":
-    "Password is used only for the current login request and is not stored by this extension. Registration is not available in this version.",
+  "options.account.authorizationHint": "Sign in or register in the website window, then approve this extension.",
   "options.account.syncHint":
     "When signed in, word and highlighted-phrase lookups concurrently query the dictionaries enabled for the LumoraLingo account. Add to Learning saves locally first, then syncs the selected term, page URL and title, and its sentence context.",
   "options.account.wordbooks": "Shared Wordbooks",
@@ -362,8 +359,8 @@ const messages = {
   "options.status.wordbookState": "{name} is now {state}.",
   "options.status.wordbookDeleteFailed": "Unable to delete wordbook.",
   "options.status.wordbookDeleted": "Wordbook deleted.",
-  "options.status.loginRequired":
-    "Backend origin, email, and password are required.",
+  "options.status.loginRequired": "Enter the LumoraLingo website address.",
+  "options.status.signInCancelled": "Website sign-in was closed or cancelled.",
   "options.status.backendOriginInvalid":
     "Enter a valid HTTP or HTTPS backend origin.",
   "options.status.signingIn": "Signing in…",

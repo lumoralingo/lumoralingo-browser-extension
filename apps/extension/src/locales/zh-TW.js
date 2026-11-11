@@ -70,17 +70,15 @@ const messages = {
   "options.nav.lookupProviders": "查詢服務供應商",
   "options.nav.aiExplanations": "AI 講解",
   "options.account.title": "LumoraLingo 帳戶",
-  "options.account.description": "使用現有帳戶連線至雲端或自架後端。",
+  "options.account.description": "透過 LumoraLingo 網站連結你的帳戶。",
   "options.account.status": "狀態",
   "options.account.highlightSync": "醒目提示同步",
-  "options.account.backendOrigin": "後端來源",
-  "options.account.backendOriginHint":
-    "僅填寫來源。正式環境後端必須使用 HTTPS；localhost 可使用 HTTP。",
-  "options.account.signIn": "登入",
+  "options.account.backendOrigin": "網站位址",
+  "options.account.backendOriginHint": "填寫網站的來源位址。本機開發可用 http://localhost:5173。",
+  "options.account.signIn": "前往網站登入",
   "options.account.refreshHighlight": "重新整理醒目提示狀態",
   "options.account.signOut": "登出",
-  "options.account.passwordHint":
-    "密碼只用於目前的登入要求，擴充功能不會儲存密碼。此版本不提供註冊功能。",
+  "options.account.authorizationHint": "在網站視窗中登入或註冊，然後確認授權此擴充功能。",
   "options.account.syncHint":
     "登入後，單字和醒目提示片語查詢會同時使用 LumoraLingo 帳戶已啟用的字典。「加入學習」會先儲存在本機，再同步所選詞語、頁面 URL、標題及句子語境。",
   "options.account.wordbooks": "共享單字本",
@@ -338,7 +336,8 @@ const messages = {
   "options.status.wordbookState": "{name} 現為{state}。",
   "options.status.wordbookDeleteFailed": "無法刪除單字本。",
   "options.status.wordbookDeleted": "已刪除單字本。",
-  "options.status.loginRequired": "後端來源、電子郵件和密碼皆為必填。",
+  "options.status.loginRequired": "請填寫 LumoraLingo 網站位址。",
+  "options.status.signInCancelled": "網站登入已關閉或取消。",
   "options.status.backendOriginInvalid":
     "請輸入有效的 HTTP 或 HTTPS 後端來源。",
   "options.status.signingIn": "正在登入…",

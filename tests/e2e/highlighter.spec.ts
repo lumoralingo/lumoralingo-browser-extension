@@ -1758,9 +1758,7 @@ test("Word Wise keeps a quick-added tip mounted when cloud sync replaces its loc
   try {
     await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
     await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
-    await optionsPage.locator("#lumoraPassword").fill("secret");
-    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
     await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
@@ -1860,9 +1858,7 @@ test("a signed-out local add syncs automatically after login", async () => {
       "Saved locally. Sign in to sync 1 item"
     );
     await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
-    await optionsPage.locator("#lumoraPassword").fill("secret");
-    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
 
@@ -1884,7 +1880,7 @@ test("a signed-out local add syncs automatically after login", async () => {
   }
 });
 
-test("transient account refresh failure keeps an add local until retry", async () => {
+test("uncertain account refresh keeps an add local until website sign-in", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await resetLocalWordbook();
   await saveOptions({ providerId: "backend", sendContext: true });
@@ -1896,9 +1892,7 @@ test("transient account refresh failure keeps an add local until retry", async (
   try {
     await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
     await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
-    await optionsPage.locator("#lumoraPassword").fill("secret");
-    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
 
@@ -1928,10 +1922,15 @@ test("transient account refresh failure keeps an add local until retry", async (
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(1);
     await expect.poll(async () => (await getWordListStatus()).sync.pendingCount).toBe(1);
-    await expect.poll(async () => (await getWordListStatus()).sync.lastErrorMessage ?? "").toMatch(
-      /session refresh is temporarily unavailable/i
-    );
+    await expect.poll(async () => {
+      const response = await sendExtensionRuntimeMessage<{ session: unknown }>(optionsPage, {
+        type: "OWH_GET_LUMORA_SESSION"
+      });
+      return response.session;
+    }).toBeNull();
     await fetch(`${mockBackend.baseUrl}/__restore-lumora-refresh`, { method: "POST" });
+    await optionsPage.locator("#lumora-login").click();
+    await expect(optionsPage.locator("#status")).toHaveText("Signed in as learner@example.com.");
 
     await expect.poll(async () => {
       const response = await optionsPage.evaluate(async () => {
@@ -2444,13 +2443,11 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
 
   try {
     await page.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await page.locator("#lumoraEmail").fill("learner@example.com");
-    await page.locator("#lumoraPassword").fill("secret");
-    await page.locator("#lumoraPassword").press("Enter");
+    await page.locator("#lumora-login").click();
 
     await expect(page.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     await expect(page.locator("#lumora-account-status")).toHaveText("learner@example.com");
-    await expect(page.locator("#lumoraPassword")).toHaveValue("");
+    await expect(page.locator("#lumoraPassword")).toHaveCount(0);
     await expect(page.locator("#lumora-highlight-status")).toContainText("3 effective");
     await expect(page.locator("#lumora-dictionary-summary")).toHaveText(
       "2 enabled · 3 registered"
@@ -2478,7 +2475,8 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
     const accountPaths = mockBackend.requests
       .map((request) => request.path)
       .filter((path) => path.startsWith("/api/auth/") || path === "/api/learning/highlight-state");
-    expect(accountPaths.indexOf("/api/auth/login")).toBeLessThan(accountPaths.indexOf("/api/auth/me"));
+    expect(accountPaths).not.toContain("/api/auth/login");
+    expect(accountPaths.indexOf("/api/auth/extension/token")).toBeLessThan(accountPaths.indexOf("/api/auth/me"));
     expect(accountPaths.indexOf("/api/auth/me")).toBeLessThan(
       accountPaths.indexOf("/api/learning/highlight-state")
     );
@@ -2505,7 +2503,8 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
     await page.locator("#lumora-refresh-highlight").click();
     await expect(page.locator("#status")).toHaveText("Highlight state refreshed.");
     expect(
-      mockBackend.requests.filter((request) => request.path === "/api/auth/refresh")
+      mockBackend.requests.filter((request) => request.path === "/api/auth/extension/token" &&
+        (request.body as { grant_type?: string })?.grant_type === "refresh_token")
     ).toHaveLength(1);
 
     contentPage = await context.newPage();
@@ -2742,167 +2741,73 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
   }
 });
 
-test("transient Lumora token refresh failure preserves the signed-in session", async () => {
+test("extension refresh rotates once and requires website sign-in after an uncertain response", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await saveOptions({ providerId: "backend", sendContext: true });
   const extensionId = await getExtensionId(context);
   const page = await context.newPage();
-  let signedIn = false;
-  let diagnosticsEnabled = false;
-
+  const refreshRequests = () => mockBackend.requests.filter((request) =>
+    request.path === "/api/auth/extension/token" &&
+    (request.body as { grant_type?: string })?.grant_type === "refresh_token"
+  );
+  const removeAccessToken = () => page.evaluate(async () => {
+    const extensionChrome = (globalThis as typeof globalThis & {
+      chrome: { storage: { session: { remove(key: string): Promise<void> } } }
+    }).chrome;
+    await extensionChrome.storage.session.remove("lumoraAccessToken");
+  });
   try {
     await page.goto(`chrome-extension://${extensionId}/options.html`);
     await page.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await page.locator("#lumoraEmail").fill("learner@example.com");
-    await page.locator("#lumoraPassword").fill("secret");
-    await page.locator("#lumoraPassword").press("Enter");
-    await expect(page.locator("#lumora-signed-in-status")).toHaveText("Signed in");
-    await expect(page.locator("#lumora-login")).toBeEnabled();
-    signedIn = true;
+    await page.locator("#lumora-login").click();
+    await expect(page.locator("#status")).toHaveText("Signed in as learner@example.com.");
 
-    const diagnosticStatus = await sendExtensionRuntimeMessage<{ ok: boolean }>(page, {
-      type: "OWH_SET_RUNTIME_DIAGNOSTICS_ENABLED",
-      enabled: true
-    });
-    expect(diagnosticStatus.ok).toBe(true);
-    diagnosticsEnabled = true;
+    await removeAccessToken();
+    const results = await Promise.all(Array.from({ length: 3 }, () =>
+      sendExtensionRuntimeMessage<{ ok: boolean }>(page, { type: "OWH_GET_LUMORA_HIGHLIGHT_STATE" })
+    ));
+    expect(results.every((result) => result.ok)).toBe(true);
+    expect(refreshRequests()).toHaveLength(1);
 
-    await page.evaluate(async () => {
-      const extensionChrome = (globalThis as typeof globalThis & {
-        chrome: {
-          storage: {
-            session: { remove: (key: string) => Promise<void> };
-          };
-        };
-      }).chrome;
-      await extensionChrome.storage.session.remove("lumoraAccessToken");
-    });
-    const refreshCountBeforeFailure = mockBackend.requests.filter(
-      (request) => request.path === "/api/auth/refresh"
-    ).length;
+    await removeAccessToken();
     await fetch(`${mockBackend.baseUrl}/__fail-lumora-refresh`, { method: "POST" });
-
-    const failedRefresh = await sendExtensionRuntimeMessage<{
-      ok: boolean;
-      stale?: boolean;
-      category?: string;
-    }>(page, { type: "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE" });
-    expect(failedRefresh).toEqual(expect.objectContaining({
-      ok: true,
-      stale: true,
-      category: "network"
-    }));
-
-    const preservedSession = await sendExtensionRuntimeMessage<{
-      ok: boolean;
-      session: { signedIn?: boolean } | null;
-    }>(page, { type: "OWH_GET_LUMORA_SESSION" });
-    expect(preservedSession).toEqual(expect.objectContaining({
-      ok: true,
-      session: expect.objectContaining({ signedIn: true })
-    }));
-
+    const failed = await sendExtensionRuntimeMessage<{ ok: boolean; category?: string }>(
+      page, { type: "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE" }
+    );
+    expect(failed).toMatchObject({ ok: false, category: "signed_out" });
+    expect(refreshRequests()).toHaveLength(2);
     await fetch(`${mockBackend.baseUrl}/__restore-lumora-refresh`, { method: "POST" });
-    const recoveredRefresh = await sendExtensionRuntimeMessage<{
-      ok: boolean;
-      stale?: boolean;
-    }>(page, { type: "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE" });
-    expect(recoveredRefresh).toEqual(expect.objectContaining({
-      ok: true,
-      stale: false
-    }));
-    expect(
-      mockBackend.requests.filter((request) => request.path === "/api/auth/refresh").length
-    ).toBeGreaterThanOrEqual(refreshCountBeforeFailure + 2);
+    await sendExtensionRuntimeMessage(page, { type: "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE" });
+    expect(refreshRequests()).toHaveLength(2);
+    expect(await sendExtensionRuntimeMessage(page, { type: "OWH_GET_LUMORA_SESSION" }))
+      .toMatchObject({ ok: true, session: null });
 
+    await page.locator("#lumora-login").click();
+    await expect(page.locator("#status")).toHaveText("Signed in as learner@example.com.");
+    // Simulate a worker interrupted after reserving a refresh but before persisting the response.
     await page.evaluate(async () => {
       const extensionChrome = (globalThis as typeof globalThis & {
-        chrome: {
-          storage: {
-            local: {
-              get: (key: string) => Promise<Record<string, unknown>>;
-              set: (values: Record<string, unknown>) => Promise<void>;
-            };
-            session: { remove: (key: string) => Promise<void> };
-          };
-        };
+        chrome: { storage: {
+          local: { get(key: string): Promise<Record<string, unknown>>; set(values: Record<string, unknown>): Promise<void> };
+          session: { remove(key: string): Promise<void> }
+        } }
       }).chrome;
       const stored = await extensionChrome.storage.local.get("lumoraSession");
       await extensionChrome.storage.local.set({
-        lumoraSession: {
-          ...(stored.lumoraSession as Record<string, unknown>),
-          refreshToken: "invalid-refresh-token"
-        }
+        lumoraSession: { ...(stored.lumoraSession as Record<string, unknown>), refreshPending: true }
       });
       await extensionChrome.storage.session.remove("lumoraAccessToken");
     });
-
-    const rejectedRefresh = await sendExtensionRuntimeMessage<{
-      ok: boolean;
-      category?: string;
-    }>(page, { type: "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE" });
-    expect(rejectedRefresh).toEqual(expect.objectContaining({
-      ok: false,
-      category: "signed_out"
-    }));
-    const clearedSession = await sendExtensionRuntimeMessage<{
-      ok: boolean;
-      session: { signedIn?: boolean } | null;
-    }>(page, { type: "OWH_GET_LUMORA_SESSION" });
-    expect(clearedSession).toEqual(expect.objectContaining({
-      ok: true,
-      session: null
-    }));
-    signedIn = false;
-
-    const diagnosticExport = await sendExtensionRuntimeMessage<{
-      ok: boolean;
-      bundle: {
-        events: Array<{
-          category: string;
-          event: string;
-          context?: Record<string, unknown>;
-        }>;
-      };
-    }>(page, { type: "OWH_EXPORT_RUNTIME_DIAGNOSTICS" });
-    expect(diagnosticExport.ok).toBe(true);
-    expect(diagnosticExport.bundle.events).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        category: "session",
-        event: "refresh-failed-session-preserved",
-        context: expect.objectContaining({
-          reasonCode: "network",
-          statusCode: "503"
-        })
-      }),
-      expect.objectContaining({
-        category: "session",
-        event: "refresh-complete"
-      }),
-      expect.objectContaining({
-        category: "session",
-        event: "refresh-rejected-session-cleared",
-        context: expect.objectContaining({
-          reasonCode: "auth_failed",
-          statusCode: "401"
-        })
-      })
-    ]));
+    await sendExtensionRuntimeMessage(page, { type: "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE" });
+    expect(refreshRequests()).toHaveLength(2);
+    expect(await sendExtensionRuntimeMessage(page, { type: "OWH_GET_LUMORA_SESSION" }))
+      .toMatchObject({ ok: true, session: null });
   } finally {
-    await fetch(`${mockBackend.baseUrl}/__restore-lumora-refresh`, { method: "POST" }).catch(() => undefined);
-    if (diagnosticsEnabled) {
-      await sendExtensionRuntimeMessage(page, {
-        type: "OWH_SET_RUNTIME_DIAGNOSTICS_ENABLED",
-        enabled: false
-      }).catch(() => undefined);
-    }
-    if (signedIn) {
-      await page.locator("#lumora-logout").click().catch(() => undefined);
-    }
+    await fetch(`${mockBackend.baseUrl}/__restore-lumora-refresh`, { method: "POST" });
+    await page.locator("#lumora-logout").click().catch(() => undefined);
     await page.close();
   }
 });
-
 test("Lumora mastery records progress and completes with another highlighted tab frozen", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await saveOptions({ providerId: "backend", sendContext: true });
@@ -2919,9 +2824,7 @@ test("Lumora mastery records progress and completes with another highlighted tab
       type: "OWH_SET_RUNTIME_DIAGNOSTICS_ENABLED", enabled: true
     });
     await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
-    await optionsPage.locator("#lumoraPassword").fill("secret");
-    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
 
@@ -2993,9 +2896,7 @@ test("modifier double-click masters whole highlighted lexical targets and preser
   try {
     await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
     await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
-    await optionsPage.locator("#lumoraPassword").fill("secret");
-    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
     await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
@@ -3056,7 +2957,7 @@ test("signed-out modifier double-click keeps the highlight and offers account si
     await signIn.click();
     const accountPage = await opened;
     await expect(accountPage).toHaveURL(/options\.html/);
-    await expect(accountPage.locator("#lumoraEmail")).toBeVisible();
+    await expect(accountPage.locator("#lumora-login")).toBeVisible();
     await accountPage.close();
     expect(mockBackend.requests.filter((r) => r.path === "/api/vocabulary/mastery")).toHaveLength(0);
   } finally {
@@ -3076,9 +2977,7 @@ test("Lumora learning actions update page highlights and subsequent lookup state
   try {
     await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
     await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
-    await optionsPage.locator("#lumoraPassword").fill("secret");
-    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
 
@@ -3276,9 +3175,7 @@ test("failed remote adds stay local and sync on a later retry", async () => {
   try {
     await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
     await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
-    await optionsPage.locator("#lumoraPassword").fill("secret");
-    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
     await fetch(`${mockBackend.baseUrl}/__fail-next-lumora-vocabulary`, {
@@ -3345,9 +3242,7 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
   try {
     await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
     await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
-    await optionsPage.locator("#lumoraPassword").fill("secret");
-    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
     await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
@@ -3545,10 +3440,7 @@ test("options page keeps a clear neutral top-level hierarchy", async () => {
       manualSaveButtonCount: document.querySelectorAll("button[type='submit'][form='options-form']").length,
       persistentStatusBarCount: document.querySelectorAll(".save-bar").length,
       statusInitiallyHidden: document.querySelector<HTMLElement>("#status")?.hidden,
-      accountFields: {
-        email: controlStyle("#lumoraEmail"),
-        password: controlStyle("#lumoraPassword")
-      },
+      accountField: controlStyle("#lumoraBackendOrigin"),
       panel: {
         background: panelStyle.backgroundColor,
         borderColor: panelStyle.borderColor,
@@ -3574,9 +3466,8 @@ test("options page keeps a clear neutral top-level hierarchy", async () => {
   expect(visualContract.manualSaveButtonCount).toBe(0);
   expect(visualContract.persistentStatusBarCount).toBe(0);
   expect(visualContract.statusInitiallyHidden).toBe(true);
-  expect(visualContract.accountFields.email).toEqual(visualContract.accountFields.password);
-  expect(visualContract.accountFields.email.minHeight).toBe("42px");
-  await expect(page.locator("#lumoraEmail")).toHaveAttribute("type", "email");
+  expect(visualContract.accountField.minHeight).toBe("42px");
+  await expect(page.locator("#lumoraBackendOrigin")).toHaveAttribute("type", "url");
   await expect(page.locator("#myMemoryEmail")).toHaveAttribute("type", "email");
   expect(visualContract.panel).toEqual({
     background: "rgb(255, 255, 255)",
@@ -4423,9 +4314,7 @@ test("lookup wordbook toggle lets the user choose the queried or dictionary-norm
   try {
     await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
     await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
-    await optionsPage.locator("#lumoraPassword").fill("secret");
-    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
 

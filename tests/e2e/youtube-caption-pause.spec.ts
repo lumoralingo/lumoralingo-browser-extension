@@ -1742,9 +1742,7 @@ test("adding a selected caption word keeps the lookup popup and selection-style 
   try {
     await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
     await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
-    await optionsPage.locator("#lumoraPassword").fill("secret");
-    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
     await expect(
@@ -1828,9 +1826,7 @@ test("a learned phrase spanning visual lines is matched and stays highlighted af
   try {
     await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
     await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
-    await optionsPage.locator("#lumoraPassword").fill("secret");
-    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
 

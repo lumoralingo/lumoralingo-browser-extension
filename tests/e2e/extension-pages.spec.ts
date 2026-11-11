@@ -34,9 +34,7 @@ test("History opens Settings without an intermediate toolbar menu", async () => 
   await expect(settingsPage.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
 
   await settingsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-  await settingsPage.locator("#lumoraEmail").fill("learner@example.com");
-  await settingsPage.locator("#lumoraPassword").fill("secret");
-  await settingsPage.locator("#lumoraPassword").press("Enter");
+  await settingsPage.locator("#lumora-login").click();
   await expect(settingsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
 
   const refreshButton = historyPage.getByRole("button", { name: "Refresh" });

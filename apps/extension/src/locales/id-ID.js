@@ -71,18 +71,15 @@ const messages = {
   "options.nav.lookupProviders": "Penyedia pencarian",
   "options.nav.aiExplanations": "Penjelasan AI",
   "options.account.title": "Akun LumoraLingo",
-  "options.account.description":
-    "Hubungkan backend cloud atau yang dihosting sendiri dengan akun yang sudah ada.",
+  "options.account.description": "Hubungkan akun melalui situs LumoraLingo.",
   "options.account.status": "Status",
   "options.account.highlightSync": "Sinkronisasi sorotan",
-  "options.account.backendOrigin": "Origin backend",
-  "options.account.backendOriginHint":
-    "Hanya origin. Backend produksi memerlukan HTTPS. Localhost boleh memakai HTTP.",
-  "options.account.signIn": "Masuk",
+  "options.account.backendOrigin": "Alamat situs",
+  "options.account.backendOriginHint": "Masukkan origin situs. Untuk pengembangan lokal, gunakan http://localhost:5173.",
+  "options.account.signIn": "Masuk melalui situs",
   "options.account.refreshHighlight": "Segarkan status sorotan",
   "options.account.signOut": "Keluar",
-  "options.account.passwordHint":
-    "Kata sandi hanya digunakan untuk permintaan masuk saat ini dan tidak disimpan oleh ekstensi. Pendaftaran belum tersedia dalam versi ini.",
+  "options.account.authorizationHint": "Masuk atau daftar di jendela situs, lalu izinkan ekstensi ini.",
   "options.account.syncHint":
     "Saat masuk, pencarian kata dan frasa yang disorot meminta kamus yang diaktifkan di akun LumoraLingo secara bersamaan. Tambahkan ke Pembelajaran menyimpan secara lokal lebih dahulu, lalu menyinkronkan istilah, URL dan judul halaman, serta konteks kalimatnya.",
   "options.account.wordbooks": "Buku kata bersama",
@@ -363,8 +360,8 @@ const messages = {
   "options.status.wordbookState": "{name} sekarang {state}.",
   "options.status.wordbookDeleteFailed": "Buku kata tidak dapat dihapus.",
   "options.status.wordbookDeleted": "Buku kata dihapus.",
-  "options.status.loginRequired":
-    "Origin backend, email, dan kata sandi wajib diisi.",
+  "options.status.loginRequired": "Masukkan alamat situs LumoraLingo.",
+  "options.status.signInCancelled": "Jendela masuk situs ditutup atau dibatalkan.",
   "options.status.backendOriginInvalid":
     "Masukkan origin backend HTTP atau HTTPS yang valid.",
   "options.status.signingIn": "Sedang masuk…",

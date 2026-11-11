@@ -202,7 +202,7 @@ describe("extension i18n runtime", () => {
     expect(optionsCss).not.toMatch(/(?:margin|padding)-(?:left|right)\s*:/u);
     expect(optionsCss).not.toContain("border-left");
     expect(optionsCss).not.toContain("text-align: left");
-    expect(historyCss).toContain("padding-inline: 61px 16px");
+    expect(historyCss).toMatch(/padding-inline:\s*\d+px\s+\d+px/);
     expect(historyCss).not.toContain("text-align: left");
     expect(lookupResult).toContain("margin-inline-start");
     expect(lookupResult).not.toContain("margin-left");

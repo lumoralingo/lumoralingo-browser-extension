@@ -71,18 +71,15 @@ const messages = {
   "options.nav.lookupProviders": "Поставщики поиска",
   "options.nav.aiExplanations": "Объяснения ИИ",
   "options.account.title": "Учётная запись LumoraLingo",
-  "options.account.description":
-    "Подключите облачный или собственный сервер с помощью существующей учётной записи.",
+  "options.account.description": "Подключите аккаунт через сайт LumoraLingo.",
   "options.account.status": "Состояние",
   "options.account.highlightSync": "Синхронизация выделения",
-  "options.account.backendOrigin": "Источник сервера",
-  "options.account.backendOriginHint":
-    "Укажите только источник. Рабочие серверы требуют HTTPS. Для localhost допустим HTTP.",
-  "options.account.signIn": "Войти",
+  "options.account.backendOrigin": "Адрес сайта",
+  "options.account.backendOriginHint": "Укажите адрес источника сайта. Для локальной разработки используйте http://localhost:5173.",
+  "options.account.signIn": "Войти на сайте",
   "options.account.refreshHighlight": "Обновить состояние выделения",
   "options.account.signOut": "Выйти",
-  "options.account.passwordHint":
-    "Пароль используется только для текущего входа и не сохраняется расширением. Регистрация в этой версии недоступна.",
+  "options.account.authorizationHint": "Войдите или зарегистрируйтесь в окне сайта, затем разрешите доступ расширению.",
   "options.account.syncHint":
     "После входа слова и выделенные фразы одновременно ищутся во включённых словарях учётной записи LumoraLingo. Добавление в обучение сначала сохраняет данные локально, затем синхронизирует термин, URL и заголовок страницы, а также контекст предложения.",
   "options.account.wordbooks": "Общие словари",
@@ -369,8 +366,8 @@ const messages = {
   "options.status.wordbookState": "Теперь {name}: {state}.",
   "options.status.wordbookDeleteFailed": "Не удалось удалить словарь.",
   "options.status.wordbookDeleted": "Словарь удалён.",
-  "options.status.loginRequired":
-    "Требуются источник сервера, электронная почта и пароль.",
+  "options.status.loginRequired": "Введите адрес сайта LumoraLingo.",
+  "options.status.signInCancelled": "Окно входа на сайт закрыто или вход отменён.",
   "options.status.backendOriginInvalid":
     "Введите допустимый HTTP- или HTTPS-источник сервера.",
   "options.status.signingIn": "Выполняется вход…",

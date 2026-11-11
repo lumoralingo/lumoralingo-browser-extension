@@ -20,6 +20,8 @@ export interface LumoraSession {
   refreshToken: string;
   accessTokenExpiresAt: number;
   sessionVersion?: string;
+  authProtocol?: "extension";
+  refreshPending?: boolean;
 }
 
 export interface PublicLumoraSession {
@@ -39,6 +41,7 @@ export type LumoraAuthErrorCategory =
   | "invalid_origin"
   | "permission_denied"
   | "auth_failed"
+  | "auth_cancelled"
   | "account_unavailable"
   | "network"
   | "protocol"
@@ -217,6 +220,80 @@ export interface LumoraAuthClientOptions {
   backendOrigin: string;
   fetchImpl?: FetchLike;
   timeoutMs?: number;
+}
+
+export const EXTENSION_CLIENT_ID = "lumoralingo-extension";
+
+export interface ExtensionAuthorizationRequest {
+  url: string;
+  redirectUri: string;
+  state: string;
+  verifier: string;
+  expiresAt: number;
+}
+
+export async function createExtensionAuthorizationRequest(
+  backendOrigin: string,
+  redirectUri: string
+): Promise<ExtensionAuthorizationRequest> {
+  const callback = new URL(redirectUri);
+  if (
+    callback.protocol !== "https:" ||
+    !/^[a-p]{32}\.chromiumapp\.org$/.test(callback.hostname) ||
+    callback.port || callback.username || callback.password || callback.search || callback.hash ||
+    callback.pathname !== "/oauth/callback"
+  ) {
+    throw new LumoraApiError("protocol", "Invalid browser authorization callback.");
+  }
+  const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
+    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = base64url(new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))
+  ));
+  const url = new URL("/auth/extension/authorize", normalizeBackendOrigin(backendOrigin));
+  url.search = new URLSearchParams({
+    client_id: EXTENSION_CLIENT_ID,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    state
+  }).toString();
+  return { url: url.href, redirectUri, state, verifier, expiresAt: Date.now() + 15 * 60_000 };
+}
+
+export function readExtensionAuthorizationCode(
+  callbackUrl: string,
+  request: ExtensionAuthorizationRequest
+): string {
+  let callback: URL;
+  try {
+    callback = new URL(callbackUrl);
+  } catch {
+    throw new LumoraApiError("protocol", "Invalid authorization response.");
+  }
+  const expected = new URL(request.redirectUri);
+  const params = callback.searchParams;
+  const keys = [...params.keys()].sort().join(",");
+  if (
+    Date.now() >= request.expiresAt ||
+    callback.origin !== expected.origin || callback.pathname !== expected.pathname ||
+    callback.username || callback.password || callback.hash ||
+    params.get("state") !== request.state ||
+    (keys !== "code,state" && keys !== "error,state")
+  ) {
+    throw new LumoraApiError("protocol", "Authorization response did not match this sign-in attempt.");
+  }
+  if (params.get("error") === "access_denied") {
+    throw new LumoraApiError("auth_cancelled", "Sign-in was cancelled.");
+  }
+  const code = params.get("code") ?? "";
+  if (!/^[A-Za-z0-9_-]{43}$/.test(code)) {
+    throw new LumoraApiError("protocol", "Authorization did not return a valid code.");
+  }
+  return code;
 }
 
 const LOCALHOST_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -848,6 +925,52 @@ export class LumoraAuthClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
   }
 
+  async exchangeExtensionCode(code: string, request: ExtensionAuthorizationRequest): Promise<TokenPair> {
+    return this.requestExtensionTokens({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: request.redirectUri,
+      code_verifier: request.verifier
+    });
+  }
+
+  async refreshExtension(refreshToken: string): Promise<TokenPair> {
+    if (this.refreshPromise) return this.refreshPromise;
+    this.refreshPromise = this.requestExtensionTokens({
+      grant_type: "refresh_token",
+      refresh_token: refreshToken
+    }).finally(() => { this.refreshPromise = null; });
+    return this.refreshPromise;
+  }
+
+  async revokeExtension(refreshToken: string): Promise<void> {
+    try {
+      await this.request("/api/auth/extension/revoke", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: EXTENSION_CLIENT_ID, token: refreshToken }),
+        redirect: "error",
+        cache: "no-store",
+        referrerPolicy: "no-referrer"
+      }, { extensionAuth: true });
+    } catch {
+      // Local sign-out still completes when the server is unreachable.
+    }
+  }
+
+  private async requestExtensionTokens(body: Record<string, string>): Promise<TokenPair> {
+    const response = await this.request("/api/auth/extension/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: EXTENSION_CLIENT_ID, ...body }),
+      redirect: "error",
+      cache: "no-store",
+      referrerPolicy: "no-referrer"
+    }, { extensionAuth: true });
+    return parseTokenResponse(await readJson(response));
+  }
+
+  // Retained for legacy sessions and existing fixture clients. New extension sign-ins use PKCE.
   async login(email: string, password: string): Promise<{ tokens: TokenPair; user: LumoraUser }> {
     const tokens = await this.requestTokenPair("/api/auth/login", {
       email: String(email ?? "").trim(),
@@ -1239,7 +1362,7 @@ export class LumoraAuthClient {
   private async request(
     path: string,
     init: RequestInit = {},
-    options: { acceptStatuses?: number[] } = {}
+    options: { acceptStatuses?: number[]; extensionAuth?: boolean } = {}
   ): Promise<Response> {
     const controller = new AbortController();
     const parentSignal = init.signal ?? undefined;
@@ -1268,6 +1391,11 @@ export class LumoraAuthClient {
       });
       if (response.ok || acceptStatuses.has(response.status)) {
         return response;
+      }
+      if (options.extensionAuth) {
+        const category = response.status === 400 || response.status === 401
+          ? "auth_failed" : response.status === 403 ? "account_unavailable" : "network";
+        throw new LumoraApiError(category, "Extension authorization failed. Please sign in again.", response.status);
       }
       throw mapHttpError(response.status, await safeErrorMessage(response));
     } catch (error) {

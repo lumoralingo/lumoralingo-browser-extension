@@ -71,18 +71,15 @@ const messages = {
   "options.nav.lookupProviders": "Nhà cung cấp tra cứu",
   "options.nav.aiExplanations": "Giải thích bằng AI",
   "options.account.title": "Tài khoản LumoraLingo",
-  "options.account.description":
-    "Kết nối máy chủ đám mây hoặc tự lưu trữ bằng tài khoản hiện có.",
+  "options.account.description": "Kết nối tài khoản qua trang web LumoraLingo.",
   "options.account.status": "Trạng thái",
   "options.account.highlightSync": "Đồng bộ phần tô sáng",
-  "options.account.backendOrigin": "Nguồn máy chủ",
-  "options.account.backendOriginHint":
-    "Chỉ nhập nguồn. Máy chủ sản xuất yêu cầu HTTPS. Localhost có thể dùng HTTP.",
-  "options.account.signIn": "Đăng nhập",
+  "options.account.backendOrigin": "Địa chỉ trang web",
+  "options.account.backendOriginHint": "Nhập địa chỉ gốc của trang web. Khi phát triển cục bộ, dùng http://localhost:5173.",
+  "options.account.signIn": "Đăng nhập trên web",
   "options.account.refreshHighlight": "Làm mới trạng thái tô sáng",
   "options.account.signOut": "Đăng xuất",
-  "options.account.passwordHint":
-    "Mật khẩu chỉ được dùng cho yêu cầu đăng nhập hiện tại và không được tiện ích lưu. Phiên bản này chưa hỗ trợ đăng ký.",
+  "options.account.authorizationHint": "Đăng nhập hoặc đăng ký trong cửa sổ trang web, rồi cấp quyền cho tiện ích này.",
   "options.account.syncHint":
     "Khi đăng nhập, việc tra cứu từ và cụm từ được tô sáng sẽ đồng thời tìm trong các từ điển đã bật của tài khoản LumoraLingo. Thêm vào Học tập sẽ lưu cục bộ trước, rồi đồng bộ thuật ngữ, URL và tiêu đề trang cùng ngữ cảnh câu.",
   "options.account.wordbooks": "Sổ từ dùng chung",
@@ -364,7 +361,8 @@ const messages = {
   "options.status.wordbookState": "{name} hiện {state}.",
   "options.status.wordbookDeleteFailed": "Không thể xóa sổ từ.",
   "options.status.wordbookDeleted": "Đã xóa sổ từ.",
-  "options.status.loginRequired": "Cần có nguồn máy chủ, email và mật khẩu.",
+  "options.status.loginRequired": "Nhập địa chỉ trang web LumoraLingo.",
+  "options.status.signInCancelled": "Đã đóng hoặc hủy đăng nhập trên trang web.",
   "options.status.backendOriginInvalid":
     "Nhập nguồn máy chủ HTTP hoặc HTTPS hợp lệ.",
   "options.status.signingIn": "Đang đăng nhập…",

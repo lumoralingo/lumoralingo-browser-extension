@@ -71,18 +71,15 @@ const messages = {
   "options.nav.lookupProviders": "조회 공급자",
   "options.nav.aiExplanations": "AI 설명",
   "options.account.title": "LumoraLingo 계정",
-  "options.account.description":
-    "기존 계정으로 클라우드 또는 자체 호스팅 백엔드에 연결하세요.",
+  "options.account.description": "LumoraLingo 웹사이트에서 계정을 연결하세요.",
   "options.account.status": "상태",
   "options.account.highlightSync": "강조 표시 동기화",
-  "options.account.backendOrigin": "백엔드 출처",
-  "options.account.backendOriginHint":
-    "출처만 입력하세요. 프로덕션 백엔드는 HTTPS가 필요하며 localhost는 HTTP를 사용할 수 있습니다.",
-  "options.account.signIn": "로그인",
+  "options.account.backendOrigin": "웹사이트 주소",
+  "options.account.backendOriginHint": "웹사이트의 출처 주소를 입력하세요. 로컬 개발에서는 http://localhost:5173을 사용할 수 있습니다.",
+  "options.account.signIn": "웹사이트에서 로그인",
   "options.account.refreshHighlight": "강조 표시 상태 새로 고침",
   "options.account.signOut": "로그아웃",
-  "options.account.passwordHint":
-    "비밀번호는 현재 로그인 요청에만 사용되며 확장 프로그램에 저장되지 않습니다. 이 버전에서는 가입할 수 없습니다.",
+  "options.account.authorizationHint": "웹사이트 창에서 로그인하거나 가입한 후 이 확장 프로그램을 승인하세요.",
   "options.account.syncHint":
     "로그인하면 단어와 강조한 구문 조회가 LumoraLingo 계정에서 활성화된 사전을 동시에 검색합니다. 학습에 추가하면 먼저 로컬에 저장한 뒤 선택한 용어, 페이지 URL과 제목, 문장 맥락을 동기화합니다.",
   "options.account.wordbooks": "공유 단어장",
@@ -352,8 +349,8 @@ const messages = {
   "options.status.wordbookState": "{name} 상태가 {state}(으)로 변경되었습니다.",
   "options.status.wordbookDeleteFailed": "단어장을 삭제할 수 없습니다.",
   "options.status.wordbookDeleted": "단어장을 삭제했습니다.",
-  "options.status.loginRequired":
-    "백엔드 출처, 이메일 및 비밀번호가 필요합니다.",
+  "options.status.loginRequired": "LumoraLingo 웹사이트 주소를 입력하세요.",
+  "options.status.signInCancelled": "웹사이트 로그인 창이 닫혔거나 취소되었습니다.",
   "options.status.backendOriginInvalid":
     "유효한 HTTP 또는 HTTPS 백엔드 출처를 입력하세요.",
   "options.status.signingIn": "로그인 중…",

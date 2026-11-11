@@ -1283,9 +1283,6 @@ async function refreshLumoraSessionStatus() {
   if (session.backendOrigin && !byId("lumoraBackendOrigin").value.trim()) {
     setValue("lumoraBackendOrigin", session.backendOrigin);
   }
-  if (session.email && !byId("lumoraEmail").value.trim()) {
-    setValue("lumoraEmail", session.email);
-  }
   await Promise.all([
     refreshLumoraHighlightStatus(),
     refreshLumoraWordbooks(),
@@ -1640,9 +1637,7 @@ async function handleLumoraWordbookListClick(event) {
 async function signInLumoraAccount() {
   const backendInput = byId("lumoraBackendOrigin");
   const rawBackendOrigin = backendInput.value.trim();
-  const email = byId("lumoraEmail").value.trim();
-  const password = byId("lumoraPassword").value;
-  if (!rawBackendOrigin || !email || !password) {
+  if (!rawBackendOrigin) {
     setStatus(t("options.status.loginRequired"), { state: "error", dismissAfterMs: 0 });
     return;
   }
@@ -1675,21 +1670,26 @@ async function signInLumoraAccount() {
     const response = await chrome.runtime.sendMessage({
       type: "OWH_LUMORA_LOGIN",
       backendOrigin,
-      email,
-      password
+      authScreen: {
+        left: window.screen.availLeft,
+        top: window.screen.availTop,
+        width: window.screen.availWidth,
+        height: window.screen.availHeight
+      }
     });
-    byId("lumoraPassword").value = "";
     if (!response?.ok) {
-      setStatus(t("options.status.signInFailed"), { state: "error", dismissAfterMs: 0 });
+      setStatus(t(response?.category === "auth_cancelled"
+        ? "options.status.signInCancelled" : "options.status.signInFailed"), {
+        state: response?.category === "auth_cancelled" ? "warning" : "error", dismissAfterMs: 0
+      });
       await refreshLumoraSessionStatus();
       return;
     }
     setStatus(t("options.status.signedInAs", {
-      email: response.session?.email ?? email
+      email: response.session?.email ?? ""
     }), { state: "success" });
     await Promise.all([refreshLumoraSessionStatus(), refreshWordListStatus()]);
   } catch {
-    byId("lumoraPassword").value = "";
     setStatus(t("options.status.signInFailed"), { state: "error", dismissAfterMs: 0 });
   } finally {
     byId("lumora-login").disabled = false;
@@ -1701,7 +1701,6 @@ async function signOutLumoraAccount() {
   setStatus(t("options.status.signingOut"), { state: "pending", dismissAfterMs: 0 });
   try {
     const response = await chrome.runtime.sendMessage({ type: "OWH_LUMORA_LOGOUT" });
-    byId("lumoraPassword").value = "";
     if (!response?.ok) {
       setStatus(t("options.status.signOutFailed"), { state: "error", dismissAfterMs: 0 });
       return;

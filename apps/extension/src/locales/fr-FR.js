@@ -71,18 +71,15 @@ const messages = {
   "options.nav.lookupProviders": "Fournisseurs de recherche",
   "options.nav.aiExplanations": "Explications par IA",
   "options.account.title": "Compte LumoraLingo",
-  "options.account.description":
-    "Connectez un backend cloud ou auto-hébergé avec un compte existant.",
+  "options.account.description": "Connectez votre compte depuis le site LumoraLingo.",
   "options.account.status": "État",
   "options.account.highlightSync": "Synchronisation du surlignage",
-  "options.account.backendOrigin": "Origine du backend",
-  "options.account.backendOriginHint":
-    "Origine uniquement. Les backends de production nécessitent HTTPS. Localhost peut utiliser HTTP.",
-  "options.account.signIn": "Se connecter",
+  "options.account.backendOrigin": "Adresse du site",
+  "options.account.backendOriginHint": "Saisissez l’origine du site. En développement local, utilisez http://localhost:5173.",
+  "options.account.signIn": "Se connecter sur le site",
   "options.account.refreshHighlight": "Actualiser l’état du surlignage",
   "options.account.signOut": "Se déconnecter",
-  "options.account.passwordHint":
-    "Le mot de passe sert uniquement à la demande de connexion actuelle et n’est pas stocké par l’extension. L’inscription n’est pas disponible dans cette version.",
+  "options.account.authorizationHint": "Connectez-vous ou inscrivez-vous dans la fenêtre du site, puis autorisez cette extension.",
   "options.account.syncHint":
     "Une fois connecté, les recherches de mots et d’expressions surlignées interrogent en parallèle les dictionnaires activés du compte LumoraLingo. Ajouter à l’apprentissage enregistre d’abord localement, puis synchronise le terme, l’URL et le titre de la page ainsi que le contexte de la phrase.",
   "options.account.wordbooks": "Carnets de mots partagés",
@@ -376,8 +373,8 @@ const messages = {
   "options.status.wordbookState": "{name} est maintenant {state}.",
   "options.status.wordbookDeleteFailed": "Impossible de supprimer le carnet.",
   "options.status.wordbookDeleted": "Carnet supprimé.",
-  "options.status.loginRequired":
-    "L’origine du backend, l’e-mail et le mot de passe sont requis.",
+  "options.status.loginRequired": "Saisissez l’adresse du site LumoraLingo.",
+  "options.status.signInCancelled": "La connexion au site a été fermée ou annulée.",
   "options.status.backendOriginInvalid":
     "Saisissez une origine de backend HTTP ou HTTPS valide.",
   "options.status.signingIn": "Connexion…",

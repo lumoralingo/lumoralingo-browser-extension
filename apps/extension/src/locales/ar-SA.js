@@ -71,18 +71,15 @@ const messages = {
   "options.nav.lookupProviders": "مزوّدو البحث",
   "options.nav.aiExplanations": "شروحات الذكاء الاصطناعي",
   "options.account.title": "حساب LumoraLingo",
-  "options.account.description":
-    "اتصل بخادم سحابي أو مستضاف ذاتيًا باستخدام حساب موجود.",
+  "options.account.description": "اربط حسابك عبر موقع LumoraLingo.",
   "options.account.status": "الحالة",
   "options.account.highlightSync": "مزامنة التمييز",
-  "options.account.backendOrigin": "أصل الخادم الخلفي",
-  "options.account.backendOriginHint":
-    "أدخل الأصل فقط. تتطلب خوادم الإنتاج HTTPS، ويمكن لـ localhost استخدام HTTP.",
-  "options.account.signIn": "تسجيل الدخول",
+  "options.account.backendOrigin": "عنوان الموقع",
+  "options.account.backendOriginHint": "أدخل عنوان أصل الموقع. للتطوير المحلي، استخدم http://localhost:5173.",
+  "options.account.signIn": "تسجيل الدخول عبر الموقع",
   "options.account.refreshHighlight": "تحديث حالة التمييز",
   "options.account.signOut": "تسجيل الخروج",
-  "options.account.passwordHint":
-    "تُستخدم كلمة المرور لطلب تسجيل الدخول الحالي فقط ولا تحفظها الإضافة. التسجيل غير متاح في هذا الإصدار.",
+  "options.account.authorizationHint": "سجّل الدخول أو أنشئ حسابًا في نافذة الموقع، ثم وافق على ربط الإضافة.",
   "options.account.syncHint":
     "بعد تسجيل الدخول، تبحث استعلامات الكلمات والعبارات المميزة بالتوازي في القواميس المفعّلة لحساب LumoraLingo. تحفظ الإضافة إلى التعلّم محليًا أولًا، ثم تزامن المصطلح وعنوان URL وعنوان الصفحة وسياق الجملة.",
   "options.account.wordbooks": "دفاتر الكلمات المشتركة",
@@ -351,8 +348,8 @@ const messages = {
   "options.status.wordbookState": "أصبح {name} الآن {state}.",
   "options.status.wordbookDeleteFailed": "تعذر حذف دفتر الكلمات.",
   "options.status.wordbookDeleted": "تم حذف دفتر الكلمات.",
-  "options.status.loginRequired":
-    "أصل الخادم والبريد الإلكتروني وكلمة المرور مطلوبة.",
+  "options.status.loginRequired": "أدخل عنوان موقع LumoraLingo.",
+  "options.status.signInCancelled": "أُغلقت نافذة تسجيل الدخول أو أُلغي تسجيل الدخول.",
   "options.status.backendOriginInvalid": "أدخل أصل خادم HTTP أو HTTPS صالحًا.",
   "options.status.signingIn": "جارٍ تسجيل الدخول…",
   "options.status.hostPermissionDenied": "لم يُمنح إذن المضيف لأصل الخادم هذا.",

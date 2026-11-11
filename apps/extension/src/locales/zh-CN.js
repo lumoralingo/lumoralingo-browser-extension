@@ -69,17 +69,15 @@ const messages = {
   "options.nav.lookupProviders": "查询服务商",
   "options.nav.aiExplanations": "AI 讲解",
   "options.account.title": "LumoraLingo 账户",
-  "options.account.description": "使用现有账户连接云端或自托管后端。",
+  "options.account.description": "通过 LumoraLingo 网站连接你的账户。",
   "options.account.status": "状态",
   "options.account.highlightSync": "高亮同步",
-  "options.account.backendOrigin": "后端地址",
-  "options.account.backendOriginHint":
-    "只填写源地址。生产后端必须使用 HTTPS，本机可使用 HTTP。",
-  "options.account.signIn": "登录",
+  "options.account.backendOrigin": "网站地址",
+  "options.account.backendOriginHint": "填写网站的源地址。本地开发可用 http://localhost:5173。",
+  "options.account.signIn": "前往网站登录",
   "options.account.refreshHighlight": "刷新高亮状态",
   "options.account.signOut": "退出登录",
-  "options.account.passwordHint":
-    "密码只用于本次登录请求，扩展不会保存密码。当前版本不提供注册。",
+  "options.account.authorizationHint": "在网站窗口中登录或注册，然后确认授权此扩展。",
   "options.account.syncHint":
     "登录后，单词和高亮短语查询会并发调用 LumoraLingo 账户中启用的词典。“加入学习”会先保存到本地，再同步所选词条、页面地址与标题以及句子语境。",
   "options.account.wordbooks": "共享生词本",
@@ -333,7 +331,8 @@ const messages = {
   "options.status.wordbookState": "{name} 现已{state}。",
   "options.status.wordbookDeleteFailed": "无法删除生词本。",
   "options.status.wordbookDeleted": "生词本已删除。",
-  "options.status.loginRequired": "后端地址、邮箱和密码均为必填项。",
+  "options.status.loginRequired": "请填写 LumoraLingo 网站地址。",
+  "options.status.signInCancelled": "网站登录已关闭或取消。",
   "options.status.backendOriginInvalid":
     "请输入有效的 HTTP 或 HTTPS 后端地址。",
   "options.status.signingIn": "正在登录…",

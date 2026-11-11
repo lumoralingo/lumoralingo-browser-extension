@@ -71,18 +71,15 @@ const messages = {
   "options.nav.lookupProviders": "Nachschlageanbieter",
   "options.nav.aiExplanations": "KI-Erklärungen",
   "options.account.title": "LumoraLingo-Konto",
-  "options.account.description":
-    "Verbinden Sie ein Cloud- oder selbst gehostetes Backend mit einem vorhandenen Konto.",
+  "options.account.description": "Verbinde dein Konto über die LumoraLingo-Website.",
   "options.account.status": "Status",
   "options.account.highlightSync": "Markierungssynchronisierung",
-  "options.account.backendOrigin": "Backend-Ursprung",
-  "options.account.backendOriginHint":
-    "Nur den Ursprung angeben. Produktions-Backends erfordern HTTPS. Localhost darf HTTP verwenden.",
-  "options.account.signIn": "Anmelden",
+  "options.account.backendOrigin": "Website-Adresse",
+  "options.account.backendOriginHint": "Gib den Ursprung der Website ein. Lokal kannst du http://localhost:5173 verwenden.",
+  "options.account.signIn": "Auf der Website anmelden",
   "options.account.refreshHighlight": "Markierungsstatus aktualisieren",
   "options.account.signOut": "Abmelden",
-  "options.account.passwordHint":
-    "Das Passwort wird nur für die aktuelle Anmeldung verwendet und nicht von der Erweiterung gespeichert. Eine Registrierung ist in dieser Version nicht verfügbar.",
+  "options.account.authorizationHint": "Melde dich im Website-Fenster an oder registriere dich und erlaube dann dieser Erweiterung den Zugriff.",
   "options.account.syncHint":
     "Nach der Anmeldung fragen Wort- und Phrasensuchen gleichzeitig die im LumoraLingo-Konto aktivierten Wörterbücher ab. „Zum Lernen hinzufügen“ speichert zuerst lokal und synchronisiert dann den Begriff, Seiten-URL und -titel sowie den Satzkontext.",
   "options.account.wordbooks": "Geteilte Wortlisten",
@@ -377,8 +374,8 @@ const messages = {
   "options.status.wordbookDeleteFailed":
     "Wortliste konnte nicht gelöscht werden.",
   "options.status.wordbookDeleted": "Wortliste gelöscht.",
-  "options.status.loginRequired":
-    "Backend-Ursprung, E-Mail und Passwort sind erforderlich.",
+  "options.status.loginRequired": "Gib die Adresse der LumoraLingo-Website ein.",
+  "options.status.signInCancelled": "Die Anmeldung auf der Website wurde geschlossen oder abgebrochen.",
   "options.status.backendOriginInvalid":
     "Geben Sie einen gültigen HTTP- oder HTTPS-Backend-Ursprung ein.",
   "options.status.signingIn": "Anmeldung…",

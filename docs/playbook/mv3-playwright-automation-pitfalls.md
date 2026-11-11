@@ -136,10 +136,27 @@ The Lumora access token is intentionally kept in `chrome.storage.session`, which
 
 Guidance:
 
-- Clear the persisted account session only when the refresh endpoint explicitly rejects the credentials (`401` or `403`).
-- Preserve the refresh token on timeout, network failure, `5xx`, or a temporary protocol error. Keep using a stale highlight snapshot when one is available.
-- Record redacted `session.refresh-*` diagnostics with the normalized error category, HTTP status, duration, and whether the session was preserved or cleared.
-- Regression coverage should remove `lumoraAccessToken` from `chrome.storage.session`, fail one refresh request, verify that the account stays signed in, and then verify recovery on the next refresh.
+- New sign-ins use `chrome.identity.launchWebAuthFlow`, S256 PKCE, and the website at
+  `/auth/extension/authorize`. Use the website origin (local Vite: `http://localhost:5173`),
+  and register the exact `chrome.identity.getRedirectURL("oauth/callback")` with the backend.
+  Chrome 116+ keeps this interactive API alive beyond the usual worker time limit.
+- Sessions marked `authProtocol: "extension"` use `/api/auth/extension/token` and
+  `/api/auth/extension/revoke`. Refresh tokens rotate once: serialize refresh requests,
+  persist `refreshPending` before sending, and clear that marker only with the new pair.
+  An uncertain response, storage failure, or a marker surviving a worker interruption
+  requires fresh website authorization. Never retry the same refresh token: replay revokes
+  the server session. A stale in-memory caller must reuse the newer stored token pair.
+- Existing unmarked sessions keep their legacy refresh behavior: preserve the refresh
+  token on network/5xx failures, clear only on explicit credential rejection (401/403).
+- Record only redacted `session.refresh-*` diagnostics: category, HTTP status and duration.
+  Never log the callback URL, state, code, verifier or tokens.
+- Regression coverage removes `lumoraAccessToken` from session storage, checks one request
+  for concurrent refresh callers, then checks that uncertainty or a persisted pending marker
+  cannot replay a token. Local pending learning mutations must survive reauthorization.
+- The mock website redirects through the real Chrome identity callback and verifies PKCE;
+  it approves a synthetic account. This does not establish the real website/account flow.
+  `extension-pages.spec.ts` covers the browser callback; the main application owns website
+  login, registration, account confirmation and authorization policy.
 
 ## Mock Backend Boundary
 

@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createHash, randomBytes } from "node:crypto";
 
 export interface BackendRequestLog {
   method: string;
@@ -118,6 +119,8 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
   const inlineGlossRequestCounts = new Map<string, number>();
   let lumoraAccessToken = LUMORA_ACCESS_TOKEN;
   let lumoraRefreshCount = 0;
+  let extensionRefreshToken = "";
+  const extensionCodes = new Map<string, { redirect: string; challenge: string }>();
   let lumoraHighlightVersion = 1;
   let lumoraHighlightState = createLumoraHighlightState(lumoraHighlightVersion);
   let lumoraVocabularyLogs = createLumoraVocabularyLogs();
@@ -137,10 +140,14 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       method: request.method ?? "GET",
       path: requestUrl.pathname,
       query: Object.fromEntries(
-        [...new Set(requestUrl.searchParams.keys())].map((key) => [key, requestUrl.searchParams.getAll(key)])
+        [...new Set(requestUrl.searchParams.keys())].map((key) => [key,
+          requestUrl.pathname === "/auth/extension/authorize" && !["client_id", "response_type", "code_challenge_method"].includes(key)
+            ? ["[redacted]"] : requestUrl.searchParams.getAll(key)])
       ),
       headers: request.headers,
-      body,
+      body: requestUrl.pathname.startsWith("/api/auth/extension/") && body && typeof body === "object"
+        ? Object.fromEntries(Object.entries(body).map(([key, value]) => [key,
+          ["grant_type", "client_id"].includes(key) ? value : "[redacted]"])) : body,
       receivedAt: new Date().toISOString()
     });
 
@@ -160,6 +167,8 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       inlineGlossRequestCounts.clear();
       lumoraAccessToken = LUMORA_ACCESS_TOKEN;
       lumoraRefreshCount = 0;
+      extensionRefreshToken = "";
+      extensionCodes.clear();
       lumoraHighlightVersion = 1;
       lumoraHighlightState = createLumoraHighlightState(lumoraHighlightVersion);
       lumoraVocabularyLogs = createLumoraVocabularyLogs();
@@ -211,6 +220,75 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     if (requestUrl.pathname === "/__expire-lumora-access" && request.method === "POST") {
       lumoraAccessToken = "expired-lumora-access-token";
       writeJson(response, 200, { ok: true });
+      return;
+    }
+
+    // Synthetic website approval for tests; the browser still uses its real identity API.
+    if (requestUrl.pathname === "/auth/extension/authorize" && request.method === "GET") {
+      const query = requestUrl.searchParams;
+      const redirect = query.get("redirect_uri") ?? "";
+      const challenge = query.get("code_challenge") ?? "";
+      const state = query.get("state") ?? "";
+      if (query.get("client_id") !== "lumoralingo-extension" || query.get("response_type") !== "code" ||
+        query.get("code_challenge_method") !== "S256" || !/^[A-Za-z0-9_-]{43}$/.test(challenge) ||
+        !/^[A-Za-z0-9_-]{43}$/.test(state) ||
+        !/^https:\/\/[a-p]{32}\.chromiumapp\.org\/oauth\/callback$/.test(redirect)) {
+        writeJson(response, 400, { error: "invalid_request" });
+        return;
+      }
+      const code = randomBytes(32).toString("base64url");
+      extensionCodes.set(code, { redirect, challenge });
+      const callback = new URL(redirect);
+      callback.search = new URLSearchParams({ code, state }).toString();
+      response.writeHead(302, { Location: callback.href, "Cache-Control": "no-store" });
+      response.end();
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/auth/extension/token" && request.method === "POST") {
+      const fields = body as Record<string, string>;
+      if (fields?.client_id !== "lumoralingo-extension") {
+        writeJson(response, 400, { error: "invalid_client" });
+        return;
+      }
+      if (fields.grant_type === "authorization_code") {
+        const authorization = extensionCodes.get(fields.code);
+        extensionCodes.delete(fields.code);
+        if (!authorization || authorization.redirect !== fields.redirect_uri ||
+          authorization.challenge !== createHash("sha256").update(fields.code_verifier ?? "").digest("base64url")) {
+          writeJson(response, 400, { error: "invalid_grant" });
+          return;
+        }
+      } else if (fields.grant_type === "refresh_token") {
+        if (failLumoraRefresh || failNextLumoraRefresh) {
+          failNextLumoraRefresh = false;
+          writeJson(response, 503, { error: "temporarily_unavailable" });
+          return;
+        }
+        if (!extensionRefreshToken || fields.refresh_token !== extensionRefreshToken) {
+          writeJson(response, 400, { error: "invalid_grant" });
+          return;
+        }
+      } else {
+        writeJson(response, 400, { error: "invalid_request" });
+        return;
+      }
+      extensionRefreshToken = randomBytes(32).toString("base64url");
+      lumoraAccessToken = `${LUMORA_ACCESS_TOKEN}-${++lumoraRefreshCount}`;
+      writeJson(response, 200, {
+        access_token: lumoraAccessToken, refresh_token: extensionRefreshToken,
+        token_type: "bearer", expires_in: 3600
+      }, { "Cache-Control": "no-store" });
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/auth/extension/revoke" && request.method === "POST") {
+      if ((body as Record<string, string>)?.token === extensionRefreshToken) {
+        extensionRefreshToken = "";
+        lumoraAccessToken = "revoked-extension-session";
+      }
+      response.writeHead(204, { "Cache-Control": "no-store" });
+      response.end();
       return;
     }
 
@@ -889,6 +967,9 @@ async function readJsonBody(request: IncomingMessage): Promise<unknown> {
     return null;
   }
 
+  if (request.headers["content-type"]?.startsWith("application/x-www-form-urlencoded")) {
+    return Object.fromEntries(new URLSearchParams(text));
+  }
   try {
     return JSON.parse(text) as unknown;
   } catch {

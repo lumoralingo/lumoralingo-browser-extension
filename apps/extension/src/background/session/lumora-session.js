@@ -4,6 +4,8 @@ import {
   buildHighlightSnapshotCache,
   buildSession,
   buildWordbookFromHighlightSnapshot,
+  createExtensionAuthorizationRequest,
+  readExtensionAuthorizationCode,
   isTerminalLumoraRefreshError,
   normalizeBackendOrigin,
   publicHighlightCache,
@@ -14,6 +16,7 @@ import {
 import { normalizeWord } from "../../local-wordbook.js";
 import { LOCAL_OPAQUE_WORDBOOK_KEY } from "../wordbook/local-wordbook.js";
 import { arrayOfStrings, hashString, uniqueStrings } from "../values.js";
+import { launchExtensionWebAuthFlow } from "./authorization-window.js";
 
 const LUMORA_SESSION_STORAGE_KEY = "lumoraSession";
 const LUMORA_ACCESS_TOKEN_SESSION_KEY = "lumoraAccessToken";
@@ -416,16 +419,6 @@ export function createLumoraSessionService(options) {
 
   async function loginLumoraAccount(message) {
     const loginAttempt = ++lumoraLoginAttemptGeneration;
-    const email = String(message?.email ?? "").trim();
-    const password = String(message?.password ?? "");
-    if (!email || !password) {
-      return {
-        ok: false,
-        category: "auth_failed",
-        error: "Email and password are required."
-      };
-    }
-
     let backendOrigin;
     try {
       backendOrigin = normalizeBackendOrigin(message?.backendOrigin ?? message?.backendBaseUrl ?? "");
@@ -446,9 +439,29 @@ export function createLumoraSessionService(options) {
       };
     }
 
+    const client = new LumoraAuthClient({ backendOrigin });
+    let issuedTokens = null;
+    let sessionCommitted = false;
+    let previousSession = null;
     try {
-      const client = new LumoraAuthClient({ backendOrigin });
-      const { tokens, user } = await client.login(email, password);
+      if (!chrome.identity?.launchWebAuthFlow || !chrome.identity?.getRedirectURL) {
+        throw new LumoraApiError("protocol", "Reload the extension to enable website sign-in.");
+      }
+      const request = await createExtensionAuthorizationRequest(
+        backendOrigin, chrome.identity.getRedirectURL("oauth/callback")
+      );
+      let callbackUrl;
+      try {
+        callbackUrl = await launchExtensionWebAuthFlow(request.url, message?.authScreen);
+      } catch {
+        throw new LumoraApiError("auth_cancelled", "Website sign-in was closed or could not be opened.");
+      }
+      if (loginAttempt !== lumoraLoginAttemptGeneration) {
+        throw new LumoraApiError("signed_out", "Sign-in attempt was superseded.");
+      }
+      const code = readExtensionAuthorizationCode(callbackUrl ?? "", request);
+      issuedTokens = await client.exchangeExtensionCode(code, request);
+      const user = await client.getMe(issuedTokens.accessToken);
       if (loginAttempt !== lumoraLoginAttemptGeneration) {
         return {
           ok: false,
@@ -457,7 +470,8 @@ export function createLumoraSessionService(options) {
         };
       }
       const session = {
-        ...buildSession({ backendOrigin, user, tokens }),
+        ...buildSession({ backendOrigin, user, tokens: issuedTokens }),
+        authProtocol: "extension",
         sessionVersion: globalThis.crypto.randomUUID()
       };
       const committedGeneration = await serializeLumoraSessionCommit(async () => {
@@ -466,6 +480,7 @@ export function createLumoraSessionService(options) {
         }
         const commitGeneration = ++lumoraSessionGeneration;
         const previous = await readLumoraSession();
+        previousSession = previous;
         if (commitGeneration !== lumoraSessionGeneration) {
           return null;
         }
@@ -492,6 +507,11 @@ export function createLumoraSessionService(options) {
           error: "Sign-in attempt was superseded."
         };
       }
+      sessionCommitted = true;
+      if (previousSession?.authProtocol === "extension") {
+        await new LumoraAuthClient({ backendOrigin: previousSession.backendOrigin })
+          .revokeExtension(previousSession.refreshToken);
+      }
       const highlight = await refreshLumoraHighlightState({ force: true, session });
       if (
         committedGeneration !== lumoraSessionGeneration ||
@@ -513,12 +533,17 @@ export function createLumoraSessionService(options) {
       return {
         ok: false,
         category: error instanceof LumoraApiError ? error.category : "network",
-        error: error instanceof Error ? error.message : String(error)
+        error: error instanceof LumoraApiError ? error.message : "Website sign-in failed."
       };
+    } finally {
+      if (issuedTokens && !sessionCommitted) {
+        await client.revokeExtension(issuedTokens.refreshToken);
+      }
     }
   }
 
   async function logoutLumoraAccount() {
+    ++lumoraLoginAttemptGeneration;
     const logoutGeneration = ++lumoraSessionGeneration;
     let effectiveUpdate = {
       source: "local",
@@ -535,7 +560,11 @@ export function createLumoraSessionService(options) {
       effectiveUpdate = await clearLumoraSessionStorage();
       if (session?.backendOrigin) {
         const client = new LumoraAuthClient({ backendOrigin: session.backendOrigin });
-        await client.logout(session.accessToken);
+        if (session.authProtocol === "extension") {
+          await client.revokeExtension(session.refreshToken);
+        } else {
+          await client.logout(session.accessToken);
+        }
       }
       return logoutGeneration === lumoraSessionGeneration;
     });
@@ -596,7 +625,11 @@ export function createLumoraSessionService(options) {
       accessToken,
       refreshToken: String(session.refreshToken),
       accessTokenExpiresAt: Number(session.accessTokenExpiresAt) || 0,
-      sessionVersion: String(session.sessionVersion ?? "")
+      sessionVersion: String(session.sessionVersion ?? ""),
+      ...(session.authProtocol === "extension" ? {
+        authProtocol: "extension",
+        refreshPending: session.refreshPending === true
+      } : {})
     };
   }
 
@@ -607,7 +640,8 @@ export function createLumoraSessionService(options) {
       email: session.email,
       refreshToken: session.refreshToken,
       accessTokenExpiresAt: session.accessTokenExpiresAt,
-      sessionVersion: String(session.sessionVersion ?? "")
+      sessionVersion: String(session.sessionVersion ?? ""),
+      ...(session.authProtocol === "extension" ? { authProtocol: "extension" } : {})
     };
     if (chrome.storage.session?.set) {
       await chrome.storage.session.set({
@@ -729,7 +763,7 @@ export function createLumoraSessionService(options) {
       if (!(await storedLumoraSessionMatches(session, {
         matchRefreshToken: true,
         matchSessionVersion: true,
-        matchAccessToken: true
+        matchAccessToken: session.authProtocol !== "extension"
       }))) {
         return false;
       }
@@ -1237,7 +1271,36 @@ export function createLumoraSessionService(options) {
     const task = (async () => {
       try {
         const client = new LumoraAuthClient({ backendOrigin: session.backendOrigin });
-        const tokens = await client.refresh(session.refreshToken);
+        if (session.authProtocol === "extension") {
+          const current = await readLumoraSession();
+          if (
+            !current || refreshGeneration !== lumoraSessionGeneration ||
+            current.sessionVersion !== session.sessionVersion ||
+            sessionIdentity(current.backendOrigin, current.userId) !== identity
+          ) return null;
+          if (current.refreshToken !== session.refreshToken) return current;
+          // A persisted marker means the previous worker may have sent this token.
+          // Never replay it after an uncertain response or worker restart.
+          if (current.refreshPending) {
+            await clearLumoraSessionStateIfCurrent(current);
+            return null;
+          }
+          const reserved = await serializeLumoraSessionCommit(async () => {
+            if (refreshGeneration !== lumoraSessionGeneration ||
+              !(await storedLumoraSessionMatches(session, { matchRefreshToken: true, matchSessionVersion: true }))) {
+              return false;
+            }
+            const stored = await chrome.storage.local.get(LUMORA_SESSION_STORAGE_KEY);
+            await chrome.storage.local.set({
+              [LUMORA_SESSION_STORAGE_KEY]: { ...stored[LUMORA_SESSION_STORAGE_KEY], refreshPending: true }
+            });
+            return true;
+          });
+          if (!reserved) return null;
+        }
+        const tokens = session.authProtocol === "extension"
+          ? await client.refreshExtension(session.refreshToken)
+          : await client.refresh(session.refreshToken);
         if (
           refreshGeneration !== lumoraSessionGeneration ||
           !(await storedLumoraSessionMatches(session, {
@@ -1281,7 +1344,7 @@ export function createLumoraSessionService(options) {
         }, committed ? "info" : "warning");
         return committed ? next : null;
       } catch (error) {
-        const terminalError = isTerminalLumoraRefreshError(error);
+        const terminalError = session.authProtocol === "extension" || isTerminalLumoraRefreshError(error);
         const sessionCleared = terminalError && refreshGeneration === lumoraSessionGeneration
           ? await clearLumoraSessionStateIfCurrent(session)
           : false;

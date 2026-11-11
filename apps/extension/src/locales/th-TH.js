@@ -71,18 +71,15 @@ const messages = {
   "options.nav.lookupProviders": "ผู้ให้บริการค้นหา",
   "options.nav.aiExplanations": "คำอธิบายด้วย AI",
   "options.account.title": "บัญชี LumoraLingo",
-  "options.account.description":
-    "เชื่อมต่อแบ็กเอนด์บนคลาวด์หรือที่โฮสต์เองด้วยบัญชีที่มีอยู่",
+  "options.account.description": "เชื่อมต่อบัญชีผ่านเว็บไซต์ LumoraLingo",
   "options.account.status": "สถานะ",
   "options.account.highlightSync": "ซิงค์การไฮไลต์",
-  "options.account.backendOrigin": "ต้นทางแบ็กเอนด์",
-  "options.account.backendOriginHint":
-    "ระบุเฉพาะต้นทาง แบ็กเอนด์ใช้งานจริงต้องใช้ HTTPS ส่วน localhost ใช้ HTTP ได้",
-  "options.account.signIn": "ลงชื่อเข้าใช้",
+  "options.account.backendOrigin": "ที่อยู่เว็บไซต์",
+  "options.account.backendOriginHint": "ป้อน origin ของเว็บไซต์ สำหรับการพัฒนาในเครื่อง ให้ใช้ http://localhost:5173",
+  "options.account.signIn": "เข้าสู่ระบบบนเว็บไซต์",
   "options.account.refreshHighlight": "รีเฟรชสถานะการไฮไลต์",
   "options.account.signOut": "ลงชื่อออก",
-  "options.account.passwordHint":
-    "รหัสผ่านใช้สำหรับคำขอลงชื่อเข้าใช้ครั้งนี้เท่านั้นและส่วนขยายจะไม่จัดเก็บ เวอร์ชันนี้ยังไม่รองรับการลงทะเบียน",
+  "options.account.authorizationHint": "เข้าสู่ระบบหรือสมัครในหน้าต่างเว็บไซต์ แล้วอนุญาตส่วนขยายนี้",
   "options.account.syncHint":
     "เมื่อลงชื่อเข้าใช้ การค้นหาคำและวลีที่ไฮไลต์จะค้นพจนานุกรมที่เปิดใช้ในบัญชี LumoraLingo พร้อมกัน การเพิ่มเพื่อเรียนรู้จะบันทึกในเครื่องก่อน แล้วจึงซิงค์คำที่เลือก URL และชื่อหน้า รวมถึงบริบทของประโยค",
   "options.account.wordbooks": "สมุดคำศัพท์ที่แชร์",
@@ -355,7 +352,8 @@ const messages = {
   "options.status.wordbookState": "ขณะนี้ {name} มีสถานะ {state}",
   "options.status.wordbookDeleteFailed": "ไม่สามารถลบสมุดคำศัพท์ได้",
   "options.status.wordbookDeleted": "ลบสมุดคำศัพท์แล้ว",
-  "options.status.loginRequired": "ต้องระบุต้นทางแบ็กเอนด์ อีเมล และรหัสผ่าน",
+  "options.status.loginRequired": "ป้อนที่อยู่เว็บไซต์ LumoraLingo",
+  "options.status.signInCancelled": "ปิดหน้าต่างหรือยกเลิกการเข้าสู่ระบบบนเว็บไซต์แล้ว",
   "options.status.backendOriginInvalid":
     "ป้อนต้นทางแบ็กเอนด์ HTTP หรือ HTTPS ที่ถูกต้อง",
   "options.status.signingIn": "กำลังลงชื่อเข้าใช้…",

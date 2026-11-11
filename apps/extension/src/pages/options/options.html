@@ -108,7 +108,7 @@
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
                 <span class="section-title-group">
                   <span class="section-title" data-i18n="options.account.title">LumoraLingo account</span>
-                  <span class="section-description" data-i18n="options.account.description">Connect a Cloud or self-hosted backend with an existing account.</span>
+                  <span class="section-description" data-i18n="options.account.description">Connect your account through the LumoraLingo website.</span>
                 </span>
                 <span class="section-chevron" aria-hidden="true"></span>
               </button>
@@ -127,26 +127,18 @@
               <form id="lumora-login-form">
                 <div class="field-grid">
                   <label class="field span-2">
-                    <span class="field-label" data-i18n="options.account.backendOrigin">Backend origin</span>
-                    <input id="lumoraBackendOrigin" name="lumoraBackendOrigin" type="url" autocomplete="off" spellcheck="false" placeholder="https://app.example.com" required data-no-autosave />
-                    <span class="field-hint" data-i18n="options.account.backendOriginHint">Origin only. Production backends require HTTPS. Localhost may use HTTP.</span>
-                  </label>
-                  <label class="field">
-                    <span class="field-label" data-i18n="common.email">Email</span>
-                    <input id="lumoraEmail" name="lumoraEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required data-no-autosave />
-                  </label>
-                  <label class="field">
-                    <span class="field-label" data-i18n="common.password">Password</span>
-                    <input id="lumoraPassword" name="lumoraPassword" type="password" autocomplete="current-password" aria-describedby="lumora-password-hint" required data-no-autosave />
+                    <span class="field-label" data-i18n="options.account.backendOrigin">Website address</span>
+                    <input id="lumoraBackendOrigin" name="lumoraBackendOrigin" type="url" autocomplete="off" spellcheck="false" placeholder="https://app.lumoralingo.com" required data-no-autosave />
+                    <span class="field-hint" data-i18n="options.account.backendOriginHint">Enter the website origin. For local development, use http://localhost:5173.</span>
                   </label>
                 </div>
                 <div class="button-row">
-                  <button class="button primary" id="lumora-login" type="submit" data-i18n="options.account.signIn">Sign in</button>
+                  <button class="button primary" id="lumora-login" type="submit" data-i18n="options.account.signIn">Sign in on website</button>
                   <button class="button soft" id="lumora-refresh-highlight" type="button" data-i18n="options.account.refreshHighlight">Refresh highlight state</button>
                   <button class="button soft" id="lumora-logout" type="button" data-i18n="options.account.signOut">Sign out</button>
                 </div>
-                <p class="field-hint" id="lumora-password-hint" data-i18n="options.account.passwordHint">
-                  Password is used only for the current login request and is not stored by this extension. Registration is not available in this version.
+                <p class="field-hint" data-i18n="options.account.authorizationHint">
+                  Sign in or register in the website window, then approve this extension.
                 </p>
                 <p class="field-hint" data-i18n="options.account.syncHint">
                   When signed in, word and highlighted-phrase lookups concurrently query the dictionaries enabled for the LumoraLingo account. Add to Learning saves locally first, then syncs the selected term, page URL and title, and its

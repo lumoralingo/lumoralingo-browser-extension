@@ -45,9 +45,7 @@ test("default-on tracking sends only aggregate YouTube seconds and disable disca
   );
 
   await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-  await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
-  await optionsPage.locator("#lumoraPassword").fill("secret");
-  await optionsPage.locator("#lumoraPassword").press("Enter");
+  await optionsPage.locator("#lumora-login").click();
   await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
   await optionsPage.close();
 
@@ -168,9 +166,7 @@ test("YouTube home-to-watch SPA navigation keeps activity sender authorization",
   await expect(optionsPage.locator("#youtubePlaybackTrackingEnabled")).toBeChecked();
   if (await optionsPage.locator("#lumora-signed-in-status").textContent() !== "Signed in") {
     await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await optionsPage.locator("#lumoraEmail").fill("learner@example.com");
-    await optionsPage.locator("#lumoraPassword").fill("secret");
-    await optionsPage.locator("#lumoraPassword").press("Enter");
+    await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
   }
   await optionsPage.close();

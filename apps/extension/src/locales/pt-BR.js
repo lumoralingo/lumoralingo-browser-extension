@@ -71,18 +71,15 @@ const messages = {
   "options.nav.lookupProviders": "Provedores de consulta",
   "options.nav.aiExplanations": "Explicações por IA",
   "options.account.title": "Conta do LumoraLingo",
-  "options.account.description":
-    "Conecte um backend na nuvem ou auto-hospedado usando uma conta existente.",
+  "options.account.description": "Conecte sua conta pelo site do LumoraLingo.",
   "options.account.status": "Status",
   "options.account.highlightSync": "Sincronização de destaques",
-  "options.account.backendOrigin": "Origem do backend",
-  "options.account.backendOriginHint":
-    "Somente a origem. Backends de produção exigem HTTPS. O localhost pode usar HTTP.",
-  "options.account.signIn": "Entrar",
+  "options.account.backendOrigin": "Endereço do site",
+  "options.account.backendOriginHint": "Digite a origem do site. Para desenvolvimento local, use http://localhost:5173.",
+  "options.account.signIn": "Entrar pelo site",
   "options.account.refreshHighlight": "Atualizar estado dos destaques",
   "options.account.signOut": "Sair",
-  "options.account.passwordHint":
-    "A senha é usada apenas na solicitação de login atual e não é armazenada pela extensão. O cadastro não está disponível nesta versão.",
+  "options.account.authorizationHint": "Entre ou cadastre-se na janela do site e autorize esta extensão.",
   "options.account.syncHint":
     "Ao entrar, as consultas de palavras e expressões destacadas pesquisam simultaneamente nos dicionários habilitados na conta do LumoraLingo. Adicionar ao Aprendizado salva primeiro no dispositivo e depois sincroniza o termo, a URL e o título da página e o contexto da frase.",
   "options.account.wordbooks": "Cadernos de palavras compartilhados",
@@ -376,8 +373,8 @@ const messages = {
   "options.status.wordbookState": "{name} agora está {state}.",
   "options.status.wordbookDeleteFailed": "Não foi possível excluir o caderno.",
   "options.status.wordbookDeleted": "Caderno excluído.",
-  "options.status.loginRequired":
-    "Origem do backend, e-mail e senha são obrigatórios.",
+  "options.status.loginRequired": "Digite o endereço do site do LumoraLingo.",
+  "options.status.signInCancelled": "O login no site foi fechado ou cancelado.",
   "options.status.backendOriginInvalid":
     "Insira uma origem de backend HTTP ou HTTPS válida.",
   "options.status.signingIn": "Entrando…",

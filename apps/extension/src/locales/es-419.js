@@ -71,18 +71,15 @@ const messages = {
   "options.nav.lookupProviders": "Proveedores de consulta",
   "options.nav.aiExplanations": "Explicaciones con IA",
   "options.account.title": "Cuenta de LumoraLingo",
-  "options.account.description":
-    "Conecta un backend en la nube o autohospedado con una cuenta existente.",
+  "options.account.description": "Conecta tu cuenta desde el sitio web de LumoraLingo.",
   "options.account.status": "Estado",
   "options.account.highlightSync": "Sincronización de resaltado",
-  "options.account.backendOrigin": "Origen del backend",
-  "options.account.backendOriginHint":
-    "Solo el origen. Los backends de producción requieren HTTPS. Localhost puede usar HTTP.",
-  "options.account.signIn": "Iniciar sesión",
+  "options.account.backendOrigin": "Dirección del sitio web",
+  "options.account.backendOriginHint": "Ingresa el origen del sitio web. Para desarrollo local, usa http://localhost:5173.",
+  "options.account.signIn": "Iniciar sesión en el sitio",
   "options.account.refreshHighlight": "Actualizar estado de resaltado",
   "options.account.signOut": "Cerrar sesión",
-  "options.account.passwordHint":
-    "La contraseña solo se usa para esta solicitud de inicio de sesión y la extensión no la guarda. Esta versión no permite registrarse.",
+  "options.account.authorizationHint": "Inicia sesión o regístrate en la ventana del sitio web y autoriza esta extensión.",
   "options.account.syncHint":
     "Al iniciar sesión, las consultas de palabras y frases resaltadas buscan a la vez en los diccionarios habilitados de tu cuenta de LumoraLingo. Agregar a Aprendizaje guarda primero en el dispositivo y luego sincroniza el término, la URL y el título de la página, y el contexto de la oración.",
   "options.account.wordbooks": "Cuadernos compartidos",
@@ -377,8 +374,8 @@ const messages = {
   "options.status.wordbookState": "{name} ahora está {state}.",
   "options.status.wordbookDeleteFailed": "No se pudo eliminar el cuaderno.",
   "options.status.wordbookDeleted": "Se eliminó el cuaderno.",
-  "options.status.loginRequired":
-    "Se requieren el origen del backend, correo y contraseña.",
+  "options.status.loginRequired": "Ingresa la dirección del sitio web de LumoraLingo.",
+  "options.status.signInCancelled": "Se cerró o canceló el inicio de sesión en el sitio web.",
   "options.status.backendOriginInvalid":
     "Ingresa un origen de backend HTTP o HTTPS válido.",
   "options.status.signingIn": "Iniciando sesión…",
