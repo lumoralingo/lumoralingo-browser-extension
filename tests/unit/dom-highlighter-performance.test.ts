@@ -9,8 +9,9 @@ class FakeElement {
   isContentEditable = false;
   id = "";
   parentElement = null;
-  lastChild = null;
+  lastChild: FakeElement | FakeText | null = null;
   lastElementChild: FakeElement | null = null;
+  previousSibling: FakeElement | FakeText | null = null;
   previousElementSibling = null;
   shadowRoot: FakeShadowRoot | null = null;
   dataset = {};
@@ -32,6 +33,7 @@ class FakeShadowRoot extends FakeElement {
 class FakeText {
   nodeType = 3;
   isConnected = true;
+  previousSibling: FakeElement | FakeText | null = null;
   replaceWith = vi.fn();
   constructor(public nodeValue: string, readonly parentElement = new FakeElement()) {}
   get parentNode() { return this.parentElement; }
@@ -73,6 +75,8 @@ function setup() {
   const legacyHandleUnregister = new WeakMap();
   const onHighlightRemoved = vi.fn();
   const onHighlightsChanged = vi.fn();
+  const scanGuard = { shouldSkip: vi.fn((..._args: unknown[]) => ({ skip: false })) };
+  const ensureShadowStyle = vi.fn();
   const highlighter = createDomHighlighter({
     state,
     diagnostics,
@@ -89,7 +93,8 @@ function setup() {
     highlightClass: "owh-highlight",
     skipTags: new Set(["SCRIPT", "STYLE"]),
     mutationDebounceMs: 40,
-    scanGuard: { shouldSkip: () => ({ skip: false }) },
+    scanGuard,
+    ensureShadowStyle,
     normalize: (value: string) => value.toLowerCase(),
     nodeInsideReservedPlayer: () => false,
     getHighlightCountForCanonical: () => 0,
@@ -97,7 +102,7 @@ function setup() {
     closeInvalidInteractionTargets: () => {},
     closePopupIfTargetDetached: () => {}
   });
-  return { document, state, diagnostics, percentile, highlighter, legacyHandleByElement, legacyHandleUnregister, onHighlightRemoved, onHighlightsChanged };
+  return { document, state, diagnostics, percentile, highlighter, scanGuard, ensureShadowStyle, legacyHandleByElement, legacyHandleUnregister, onHighlightRemoved, onHighlightsChanged };
 }
 
 afterEach(() => {
@@ -136,6 +141,7 @@ describe("DOM highlighter performance invariants", () => {
 
   test("bounds mutation and canonical rescan samples on long-lived pages", async () => {
     vi.useFakeTimers();
+    vi.stubGlobal("scheduler", { yield: async () => {} });
     const { highlighter, document, percentile, diagnostics } = setup();
     for (let index = 0; index < 520; index += 1) {
       highlighter.requestDocumentRescan(document.body);
@@ -199,6 +205,164 @@ describe("DOM highlighter performance invariants", () => {
     expect(yieldedAt.length).toBeGreaterThan(0);
     expect(yieldedAt[0]).toBeLessThan(20);
     expect(diagnostics.workload.textNodesVisited).toBe(20);
+  });
+
+  test.each(["scheduler", "timer"])(
+    "yields before canonical discovery so saved feedback can render (%s)",
+    async (mode) => {
+      vi.useFakeTimers();
+      const { highlighter, scanGuard } = setup();
+      let resume: () => void = () => {};
+      vi.stubGlobal("scheduler", mode === "scheduler" ? {
+        yield: () => new Promise<void>((resolve) => { resume = resolve; })
+      } : undefined);
+
+      const pending = highlighter.rescanForCanonical("resilient");
+      expect(scanGuard.shouldSkip).not.toHaveBeenCalled();
+      if (mode === "scheduler") {
+        resume();
+      } else {
+        await vi.runAllTimersAsync();
+      }
+      await pending;
+      expect(scanGuard.shouldSkip).toHaveBeenCalled();
+    }
+  );
+
+  test("leaves the animation-frame rendering turn before scanning a visible page", async () => {
+    const { highlighter, document, scanGuard } = setup();
+    const removeEventListener = vi.fn();
+    Object.assign(document, { visibilityState: "visible", addEventListener: vi.fn(), removeEventListener });
+    let renderFrame: FrameRequestCallback = () => {};
+    vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => { renderFrame = callback; return 1; }));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    let resume: () => void = () => {};
+    const yieldTask = vi.fn(() => new Promise<void>((resolve) => { resume = resolve; }));
+    vi.stubGlobal("scheduler", { yield: yieldTask });
+
+    const pending = highlighter.rescanForCanonical("resilient");
+    expect(scanGuard.shouldSkip).not.toHaveBeenCalled();
+    expect(yieldTask).not.toHaveBeenCalled();
+    renderFrame(0);
+    await Promise.resolve();
+    expect(yieldTask).toHaveBeenCalledOnce();
+    expect(scanGuard.shouldSkip).not.toHaveBeenCalled();
+    resume();
+    await pending;
+    expect(scanGuard.shouldSkip).toHaveBeenCalled();
+    expect(removeEventListener).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+  });
+
+  test("does not strand a canonical rescan if the page is hidden before its frame", async () => {
+    const { highlighter, document } = setup();
+    let hidePage = () => {};
+    const pageState = Object.assign(document, {
+      visibilityState: "visible",
+      addEventListener: vi.fn((_event: string, callback: () => void) => { hidePage = callback; }),
+      removeEventListener: vi.fn()
+    });
+    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 7));
+    const cancelFrame = vi.fn();
+    vi.stubGlobal("cancelAnimationFrame", cancelFrame);
+    vi.stubGlobal("scheduler", { yield: async () => {} });
+
+    const pending = highlighter.rescanForCanonical("resilient");
+    pageState.visibilityState = "hidden";
+    hidePage();
+    await pending;
+
+    expect(cancelFrame).toHaveBeenCalledWith(7);
+    expect(pageState.removeEventListener).toHaveBeenCalledWith("visibilitychange", hidePage);
+  });
+
+  test("yields during discovery even for an element-only page with nothing to wrap", async () => {
+    const { highlighter, document, scanGuard } = setup();
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    let visited = 0;
+    scanGuard.shouldSkip.mockImplementation(() => { now += 1; visited += 1; return { skip: false }; });
+    const yieldedAt: number[] = [];
+    vi.stubGlobal("scheduler", { yield: async () => { yieldedAt.push(visited); } });
+    const children = Array.from({ length: 80 }, () => new FakeElement());
+    for (let index = 1; index < children.length; index += 1) {
+      children[index].previousSibling = children[index - 1];
+    }
+    document.body.lastChild = children.at(-1)!;
+
+    await highlighter.scanRoot(document.body, "initial");
+
+    expect(yieldedAt.length).toBeGreaterThan(0);
+    expect(yieldedAt[0]).toBeLessThan(children.length);
+    expect(visited).toBeGreaterThanOrEqual(children.length);
+  });
+
+  test("bounds wide sibling discovery and preserves text order", async () => {
+    const { highlighter, document } = setup();
+    let now = 0;
+    let enumerated = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const yieldedAt: number[] = [];
+    vi.stubGlobal("scheduler", { yield: async () => { yieldedAt.push(enumerated); } });
+    const children = Array.from({ length: 80 }, (_, index) => new FakeText(`word ${index}`, document.body));
+    for (const [index, child] of children.entries()) {
+      Object.defineProperty(child, "previousSibling", { get: () => {
+        now += 2;
+        enumerated += 1;
+        return children[index - 1] ?? null;
+      } });
+    }
+    document.body.lastChild = children.at(-1)!;
+
+    const collected = await highlighter.collectTextNodes(document.body);
+
+    expect(yieldedAt.length).toBeGreaterThan(0);
+    expect(yieldedAt[0]).toBeLessThan(children.length);
+    expect(collected).toEqual(children);
+  });
+
+  test("keeps open-shadow discovery and skip zones intact across yields", async () => {
+    const { highlighter, document, scanGuard, ensureShadowStyle } = setup();
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    scanGuard.shouldSkip.mockImplementation(() => { now += 4; return { skip: false }; });
+    const yieldTask = vi.fn(async () => {});
+    vi.stubGlobal("scheduler", { yield: yieldTask });
+    const host = new FakeElement();
+    host.shadowRoot = new FakeShadowRoot(host);
+    const lightText = new FakeText("light", host);
+    const shadowText = new FakeText("shadow", host.shadowRoot);
+    host.lastChild = lightText;
+    host.shadowRoot.lastChild = shadowText;
+    const skipped = new FakeElement();
+    skipped.tagName = "SCRIPT";
+    skipped.lastChild = new FakeText("never scan", skipped);
+    skipped.previousSibling = host;
+    document.body.lastChild = skipped;
+
+    const collected = await highlighter.collectTextNodes(document.body, { observeShadowRoots: false });
+
+    expect(yieldTask).toHaveBeenCalled();
+    expect(collected).toEqual([lightText, shadowText]);
+    expect(ensureShadowStyle).toHaveBeenCalledWith(host.shadowRoot);
+  });
+
+  test("stops text discovery if highlighting is disabled during a yield", async () => {
+    const { highlighter, document, state, scanGuard } = setup();
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    scanGuard.shouldSkip.mockImplementation(() => { now += 2; return { skip: false }; });
+    vi.stubGlobal("scheduler", { yield: async () => { state.highlightingDisabled = true; } });
+    const children = Array.from({ length: 80 }, () => new FakeText("resilient", document.body));
+    for (let index = 1; index < children.length; index += 1) {
+      children[index].previousSibling = children[index - 1];
+    }
+    document.body.lastChild = children.at(-1)!;
+
+    await highlighter.scanRoot(document.body, "initial");
+
+    expect(state.highlightingDisabled).toBe(true);
+    expect(children.every((child) => child.replaceWith.mock.calls.length === 0)).toBe(true);
+    expect(scanGuard.shouldSkip.mock.calls.length).toBeLessThan(children.length);
   });
 
   test("unregisters highlights inside nested open shadow roots when a host is removed", () => {

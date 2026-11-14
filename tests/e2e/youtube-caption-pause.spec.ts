@@ -1733,6 +1733,79 @@ test("a click selection expires when the same word only appears in unrelated new
   await page.close();
 });
 
+test("a caption add paints its saved checkmark before the canonical page rescan", async () => {
+  await resetLocalWordbook();
+  await setExtensionStorage(context, { lumoraSession: null, lumoraHighlightCacheV2: null });
+  const page = await openYouTubeFixture();
+  const cdp = await context.newCDPSession(page);
+  try {
+    await page.locator("[data-caption-segment-id='seg-1-a']").evaluate((segment) => {
+      segment.textContent = "The quizzacious resilient ";
+    });
+    await page.getByRole("button", { name: "Look up quizzacious", exact: true }).click();
+    await page.locator("[data-owh-lookup-trigger]").click();
+    const popup = page.locator("[data-owh-popup]");
+    await expect(popup).toHaveAttribute("data-state", "success");
+    const toggle = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
+    await expect(toggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
+
+    const extensionId = await getExtensionId(context);
+    let contentContextId = 0;
+    cdp.on("Runtime.executionContextCreated", ({ context: executionContext }) => {
+      if (executionContext.origin === `chrome-extension://${extensionId}` || executionContext.name === extensionId) {
+        contentContextId = executionContext.id;
+      }
+    });
+    await cdp.send("Runtime.enable");
+    expect(contentContextId).toBeGreaterThan(0);
+    // Probe the extension's isolated world, not the page's console. Record
+    // booleans only: a rendering frame must see the check before rescan starts.
+    await cdp.send("Runtime.evaluate", {
+      contextId: contentContextId,
+      expression: `(() => {
+        const button = document.querySelector('[data-owh-popup] > [data-owh-popup-wordbook-toggle]');
+        const probe = globalThis.__savedWordPaintProbe = {
+          frameSawSaved: false, rescanStarted: false, rescanSawSavedFrame: false
+        };
+        const observer = new MutationObserver(() => {
+          if (!button.querySelector('[data-owh-wordbook-icon="added"]')) return;
+          observer.disconnect();
+          requestAnimationFrame(() => {
+            probe.frameSawSaved = button.isConnected && !!button.querySelector('[data-owh-wordbook-icon="added"]');
+          });
+        });
+        observer.observe(button, { childList: true, subtree: true });
+        const original = console.info;
+        console.info = function(message, ...details) {
+          if (message === '[LumoraLingo][learning] rescan:start') {
+            probe.rescanStarted = true;
+            probe.rescanSawSavedFrame = probe.frameSawSaved;
+          }
+          original.call(this, message, ...details);
+        };
+      })()`
+    });
+
+    await toggle.click();
+    await expect(toggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+    await expect.poll(async () => {
+      const result = await cdp.send("Runtime.evaluate", {
+        contextId: contentContextId,
+        expression: "globalThis.__savedWordPaintProbe",
+        returnByValue: true
+      });
+      return result.result.value;
+    }).toEqual({ frameSawSaved: true, rescanStarted: true, rescanSawSavedFrame: true });
+    await expect(page.getByRole("button", { name: "Look up quizzacious", exact: true }))
+      .toHaveAttribute("data-owh-interaction-target", "caption-highlight");
+    expect(mockBackend.requests.filter((request) => request.path === "/api/vocabulary/log")).toHaveLength(0);
+  } finally {
+    await cdp.detach();
+    await page.close();
+    await resetLocalWordbook();
+  }
+});
+
 test("adding a selected caption word keeps the lookup popup and selection-style highlight", async () => {
   const page = await openYouTubeFixture();
   const extensionId = await getExtensionId(context);

@@ -3245,7 +3245,8 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
     await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     signedIn = true;
-    await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+    // Clear observations without invalidating the freshly rotated auth session.
+    mockBackend.requests.length = 0;
     await fetch(`${mockBackend.baseUrl}/__fail-lumora-highlight`, { method: "POST" });
 
     contentPage = await context.newPage();

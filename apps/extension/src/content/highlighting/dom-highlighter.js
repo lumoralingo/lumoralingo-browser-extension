@@ -263,7 +263,7 @@ export function createDomHighlighter(options) {
       return;
     }
     const scanStartedAt = performance.now();
-    const textNodes = collectTextNodes(root, { force: Boolean(options.force), observeShadowRoots: phase !== "initial" });
+    const textNodes = await collectTextNodes(root, { force: Boolean(options.force), observeShadowRoots: phase !== "initial" });
     const scanElapsedMs = performance.now() - scanStartedAt;
     if (phase === "initial") {
       diagnostics.timing.initialScanMs += scanElapsedMs;
@@ -276,13 +276,23 @@ export function createDomHighlighter(options) {
     }
   }
 
-  function collectTextNodes(root, options = {}) {
-    if (!root || shouldSkipLegacyScanNode(root, { recordPrune: true })) {
+  async function collectTextNodes(root, options = {}) {
+    if (!root || state.highlightingDisabled || shouldSkipLegacyScanNode(root, { recordPrune: true })) {
       return [];
     }
     const textNodes = [];
     const stack = [root];
+    let sliceStartedAt = performance.now();
     while (stack.length > 0) {
+      // Discovery itself can dominate a large page, even when there are no
+      // matches. Wrapping's work budget cannot bound this earlier DOM walk.
+      if (performance.now() - sliceStartedAt >= SCAN_WORK_BUDGET_MS) {
+        await yieldToMainThread();
+        sliceStartedAt = performance.now();
+      }
+      if (state.highlightingDisabled) {
+        return [];
+      }
       const node = stack.pop();
       if (!node) {
         continue;
@@ -306,8 +316,19 @@ export function createDomHighlighter(options) {
         }
         stack.push(node.shadowRoot);
       }
-      for (let child = node.lastChild; child; child = child.previousSibling) {
+      for (let child = node.lastChild; child;) {
+        const previousSibling = child.previousSibling;
         stack.push(child);
+        child = previousSibling;
+        // A very wide subtree must not spend an entire task just queueing its
+        // children before the outer traversal gets a chance to yield.
+        if (performance.now() - sliceStartedAt >= SCAN_WORK_BUDGET_MS) {
+          await yieldToMainThread();
+          sliceStartedAt = performance.now();
+          if (state.highlightingDisabled) {
+            return [];
+          }
+        }
       }
     }
     return textNodes;
@@ -526,6 +547,29 @@ export function createDomHighlighter(options) {
       return window.scheduler.yield();
     }
     return new Promise((resolve) => window.setTimeout(resolve, 0));
+  }
+
+  async function yieldAfterPendingPaint() {
+    if (document.visibilityState === "visible") {
+      await new Promise((resolve) => {
+        const finish = () => {
+          window.cancelAnimationFrame(frame);
+          document.removeEventListener("visibilitychange", onVisibilityChange);
+          resolve();
+        };
+        const onVisibilityChange = () => {
+          if (document.visibilityState !== "visible") {
+            finish();
+          }
+        };
+        document.addEventListener("visibilitychange", onVisibilityChange);
+        const frame = window.requestAnimationFrame(finish);
+      });
+    }
+    // An animation-frame callback runs before paint; its promise continuation
+    // must also leave that rendering turn before starting a document walk.
+    // Hidden tabs skip the frame wait (including a tab hidden while waiting).
+    await yieldToMainThread();
   }
 
   function findMatches(text, onlyCanonical = null) {
@@ -922,15 +966,22 @@ export function createDomHighlighter(options) {
       return;
     }
     const startedAt = performance.now();
-    const beforeCount = getHighlightCountForCanonical(normalized);
-    logLearningEvent("rescan:start", {
-      canonical: normalized,
-      beforeCount,
-      revision: diagnostics.revision
-    });
+    let beforeCount = 0;
     scanInProgress = true;
     try {
-      const textNodes = collectTextNodes(document.body, { force: true });
+      // The local-save response has just updated the popup's checkmark. Let
+      // that feedback paint before discovery, counting, or wrapping the page.
+      await yieldAfterPendingPaint();
+      if (state.highlightingDisabled) {
+        return;
+      }
+      beforeCount = getHighlightCountForCanonical(normalized);
+      logLearningEvent("rescan:start", {
+        canonical: normalized,
+        beforeCount,
+        revision: diagnostics.revision
+      });
+      const textNodes = await collectTextNodes(document.body, { force: true });
       diagnostics.timing.wrapMs += await highlightTextNodes(textNodes, normalized);
     } catch (error) {
       diagnostics.errors.push({

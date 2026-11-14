@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, test, vi } from "vitest";
+import { startMockBackend } from "../../apps/mock-backend/src/server.js";
 import {
   createExtensionAuthorizationRequest,
   readExtensionAuthorizationCode,
@@ -28,6 +29,28 @@ describe("extension authorization", () => {
     expect(first.state).not.toBe(second.state);
     expect(first.verifier).not.toBe(second.verifier);
     expect(readExtensionAuthorizationCode(`${callback}?code=${code}&state=${first.state}`, first)).toBe(code);
+  });
+
+  test("the mock website explicitly clears the authorization window fragment on redirect", async () => {
+    const backend = await startMockBackend({ port: 0 });
+    try {
+      const request = await createExtensionAuthorizationRequest(backend.baseUrl, callback);
+      const authorizationUrl = new URL(request.url);
+      authorizationUrl.hash = "extension-window=test-attempt";
+      const response = await fetch(authorizationUrl, { redirect: "manual" });
+      expect(response.status).toBe(302);
+      const location = response.headers.get("location")!;
+      // A Location without any fragment inherits the request's fragment in
+      // the browser. An explicit empty fragment prevents that inheritance.
+      expect(location.endsWith("#")).toBe(true);
+      const returnedCode = readExtensionAuthorizationCode(location, request);
+      const client = new LumoraAuthClient({ backendOrigin: backend.baseUrl });
+      await expect(client.exchangeExtensionCode(returnedCode, request)).resolves.toMatchObject({
+        tokenType: "bearer"
+      });
+    } finally {
+      await backend.close();
+    }
   });
 
   test("rejects mismatched origins, paths, state, duplicates, expired attempts and malformed codes", async () => {

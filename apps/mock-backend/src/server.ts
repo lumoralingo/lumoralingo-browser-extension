@@ -240,6 +240,9 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       extensionCodes.set(code, { redirect, challenge });
       const callback = new URL(redirect);
       callback.search = new URLSearchParams({ code, state }).toString();
+      // An absent fragment inherits the authorization window's marker on a
+      // browser redirect; explicitly clear it for the strict callback parser.
+      callback.hash = "#";
       response.writeHead(302, { Location: callback.href, "Cache-Control": "no-store" });
       response.end();
       return;
