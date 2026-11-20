@@ -37,11 +37,9 @@ const messages = {
   "brand.extension": "LumoraLingo extension",
   "localization.heading": "Language",
   "localization.uiLocale": "Interface language",
-  "localization.uiLocaleHint":
-    "Changes extension pages, menus, and lookup controls. Your first choice is resolved from the browser language and then stored.",
   "localization.explanationLocale": "Detailed explanation language",
   "localization.explanationLocaleHint":
-    "Used only for the final AI explanation stage. English and Simple English stages remain in English.",
+    "Changes the final AI explanation. The first two sections stay in English.",
   "localization.english": "English (United States)",
   "localization.chineseSimplified": "简体中文",
   "localization.chineseTraditional": "繁體中文",
@@ -71,14 +69,12 @@ const messages = {
   "options.account.title": "LumoraLingo account",
   "options.account.status": "Status",
   "options.account.highlightSync": "Highlight sync",
-  "options.account.backendOrigin": "Website address",
-  "options.account.backendOriginHint": "Enter the website origin. For local development, use http://localhost:5173.",
+  "options.account.backendOrigin": "LumoraLingo website address",
   "options.account.signIn": "Sign in on website",
   "options.account.refreshHighlight": "Refresh highlight state",
   "options.account.signOut": "Sign out",
-  "options.account.authorizationHint": "Sign in or register in the website window, then approve this extension.",
   "options.account.syncHint":
-    "When signed in, word and highlighted-phrase lookups concurrently query the dictionaries enabled for the LumoraLingo account. Add to Learning saves locally first, then syncs the selected term, page URL and title, and its sentence context.",
+    "Add to Learning saves locally first. When signed in, it syncs the term, page URL and title, and any included sentence context to your LumoraLingo account.",
   "options.wordbooks.fileLabel": "TXT or CSV wordbook",
   "options.wordbooks.import": "Import wordbook",
   "options.wordbooks.saved": "Saved wordbook",
@@ -108,32 +104,28 @@ const messages = {
   "options.sites.localhost": "Enable localhost automatically",
   "options.sites.youtubeCaptions": "Enable highlighting in YouTube captions",
   "options.sites.youtubeCaptionHistoryCount": "Previous captions shown on hover",
-  "options.sites.youtubeCaptionHistoryHint": "Choose how many previous captions appear when hovering over YouTube subtitles. Default: 2. Set to 0 to hide previous captions.",
+  "options.sites.youtubeCaptionHistoryHint": "Default is 2. Set to 0 to hide previous captions.",
   "options.sites.youtubeTracking":
     "Count active YouTube playback as study time",
   "options.sites.youtubeTrackingHint":
-    "Playback study-time tracking is enabled by default for new installs and can be disabled at any time. While enabled and signed in, the extension sends aggregated active seconds and your local date to the connected LumoraLingo backend. It does not send video identity, title, URL, or captions.",
+    "On by default for new installs. When on and signed in, LumoraLingo receives only the total active playback time and your local date.",
   "options.providers.title": "Dictionary & translation providers",
   "options.providers.dictionaries": "Dictionaries",
   "options.providers.dictionariesHint":
-    "Definitions and examples. Account-enabled LumoraLingo dictionaries are included automatically.",
+    "Lookups automatically use your enabled account dictionaries.",
   "options.providers.account": "LumoraLingo account",
   "options.providers.accountSignedOut":
     "Sign in to view registered dictionaries.",
   "options.providers.translations": "Translations",
-  "options.providers.translationsHint": "Optional translated text",
   "options.providers.primaryId": "Primary provider ID",
   "options.providers.primaryIdHint":
     "Used as the legacy/fallback dictionary provider.",
   "options.providers.targetLanguage": "Translation language",
-  "options.providers.targetLanguageHint":
-    "BCP 47 language tag used by translation providers.",
+  "options.providers.targetLanguageHint": "Enter a language code, such as zh-Hans.",
   "options.providers.backendUrl": "Backend URL",
-  "options.providers.popupAppearance": "Lookup popup appearance",
+  "options.providers.popupAppearance": "Lookup result popup appearance",
   "options.providers.popupLight": "Translucent light (default)",
   "options.providers.popupDark": "Dark gray",
-  "options.providers.popupHint":
-    "Controls result popups. The small word-action toolbar still adapts to the page behind it.",
   "options.providers.advanced": "Provider credentials and advanced settings",
   "options.providers.backendToken": "Backend bearer token",
   "options.providers.refreshToken": "Backend refresh token",
@@ -157,7 +149,7 @@ const messages = {
   "options.llm.enableTitle": "Enable AI context explanations",
   "options.llm.inlineGloss": "Hover for short meanings",
   "options.llm.inlineGlossHint":
-    "Hover a highlight to generate and show its meaning; moving away hides it and later hovers reuse the cache. Press Ctrl twice (Command twice on macOS) to show or hide all meanings on the current page. Refresh or leave the page to return to hover mode.",
+    "Press Ctrl twice (Command twice on macOS) to toggle all meanings on this page. To generate meanings, the active AI provider receives the terms and their sentence context.",
   "options.llm.inlineGlossTitle": "Enable hover short meanings",
   "options.llm.profilesAria": "LLM profiles",
   "options.llm.addPreset": "Add from preset",
@@ -165,15 +157,10 @@ const messages = {
   "options.llm.addProvider": "+ Add provider",
   "options.llm.savedProviders": "Saved providers",
   "options.llm.savedAria": "Saved LLM providers",
-  "options.llm.empty": "Add a preset to get started.",
-  "options.llm.noneSelected": "No provider selected",
-  "options.llm.noneSelectedHint":
-    "Choose a preset on the left to create a configuration.",
+  "options.llm.noneSelectedHint": "Choose a preset, then click Add provider.",
   "options.llm.configuration": "Provider configuration",
   "options.llm.configurationHint":
     "Each profile keeps its own endpoint, key, model, and prompt.",
-  "options.llm.customHint":
-    "Configure an API compatible with one of the supported request protocols.",
   "options.llm.profileName": "Profile name",
   "options.llm.requestProtocol": "Request protocol",
   "options.llm.baseUrl": "Base URL",
@@ -222,8 +209,6 @@ const messages = {
   "options.llm.category.clouds": "OpenAI-compatible clouds",
   "options.llm.category.local": "Local runtimes",
   "options.llm.category.custom": "Custom",
-  "options.llm.presetDescription":
-    "Preset configuration for {name} contextual explanations.",
   "options.diagnostics.title": "Runtime diagnostics",
   "options.diagnostics.enable":
     "Enable Diagnose recording and the on-page debug drawer",
@@ -345,7 +330,7 @@ const messages = {
   "options.status.loginRequired": "Enter the LumoraLingo website address.",
   "options.status.signInCancelled": "Website sign-in was closed or cancelled.",
   "options.status.backendOriginInvalid":
-    "Enter a valid HTTP or HTTPS backend origin.",
+    "Enter the website’s base address, such as https://app.lumoralingo.com.",
   "options.status.signingIn": "Signing in…",
   "options.status.hostPermissionDenied":
     "Host permission was not granted for this backend origin.",

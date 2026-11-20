@@ -604,7 +604,6 @@ function renderLlmWorkspace() {
   const profile = activeLlmProfile();
   byId("llm-profile-editor").hidden = !profile;
   byId("llm-profile-editor-empty").hidden = Boolean(profile);
-  byId("llm-profile-empty").hidden = llmProfiles.length > 0;
   if (!profile) {
     return;
   }
@@ -656,7 +655,6 @@ function renderLlmProfileList() {
     button.append(dot, name, meta);
     llmProfileList.append(button);
   }
-  byId("llm-profile-empty").hidden = llmProfiles.length > 0;
 }
 
 function renderLlmProfileValidation() {
@@ -698,7 +696,6 @@ function updateLlmEditorHeadings() {
     : `(${t("common.optional").toLocaleLowerCase(extensionI18n.locale)})`;
   const preset = getLlmProviderPreset(profile.presetId);
   byId("llm-preset-name").textContent = preset?.name ?? t("common.custom");
-  byId("llm-preset-description").textContent = localizedPresetDescription(preset);
   const enabledDescription = byId("llm-enabled-description");
   enabledDescription.textContent = byId("llmEnabled").checked
     ? t("options.status.activeExplains", {
@@ -850,16 +847,6 @@ function localizedPresetCategory(category) {
     Custom: "options.llm.category.custom"
   };
   return t(keys[category] ?? "options.llm.category.custom");
-}
-
-function localizedPresetDescription(preset) {
-  if (!preset) {
-    return t("options.llm.customHint");
-  }
-  if (extensionI18n.locale === "en-US") {
-    return preset.description;
-  }
-  return t("options.llm.presetDescription", { name: preset.name });
 }
 
 function localizeLlmValidationMessages(messages) {
@@ -1225,6 +1212,7 @@ async function refreshWordListStatus() {
     return;
   }
   const imported = response.imported;
+  byId("wordbook-replace-hint").hidden = !imported;
   byId("imported-status").textContent = imported
     ? `${imported.name} (${[
         wordCountLabel(imported.wordCount),
@@ -1398,6 +1386,7 @@ async function refreshLumoraDictionarySources(options = {}) {
 function renderLumoraDictionarySources(sources, options = {}) {
   const list = byId("lumora-dictionary-list");
   const summary = byId("lumora-dictionary-summary");
+  byId("lumora-dictionary-hint").hidden = !options.signedIn || sources.length === 0;
   list.replaceChildren();
   if (!options.signedIn) {
     summary.textContent = t("common.signedOut");
@@ -1517,7 +1506,6 @@ function renderWordbookMode(accountKey) {
   wordbooksAccountKey = accountKey;
   byId("wordbook-library").hidden = accountKey === undefined;
   byId("local-wordbook-panel").hidden = Boolean(accountKey);
-  byId("wordbook-replace-hint").hidden = Boolean(accountKey);
   list.hidden = !accountKey;
   byId("lumora-refresh-wordbooks").hidden = !accountKey;
 }

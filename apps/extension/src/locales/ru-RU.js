@@ -37,11 +37,9 @@ const messages = {
   "brand.extension": "Расширение LumoraLingo",
   "localization.heading": "Язык",
   "localization.uiLocale": "Язык интерфейса",
-  "localization.uiLocaleHint":
-    "Изменяет страницы, меню и элементы поиска расширения. При первом запуске выбор определяется языком браузера, а затем сохраняется.",
   "localization.explanationLocale": "Язык подробного объяснения",
   "localization.explanationLocaleHint":
-    "Используется только на заключительном этапе объяснения ИИ. Этапы на английском и простом английском остаются на английском.",
+    "Меняет язык последней части объяснения ИИ. Первые две части остаются на английском.",
   "localization.english": "English (United States)",
   "localization.chineseSimplified": "简体中文",
   "localization.chineseTraditional": "繁體中文",
@@ -71,14 +69,12 @@ const messages = {
   "options.account.title": "Учётная запись LumoraLingo",
   "options.account.status": "Состояние",
   "options.account.highlightSync": "Синхронизация выделения",
-  "options.account.backendOrigin": "Адрес сайта",
-  "options.account.backendOriginHint": "Укажите адрес источника сайта. Для локальной разработки используйте http://localhost:5173.",
+  "options.account.backendOrigin": "Адрес сайта LumoraLingo",
   "options.account.signIn": "Войти на сайте",
   "options.account.refreshHighlight": "Обновить состояние выделения",
   "options.account.signOut": "Выйти",
-  "options.account.authorizationHint": "Войдите или зарегистрируйтесь в окне сайта, затем разрешите доступ расширению.",
   "options.account.syncHint":
-    "После входа слова и выделенные фразы одновременно ищутся во включённых словарях учётной записи LumoraLingo. Добавление в обучение сначала сохраняет данные локально, затем синхронизирует термин, URL и заголовок страницы, а также контекст предложения.",
+    "«Добавить в обучение» сначала сохраняет данные на устройстве. После входа термин, адрес и заголовок страницы, а также доступный контекст предложения синхронизируются с аккаунтом LumoraLingo.",
   "options.wordbooks.fileLabel": "Словарь в формате TXT или CSV",
   "options.wordbooks.import": "Импортировать словарь",
   "options.wordbooks.saved": "Сохранённый словарь",
@@ -108,32 +104,29 @@ const messages = {
   "options.sites.localhost": "Автоматически включать localhost",
   "options.sites.youtubeCaptions": "Включить выделение в субтитрах YouTube",
   "options.sites.youtubeCaptionHistoryCount": "Число предыдущих субтитров при наведении",
-  "options.sites.youtubeCaptionHistoryHint": "Выберите, сколько предыдущих субтитров показывать при наведении на субтитры YouTube. По умолчанию: 2. Укажите 0, чтобы скрыть их.",
+  "options.sites.youtubeCaptionHistoryHint":
+    "По умолчанию 2. Укажите 0, чтобы скрыть предыдущие субтитры.",
   "options.sites.youtubeTracking":
     "Учитывать активное воспроизведение YouTube как время обучения",
   "options.sites.youtubeTrackingHint":
-    "В новых установках учёт времени активного воспроизведения включён по умолчанию и может быть отключён в любой момент. Когда он включён и выполнен вход, расширение отправляет подключённому серверу LumoraLingo только суммарное число активных секунд и локальную дату. Идентификатор видео, название, URL и субтитры не отправляются.",
+    "Включено по умолчанию при новой установке. Когда настройка включена и выполнен вход, в LumoraLingo передаются только суммарное время активного воспроизведения и местная дата.",
   "options.providers.title": "Поставщики словарей и перевода",
   "options.providers.dictionaries": "Словари",
   "options.providers.dictionariesHint":
-    "Определения и примеры. Словари, включённые в учётной записи LumoraLingo, добавляются автоматически.",
+    "Поиск автоматически использует словари, включённые в вашем аккаунте.",
   "options.providers.account": "Учётная запись LumoraLingo",
   "options.providers.accountSignedOut":
     "Войдите, чтобы просмотреть зарегистрированные словари.",
   "options.providers.translations": "Переводы",
-  "options.providers.translationsHint": "Необязательный перевод",
   "options.providers.primaryId": "ID основного поставщика",
   "options.providers.primaryIdHint":
     "Используется как прежний или резервный поставщик словаря.",
   "options.providers.targetLanguage": "Язык перевода",
-  "options.providers.targetLanguageHint":
-    "Тег языка BCP 47, используемый поставщиками перевода.",
+  "options.providers.targetLanguageHint": "Введите код языка, например zh-Hans.",
   "options.providers.backendUrl": "URL сервера",
-  "options.providers.popupAppearance": "Вид всплывающего окна поиска",
+  "options.providers.popupAppearance": "Вид всплывающего окна с результатами поиска",
   "options.providers.popupLight": "Полупрозрачная светлая (по умолчанию)",
   "options.providers.popupDark": "Тёмно-серая",
-  "options.providers.popupHint":
-    "Управляет окнами результатов. Небольшая панель действий со словами по-прежнему подстраивается под страницу за ней.",
   "options.providers.advanced":
     "Учётные данные и расширенные настройки поставщика",
   "options.providers.backendToken": "Bearer-токен сервера",
@@ -158,7 +151,7 @@ const messages = {
   "options.llm.enableTitle": "Включить контекстные объяснения ИИ",
   "options.llm.inlineGloss": "Наводите указатель для просмотра кратких значений",
   "options.llm.inlineGlossHint":
-    "При первом наведении на выделение значение создаётся и показывается; затем используется кэш. Дважды нажмите Ctrl (Command в macOS), чтобы показать или скрыть все значения на текущей странице. Обновление или уход со страницы возвращает режим наведения.",
+    "Дважды нажмите Ctrl (Command в macOS), чтобы показать или скрыть все значения на этой странице. Для их создания текущий поставщик ИИ получает термины и контекст предложений.",
   "options.llm.inlineGlossTitle": "Включить краткие значения при наведении",
   "options.llm.profilesAria": "Профили LLM",
   "options.llm.addPreset": "Добавить из шаблона",
@@ -166,15 +159,10 @@ const messages = {
   "options.llm.addProvider": "+ Добавить поставщика",
   "options.llm.savedProviders": "Сохранённые поставщики",
   "options.llm.savedAria": "Сохранённые поставщики LLM",
-  "options.llm.empty": "Добавьте шаблон, чтобы начать.",
-  "options.llm.noneSelected": "Поставщик не выбран",
-  "options.llm.noneSelectedHint":
-    "Выберите шаблон слева, чтобы создать конфигурацию.",
+  "options.llm.noneSelectedHint": "Выберите шаблон и нажмите «Добавить поставщика».",
   "options.llm.configuration": "Конфигурация поставщика",
   "options.llm.configurationHint":
     "Каждый профиль хранит собственные конечную точку, ключ, модель и промпт.",
-  "options.llm.customHint":
-    "Настройте API, совместимый с одним из поддерживаемых протоколов запросов.",
   "options.llm.profileName": "Название профиля",
   "options.llm.requestProtocol": "Протокол запросов",
   "options.llm.baseUrl": "Базовый URL",
@@ -223,8 +211,6 @@ const messages = {
   "options.llm.category.clouds": "Облака, совместимые с OpenAI",
   "options.llm.category.local": "Локальные среды",
   "options.llm.category.custom": "Пользовательские",
-  "options.llm.presetDescription":
-    "Шаблон конфигурации для контекстных объяснений {name}.",
   "options.diagnostics.title": "Диагностика выполнения",
   "options.diagnostics.enable":
     "Включить запись диагностики и панель отладки на странице",
@@ -350,7 +336,7 @@ const messages = {
   "options.status.loginRequired": "Введите адрес сайта LumoraLingo.",
   "options.status.signInCancelled": "Окно входа на сайт закрыто или вход отменён.",
   "options.status.backendOriginInvalid":
-    "Введите допустимый HTTP- или HTTPS-источник сервера.",
+    "Введите базовый адрес сайта, например https://app.lumoralingo.com.",
   "options.status.signingIn": "Выполняется вход…",
   "options.status.hostPermissionDenied":
     "Разрешение хоста для этого источника сервера не предоставлено.",

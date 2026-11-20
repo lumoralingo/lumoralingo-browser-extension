@@ -37,11 +37,9 @@ const messages = {
   "brand.extension": "Extension LumoraLingo",
   "localization.heading": "Langue",
   "localization.uiLocale": "Langue de l’interface",
-  "localization.uiLocaleHint":
-    "Modifie les pages, menus et commandes de recherche de l’extension. Le premier choix est déterminé à partir de la langue du navigateur, puis enregistré.",
   "localization.explanationLocale": "Langue de l’explication détaillée",
   "localization.explanationLocaleHint":
-    "Utilisée uniquement pour la dernière étape de l’explication par IA. Les étapes en anglais et en anglais simplifié restent en anglais.",
+    "Modifie la dernière partie de l’explication par IA. Les deux premières restent en anglais.",
   "localization.english": "English (United States)",
   "localization.chineseSimplified": "简体中文",
   "localization.chineseTraditional": "繁體中文",
@@ -71,14 +69,12 @@ const messages = {
   "options.account.title": "Compte LumoraLingo",
   "options.account.status": "État",
   "options.account.highlightSync": "Synchronisation du surlignage",
-  "options.account.backendOrigin": "Adresse du site",
-  "options.account.backendOriginHint": "Saisissez l’origine du site. En développement local, utilisez http://localhost:5173.",
+  "options.account.backendOrigin": "Adresse du site LumoraLingo",
   "options.account.signIn": "Se connecter sur le site",
   "options.account.refreshHighlight": "Actualiser l’état du surlignage",
   "options.account.signOut": "Se déconnecter",
-  "options.account.authorizationHint": "Connectez-vous ou inscrivez-vous dans la fenêtre du site, puis autorisez cette extension.",
   "options.account.syncHint":
-    "Une fois connecté, les recherches de mots et d’expressions surlignées interrogent en parallèle les dictionnaires activés du compte LumoraLingo. Ajouter à l’apprentissage enregistre d’abord localement, puis synchronise le terme, l’URL et le titre de la page ainsi que le contexte de la phrase.",
+    "« Ajouter à l’apprentissage » enregistre d’abord sur l’appareil. Une fois connecté, le terme, l’URL et le titre de la page ainsi que le contexte de la phrase, s’il est disponible, sont synchronisés avec votre compte LumoraLingo.",
   "options.wordbooks.fileLabel": "Carnet au format TXT ou CSV",
   "options.wordbooks.import": "Importer un carnet",
   "options.wordbooks.saved": "Carnet enregistré",
@@ -109,32 +105,29 @@ const messages = {
   "options.sites.youtubeCaptions":
     "Activer le surlignage dans les sous-titres YouTube",
   "options.sites.youtubeCaptionHistoryCount": "Sous-titres précédents affichés au survol",
-  "options.sites.youtubeCaptionHistoryHint": "Choisissez le nombre de sous-titres précédents affichés au survol des sous-titres YouTube. Valeur par défaut : 2. Réglez sur 0 pour les masquer.",
+  "options.sites.youtubeCaptionHistoryHint":
+    "La valeur par défaut est 2. Saisissez 0 pour masquer les sous-titres précédents.",
   "options.sites.youtubeTracking":
     "Compter la lecture active de YouTube comme temps d’étude",
   "options.sites.youtubeTrackingHint":
-    "Le suivi du temps d’étude pendant la lecture est activé par défaut pour les nouvelles installations et peut être désactivé à tout moment. Lorsqu’il est activé et que vous êtes connecté, l’extension envoie uniquement le nombre cumulé de secondes actives et votre date locale au backend LumoraLingo. Elle n’envoie ni l’identité, ni le titre, ni l’URL, ni les sous-titres de la vidéo.",
+    "Activé par défaut lors d’une nouvelle installation. Si l’option est activée et que vous êtes connecté, LumoraLingo reçoit uniquement la durée totale de lecture active et votre date locale.",
   "options.providers.title": "Fournisseurs de dictionnaire et de traduction",
   "options.providers.dictionaries": "Dictionnaires",
   "options.providers.dictionariesHint":
-    "Définitions et exemples. Les dictionnaires activés dans le compte LumoraLingo sont inclus automatiquement.",
+    "Les recherches utilisent automatiquement les dictionnaires activés dans votre compte.",
   "options.providers.account": "Compte LumoraLingo",
   "options.providers.accountSignedOut":
     "Connectez-vous pour voir les dictionnaires enregistrés.",
   "options.providers.translations": "Traductions",
-  "options.providers.translationsHint": "Texte traduit facultatif",
   "options.providers.primaryId": "ID du fournisseur principal",
   "options.providers.primaryIdHint":
     "Utilisé comme fournisseur de dictionnaire historique ou de secours.",
   "options.providers.targetLanguage": "Langue de traduction",
-  "options.providers.targetLanguageHint":
-    "Balise de langue BCP 47 utilisée par les fournisseurs de traduction.",
+  "options.providers.targetLanguageHint": "Saisissez un code de langue, par exemple zh-Hans.",
   "options.providers.backendUrl": "URL du backend",
-  "options.providers.popupAppearance": "Apparence de la fenêtre de recherche",
+  "options.providers.popupAppearance": "Apparence de la fenêtre des résultats de recherche",
   "options.providers.popupLight": "Clair translucide (par défaut)",
   "options.providers.popupDark": "Gris foncé",
-  "options.providers.popupHint":
-    "Contrôle les fenêtres de résultats. La petite barre d’actions sur les mots continue de s’adapter à la page située derrière.",
   "options.providers.advanced":
     "Identifiants et paramètres avancés du fournisseur",
   "options.providers.backendToken": "Jeton Bearer du backend",
@@ -160,7 +153,7 @@ const messages = {
   "options.llm.enableTitle": "Activer les explications contextuelles par IA",
   "options.llm.inlineGloss": "Survoler pour afficher les définitions brèves",
   "options.llm.inlineGlossHint":
-    "Le premier survol d’un élément surligné génère et affiche sa définition ; les survols suivants réutilisent le cache. Appuyez deux fois sur Ctrl (deux fois sur Command sous macOS) pour afficher ou masquer toutes les définitions de la page actuelle. Actualiser ou quitter la page rétablit le mode survol.",
+    "Appuyez deux fois sur Ctrl (Commande sur macOS) pour afficher ou masquer tous les sens sur cette page. Le fournisseur d’IA actif reçoit les termes et le contexte des phrases pour générer ces sens.",
   "options.llm.inlineGlossTitle": "Activer les définitions brèves au survol",
   "options.llm.profilesAria": "Profils LLM",
   "options.llm.addPreset": "Ajouter depuis un préréglage",
@@ -168,15 +161,11 @@ const messages = {
   "options.llm.addProvider": "+ Ajouter un fournisseur",
   "options.llm.savedProviders": "Fournisseurs enregistrés",
   "options.llm.savedAria": "Fournisseurs LLM enregistrés",
-  "options.llm.empty": "Ajoutez un préréglage pour commencer.",
-  "options.llm.noneSelected": "Aucun fournisseur sélectionné",
   "options.llm.noneSelectedHint":
-    "Choisissez un préréglage à gauche pour créer une configuration.",
+    "Choisissez un préréglage, puis cliquez sur « Ajouter un fournisseur ».",
   "options.llm.configuration": "Configuration du fournisseur",
   "options.llm.configurationHint":
     "Chaque profil conserve son propre endpoint, sa clé, son modèle et son prompt.",
-  "options.llm.customHint":
-    "Configurez une API compatible avec l’un des protocoles de requête pris en charge.",
   "options.llm.profileName": "Nom du profil",
   "options.llm.requestProtocol": "Protocole de requête",
   "options.llm.baseUrl": "URL de base",
@@ -226,8 +215,6 @@ const messages = {
   "options.llm.category.clouds": "Clouds compatibles OpenAI",
   "options.llm.category.local": "Environnements locaux",
   "options.llm.category.custom": "Personnalisé",
-  "options.llm.presetDescription":
-    "Configuration prédéfinie pour les explications contextuelles de {name}.",
   "options.diagnostics.title": "Diagnostic d’exécution",
   "options.diagnostics.enable":
     "Activer l’enregistrement du diagnostic et le panneau de débogage dans la page",
@@ -357,7 +344,7 @@ const messages = {
   "options.status.loginRequired": "Saisissez l’adresse du site LumoraLingo.",
   "options.status.signInCancelled": "La connexion au site a été fermée ou annulée.",
   "options.status.backendOriginInvalid":
-    "Saisissez une origine de backend HTTP ou HTTPS valide.",
+    "Saisissez l’adresse de base du site, par exemple https://app.lumoralingo.com.",
   "options.status.signingIn": "Connexion…",
   "options.status.hostPermissionDenied":
     "L’autorisation d’hôte n’a pas été accordée pour cette origine de backend.",

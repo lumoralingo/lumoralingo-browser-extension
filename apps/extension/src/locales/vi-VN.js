@@ -37,11 +37,9 @@ const messages = {
   "brand.extension": "Tiện ích LumoraLingo",
   "localization.heading": "Ngôn ngữ",
   "localization.uiLocale": "Ngôn ngữ giao diện",
-  "localization.uiLocaleHint":
-    "Thay đổi các trang, menu và điều khiển tra cứu của tiện ích. Lựa chọn đầu tiên được xác định từ ngôn ngữ trình duyệt rồi được lưu.",
   "localization.explanationLocale": "Ngôn ngữ giải thích chi tiết",
   "localization.explanationLocaleHint":
-    "Chỉ dùng cho giai đoạn cuối của phần giải thích bằng AI. Các giai đoạn Tiếng Anh và Tiếng Anh đơn giản vẫn dùng tiếng Anh.",
+    "Đổi ngôn ngữ của phần giải thích AI cuối cùng. Hai phần đầu vẫn dùng tiếng Anh.",
   "localization.english": "English (United States)",
   "localization.chineseSimplified": "简体中文",
   "localization.chineseTraditional": "繁體中文",
@@ -71,14 +69,12 @@ const messages = {
   "options.account.title": "Tài khoản LumoraLingo",
   "options.account.status": "Trạng thái",
   "options.account.highlightSync": "Đồng bộ phần tô sáng",
-  "options.account.backendOrigin": "Địa chỉ trang web",
-  "options.account.backendOriginHint": "Nhập địa chỉ gốc của trang web. Khi phát triển cục bộ, dùng http://localhost:5173.",
+  "options.account.backendOrigin": "Địa chỉ trang web LumoraLingo",
   "options.account.signIn": "Đăng nhập trên web",
   "options.account.refreshHighlight": "Làm mới trạng thái tô sáng",
   "options.account.signOut": "Đăng xuất",
-  "options.account.authorizationHint": "Đăng nhập hoặc đăng ký trong cửa sổ trang web, rồi cấp quyền cho tiện ích này.",
   "options.account.syncHint":
-    "Khi đăng nhập, việc tra cứu từ và cụm từ được tô sáng sẽ đồng thời tìm trong các từ điển đã bật của tài khoản LumoraLingo. Thêm vào Học tập sẽ lưu cục bộ trước, rồi đồng bộ thuật ngữ, URL và tiêu đề trang cùng ngữ cảnh câu.",
+    "Thêm vào Học tập lưu trên thiết bị trước. Khi đăng nhập, thuật ngữ, URL và tiêu đề trang cùng ngữ cảnh câu nếu có sẽ được đồng bộ vào tài khoản LumoraLingo.",
   "options.wordbooks.fileLabel": "Sổ từ TXT hoặc CSV",
   "options.wordbooks.import": "Nhập sổ từ",
   "options.wordbooks.saved": "Sổ từ đã lưu",
@@ -108,32 +104,27 @@ const messages = {
   "options.sites.localhost": "Tự động bật localhost",
   "options.sites.youtubeCaptions": "Bật tô sáng trong phụ đề YouTube",
   "options.sites.youtubeCaptionHistoryCount": "Số phụ đề trước hiển thị khi di chuột",
-  "options.sites.youtubeCaptionHistoryHint": "Chọn số phụ đề trước hiển thị khi di chuột lên phụ đề YouTube. Mặc định: 2. Đặt thành 0 để ẩn phụ đề trước.",
+  "options.sites.youtubeCaptionHistoryHint": "Mặc định là 2. Nhập 0 để ẩn phụ đề trước đó.",
   "options.sites.youtubeTracking":
     "Tính thời gian phát YouTube đang hoạt động là thời gian học",
   "options.sites.youtubeTrackingHint":
-    "Theo dõi thời gian học khi phát được bật mặc định cho bản cài mới và có thể tắt bất cứ lúc nào. Khi tính năng bật và bạn đã đăng nhập, tiện ích chỉ gửi tổng số giây hoạt động và ngày cục bộ đến máy chủ LumoraLingo đã kết nối. Tiện ích không gửi danh tính video, tiêu đề, URL hay phụ đề.",
+    "Mặc định bật khi cài đặt mới. Khi tính năng bật và bạn đã đăng nhập, LumoraLingo chỉ nhận tổng thời gian phát thực tế và ngày tại địa phương.",
   "options.providers.title": "Nhà cung cấp từ điển và dịch thuật",
   "options.providers.dictionaries": "Từ điển",
-  "options.providers.dictionariesHint":
-    "Định nghĩa và ví dụ. Các từ điển đã bật trong tài khoản LumoraLingo được tự động đưa vào.",
+  "options.providers.dictionariesHint": "Tra cứu tự động dùng các từ điển đã bật trong tài khoản.",
   "options.providers.account": "Tài khoản LumoraLingo",
   "options.providers.accountSignedOut":
     "Đăng nhập để xem các từ điển đã đăng ký.",
   "options.providers.translations": "Bản dịch",
-  "options.providers.translationsHint": "Văn bản dịch không bắt buộc",
   "options.providers.primaryId": "ID nhà cung cấp chính",
   "options.providers.primaryIdHint":
     "Dùng làm nhà cung cấp từ điển cũ hoặc dự phòng.",
   "options.providers.targetLanguage": "Ngôn ngữ dịch",
-  "options.providers.targetLanguageHint":
-    "Thẻ ngôn ngữ BCP 47 mà nhà cung cấp dịch thuật sử dụng.",
+  "options.providers.targetLanguageHint": "Nhập mã ngôn ngữ, chẳng hạn như zh-Hans.",
   "options.providers.backendUrl": "URL máy chủ",
-  "options.providers.popupAppearance": "Giao diện cửa sổ tra cứu",
+  "options.providers.popupAppearance": "Giao diện cửa sổ kết quả tra cứu",
   "options.providers.popupLight": "Sáng trong mờ (mặc định)",
   "options.providers.popupDark": "Xám đậm",
-  "options.providers.popupHint":
-    "Điều khiển cửa sổ kết quả. Thanh thao tác từ nhỏ vẫn thích ứng với trang phía sau.",
   "options.providers.advanced":
     "Thông tin xác thực và cài đặt nâng cao của nhà cung cấp",
   "options.providers.backendToken": "Mã Bearer máy chủ",
@@ -158,7 +149,7 @@ const messages = {
   "options.llm.enableTitle": "Bật giải thích ngữ cảnh bằng AI",
   "options.llm.inlineGloss": "Di chuột để xem nghĩa ngắn",
   "options.llm.inlineGlossHint":
-    "Lần đầu di chuột lên phần tô sáng sẽ tạo và hiển thị nghĩa; những lần sau dùng lại bộ nhớ đệm. Nhấn Ctrl hai lần (Command hai lần trên macOS) để hiện hoặc ẩn mọi nghĩa trên trang hiện tại. Tải lại hoặc rời trang sẽ trở về chế độ di chuột.",
+    "Nhấn Ctrl hai lần (Command trên macOS) để hiện hoặc ẩn tất cả nghĩa trên trang này. Khi tạo nghĩa, nhà cung cấp AI đang dùng nhận các từ hoặc cụm từ và ngữ cảnh câu.",
   "options.llm.inlineGlossTitle": "Bật nghĩa ngắn khi di chuột",
   "options.llm.profilesAria": "Hồ sơ LLM",
   "options.llm.addPreset": "Thêm từ cài đặt sẵn",
@@ -166,15 +157,10 @@ const messages = {
   "options.llm.addProvider": "+ Thêm nhà cung cấp",
   "options.llm.savedProviders": "Nhà cung cấp đã lưu",
   "options.llm.savedAria": "Nhà cung cấp LLM đã lưu",
-  "options.llm.empty": "Thêm một cài đặt sẵn để bắt đầu.",
-  "options.llm.noneSelected": "Chưa chọn nhà cung cấp",
-  "options.llm.noneSelectedHint":
-    "Chọn một cài đặt sẵn bên trái để tạo cấu hình.",
+  "options.llm.noneSelectedHint": "Chọn một cấu hình sẵn, rồi nhấp vào “Thêm nhà cung cấp”.",
   "options.llm.configuration": "Cấu hình nhà cung cấp",
   "options.llm.configurationHint":
     "Mỗi hồ sơ giữ điểm cuối, khóa, mô hình và lời nhắc riêng.",
-  "options.llm.customHint":
-    "Cấu hình API tương thích với một trong các giao thức yêu cầu được hỗ trợ.",
   "options.llm.profileName": "Tên hồ sơ",
   "options.llm.requestProtocol": "Giao thức yêu cầu",
   "options.llm.baseUrl": "URL cơ sở",
@@ -223,8 +209,6 @@ const messages = {
   "options.llm.category.clouds": "Đám mây tương thích OpenAI",
   "options.llm.category.local": "Môi trường chạy cục bộ",
   "options.llm.category.custom": "Tùy chỉnh",
-  "options.llm.presetDescription":
-    "Cấu hình đặt sẵn cho phần giải thích ngữ cảnh của {name}.",
   "options.diagnostics.title": "Chẩn đoán thời gian chạy",
   "options.diagnostics.enable": "Bật ghi chẩn đoán và ngăn gỡ lỗi trên trang",
   "options.diagnostics.enableHint":
@@ -346,7 +330,7 @@ const messages = {
   "options.status.loginRequired": "Nhập địa chỉ trang web LumoraLingo.",
   "options.status.signInCancelled": "Đã đóng hoặc hủy đăng nhập trên trang web.",
   "options.status.backendOriginInvalid":
-    "Nhập nguồn máy chủ HTTP hoặc HTTPS hợp lệ.",
+    "Nhập địa chỉ gốc của trang web, ví dụ https://app.lumoralingo.com.",
   "options.status.signingIn": "Đang đăng nhập…",
   "options.status.hostPermissionDenied":
     "Chưa cấp quyền máy chủ cho nguồn máy chủ này.",

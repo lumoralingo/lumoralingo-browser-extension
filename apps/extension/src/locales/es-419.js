@@ -37,11 +37,9 @@ const messages = {
   "brand.extension": "Extensión LumoraLingo",
   "localization.heading": "Idioma",
   "localization.uiLocale": "Idioma de la interfaz",
-  "localization.uiLocaleHint":
-    "Cambia las páginas, menús y controles de consulta de la extensión. La primera opción se determina con el idioma del navegador y después se guarda.",
   "localization.explanationLocale": "Idioma de la explicación detallada",
   "localization.explanationLocaleHint":
-    "Solo se usa en la etapa final de la explicación con IA. Las etapas de inglés e inglés sencillo permanecen en inglés.",
+    "Cambia la última parte de la explicación de IA. Las dos primeras siguen en inglés.",
   "localization.english": "English (United States)",
   "localization.chineseSimplified": "简体中文",
   "localization.chineseTraditional": "繁體中文",
@@ -71,14 +69,12 @@ const messages = {
   "options.account.title": "Cuenta de LumoraLingo",
   "options.account.status": "Estado",
   "options.account.highlightSync": "Sincronización de resaltado",
-  "options.account.backendOrigin": "Dirección del sitio web",
-  "options.account.backendOriginHint": "Ingresa el origen del sitio web. Para desarrollo local, usa http://localhost:5173.",
+  "options.account.backendOrigin": "Dirección del sitio web de LumoraLingo",
   "options.account.signIn": "Iniciar sesión en el sitio",
   "options.account.refreshHighlight": "Actualizar estado de resaltado",
   "options.account.signOut": "Cerrar sesión",
-  "options.account.authorizationHint": "Inicia sesión o regístrate en la ventana del sitio web y autoriza esta extensión.",
   "options.account.syncHint":
-    "Al iniciar sesión, las consultas de palabras y frases resaltadas buscan a la vez en los diccionarios habilitados de tu cuenta de LumoraLingo. Agregar a Aprendizaje guarda primero en el dispositivo y luego sincroniza el término, la URL y el título de la página, y el contexto de la oración.",
+    "Agregar a Aprendizaje guarda primero en tu dispositivo. Con la sesión iniciada, sincroniza con tu cuenta de LumoraLingo el término, la URL y el título de la página y el contexto de la oración, si está disponible.",
   "options.wordbooks.fileLabel": "Cuaderno en TXT o CSV",
   "options.wordbooks.import": "Importar cuaderno",
   "options.wordbooks.saved": "Cuaderno guardado",
@@ -109,32 +105,29 @@ const messages = {
   "options.sites.youtubeCaptions":
     "Habilitar el resaltado en subtítulos de YouTube",
   "options.sites.youtubeCaptionHistoryCount": "Subtítulos anteriores al pasar el cursor",
-  "options.sites.youtubeCaptionHistoryHint": "Elige cuántos subtítulos anteriores se muestran al pasar el cursor sobre los subtítulos de YouTube. Valor predeterminado: 2. Usa 0 para ocultarlos.",
+  "options.sites.youtubeCaptionHistoryHint":
+    "El valor predeterminado es 2. Usa 0 para ocultar los subtítulos anteriores.",
   "options.sites.youtubeTracking":
     "Contar la reproducción activa de YouTube como tiempo de estudio",
   "options.sites.youtubeTrackingHint":
-    "El seguimiento del tiempo de estudio por reproducción está activado de forma predeterminada en instalaciones nuevas y puede desactivarse en cualquier momento. Cuando está activado y has iniciado sesión, la extensión envía al backend de LumoraLingo solo los segundos activos acumulados y tu fecha local. No envía la identidad, el título, la URL ni los subtítulos del video.",
+    "Se activa por defecto en instalaciones nuevas. Si está activo e iniciaste sesión, LumoraLingo solo recibe el tiempo total de reproducción activa y la fecha local.",
   "options.providers.title": "Proveedores de diccionario y traducción",
   "options.providers.dictionaries": "Diccionarios",
   "options.providers.dictionariesHint":
-    "Definiciones y ejemplos. Los diccionarios habilitados en la cuenta de LumoraLingo se incluyen automáticamente.",
+    "Las consultas usan automáticamente los diccionarios habilitados en tu cuenta.",
   "options.providers.account": "Cuenta de LumoraLingo",
   "options.providers.accountSignedOut":
     "Inicia sesión para ver los diccionarios registrados.",
   "options.providers.translations": "Traducciones",
-  "options.providers.translationsHint": "Texto traducido opcional",
   "options.providers.primaryId": "ID del proveedor principal",
   "options.providers.primaryIdHint":
     "Se usa como proveedor de diccionario heredado o de respaldo.",
   "options.providers.targetLanguage": "Idioma de traducción",
-  "options.providers.targetLanguageHint":
-    "Etiqueta de idioma BCP 47 usada por los proveedores de traducción.",
+  "options.providers.targetLanguageHint": "Ingresa un código de idioma, como zh-Hans.",
   "options.providers.backendUrl": "URL del backend",
-  "options.providers.popupAppearance": "Apariencia de la ventana de consulta",
+  "options.providers.popupAppearance": "Apariencia de la ventana de resultados de consulta",
   "options.providers.popupLight": "Claro translúcido (predeterminado)",
   "options.providers.popupDark": "Gris oscuro",
-  "options.providers.popupHint":
-    "Controla las ventanas de resultados. La barra pequeña de acciones de palabras se sigue adaptando a la página que hay detrás.",
   "options.providers.advanced":
     "Credenciales y configuración avanzada del proveedor",
   "options.providers.backendToken": "Token Bearer del backend",
@@ -159,7 +152,7 @@ const messages = {
   "options.llm.enableTitle": "Habilitar explicaciones contextuales con IA",
   "options.llm.inlineGloss": "Pasa el cursor para ver significados breves",
   "options.llm.inlineGlossHint":
-    "El primer desplazamiento del cursor sobre un resaltado genera y muestra su significado; los siguientes reutilizan la caché. Presiona Ctrl dos veces (Command dos veces en macOS) para mostrar u ocultar todos los significados de la página actual. Recargar o salir de la página restablece el modo de cursor.",
+    "Presiona Ctrl dos veces (Command en macOS) para mostrar u ocultar todos los significados de esta página. Para generarlos, el proveedor de IA activo recibe los términos y el contexto de sus oraciones.",
   "options.llm.inlineGlossTitle": "Activar significados breves al pasar el cursor",
   "options.llm.profilesAria": "Perfiles de LLM",
   "options.llm.addPreset": "Agregar desde un ajuste predefinido",
@@ -167,15 +160,10 @@ const messages = {
   "options.llm.addProvider": "+ Agregar proveedor",
   "options.llm.savedProviders": "Proveedores guardados",
   "options.llm.savedAria": "Proveedores de LLM guardados",
-  "options.llm.empty": "Agrega un ajuste predefinido para comenzar.",
-  "options.llm.noneSelected": "No hay proveedor seleccionado",
-  "options.llm.noneSelectedHint":
-    "Elige un ajuste predefinido a la izquierda para crear una configuración.",
+  "options.llm.noneSelectedHint": "Elige un ajuste preestablecido y haz clic en «Agregar proveedor».",
   "options.llm.configuration": "Configuración del proveedor",
   "options.llm.configurationHint":
     "Cada perfil conserva su propio endpoint, clave, modelo e instrucción.",
-  "options.llm.customHint":
-    "Configura una API compatible con uno de los protocolos de solicitud admitidos.",
   "options.llm.profileName": "Nombre del perfil",
   "options.llm.requestProtocol": "Protocolo de solicitud",
   "options.llm.baseUrl": "URL base",
@@ -226,8 +214,6 @@ const messages = {
   "options.llm.category.clouds": "Nubes compatibles con OpenAI",
   "options.llm.category.local": "Entornos locales",
   "options.llm.category.custom": "Personalizado",
-  "options.llm.presetDescription":
-    "Configuración predefinida para explicaciones contextuales de {name}.",
   "options.diagnostics.title": "Diagnóstico de ejecución",
   "options.diagnostics.enable":
     "Habilitar el registro de diagnóstico y el panel de depuración en la página",
@@ -359,7 +345,7 @@ const messages = {
   "options.status.loginRequired": "Ingresa la dirección del sitio web de LumoraLingo.",
   "options.status.signInCancelled": "Se cerró o canceló el inicio de sesión en el sitio web.",
   "options.status.backendOriginInvalid":
-    "Ingresa un origen de backend HTTP o HTTPS válido.",
+    "Ingresa la dirección base del sitio, por ejemplo https://app.lumoralingo.com.",
   "options.status.signingIn": "Iniciando sesión…",
   "options.status.hostPermissionDenied":
     "No se concedió permiso de host para este origen de backend.",

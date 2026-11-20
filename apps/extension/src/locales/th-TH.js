@@ -37,11 +37,9 @@ const messages = {
   "brand.extension": "ส่วนขยาย LumoraLingo",
   "localization.heading": "ภาษา",
   "localization.uiLocale": "ภาษาของอินเทอร์เฟซ",
-  "localization.uiLocaleHint":
-    "เปลี่ยนหน้า เมนู และตัวควบคุมการค้นหาของส่วนขยาย ตัวเลือกแรกจะกำหนดจากภาษาของเบราว์เซอร์แล้วบันทึกไว้",
   "localization.explanationLocale": "ภาษาสำหรับคำอธิบายโดยละเอียด",
   "localization.explanationLocaleHint":
-    "ใช้เฉพาะในขั้นสุดท้ายของคำอธิบายด้วย AI ส่วนขั้นภาษาอังกฤษและภาษาอังกฤษแบบง่ายยังคงเป็นภาษาอังกฤษ",
+    "เปลี่ยนภาษาของคำอธิบาย AI ส่วนสุดท้าย สองส่วนแรกยังเป็นภาษาอังกฤษ",
   "localization.english": "English (United States)",
   "localization.chineseSimplified": "简体中文",
   "localization.chineseTraditional": "繁體中文",
@@ -71,14 +69,12 @@ const messages = {
   "options.account.title": "บัญชี LumoraLingo",
   "options.account.status": "สถานะ",
   "options.account.highlightSync": "ซิงค์การไฮไลต์",
-  "options.account.backendOrigin": "ที่อยู่เว็บไซต์",
-  "options.account.backendOriginHint": "ป้อน origin ของเว็บไซต์ สำหรับการพัฒนาในเครื่อง ให้ใช้ http://localhost:5173",
+  "options.account.backendOrigin": "ที่อยู่เว็บไซต์ LumoraLingo",
   "options.account.signIn": "เข้าสู่ระบบบนเว็บไซต์",
   "options.account.refreshHighlight": "รีเฟรชสถานะการไฮไลต์",
   "options.account.signOut": "ลงชื่อออก",
-  "options.account.authorizationHint": "เข้าสู่ระบบหรือสมัครในหน้าต่างเว็บไซต์ แล้วอนุญาตส่วนขยายนี้",
   "options.account.syncHint":
-    "เมื่อลงชื่อเข้าใช้ การค้นหาคำและวลีที่ไฮไลต์จะค้นพจนานุกรมที่เปิดใช้ในบัญชี LumoraLingo พร้อมกัน การเพิ่มเพื่อเรียนรู้จะบันทึกในเครื่องก่อน แล้วจึงซิงค์คำที่เลือก URL และชื่อหน้า รวมถึงบริบทของประโยค",
+    "การเพิ่มเพื่อเรียนรู้จะบันทึกลงในอุปกรณ์ก่อน เมื่อลงชื่อเข้าใช้ ระบบจะซิงค์คำที่เลือก URL และชื่อหน้า รวมถึงบริบทประโยคที่มี ไปยังบัญชี LumoraLingo",
   "options.wordbooks.fileLabel": "สมุดคำศัพท์ TXT หรือ CSV",
   "options.wordbooks.import": "นำเข้าสมุดคำศัพท์",
   "options.wordbooks.saved": "สมุดคำศัพท์ที่บันทึกไว้",
@@ -108,31 +104,26 @@ const messages = {
   "options.sites.localhost": "เปิด localhost อัตโนมัติ",
   "options.sites.youtubeCaptions": "เปิดการไฮไลต์ในคำบรรยาย YouTube",
   "options.sites.youtubeCaptionHistoryCount": "จำนวนคำบรรยายก่อนหน้าที่แสดงเมื่อวางเมาส์",
-  "options.sites.youtubeCaptionHistoryHint": "เลือกจำนวนคำบรรยายก่อนหน้าที่แสดงเมื่อวางเมาส์บนคำบรรยาย YouTube ค่าเริ่มต้น: 2 ตั้งเป็น 0 เพื่อซ่อนคำบรรยายก่อนหน้า",
+  "options.sites.youtubeCaptionHistoryHint": "ค่าเริ่มต้นคือ 2 ใส่ 0 เพื่อซ่อนคำบรรยายก่อนหน้า",
   "options.sites.youtubeTracking": "นับการเล่น YouTube ที่ใช้งานเป็นเวลาเรียน",
   "options.sites.youtubeTrackingHint":
-    "การติดตามเวลาเรียนจากการเล่นจะเปิดเป็นค่าเริ่มต้นสำหรับการติดตั้งใหม่และปิดได้ทุกเมื่อ เมื่อเปิดและลงชื่อเข้าใช้ ส่วนขยายจะส่งเฉพาะจำนวนวินาทีที่ใช้งานรวมและวันที่ในเครื่องไปยังแบ็กเอนด์ LumoraLingo ที่เชื่อมต่อ โดยไม่ส่งข้อมูลระบุตัวตน ชื่อ URL หรือคำบรรยายของวิดีโอ",
+    "เปิดเป็นค่าเริ่มต้นเมื่อติดตั้งใหม่ เมื่อเปิดและลงชื่อเข้าใช้ LumoraLingo จะได้รับเฉพาะเวลาที่เล่นจริงทั้งหมดและวันที่ตามเวลาท้องถิ่น",
   "options.providers.title": "ผู้ให้บริการพจนานุกรมและการแปล",
   "options.providers.dictionaries": "พจนานุกรม",
-  "options.providers.dictionariesHint":
-    "คำจำกัดความและตัวอย่าง พจนานุกรมที่เปิดใช้ในบัญชี LumoraLingo จะถูกรวมโดยอัตโนมัติ",
+  "options.providers.dictionariesHint": "การค้นหาจะใช้พจนานุกรมที่เปิดใช้ในบัญชีโดยอัตโนมัติ",
   "options.providers.account": "บัญชี LumoraLingo",
   "options.providers.accountSignedOut":
     "ลงชื่อเข้าใช้เพื่อดูพจนานุกรมที่ลงทะเบียน",
   "options.providers.translations": "คำแปล",
-  "options.providers.translationsHint": "ข้อความแปลที่เลือกใช้ได้",
   "options.providers.primaryId": "ID ผู้ให้บริการหลัก",
   "options.providers.primaryIdHint":
     "ใช้เป็นผู้ให้บริการพจนานุกรมแบบเดิมหรือสำรอง",
   "options.providers.targetLanguage": "ภาษาสำหรับแปล",
-  "options.providers.targetLanguageHint":
-    "แท็กภาษา BCP 47 ที่ผู้ให้บริการแปลใช้",
+  "options.providers.targetLanguageHint": "กรอกรหัสภาษา เช่น zh-Hans",
   "options.providers.backendUrl": "URL แบ็กเอนด์",
-  "options.providers.popupAppearance": "ลักษณะป๊อปอัปค้นหา",
+  "options.providers.popupAppearance": "ลักษณะป๊อปอัปผลการค้นหา",
   "options.providers.popupLight": "สีอ่อนโปร่งแสง (ค่าเริ่มต้น)",
   "options.providers.popupDark": "สีเทาเข้ม",
-  "options.providers.popupHint":
-    "ควบคุมป๊อปอัปผลลัพธ์ แถบการทำงานกับคำขนาดเล็กยังคงปรับตามหน้าเว็บด้านหลัง",
   "options.providers.advanced": "ข้อมูลรับรองผู้ให้บริการและการตั้งค่าขั้นสูง",
   "options.providers.backendToken": "โทเค็น Bearer ของแบ็กเอนด์",
   "options.providers.refreshToken": "โทเค็นรีเฟรชของแบ็กเอนด์",
@@ -156,7 +147,7 @@ const messages = {
   "options.llm.enableTitle": "เปิดคำอธิบายบริบทด้วย AI",
   "options.llm.inlineGloss": "วางเมาส์เพื่อดูความหมายสั้น ๆ",
   "options.llm.inlineGlossHint":
-    "เมื่อวางเมาส์บนคำที่ไฮไลต์ครั้งแรก ระบบจะสร้างและแสดงความหมาย แล้วใช้แคชในครั้งต่อไป กด Ctrl สองครั้ง (Command สองครั้งบน macOS) เพื่อสลับการแสดงความหมายทั้งหมดในหน้าปัจจุบัน การโหลดใหม่หรือออกจากหน้าจะกลับสู่โหมดวางเมาส์",
+    "กด Ctrl สองครั้ง (ใช้ Command บน macOS) เพื่อแสดงหรือซ่อนคำอธิบายความหมายทั้งหมดในหน้านี้ ระบบจะส่งคำและบริบทของประโยคไปยังผู้ให้บริการ AI ที่ใช้อยู่เพื่อสร้างคำอธิบาย",
   "options.llm.inlineGlossTitle": "เปิดความหมายสั้น ๆ เมื่อวางเมาส์",
   "options.llm.profilesAria": "โปรไฟล์ LLM",
   "options.llm.addPreset": "เพิ่มจากค่าที่ตั้งไว้",
@@ -164,15 +155,10 @@ const messages = {
   "options.llm.addProvider": "+ เพิ่มผู้ให้บริการ",
   "options.llm.savedProviders": "ผู้ให้บริการที่บันทึกไว้",
   "options.llm.savedAria": "ผู้ให้บริการ LLM ที่บันทึกไว้",
-  "options.llm.empty": "เพิ่มค่าที่ตั้งไว้เพื่อเริ่มต้น",
-  "options.llm.noneSelected": "ยังไม่ได้เลือกผู้ให้บริการ",
-  "options.llm.noneSelectedHint":
-    "เลือกค่าที่ตั้งไว้ทางซ้ายเพื่อสร้างการกำหนดค่า",
+  "options.llm.noneSelectedHint": "เลือกค่าที่ตั้งไว้ล่วงหน้า แล้วคลิก “เพิ่มผู้ให้บริการ”",
   "options.llm.configuration": "การกำหนดค่าผู้ให้บริการ",
   "options.llm.configurationHint":
     "แต่ละโปรไฟล์เก็บปลายทาง คีย์ โมเดล และพรอมต์ของตนเอง",
-  "options.llm.customHint":
-    "กำหนดค่า API ที่เข้ากันได้กับหนึ่งในโปรโตคอลคำขอที่รองรับ",
   "options.llm.profileName": "ชื่อโปรไฟล์",
   "options.llm.requestProtocol": "โปรโตคอลคำขอ",
   "options.llm.baseUrl": "URL ฐาน",
@@ -221,8 +207,6 @@ const messages = {
   "options.llm.category.clouds": "คลาวด์ที่เข้ากันได้กับ OpenAI",
   "options.llm.category.local": "รันไทม์ในเครื่อง",
   "options.llm.category.custom": "กำหนดเอง",
-  "options.llm.presetDescription":
-    "การกำหนดค่าที่ตั้งไว้สำหรับคำอธิบายบริบทของ {name}",
   "options.diagnostics.title": "การวินิจฉัยรันไทม์",
   "options.diagnostics.enable": "เปิดการบันทึกการวินิจฉัยและแผงดีบักในหน้า",
   "options.diagnostics.enableHint":
@@ -338,7 +322,7 @@ const messages = {
   "options.status.loginRequired": "ป้อนที่อยู่เว็บไซต์ LumoraLingo",
   "options.status.signInCancelled": "ปิดหน้าต่างหรือยกเลิกการเข้าสู่ระบบบนเว็บไซต์แล้ว",
   "options.status.backendOriginInvalid":
-    "ป้อนต้นทางแบ็กเอนด์ HTTP หรือ HTTPS ที่ถูกต้อง",
+    "กรอกที่อยู่หลักของเว็บไซต์ เช่น https://app.lumoralingo.com",
   "options.status.signingIn": "กำลังลงชื่อเข้าใช้…",
   "options.status.hostPermissionDenied":
     "ไม่ได้ให้สิทธิ์โฮสต์แก่ต้นทางแบ็กเอนด์นี้",

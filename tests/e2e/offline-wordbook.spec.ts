@@ -36,13 +36,21 @@ test("imported word list highlights bench page without starting mock backend", a
   const extensionId = await getExtensionId(context);
   const optionsPage = await context.newPage();
   await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
-  await optionsPage.locator("#wordListFile").setInputFiles({
+  const wordbookFile = optionsPage.locator("#wordListFile");
+  const replacementNotice = optionsPage.getByText(
+    "Importing another file replaces the current wordbook.",
+    { exact: true }
+  );
+  await expect(wordbookFile).toBeVisible();
+  await expect(replacementNotice).toBeHidden();
+  await wordbookFile.setInputFiles({
     name: "offline-only.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("resilient\ncontext\nbefore\n")
   });
   await optionsPage.locator("#import-wordlist").click();
   await expect(optionsPage.locator("#status")).toHaveText("Imported 3 words. Ignored 0; duplicates 0.");
+  await expect(replacementNotice).toBeVisible();
   await optionsPage.close();
 
   const page = await context.newPage();
@@ -98,6 +106,7 @@ test("one wordbooks panel keeps a failed guest import local and syncs it once to
     expect(failure.ok).toBe(true);
     await signIn(options, backend.baseUrl);
     await expect(options.locator("#wordbook-import-sync-status")).toHaveText("Couldn't sync Reading terms.csv.");
+    await expect(options.locator("#wordbook-replace-hint")).toBeHidden();
     await expect(article.locator("[data-owh-canonical='resilient']")).toBeVisible();
     await expect(word).toBeVisible();
     await expect(phrase).toBeVisible();

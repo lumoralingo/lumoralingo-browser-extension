@@ -37,11 +37,9 @@ const messages = {
   "brand.extension": "LumoraLingo-Erweiterung",
   "localization.heading": "Sprache",
   "localization.uiLocale": "Sprache der Benutzeroberfläche",
-  "localization.uiLocaleHint":
-    "Ändert Erweiterungsseiten, Menüs und Nachschlageelemente. Die erste Auswahl wird aus der Browsersprache ermittelt und anschließend gespeichert.",
   "localization.explanationLocale": "Sprache der ausführlichen Erklärung",
   "localization.explanationLocaleHint":
-    "Wird nur für die letzte Stufe der KI-Erklärung verwendet. Die Stufen Englisch und Einfaches Englisch bleiben auf Englisch.",
+    "Ändert den letzten Teil der KI-Erklärung. Die ersten beiden Teile bleiben auf Englisch.",
   "localization.english": "English (United States)",
   "localization.chineseSimplified": "简体中文",
   "localization.chineseTraditional": "繁體中文",
@@ -71,14 +69,12 @@ const messages = {
   "options.account.title": "LumoraLingo-Konto",
   "options.account.status": "Status",
   "options.account.highlightSync": "Markierungssynchronisierung",
-  "options.account.backendOrigin": "Website-Adresse",
-  "options.account.backendOriginHint": "Gib den Ursprung der Website ein. Lokal kannst du http://localhost:5173 verwenden.",
+  "options.account.backendOrigin": "Adresse der LumoraLingo-Website",
   "options.account.signIn": "Auf der Website anmelden",
   "options.account.refreshHighlight": "Markierungsstatus aktualisieren",
   "options.account.signOut": "Abmelden",
-  "options.account.authorizationHint": "Melde dich im Website-Fenster an oder registriere dich und erlaube dann dieser Erweiterung den Zugriff.",
   "options.account.syncHint":
-    "Nach der Anmeldung fragen Wort- und Phrasensuchen gleichzeitig die im LumoraLingo-Konto aktivierten Wörterbücher ab. „Zum Lernen hinzufügen“ speichert zuerst lokal und synchronisiert dann den Begriff, Seiten-URL und -titel sowie den Satzkontext.",
+    "„Zum Lernen hinzufügen“ speichert zuerst auf dem Gerät. Bei der Anmeldung werden der Begriff, die Seiten-URL und der Seitentitel sowie der verfügbare Satzkontext mit deinem LumoraLingo-Konto synchronisiert.",
   "options.wordbooks.fileLabel": "Wortbuch als TXT oder CSV",
   "options.wordbooks.import": "Wortbuch importieren",
   "options.wordbooks.saved": "Gespeichertes Wortbuch",
@@ -109,32 +105,29 @@ const messages = {
   "options.sites.youtubeCaptions":
     "Markierung in YouTube-Untertiteln aktivieren",
   "options.sites.youtubeCaptionHistoryCount": "Vorherige Untertitel beim Darüberfahren",
-  "options.sites.youtubeCaptionHistoryHint": "Wähle, wie viele vorherige Untertitel beim Darüberfahren über YouTube-Untertitel angezeigt werden. Standard: 2. Mit 0 werden sie ausgeblendet.",
+  "options.sites.youtubeCaptionHistoryHint":
+    "Standardwert ist 2. Mit 0 blendest du die vorherigen Untertitel aus.",
   "options.sites.youtubeTracking":
     "Aktive YouTube-Wiedergabe als Lernzeit zählen",
   "options.sites.youtubeTrackingHint":
-    "Die Erfassung aktiver Wiedergabe als Lernzeit ist bei Neuinstallationen standardmäßig aktiviert und kann jederzeit deaktiviert werden. Wenn sie aktiv und Sie angemeldet sind, sendet die Erweiterung nur zusammengefasste aktive Sekunden und Ihr lokales Datum an das verbundene LumoraLingo-Backend. Video-ID, Titel, URL und Untertitel werden nicht gesendet.",
+    "Bei Neuinstallationen standardmäßig aktiv. Wenn die Option aktiv ist und du angemeldet bist, erhält LumoraLingo nur die Summe der aktiven Wiedergabezeit und das lokale Datum.",
   "options.providers.title": "Wörterbuch- und Übersetzungsanbieter",
   "options.providers.dictionaries": "Wörterbücher",
   "options.providers.dictionariesHint":
-    "Definitionen und Beispiele. Im LumoraLingo-Konto aktivierte Wörterbücher werden automatisch einbezogen.",
+    "Beim Nachschlagen werden die in deinem Konto aktivierten Wörterbücher automatisch verwendet.",
   "options.providers.account": "LumoraLingo-Konto",
   "options.providers.accountSignedOut":
     "Melden Sie sich an, um registrierte Wörterbücher anzuzeigen.",
   "options.providers.translations": "Übersetzungen",
-  "options.providers.translationsHint": "Optionaler Übersetzungstext",
   "options.providers.primaryId": "ID des primären Anbieters",
   "options.providers.primaryIdHint":
     "Wird als bisheriger bzw. Ersatz-Wörterbuchanbieter verwendet.",
   "options.providers.targetLanguage": "Übersetzungssprache",
-  "options.providers.targetLanguageHint":
-    "Von Übersetzungsanbietern verwendetes BCP-47-Sprachkürzel.",
+  "options.providers.targetLanguageHint": "Gib einen Sprachcode ein, etwa zh-Hans.",
   "options.providers.backendUrl": "Backend-URL",
-  "options.providers.popupAppearance": "Darstellung des Nachschlage-Pop-ups",
+  "options.providers.popupAppearance": "Darstellung des Pop-ups mit Nachschlageergebnissen",
   "options.providers.popupLight": "Durchscheinend hell (Standard)",
   "options.providers.popupDark": "Dunkelgrau",
-  "options.providers.popupHint":
-    "Steuert Ergebnis-Pop-ups. Die kleine Wortaktionsleiste passt sich weiterhin an die dahinterliegende Seite an.",
   "options.providers.advanced":
     "Anbieterzugangsdaten und erweiterte Einstellungen",
   "options.providers.backendToken": "Backend-Bearer-Token",
@@ -159,7 +152,7 @@ const messages = {
   "options.llm.enableTitle": "KI-Kontexterklärungen aktivieren",
   "options.llm.inlineGloss": "Kurzbedeutungen beim Darüberfahren anzeigen",
   "options.llm.inlineGlossHint":
-    "Beim ersten Darüberfahren über eine Hervorhebung wird ihre Bedeutung erzeugt und angezeigt; danach wird sie aus dem Cache wiederverwendet. Drücken Sie Strg zweimal (unter macOS Befehl zweimal), um alle Bedeutungen auf der aktuellen Seite ein- oder auszublenden. Nach Neuladen oder Verlassen der Seite gilt wieder der Hover-Modus.",
+    "Drücke zweimal Strg (auf macOS die Befehlstaste), um alle Bedeutungen auf dieser Seite ein- oder auszublenden. Zum Erstellen erhält der aktive KI-Anbieter die Begriffe und ihren Satzkontext.",
   "options.llm.inlineGlossTitle": "Kurzbedeutungen beim Darüberfahren aktivieren",
   "options.llm.profilesAria": "LLM-Profile",
   "options.llm.addPreset": "Aus Vorlage hinzufügen",
@@ -167,15 +160,10 @@ const messages = {
   "options.llm.addProvider": "+ Anbieter hinzufügen",
   "options.llm.savedProviders": "Gespeicherte Anbieter",
   "options.llm.savedAria": "Gespeicherte LLM-Anbieter",
-  "options.llm.empty": "Fügen Sie zum Starten eine Vorlage hinzu.",
-  "options.llm.noneSelected": "Kein Anbieter ausgewählt",
-  "options.llm.noneSelectedHint":
-    "Wählen Sie links eine Vorlage aus, um eine Konfiguration zu erstellen.",
+  "options.llm.noneSelectedHint": "Wähle eine Vorlage aus und klicke auf „Anbieter hinzufügen“.",
   "options.llm.configuration": "Anbieterkonfiguration",
   "options.llm.configurationHint":
     "Jedes Profil speichert eigenen Endpunkt, Schlüssel, Modell und Prompt.",
-  "options.llm.customHint":
-    "Konfigurieren Sie eine API, die mit einem unterstützten Anfrageprotokoll kompatibel ist.",
   "options.llm.profileName": "Profilname",
   "options.llm.requestProtocol": "Anfrageprotokoll",
   "options.llm.baseUrl": "Basis-URL",
@@ -225,8 +213,6 @@ const messages = {
   "options.llm.category.clouds": "OpenAI-kompatible Clouds",
   "options.llm.category.local": "Lokale Laufzeiten",
   "options.llm.category.custom": "Benutzerdefiniert",
-  "options.llm.presetDescription":
-    "Vorlagenkonfiguration für Kontexterklärungen mit {name}.",
   "options.diagnostics.title": "Laufzeitdiagnose",
   "options.diagnostics.enable":
     "Diagnoseaufzeichnung und Debug-Leiste auf der Seite aktivieren",
@@ -358,7 +344,7 @@ const messages = {
   "options.status.loginRequired": "Gib die Adresse der LumoraLingo-Website ein.",
   "options.status.signInCancelled": "Die Anmeldung auf der Website wurde geschlossen oder abgebrochen.",
   "options.status.backendOriginInvalid":
-    "Geben Sie einen gültigen HTTP- oder HTTPS-Backend-Ursprung ein.",
+    "Gib die Basisadresse der Website ein, etwa https://app.lumoralingo.com.",
   "options.status.signingIn": "Anmeldung…",
   "options.status.hostPermissionDenied":
     "Hostberechtigung für diesen Backend-Ursprung wurde nicht erteilt.",

@@ -73,7 +73,6 @@
                     <option value="vi-VN" data-i18n="localization.vietnamese">Tiếng Việt</option>
                     <option value="th-TH" data-i18n="localization.thai">ไทย</option>
                   </select>
-                  <span class="field-hint" data-i18n="localization.uiLocaleHint">Changes extension pages, menus, and lookup controls. Your first choice is resolved from the browser language and then stored.</span>
                 </label>
                 <label class="field">
                   <span class="field-label" data-i18n="localization.explanationLocale">Detailed explanation language</span>
@@ -94,7 +93,7 @@
                     <option value="vi-VN" data-i18n="localization.vietnamese">Tiếng Việt</option>
                     <option value="th-TH" data-i18n="localization.thai">ไทย</option>
                   </select>
-                  <span class="field-hint" data-i18n="localization.explanationLocaleHint">Used only for the final AI explanation stage. English and Simple English stages remain in English.</span>
+                  <span class="field-hint" data-i18n="localization.explanationLocaleHint">Changes the final AI explanation. The first two sections stay in English.</span>
                 </label>
               </div>
             </div>
@@ -121,9 +120,8 @@
               <form id="lumora-login-form">
                 <div class="field-grid">
                   <label class="field span-2">
-                    <span class="field-label" data-i18n="options.account.backendOrigin">Website address</span>
+                    <span class="field-label" data-i18n="options.account.backendOrigin">LumoraLingo website address</span>
                     <input id="lumoraBackendOrigin" name="lumoraBackendOrigin" type="url" autocomplete="off" spellcheck="false" placeholder="https://app.lumoralingo.com" required data-no-autosave />
-                    <span class="field-hint" data-i18n="options.account.backendOriginHint">Enter the website origin. For local development, use http://localhost:5173.</span>
                   </label>
                 </div>
                 <div class="button-row">
@@ -131,12 +129,8 @@
                   <button class="button soft" id="lumora-refresh-highlight" type="button" data-i18n="options.account.refreshHighlight">Refresh highlight state</button>
                   <button class="button soft" id="lumora-logout" type="button" data-i18n="options.account.signOut">Sign out</button>
                 </div>
-                <p class="field-hint" data-i18n="options.account.authorizationHint">
-                  Sign in or register in the website window, then approve this extension.
-                </p>
                 <p class="field-hint" data-i18n="options.account.syncHint">
-                  When signed in, word and highlighted-phrase lookups concurrently query the dictionaries enabled for the LumoraLingo account. Add to Learning saves locally first, then syncs the selected term, page URL and title, and its
-                  sentence context.
+                  Add to Learning saves locally first. When signed in, it syncs the term, page URL and title, and any included sentence context to your LumoraLingo account.
                 </p>
               </form>
             </div>
@@ -155,7 +149,10 @@
                   <p class="field-hint" data-i18n="options.wordbooks.localHint">Save one wordbook in this browser. It syncs to your account when you sign in.</p>
                   <dl class="status-grid">
                     <dt data-i18n="options.wordbooks.saved">Saved wordbook</dt>
-                    <dd id="imported-status" data-i18n="common.none">None</dd>
+                    <dd>
+                      <span id="imported-status" data-i18n="common.none">None</span>
+                      <p class="field-hint" id="wordbook-replace-hint" data-i18n="options.wordbooks.replaceHint" hidden>Importing another file replaces the current wordbook.</p>
+                    </dd>
                   </dl>
                 </div>
                 <div id="lumora-wordbook-list" class="wordbook-list" aria-live="polite" hidden></div>
@@ -167,7 +164,6 @@
                   <span class="field-label" data-i18n="options.wordbooks.fileLabel">TXT or CSV wordbook</span>
                   <input id="wordListFile" name="wordListFile" type="file" accept=".txt,.csv,text/plain,text/csv" data-no-autosave />
                   <span class="field-hint" data-i18n="options.wordbooks.fileHint">One entry per line for TXT. CSV uses the word, term, or phrase column, or the first column. The file name becomes the wordbook name.</span>
-                  <span class="field-hint" id="wordbook-replace-hint" data-i18n="options.wordbooks.replaceHint" hidden>Importing another file replaces the current wordbook.</span>
                 </label>
                 <div class="button-row">
                   <button class="button soft" id="import-wordlist" type="button" data-i18n="options.wordbooks.import">Import wordbook</button>
@@ -230,15 +226,14 @@
               <label class="field setting-number-row">
                 <span class="field-label" id="youtube-caption-history-label" data-i18n="options.sites.youtubeCaptionHistoryCount">Previous captions shown on hover</span>
                 <input id="youtubeCaptionHistoryCount" name="youtubeCaptionHistoryCount" type="number" min="0" max="9007199254740991" step="1" value="2" required aria-labelledby="youtube-caption-history-label" aria-describedby="youtube-caption-history-hint" />
-                <span class="field-hint" id="youtube-caption-history-hint" data-i18n="options.sites.youtubeCaptionHistoryHint">Choose how many previous captions appear when hovering over YouTube subtitles. Default: 2. Set to 0 to hide previous captions.</span>
+                <span class="field-hint" id="youtube-caption-history-hint" data-i18n="options.sites.youtubeCaptionHistoryHint">Default is 2. Set to 0 to hide previous captions.</span>
               </label>
               <label class="inline-check">
                 <input id="youtubePlaybackTrackingEnabled" name="youtubePlaybackTrackingEnabled" type="checkbox" aria-describedby="youtube-playback-tracking-disclosure" />
                 <span data-i18n="options.sites.youtubeTracking">Count active YouTube playback as study time</span>
               </label>
               <p class="field-hint" id="youtube-playback-tracking-disclosure" data-i18n="options.sites.youtubeTrackingHint">
-                Playback study-time tracking is enabled by default for new installs and can be disabled at any time. While enabled and signed in, the extension sends aggregated active seconds and your local date to the connected LumoraLingo
-                backend. It does not send video identity, title, URL, or captions.
+                On by default for new installs. When on and signed in, LumoraLingo receives only the total active playback time and your local date.
               </p>
             </div>
           </section>
@@ -254,7 +249,6 @@
               <div class="choice-groups">
                 <div class="choice-group">
                   <h3 data-i18n="options.providers.dictionaries">Dictionaries</h3>
-                  <p data-i18n="options.providers.dictionariesHint">Definitions and examples. Account-enabled LumoraLingo dictionaries are included automatically.</p>
                   <div class="check-grid">
                     <label class="check-card">
                       <input name="dictionaryProvider" type="checkbox" value="free-dictionary-api" />
@@ -274,6 +268,7 @@
                       <span id="lumora-dictionary-heading" data-i18n="options.providers.account">LumoraLingo account</span>
                       <span id="lumora-dictionary-summary" data-i18n="common.signedOut">Signed out</span>
                     </div>
+                    <p class="field-hint" id="lumora-dictionary-hint" data-i18n="options.providers.dictionariesHint" hidden>Lookups automatically use your enabled account dictionaries.</p>
                     <div id="lumora-dictionary-list" class="account-dictionary-list" aria-live="polite">
                       <p class="field-hint" data-i18n="options.providers.accountSignedOut">Sign in to view registered dictionaries.</p>
                     </div>
@@ -281,7 +276,6 @@
                 </div>
                 <div class="choice-group">
                   <h3 data-i18n="options.providers.translations">Translations</h3>
-                  <p data-i18n="options.providers.translationsHint">Optional translated text</p>
                   <div class="check-grid">
                     <label class="check-card">
                       <input name="translationProvider" type="checkbox" value="mymemory-translate" />
@@ -316,19 +310,18 @@
                 <label class="field">
                   <span class="field-label" data-i18n="options.providers.targetLanguage">Translation language</span>
                   <input id="targetLanguage" name="targetLanguage" type="text" autocomplete="off" placeholder="zh-Hans" />
-                  <span class="field-hint" data-i18n="options.providers.targetLanguageHint">BCP 47 language tag used by translation providers.</span>
+                  <span class="field-hint" data-i18n="options.providers.targetLanguageHint">Enter a language code, such as zh-Hans.</span>
                 </label>
                 <label class="field span-2">
                   <span class="field-label" data-i18n="options.providers.backendUrl">Backend URL</span>
                   <input id="backendBaseUrl" name="backendBaseUrl" type="url" autocomplete="off" />
                 </label>
                 <label class="field">
-                  <span class="field-label" data-i18n="options.providers.popupAppearance">Lookup popup appearance</span>
+                  <span class="field-label" data-i18n="options.providers.popupAppearance">Lookup result popup appearance</span>
                   <select id="lookupPopupTheme" name="lookupPopupTheme">
                     <option value="light" data-i18n="options.providers.popupLight">Translucent light (default)</option>
                     <option value="dark" data-i18n="options.providers.popupDark">Dark gray</option>
                   </select>
-                  <span class="field-hint" data-i18n="options.providers.popupHint">Controls result popups. The small word-action toolbar still adapts to the page behind it.</span>
                 </label>
               </div>
 
@@ -420,7 +413,9 @@
               <div class="llm-enable-card">
                 <div class="llm-enable-copy">
                   <h3 data-i18n="options.llm.inlineGloss">Hover for short meanings</h3>
-                  <p id="inline-gloss-description" data-i18n="options.llm.inlineGlossHint">Hover a highlight to generate and show its meaning; moving away hides it and later hovers reuse the cache. Press Ctrl twice (Command twice on macOS) to show or hide all meanings on the current page. Refresh or leave the page to return to hover mode.</p>
+                  <p id="inline-gloss-description" data-i18n="options.llm.inlineGlossHint">
+                    Press Ctrl twice (Command twice on macOS) to toggle all meanings on this page. To generate meanings, the active AI provider receives the terms and their sentence context.
+                  </p>
                 </div>
                 <label class="switch" title="Enable hover short meanings" data-i18n-title="options.llm.inlineGlossTitle">
                   <input id="inlineGlossEnabled" name="inlineGlossEnabled" type="checkbox" aria-describedby="inline-gloss-description" />
@@ -437,11 +432,10 @@
                   </div>
                   <span class="sidebar-label" data-i18n="options.llm.savedProviders">Saved providers</span>
                   <div class="profile-list" id="llm-profile-list" aria-label="Saved LLM providers" data-i18n-aria-label="options.llm.savedAria"></div>
-                  <p class="profile-empty-note" id="llm-profile-empty" hidden data-i18n="options.llm.empty">Add a preset to get started.</p>
                 </aside>
 
                 <div class="profile-editor-empty" id="llm-profile-editor-empty" hidden>
-                  <p><strong data-i18n="options.llm.noneSelected">No provider selected</strong><span data-i18n="options.llm.noneSelectedHint">Choose a preset on the left to create a configuration.</span></p>
+                  <p data-i18n="options.llm.noneSelectedHint">Choose a preset, then click Add provider.</p>
                 </div>
 
                 <div class="profile-editor" id="llm-profile-editor">
@@ -458,7 +452,6 @@
 
                   <div class="provider-summary">
                     <span class="provider-summary-badge" id="llm-preset-name" data-i18n="common.custom">Custom</span>
-                    <p id="llm-preset-description" data-i18n="options.llm.customHint">Configure an API compatible with one of the supported request protocols.</p>
                   </div>
 
                   <div class="validation-box" id="llm-profile-validation" role="status"></div>

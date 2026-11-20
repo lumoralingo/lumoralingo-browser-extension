@@ -495,12 +495,6 @@ input[type="file"]::file-selector-button {
   font-weight: 600;
 }
 
-.choice-group > p {
-  margin: 0 0 9px;
-  color: var(--ink-faint);
-  font-size: 11px;
-}
-
 .check-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(138px, 1fr));
@@ -923,13 +917,6 @@ html[dir="rtl"] .switch-track {
   font-size: 10px;
 }
 
-.profile-empty-note {
-  margin: 10px 3px;
-  color: var(--ink-faint);
-  font-size: 11px;
-  text-align: center;
-}
-
 .profile-editor,
 .profile-editor-empty {
   min-width: 0;
@@ -943,12 +930,6 @@ html[dir="rtl"] .switch-track {
   place-items: center;
   color: var(--ink-faint);
   text-align: center;
-}
-
-.profile-editor-empty strong {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--ink-soft);
 }
 
 .profile-editor-header {
@@ -986,7 +967,6 @@ html[dir="rtl"] .switch-track {
 .provider-summary {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
   margin-bottom: 16px;
   border-bottom: 1px solid var(--line);
   padding: 0 0 15px;
@@ -1002,12 +982,6 @@ html[dir="rtl"] .switch-track {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-}
-
-.provider-summary p {
-  margin: 0;
-  color: var(--ink-faint);
-  font-size: 11px;
 }
 
 .validation-box,

@@ -37,11 +37,8 @@ const messages = {
   "brand.extension": "LumoraLingo 확장 프로그램",
   "localization.heading": "언어",
   "localization.uiLocale": "인터페이스 언어",
-  "localization.uiLocaleHint":
-    "확장 프로그램 페이지, 메뉴 및 조회 컨트롤에 적용됩니다. 처음에는 브라우저 언어에 따라 결정된 후 저장됩니다.",
   "localization.explanationLocale": "자세한 설명 언어",
-  "localization.explanationLocaleHint":
-    "AI 설명의 마지막 단계에서만 사용됩니다. 영어 및 쉬운 영어 단계는 계속 영어로 제공됩니다.",
+  "localization.explanationLocaleHint": "AI 설명의 마지막 부분에 적용됩니다. 앞의 두 부분은 영어로 표시됩니다.",
   "localization.english": "English (United States)",
   "localization.chineseSimplified": "简体中文",
   "localization.chineseTraditional": "繁體中文",
@@ -71,14 +68,12 @@ const messages = {
   "options.account.title": "LumoraLingo 계정",
   "options.account.status": "상태",
   "options.account.highlightSync": "강조 표시 동기화",
-  "options.account.backendOrigin": "웹사이트 주소",
-  "options.account.backendOriginHint": "웹사이트의 출처 주소를 입력하세요. 로컬 개발에서는 http://localhost:5173을 사용할 수 있습니다.",
+  "options.account.backendOrigin": "LumoraLingo 웹사이트 주소",
   "options.account.signIn": "웹사이트에서 로그인",
   "options.account.refreshHighlight": "강조 표시 상태 새로 고침",
   "options.account.signOut": "로그아웃",
-  "options.account.authorizationHint": "웹사이트 창에서 로그인하거나 가입한 후 이 확장 프로그램을 승인하세요.",
   "options.account.syncHint":
-    "로그인하면 단어와 강조한 구문 조회가 LumoraLingo 계정에서 활성화된 사전을 동시에 검색합니다. 학습에 추가하면 먼저 로컬에 저장한 뒤 선택한 용어, 페이지 URL과 제목, 문장 맥락을 동기화합니다.",
+    "‘학습에 추가’는 먼저 기기에 저장합니다. 로그인 상태에서는 용어, 페이지 URL과 제목, 사용 가능한 문장 맥락을 LumoraLingo 계정에 동기화합니다.",
   "options.wordbooks.fileLabel": "TXT 또는 CSV 단어장",
   "options.wordbooks.import": "단어장 가져오기",
   "options.wordbooks.saved": "저장된 단어장",
@@ -107,30 +102,25 @@ const messages = {
   "options.sites.localhost": "localhost 자동 활성화",
   "options.sites.youtubeCaptions": "YouTube 자막에서 강조 표시 활성화",
   "options.sites.youtubeCaptionHistoryCount": "마우스를 올릴 때 표시할 이전 자막 수",
-  "options.sites.youtubeCaptionHistoryHint": "YouTube 자막에 마우스를 올렸을 때 표시할 이전 자막 수를 설정합니다. 기본값은 2이며, 0으로 설정하면 이전 자막을 숨깁니다.",
+  "options.sites.youtubeCaptionHistoryHint": "기본값은 2줄입니다. 0으로 설정하면 이전 자막을 숨깁니다.",
   "options.sites.youtubeTracking": "활성 YouTube 재생을 학습 시간으로 계산",
   "options.sites.youtubeTrackingHint":
-    "새 설치에서는 재생 학습 시간 추적이 기본적으로 활성화되며 언제든 끌 수 있습니다. 활성화되고 로그인한 동안 확장 프로그램은 집계된 활성 초와 현지 날짜만 연결된 LumoraLingo 백엔드로 보냅니다. 동영상 식별자, 제목, URL 또는 자막은 보내지 않습니다.",
+    "새로 설치하면 기본으로 켜집니다. 설정이 켜져 있고 로그인한 경우, 실제 재생 시간의 합계와 현지 날짜만 LumoraLingo에 전송됩니다.",
   "options.providers.title": "사전 및 번역 공급자",
   "options.providers.dictionaries": "사전",
-  "options.providers.dictionariesHint":
-    "정의와 예문을 제공합니다. LumoraLingo 계정에서 활성화된 사전은 자동으로 포함됩니다.",
+  "options.providers.dictionariesHint": "조회할 때 계정에서 활성화한 사전을 자동으로 사용합니다.",
   "options.providers.account": "LumoraLingo 계정",
   "options.providers.accountSignedOut": "로그인하여 등록된 사전을 확인하세요.",
   "options.providers.translations": "번역",
-  "options.providers.translationsHint": "선택적 번역문",
   "options.providers.primaryId": "기본 공급자 ID",
   "options.providers.primaryIdHint":
     "레거시 또는 대체 사전 공급자로 사용됩니다.",
   "options.providers.targetLanguage": "번역 언어",
-  "options.providers.targetLanguageHint":
-    "번역 공급자가 사용하는 BCP 47 언어 태그입니다.",
+  "options.providers.targetLanguageHint": "zh-Hans와 같은 언어 코드를 입력하세요.",
   "options.providers.backendUrl": "백엔드 URL",
-  "options.providers.popupAppearance": "조회 팝업 모양",
+  "options.providers.popupAppearance": "조회 결과 팝업 모양",
   "options.providers.popupLight": "반투명 밝게(기본값)",
   "options.providers.popupDark": "진회색",
-  "options.providers.popupHint":
-    "결과 팝업을 제어합니다. 작은 단어 작업 도구 모음은 뒤의 페이지에 계속 맞춰집니다.",
   "options.providers.advanced": "공급자 자격 증명 및 고급 설정",
   "options.providers.backendToken": "백엔드 Bearer 토큰",
   "options.providers.refreshToken": "백엔드 갱신 토큰",
@@ -154,7 +144,7 @@ const messages = {
   "options.llm.enableTitle": "AI 맥락 설명 활성화",
   "options.llm.inlineGloss": "마우스를 올려 짧은 뜻 보기",
   "options.llm.inlineGlossHint":
-    "강조 표시에 처음 마우스를 올릴 때 뜻을 생성해 표시하고, 벗어나면 숨깁니다. 이후에는 캐시를 재사용합니다. Ctrl(macOS에서는 Command)을 두 번 누르면 현재 페이지의 모든 뜻 표시를 전환합니다. 새로 고치거나 페이지를 벗어나면 마우스 올리기 모드로 돌아갑니다.",
+    "Ctrl(macOS에서는 Command)을 두 번 눌러 이 페이지의 모든 뜻을 표시하거나 숨길 수 있습니다. 뜻을 생성할 때 현재 AI 공급자에게 용어와 문장 맥락을 보냅니다.",
   "options.llm.inlineGlossTitle": "마우스 올리기 짧은 뜻 활성화",
   "options.llm.profilesAria": "LLM 프로필",
   "options.llm.addPreset": "프리셋에서 추가",
@@ -162,14 +152,10 @@ const messages = {
   "options.llm.addProvider": "+ 공급자 추가",
   "options.llm.savedProviders": "저장된 공급자",
   "options.llm.savedAria": "저장된 LLM 공급자",
-  "options.llm.empty": "시작하려면 프리셋을 추가하세요.",
-  "options.llm.noneSelected": "선택한 공급자 없음",
-  "options.llm.noneSelectedHint": "왼쪽에서 프리셋을 선택하여 구성을 만드세요.",
+  "options.llm.noneSelectedHint": "프리셋을 선택하고 ‘공급자 추가’를 클릭하세요.",
   "options.llm.configuration": "공급자 구성",
   "options.llm.configurationHint":
     "각 프로필은 자체 엔드포인트, 키, 모델 및 프롬프트를 유지합니다.",
-  "options.llm.customHint":
-    "지원되는 요청 프로토콜 중 하나와 호환되는 API를 구성하세요.",
   "options.llm.profileName": "프로필 이름",
   "options.llm.requestProtocol": "요청 프로토콜",
   "options.llm.baseUrl": "기본 URL",
@@ -218,7 +204,6 @@ const messages = {
   "options.llm.category.clouds": "OpenAI 호환 클라우드",
   "options.llm.category.local": "로컬 런타임",
   "options.llm.category.custom": "사용자 지정",
-  "options.llm.presetDescription": "{name} 맥락 설명을 위한 프리셋 구성입니다.",
   "options.diagnostics.title": "런타임 진단",
   "options.diagnostics.enable": "진단 기록 및 페이지 디버그 창 활성화",
   "options.diagnostics.enableHint":
@@ -336,8 +321,7 @@ const messages = {
   "options.status.wordbookDeleted": "단어장을 삭제했습니다.",
   "options.status.loginRequired": "LumoraLingo 웹사이트 주소를 입력하세요.",
   "options.status.signInCancelled": "웹사이트 로그인 창이 닫혔거나 취소되었습니다.",
-  "options.status.backendOriginInvalid":
-    "유효한 HTTP 또는 HTTPS 백엔드 출처를 입력하세요.",
+  "options.status.backendOriginInvalid": "https://app.lumoralingo.com과 같은 웹사이트 기본 주소를 입력하세요.",
   "options.status.signingIn": "로그인 중…",
   "options.status.hostPermissionDenied":
     "이 백엔드 출처에 대한 호스트 권한이 부여되지 않았습니다.",

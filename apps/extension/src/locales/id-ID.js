@@ -37,11 +37,9 @@ const messages = {
   "brand.extension": "Ekstensi LumoraLingo",
   "localization.heading": "Bahasa",
   "localization.uiLocale": "Bahasa antarmuka",
-  "localization.uiLocaleHint":
-    "Mengubah halaman, menu, dan kontrol pencarian ekstensi. Pilihan pertama ditentukan dari bahasa browser lalu disimpan.",
   "localization.explanationLocale": "Bahasa penjelasan terperinci",
   "localization.explanationLocaleHint":
-    "Hanya digunakan pada tahap akhir penjelasan AI. Tahap Bahasa Inggris dan Bahasa Inggris Sederhana tetap dalam bahasa Inggris.",
+    "Mengubah bahasa bagian terakhir penjelasan AI. Dua bagian pertama tetap dalam bahasa Inggris.",
   "localization.english": "English (United States)",
   "localization.chineseSimplified": "简体中文",
   "localization.chineseTraditional": "繁體中文",
@@ -71,14 +69,12 @@ const messages = {
   "options.account.title": "Akun LumoraLingo",
   "options.account.status": "Status",
   "options.account.highlightSync": "Sinkronisasi sorotan",
-  "options.account.backendOrigin": "Alamat situs",
-  "options.account.backendOriginHint": "Masukkan origin situs. Untuk pengembangan lokal, gunakan http://localhost:5173.",
+  "options.account.backendOrigin": "Alamat situs LumoraLingo",
   "options.account.signIn": "Masuk melalui situs",
   "options.account.refreshHighlight": "Segarkan status sorotan",
   "options.account.signOut": "Keluar",
-  "options.account.authorizationHint": "Masuk atau daftar di jendela situs, lalu izinkan ekstensi ini.",
   "options.account.syncHint":
-    "Saat masuk, pencarian kata dan frasa yang disorot meminta kamus yang diaktifkan di akun LumoraLingo secara bersamaan. Tambahkan ke Pembelajaran menyimpan secara lokal lebih dahulu, lalu menyinkronkan istilah, URL dan judul halaman, serta konteks kalimatnya.",
+    "Tambahkan ke Pembelajaran menyimpan data di perangkat terlebih dahulu. Saat masuk, istilah, URL dan judul halaman, serta konteks kalimat yang tersedia akan disinkronkan ke akun LumoraLingo.",
   "options.wordbooks.fileLabel": "Buku kata TXT atau CSV",
   "options.wordbooks.import": "Impor buku kata",
   "options.wordbooks.saved": "Buku kata tersimpan",
@@ -108,31 +104,28 @@ const messages = {
   "options.sites.localhost": "Aktifkan localhost otomatis",
   "options.sites.youtubeCaptions": "Aktifkan penyorotan pada takarir YouTube",
   "options.sites.youtubeCaptionHistoryCount": "Jumlah takarir sebelumnya saat kursor diarahkan",
-  "options.sites.youtubeCaptionHistoryHint": "Pilih jumlah takarir sebelumnya yang muncul saat kursor diarahkan ke takarir YouTube. Default: 2. Atur ke 0 untuk menyembunyikannya.",
+  "options.sites.youtubeCaptionHistoryHint":
+    "Nilai awalnya 2. Isi 0 untuk menyembunyikan takarir sebelumnya.",
   "options.sites.youtubeTracking":
     "Hitung pemutaran YouTube aktif sebagai waktu belajar",
   "options.sites.youtubeTrackingHint":
-    "Pelacakan waktu belajar selama pemutaran aktif secara default untuk instalasi baru dan dapat dimatikan kapan saja. Saat aktif dan Anda sudah masuk, ekstensi hanya mengirim total detik aktif dan tanggal lokal Anda ke backend LumoraLingo yang terhubung. Ekstensi tidak mengirim identitas video, judul, URL, atau takarir.",
+    "Aktif secara bawaan pada pemasangan baru. Saat fitur aktif dan Anda masuk, LumoraLingo hanya menerima total durasi pemutaran aktif dan tanggal setempat.",
   "options.providers.title": "Penyedia kamus dan terjemahan",
   "options.providers.dictionaries": "Kamus",
   "options.providers.dictionariesHint":
-    "Definisi dan contoh. Kamus yang diaktifkan di akun LumoraLingo disertakan secara otomatis.",
+    "Pencarian otomatis memakai kamus yang diaktifkan di akun Anda.",
   "options.providers.account": "Akun LumoraLingo",
   "options.providers.accountSignedOut": "Masuk untuk melihat kamus terdaftar.",
   "options.providers.translations": "Terjemahan",
-  "options.providers.translationsHint": "Teks terjemahan opsional",
   "options.providers.primaryId": "ID penyedia utama",
   "options.providers.primaryIdHint":
     "Digunakan sebagai penyedia kamus lama atau cadangan.",
   "options.providers.targetLanguage": "Bahasa terjemahan",
-  "options.providers.targetLanguageHint":
-    "Tag bahasa BCP 47 yang digunakan penyedia terjemahan.",
+  "options.providers.targetLanguageHint": "Masukkan kode bahasa, misalnya zh-Hans.",
   "options.providers.backendUrl": "URL backend",
-  "options.providers.popupAppearance": "Tampilan pop-up pencarian",
+  "options.providers.popupAppearance": "Tampilan pop-up hasil pencarian",
   "options.providers.popupLight": "Terang transparan (bawaan)",
   "options.providers.popupDark": "Abu-abu gelap",
-  "options.providers.popupHint":
-    "Mengontrol pop-up hasil. Bilah tindakan kata kecil tetap menyesuaikan dengan halaman di belakangnya.",
   "options.providers.advanced": "Kredensial penyedia dan pengaturan lanjutan",
   "options.providers.backendToken": "Token bearer backend",
   "options.providers.refreshToken": "Token penyegaran backend",
@@ -156,7 +149,7 @@ const messages = {
   "options.llm.enableTitle": "Aktifkan penjelasan konteks AI",
   "options.llm.inlineGloss": "Arahkan kursor untuk melihat arti singkat",
   "options.llm.inlineGlossHint":
-    "Saat pertama kali diarahkan ke sorotan, arti dibuat dan ditampilkan; berikutnya cache digunakan kembali. Tekan Ctrl dua kali (Command dua kali di macOS) untuk menampilkan atau menyembunyikan semua arti di halaman saat ini. Memuat ulang atau meninggalkan halaman akan mengembalikan mode kursor.",
+    "Tekan Ctrl dua kali (Command di macOS) untuk menampilkan atau menyembunyikan semua arti di halaman ini. Untuk membuat arti, penyedia AI aktif menerima istilah dan konteks kalimatnya.",
   "options.llm.inlineGlossTitle": "Aktifkan arti singkat saat diarahkan",
   "options.llm.profilesAria": "Profil LLM",
   "options.llm.addPreset": "Tambah dari preset",
@@ -164,15 +157,10 @@ const messages = {
   "options.llm.addProvider": "+ Tambah penyedia",
   "options.llm.savedProviders": "Penyedia tersimpan",
   "options.llm.savedAria": "Penyedia LLM tersimpan",
-  "options.llm.empty": "Tambahkan preset untuk memulai.",
-  "options.llm.noneSelected": "Tidak ada penyedia yang dipilih",
-  "options.llm.noneSelectedHint":
-    "Pilih preset di sebelah kiri untuk membuat konfigurasi.",
+  "options.llm.noneSelectedHint": "Pilih preset, lalu klik “Tambah penyedia”.",
   "options.llm.configuration": "Konfigurasi penyedia",
   "options.llm.configurationHint":
     "Setiap profil menyimpan endpoint, kunci, model, dan prompt sendiri.",
-  "options.llm.customHint":
-    "Konfigurasikan API yang kompatibel dengan salah satu protokol permintaan yang didukung.",
   "options.llm.profileName": "Nama profil",
   "options.llm.requestProtocol": "Protokol permintaan",
   "options.llm.baseUrl": "URL dasar",
@@ -221,8 +209,6 @@ const messages = {
   "options.llm.category.clouds": "Cloud kompatibel OpenAI",
   "options.llm.category.local": "Runtime lokal",
   "options.llm.category.custom": "Kustom",
-  "options.llm.presetDescription":
-    "Konfigurasi preset untuk penjelasan konteks {name}.",
   "options.diagnostics.title": "Diagnostik runtime",
   "options.diagnostics.enable":
     "Aktifkan perekaman diagnostik dan panel debug di halaman",
@@ -345,7 +331,7 @@ const messages = {
   "options.status.loginRequired": "Masukkan alamat situs LumoraLingo.",
   "options.status.signInCancelled": "Jendela masuk situs ditutup atau dibatalkan.",
   "options.status.backendOriginInvalid":
-    "Masukkan origin backend HTTP atau HTTPS yang valid.",
+    "Masukkan alamat dasar situs, misalnya https://app.lumoralingo.com.",
   "options.status.signingIn": "Sedang masuk…",
   "options.status.hostPermissionDenied":
     "Izin host tidak diberikan untuk origin backend ini.",

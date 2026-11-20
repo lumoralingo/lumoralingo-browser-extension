@@ -37,11 +37,8 @@ const messages = {
   "brand.extension": "LumoraLingo 拡張機能",
   "localization.heading": "言語",
   "localization.uiLocale": "インターフェース言語",
-  "localization.uiLocaleHint":
-    "拡張機能のページ、メニュー、検索コントロールに適用されます。初回はブラウザーの言語から決定し、その後保存されます。",
   "localization.explanationLocale": "詳しい解説の言語",
-  "localization.explanationLocaleHint":
-    "AI 解説の最終段階でのみ使用します。英語とやさしい英語の段階は引き続き英語です。",
+  "localization.explanationLocaleHint": "AI 解説の最後の部分に適用されます。最初の 2 つは英語です。",
   "localization.english": "English (United States)",
   "localization.chineseSimplified": "简体中文",
   "localization.chineseTraditional": "繁體中文",
@@ -71,14 +68,12 @@ const messages = {
   "options.account.title": "LumoraLingo アカウント",
   "options.account.status": "状態",
   "options.account.highlightSync": "強調表示の同期",
-  "options.account.backendOrigin": "ウェブサイトのURL",
-  "options.account.backendOriginHint": "ウェブサイトのオリジンを入力してください。ローカル開発では http://localhost:5173 を使えます。",
+  "options.account.backendOrigin": "LumoraLingo ウェブサイトの URL",
   "options.account.signIn": "ウェブサイトでログイン",
   "options.account.refreshHighlight": "強調表示の状態を更新",
   "options.account.signOut": "ログアウト",
-  "options.account.authorizationHint": "ウェブサイトのウィンドウでログインまたは登録し、この拡張機能を承認してください。",
   "options.account.syncHint":
-    "ログインすると、単語や強調表示したフレーズは LumoraLingo アカウントで有効な辞書を並行して検索します。「学習に追加」はまずローカルに保存し、選択語、ページ URL、タイトル、文脈文を同期します。",
+    "「学習に追加」はまず端末に保存します。ログイン中は、語句、ページの URL とタイトル、利用できる文の文脈を LumoraLingo アカウントに同期します。",
   "options.wordbooks.fileLabel": "TXT または CSV の単語帳",
   "options.wordbooks.import": "単語帳をインポート",
   "options.wordbooks.saved": "保存した単語帳",
@@ -108,31 +103,26 @@ const messages = {
   "options.sites.localhost": "localhost を自動的に有効にする",
   "options.sites.youtubeCaptions": "YouTube 字幕で強調表示を有効にする",
   "options.sites.youtubeCaptionHistoryCount": "ホバー時に表示する過去の字幕数",
-  "options.sites.youtubeCaptionHistoryHint": "YouTube 字幕にマウスを重ねたときに表示する過去の字幕数を設定します。既定は 2 です。0 にすると過去の字幕を非表示にします。",
+  "options.sites.youtubeCaptionHistoryHint": "初期値は 2 です。0 にすると前の字幕を非表示にします。",
   "options.sites.youtubeTracking": "有効な YouTube 再生を学習時間として記録",
   "options.sites.youtubeTrackingHint":
-    "新規インストールでは再生学習時間の追跡が既定で有効ですが、いつでも無効にできます。有効かつログイン中は、集計した有効秒数とローカル日付だけを接続先 LumoraLingo バックエンドへ送信します。動画 ID、タイトル、URL、字幕は送信しません。",
+    "新規インストール時はオンです。オンでログインしている場合、実際に再生した合計時間と現地の日付だけを LumoraLingo に送信します。",
   "options.providers.title": "辞書・翻訳プロバイダー",
   "options.providers.dictionaries": "辞書",
-  "options.providers.dictionariesHint":
-    "定義と例文を提供します。LumoraLingo アカウントで有効な辞書は自動的に含まれます。",
+  "options.providers.dictionariesHint": "検索ではアカウントで有効にした辞書も自動的に使われます。",
   "options.providers.account": "LumoraLingo アカウント",
   "options.providers.accountSignedOut":
     "ログインして登録済み辞書を表示します。",
   "options.providers.translations": "翻訳",
-  "options.providers.translationsHint": "任意の翻訳テキスト",
   "options.providers.primaryId": "プライマリプロバイダー ID",
   "options.providers.primaryIdHint":
     "従来形式またはフォールバックの辞書プロバイダーとして使用します。",
   "options.providers.targetLanguage": "翻訳言語",
-  "options.providers.targetLanguageHint":
-    "翻訳プロバイダーが使用する BCP 47 言語タグです。",
+  "options.providers.targetLanguageHint": "zh-Hans などの言語コードを入力します。",
   "options.providers.backendUrl": "バックエンド URL",
-  "options.providers.popupAppearance": "検索ポップアップの外観",
+  "options.providers.popupAppearance": "検索結果ポップアップの外観",
   "options.providers.popupLight": "半透明ライト（既定）",
   "options.providers.popupDark": "ダークグレー",
-  "options.providers.popupHint":
-    "結果ポップアップを制御します。小さな単語アクションバーは背後のページに合わせて表示されます。",
   "options.providers.advanced": "プロバイダーの認証情報と詳細設定",
   "options.providers.backendToken": "バックエンドの Bearer トークン",
   "options.providers.refreshToken": "バックエンドの更新トークン",
@@ -156,7 +146,7 @@ const messages = {
   "options.llm.enableTitle": "AI 文脈解説を有効にする",
   "options.llm.inlineGloss": "ホバーして短い意味を表示",
   "options.llm.inlineGlossHint":
-    "ハイライトに初めてホバーしたときだけ意味を生成して表示し、離れると隠します。以後はキャッシュを再利用します。Ctrl（macOS では Command）を 2 回押すと、現在のページですべての意味の表示を切り替えられます。再読み込みまたはページ移動でホバーモードに戻ります。",
+    "Ctrl（macOS では Command）を 2 回押すと、このページの語義の一括表示が切り替わります。語義の生成時に、語句とその文の文脈が現在の AI プロバイダーに送信されます。",
   "options.llm.inlineGlossTitle": "ホバー時の短い意味を有効化",
   "options.llm.profilesAria": "LLM プロファイル",
   "options.llm.addPreset": "プリセットから追加",
@@ -164,14 +154,10 @@ const messages = {
   "options.llm.addProvider": "+ プロバイダーを追加",
   "options.llm.savedProviders": "保存済みプロバイダー",
   "options.llm.savedAria": "保存済み LLM プロバイダー",
-  "options.llm.empty": "プリセットを追加して開始します。",
-  "options.llm.noneSelected": "プロバイダーが選択されていません",
-  "options.llm.noneSelectedHint": "左側のプリセットを選んで設定を作成します。",
+  "options.llm.noneSelectedHint": "プリセットを選び、「プロバイダーを追加」をクリックします。",
   "options.llm.configuration": "プロバイダー設定",
   "options.llm.configurationHint":
     "各プロファイルに固有のエンドポイント、キー、モデル、プロンプトが保存されます。",
-  "options.llm.customHint":
-    "対応する要求プロトコルのいずれかと互換性のある API を設定します。",
   "options.llm.profileName": "プロファイル名",
   "options.llm.requestProtocol": "要求プロトコル",
   "options.llm.baseUrl": "ベース URL",
@@ -220,7 +206,6 @@ const messages = {
   "options.llm.category.clouds": "OpenAI 互換クラウド",
   "options.llm.category.local": "ローカルランタイム",
   "options.llm.category.custom": "カスタム",
-  "options.llm.presetDescription": "{name} の文脈解説用プリセット設定。",
   "options.diagnostics.title": "ランタイム診断",
   "options.diagnostics.enable":
     "診断記録とページ上のデバッグドロワーを有効にする",
@@ -342,8 +327,7 @@ const messages = {
   "options.status.wordbookDeleted": "単語帳を削除しました。",
   "options.status.loginRequired": "LumoraLingo のウェブサイトのURLを入力してください。",
   "options.status.signInCancelled": "ウェブサイトでのログインを閉じたか、キャンセルしました。",
-  "options.status.backendOriginInvalid":
-    "有効な HTTP または HTTPS のバックエンドオリジンを入力してください。",
+  "options.status.backendOriginInvalid": "https://app.lumoralingo.com のように、サイトの基本 URL を入力してください。",
   "options.status.signingIn": "ログイン中…",
   "options.status.hostPermissionDenied":
     "このバックエンドオリジンへのホスト権限が付与されませんでした。",

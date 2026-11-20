@@ -37,11 +37,9 @@ const messages = {
   "brand.extension": "LumoraLingo एक्सटेंशन",
   "localization.heading": "भाषा",
   "localization.uiLocale": "इंटरफ़ेस की भाषा",
-  "localization.uiLocaleHint":
-    "यह एक्सटेंशन के पेज, मेन्यू और खोज नियंत्रण बदलता है। पहली पसंद ब्राउज़र की भाषा से तय होकर सहेजी जाती है।",
   "localization.explanationLocale": "विस्तृत व्याख्या की भाषा",
   "localization.explanationLocaleHint":
-    "केवल AI व्याख्या के अंतिम चरण में उपयोग होती है। अंग्रेज़ी और सरल अंग्रेज़ी चरण अंग्रेज़ी में ही रहते हैं।",
+    "AI की आखिरी व्याख्या की भाषा बदलती है। पहले दो भाग अंग्रेज़ी में रहते हैं।",
   "localization.english": "English (United States)",
   "localization.chineseSimplified": "简体中文",
   "localization.chineseTraditional": "繁體中文",
@@ -71,14 +69,12 @@ const messages = {
   "options.account.title": "LumoraLingo खाता",
   "options.account.status": "स्थिति",
   "options.account.highlightSync": "हाइलाइट सिंक",
-  "options.account.backendOrigin": "वेबसाइट का पता",
-  "options.account.backendOriginHint": "वेबसाइट का मूल पता दर्ज करें। स्थानीय विकास के लिए http://localhost:5173 का उपयोग करें।",
+  "options.account.backendOrigin": "LumoraLingo वेबसाइट का पता",
   "options.account.signIn": "वेबसाइट पर साइन इन करें",
   "options.account.refreshHighlight": "हाइलाइट स्थिति रीफ़्रेश करें",
   "options.account.signOut": "साइन आउट",
-  "options.account.authorizationHint": "वेबसाइट विंडो में साइन इन करें या खाता बनाएँ, फिर इस एक्सटेंशन को अनुमति दें।",
   "options.account.syncHint":
-    "साइन इन होने पर शब्द और हाइलाइट किए गए वाक्यांश की खोज LumoraLingo खाते में चालू शब्दकोशों को साथ-साथ खोजती है। सीखने में जोड़ें पहले स्थानीय रूप से सहेजता है, फिर चुना शब्द, पेज URL व शीर्षक और वाक्य का संदर्भ सिंक करता है।",
+    "‘सीखने में जोड़ें’ पहले डिवाइस पर सहेजता है। साइन इन होने पर शब्द, पेज का URL और शीर्षक, और उपलब्ध वाक्य संदर्भ आपके LumoraLingo खाते से सिंक होते हैं।",
   "options.wordbooks.fileLabel": "TXT या CSV शब्द-पुस्तिका",
   "options.wordbooks.import": "शब्द-पुस्तिका आयात करें",
   "options.wordbooks.saved": "सहेजी गई शब्द-पुस्तिका",
@@ -108,31 +104,27 @@ const messages = {
   "options.sites.localhost": "localhost अपने-आप चालू करें",
   "options.sites.youtubeCaptions": "YouTube कैप्शन में हाइलाइटिंग चालू करें",
   "options.sites.youtubeCaptionHistoryCount": "होवर करने पर दिखने वाले पिछले कैप्शन की संख्या",
-  "options.sites.youtubeCaptionHistoryHint": "YouTube कैप्शन पर माउस ले जाने पर कितने पिछले कैप्शन दिखाने हैं, यह चुनें। डिफ़ॉल्ट: 2। पिछले कैप्शन छिपाने के लिए 0 रखें।",
+  "options.sites.youtubeCaptionHistoryHint": "डिफ़ॉल्ट मान 2 है। पिछले कैप्शन छिपाने के लिए 0 भरें।",
   "options.sites.youtubeTracking": "सक्रिय YouTube प्लेबैक को अध्ययन समय मानें",
   "options.sites.youtubeTrackingHint":
-    "नई इंस्टॉल में प्लेबैक अध्ययन-समय ट्रैकिंग डिफ़ॉल्ट रूप से चालू रहती है और कभी भी बंद की जा सकती है। चालू और साइन इन होने पर एक्सटेंशन केवल कुल सक्रिय सेकंड और आपकी स्थानीय तारीख जुड़े LumoraLingo बैकएंड को भेजता है। यह वीडियो की पहचान, शीर्षक, URL या कैप्शन नहीं भेजता।",
+    "नई इंस्टॉलेशन में डिफ़ॉल्ट रूप से चालू। सेटिंग चालू होने और साइन इन करने पर LumoraLingo को सिर्फ़ सक्रिय प्लेबैक का कुल समय और स्थानीय तारीख भेजी जाती है।",
   "options.providers.title": "शब्दकोश और अनुवाद प्रदाता",
   "options.providers.dictionaries": "शब्दकोश",
   "options.providers.dictionariesHint":
-    "परिभाषाएँ और उदाहरण। LumoraLingo खाते में चालू शब्दकोश अपने-आप शामिल होते हैं।",
+    "खोज में आपके खाते में चालू शब्दकोश अपने-आप इस्तेमाल होते हैं।",
   "options.providers.account": "LumoraLingo खाता",
   "options.providers.accountSignedOut":
     "पंजीकृत शब्दकोश देखने के लिए साइन इन करें।",
   "options.providers.translations": "अनुवाद",
-  "options.providers.translationsHint": "वैकल्पिक अनुवादित पाठ",
   "options.providers.primaryId": "प्राथमिक प्रदाता ID",
   "options.providers.primaryIdHint":
     "पुराने या फ़ॉलबैक शब्दकोश प्रदाता के रूप में उपयोग होता है।",
   "options.providers.targetLanguage": "अनुवाद की भाषा",
-  "options.providers.targetLanguageHint":
-    "अनुवाद प्रदाताओं द्वारा उपयोग किया जाने वाला BCP 47 भाषा टैग।",
+  "options.providers.targetLanguageHint": "भाषा का कोड भरें, जैसे zh-Hans।",
   "options.providers.backendUrl": "बैकएंड URL",
-  "options.providers.popupAppearance": "खोज पॉपअप का रूप",
+  "options.providers.popupAppearance": "खोज नतीजों के पॉपअप का रूप",
   "options.providers.popupLight": "पारदर्शी हल्का (डिफ़ॉल्ट)",
   "options.providers.popupDark": "गहरा स्लेटी",
-  "options.providers.popupHint":
-    "परिणाम पॉपअप नियंत्रित करता है। छोटा शब्द-कार्रवाई टूलबार पीछे के पेज के अनुसार ढलता रहता है।",
   "options.providers.advanced": "प्रदाता क्रेडेंशियल और उन्नत सेटिंग",
   "options.providers.backendToken": "बैकएंड Bearer टोकन",
   "options.providers.refreshToken": "बैकएंड रीफ़्रेश टोकन",
@@ -156,7 +148,7 @@ const messages = {
   "options.llm.enableTitle": "AI संदर्भ व्याख्याएँ चालू करें",
   "options.llm.inlineGloss": "छोटा अर्थ देखने के लिए होवर करें",
   "options.llm.inlineGlossHint":
-    "पहली बार किसी हाइलाइट पर होवर करने पर अर्थ बनकर दिखता है; बाद में कैश दोबारा उपयोग होता है। मौजूदा पेज के सभी अर्थ दिखाने या छिपाने के लिए Ctrl दो बार (macOS पर Command दो बार) दबाएँ। पेज रीफ़्रेश करने या छोड़ने पर होवर मोड वापस आ जाता है।",
+    "इस पेज के सभी अर्थ दिखाने या छिपाने के लिए Ctrl (macOS पर Command) दो बार दबाएँ। अर्थ बनाने के लिए शब्द और उनका वाक्य संदर्भ मौजूदा AI प्रदाता को भेजा जाता है।",
   "options.llm.inlineGlossTitle": "होवर पर छोटे अर्थ चालू करें",
   "options.llm.profilesAria": "LLM प्रोफ़ाइल",
   "options.llm.addPreset": "प्रीसेट से जोड़ें",
@@ -164,15 +156,10 @@ const messages = {
   "options.llm.addProvider": "+ प्रदाता जोड़ें",
   "options.llm.savedProviders": "सहेजे गए प्रदाता",
   "options.llm.savedAria": "सहेजे गए LLM प्रदाता",
-  "options.llm.empty": "शुरू करने के लिए प्रीसेट जोड़ें।",
-  "options.llm.noneSelected": "कोई प्रदाता नहीं चुना",
-  "options.llm.noneSelectedHint":
-    "कॉन्फ़िगरेशन बनाने के लिए बाईं ओर प्रीसेट चुनें।",
+  "options.llm.noneSelectedHint": "कोई प्रीसेट चुनें, फिर ‘प्रदाता जोड़ें’ पर क्लिक करें।",
   "options.llm.configuration": "प्रदाता कॉन्फ़िगरेशन",
   "options.llm.configurationHint":
     "हर प्रोफ़ाइल अपना एंडपॉइंट, कुंजी, मॉडल और प्रॉम्प्ट रखती है।",
-  "options.llm.customHint":
-    "समर्थित अनुरोध प्रोटोकॉल में से किसी एक के अनुकूल API कॉन्फ़िगर करें।",
   "options.llm.profileName": "प्रोफ़ाइल नाम",
   "options.llm.requestProtocol": "अनुरोध प्रोटोकॉल",
   "options.llm.baseUrl": "बेस URL",
@@ -221,8 +208,6 @@ const messages = {
   "options.llm.category.clouds": "OpenAI-संगत क्लाउड",
   "options.llm.category.local": "स्थानीय रनटाइम",
   "options.llm.category.custom": "कस्टम",
-  "options.llm.presetDescription":
-    "{name} संदर्भ व्याख्याओं के लिए प्रीसेट कॉन्फ़िगरेशन।",
   "options.diagnostics.title": "रनटाइम निदान",
   "options.diagnostics.enable":
     "निदान रिकॉर्डिंग और पेज के डीबग पैनल को चालू करें",
@@ -341,8 +326,7 @@ const messages = {
   "options.status.wordbookDeleted": "शब्द-पुस्तिका हटा दी गई।",
   "options.status.loginRequired": "LumoraLingo वेबसाइट का पता दर्ज करें।",
   "options.status.signInCancelled": "वेबसाइट साइन-इन बंद या रद्द कर दिया गया।",
-  "options.status.backendOriginInvalid":
-    "मान्य HTTP या HTTPS बैकएंड ओरिजिन दर्ज करें।",
+  "options.status.backendOriginInvalid": "वेबसाइट का मूल पता भरें, जैसे https://app.lumoralingo.com।",
   "options.status.signingIn": "साइन इन हो रहा है…",
   "options.status.hostPermissionDenied":
     "इस बैकएंड ओरिजिन के लिए होस्ट अनुमति नहीं मिली।",
