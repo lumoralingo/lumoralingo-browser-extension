@@ -66,7 +66,7 @@ const messages = {
   "options.localBadge": "الإعدادات محفوظة محليًا",
   "options.sections.aria": "أقسام الإعدادات",
   "options.sections.label": "الأقسام",
-  "options.nav.wordLists": "قوائم الكلمات",
+  "options.nav.wordbooks": "دفاتر الكلمات",
   "options.nav.siteAccess": "الوصول إلى المواقع",
   "options.nav.lookupProviders": "مزوّدو البحث",
   "options.nav.aiExplanations": "شروحات الذكاء الاصطناعي",
@@ -82,27 +82,19 @@ const messages = {
   "options.account.authorizationHint": "سجّل الدخول أو أنشئ حسابًا في نافذة الموقع، ثم وافق على ربط الإضافة.",
   "options.account.syncHint":
     "بعد تسجيل الدخول، تبحث استعلامات الكلمات والعبارات المميزة بالتوازي في القواميس المفعّلة لحساب LumoraLingo. تحفظ الإضافة إلى التعلّم محليًا أولًا، ثم تزامن المصطلح وعنوان URL وعنوان الصفحة وسياق الجملة.",
-  "options.account.wordbooks": "دفاتر الكلمات المشتركة",
-  "options.account.wordbooksHint":
-    "أدِر دفاتر الكلمات النشطة في حساب LumoraLingo المتصل. تسري التغييرات على جميع العملاء بعد إعادة التحقق من التمييز.",
-  "options.account.wordbooksSignedOut":
-    "سجّل الدخول لإدارة دفاتر الكلمات المشتركة.",
-  "options.account.uploadWordbook": "رفع دفتر كلمات TXT أو CSV",
-  "options.account.uploadWordbookHint":
+  "options.wordbooks.fileLabel": "دفتر كلمات بتنسيق TXT أو CSV",
+  "options.wordbooks.import": "استيراد دفتر كلمات",
+  "options.wordbooks.saved": "دفتر الكلمات المحفوظ",
+  "options.wordbooks.collected": "الكلمات المجمّعة",
+  "options.wordbooks.localHint": "يُحفظ دفتر الكلمات في هذا المتصفح وتتم مزامنته مع حسابك عند تسجيل الدخول.",
+  "options.wordbooks.replaceHint": "يؤدي استيراد ملف آخر إلى استبدال دفتر الكلمات الحالي.",
+  "options.wordbooks.fileHint":
     "يستخدم TXT إدخالًا واحدًا في كل سطر. ويستخدم CSV عمود word أو term أو phrase أو العمود الأول. يصبح اسم الملف اسم دفتر الكلمات.",
-  "options.account.upload": "رفع دفتر الكلمات",
-  "options.account.refreshList": "تحديث القائمة",
-  "options.wordLists.title": "قوائم الكلمات بلا اتصال",
-  "options.wordLists.description":
-    "استورد كلمات التعلّم وصدّر الكلمات التي جمعتها.",
-  "options.wordLists.imported": "القائمة المستوردة",
+  "options.wordbooks.pending": "«{name}» بانتظار المزامنة.",
+  "options.wordbooks.syncFailed": "تعذرت مزامنة «{name}».",
+  "options.wordbooks.refresh": "تحديث القائمة",
   "options.wordLists.unknown": "الكلمات غير المعروفة",
   "options.wordLists.cloudSync": "المزامنة السحابية",
-  "options.wordLists.revision": "المراجعة",
-  "options.wordLists.import": "استيراد قائمة كلمات TXT أو CSV",
-  "options.wordLists.importHint":
-    "كلمة واحدة في كل سطر. يؤدي استيراد قائمة جديدة إلى استبدال القائمة الحالية.",
-  "options.wordLists.importButton": "استيراد القائمة",
   "options.wordLists.exportTxt": "تصدير TXT",
   "options.wordLists.exportJson": "تصدير JSON",
   "options.wordLists.syncNow": "المزامنة الآن",

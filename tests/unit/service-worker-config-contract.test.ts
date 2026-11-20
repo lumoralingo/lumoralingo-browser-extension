@@ -220,6 +220,7 @@ describe("service worker v5 config and protocol contracts", () => {
       "OWH_SET_LUMORA_WORDBOOK_ACTIVE",
       "OWH_DELETE_LUMORA_WORDBOOK",
       "OWH_IMPORT_WORDLIST",
+      "OWH_SYNC_IMPORTED_WORDBOOK",
       "OWH_GET_WORDLIST_STATUS",
       "OWH_EXPORT_UNKNOWN_WORDS",
       "OWH_CLEAR_LOOKUP_CACHE",

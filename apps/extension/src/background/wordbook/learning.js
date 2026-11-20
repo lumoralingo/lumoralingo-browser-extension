@@ -7,6 +7,7 @@ import {
   normalizePendingWordbookSyncQueue,
   normalizeWord,
   pendingWordbookSyncItemsForOwner,
+  pendingWordbookSyncRetryDelayMs,
   removeConfirmedPendingWordbookSyncItems,
   revisionFor
 } from "../../local-wordbook.js";
@@ -18,11 +19,13 @@ import {
 import { loadVocabularyHistoryPage } from "./history-pagination.js";
 import {
   LOCAL_OPAQUE_WORDBOOK_KEY,
-  PENDING_WORDBOOK_SYNC_STORAGE_KEY
+  PENDING_WORDBOOK_SYNC_STORAGE_KEY,
+  pendingWordbookImportForOwner
 } from "./local-wordbook.js";
 import { hashString } from "../values.js";
 
 export const PENDING_WORDBOOK_SYNC_ALARM = "owh-pending-wordbook-sync";
+export const PENDING_WORDBOOK_IMPORT_ALARM = "owh-pending-wordbook-import";
 
 const REJECTED_OPAQUE_WORDBOOK_KEY = "rejected";
 const PENDING_SYNC_BATCH_SIZE = 50;
@@ -45,9 +48,7 @@ export function createLearningService(options) {
     tabTitleForSender,
     warnLearningEvent
   } = options;
-  const {
-    getLocalWordbookState
-  } = localWordbookService;
+  const { getLocalWordbookState, updateWordbookImportSync } = localWordbookService;
   const {
     afterWordbookMutation,
     broadcastEffectiveHighlightStateUpdate,
@@ -61,6 +62,7 @@ export function createLearningService(options) {
   const writeLookupCache = (...args) => lookupCacheService.writeLookupCache(...args);
   let learningStorageQueue = Promise.resolve();
   let pendingSyncTask = null;
+  const pendingImportTasks = new Map();
 
   function validateAddUnknownWordInteractionOrigin(message) {
     const interactionOrigin = message?.interactionOrigin;
@@ -477,6 +479,79 @@ export function createLearningService(options) {
     return pending;
   }
 
+  async function syncImportedWordbook({ force = false, opaqueWordbookKey } = {}) {
+    const [session, localState] = await Promise.all([readLumoraSession(), getLocalWordbookState()]);
+    const ownerIdentity = lumoraSyncOwnerIdentity(session);
+    const accountKey = session ? lumoraOpaqueWordbookKey(session) : null;
+    if (opaqueWordbookKey && accountKey !== opaqueWordbookKey) {
+      return { ok: false, category: "signed_out", error: "The LumoraLingo account changed." };
+    }
+    const imported = pendingWordbookImportForOwner(localState.importedWordList, ownerIdentity);
+    if (!imported) {
+      return { ok: true };
+    }
+    const activeTask = pendingImportTasks.get(imported.revision);
+    if (activeTask) {
+      return activeTask;
+    }
+    if (!force && imported.sync.nextAttemptAt > Date.now()) {
+      await chrome.alarms?.create(PENDING_WORDBOOK_IMPORT_ALARM, { when: imported.sync.nextAttemptAt });
+      return { ok: true };
+    }
+    const task = uploadImportedWordbook(imported.revision, ownerIdentity, accountKey)
+      .finally(() => pendingImportTasks.delete(imported.revision));
+    pendingImportTasks.set(imported.revision, task);
+    return task;
+  }
+
+  async function uploadImportedWordbook(revision, ownerIdentity, accountKey) {
+    const imported = await updateWordbookImportSync(revision, (sync) => {
+      if (sync.ownerIdentity === null) {
+        return { ...sync, ownerIdentity };
+      }
+      return sync.ownerIdentity === ownerIdentity ? sync : undefined;
+    });
+    if (!imported) {
+      return { ok: true };
+    }
+    let request;
+    try {
+      const auth = await withWordbookClient(accountKey);
+      if (!auth.ok) {
+        throw new LumoraApiError(auth.category, auth.error);
+      }
+      // Upload the same entries that the browser accepted for offline highlighting.
+      const text = [...imported.words, ...(imported.phrases ?? [])].map((entry) => entry.surface).join("\n");
+      request = await runLumoraAuthenticated(auth.session, (session) =>
+        auth.client.importWordbook(session.accessToken, {
+          fileName: imported.name.replace(/\.(txt|csv)$/iu, ".txt"),
+          content: new TextEncoder().encode(text)
+        })
+      );
+      await updateWordbookImportSync(revision, () => null);
+    } catch (error) {
+      const attemptCount = imported.sync.attemptCount + 1;
+      const delay = Math.max(PENDING_SYNC_MIN_ALARM_DELAY_MS, pendingWordbookSyncRetryDelayMs(attemptCount));
+      const nextAttemptAt = Date.now() + delay;
+      if (await updateWordbookImportSync(revision, (sync) => ({ ...sync, attemptCount, nextAttemptAt }))) {
+        await chrome.alarms?.create(PENDING_WORDBOOK_IMPORT_ALARM, { when: nextAttemptAt });
+      }
+      return { ok: false, error: syncErrorDetails(error).message };
+    }
+    await afterWordbookMutation(request.session, { action: "offline-wordbook-import" }).catch(() => {
+      // The upload is complete. The regular highlight refresh will pick up the account copy.
+    });
+    return { ok: true };
+  }
+
+  async function withWordbookClient(accountKey) {
+    const auth = await withValidLumoraClient();
+    if (auth.ok && auth.opaqueWordbookKey !== accountKey) {
+      return { ok: false, category: "signed_out", error: "The LumoraLingo account changed." };
+    }
+    return auth;
+  }
+
   async function listLumoraWordbooks() {
     const auth = await withValidLumoraClient();
     if (!auth.ok) {
@@ -544,7 +619,7 @@ export function createLearningService(options) {
   }
 
   async function importLumoraWordbook(message) {
-    const auth = await withValidLumoraClient();
+    const auth = await withWordbookClient(message.opaqueWordbookKey);
     if (!auth.ok) {
       return auth;
     }
@@ -589,7 +664,7 @@ export function createLearningService(options) {
   }
 
   async function setLumoraWordbookActive(message) {
-    const auth = await withValidLumoraClient();
+    const auth = await withWordbookClient(message.opaqueWordbookKey);
     if (!auth.ok) {
       return auth;
     }
@@ -598,6 +673,7 @@ export function createLearningService(options) {
         auth.client.setWordbookActive(
           session.accessToken,
           message.bookId,
+          message.bookLifetimeId,
           Boolean(message.isActive)
         )
       );
@@ -619,13 +695,13 @@ export function createLearningService(options) {
   }
 
   async function deleteLumoraWordbook(message) {
-    const auth = await withValidLumoraClient();
+    const auth = await withWordbookClient(message.opaqueWordbookKey);
     if (!auth.ok) {
       return auth;
     }
     try {
       const request = await runLumoraAuthenticated(auth.session, (session) =>
-        auth.client.deleteWordbook(session.accessToken, message.bookId)
+        auth.client.deleteWordbook(session.accessToken, message.bookId, message.bookLifetimeId)
       );
       const sync = await afterWordbookMutation(request.session);
       return {
@@ -733,6 +809,7 @@ export function createLearningService(options) {
     schedulePendingLearningSyncAlarm,
     setLumoraLexicalMastery,
     setLumoraWordbookActive,
+    syncImportedWordbook,
     syncPendingLearningWords,
     validateAddUnknownWordInteractionOrigin
   });

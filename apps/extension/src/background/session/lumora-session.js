@@ -337,7 +337,7 @@ export function createLumoraSessionService(options) {
   }
 
   async function effectiveLumoraWordbook(remoteWordbook, session) {
-    if (!remoteWordbook || !session?.backendOrigin || !session?.userId) {
+    if (!session?.backendOrigin || !session?.userId) {
       return remoteWordbook;
     }
     let identity;
@@ -1100,13 +1100,16 @@ export function createLumoraSessionService(options) {
         return false;
       }
       const session = await readLumoraSession();
-      const remoteWordbook = buildWordbookFromHighlightSnapshot(cache);
+      if (!session || sessionIdentity(session.backendOrigin, session.userId) !== cache.identity) {
+        return false;
+      }
+      const wordbook = await effectiveLumoraWordbook(buildWordbookFromHighlightSnapshot(cache), session);
       await broadcastHighlightStateUpdate({
         source: "lumoralingo",
         opaqueWordbookKey: lumoraOpaqueWordbookKey(session, cache.identity),
-        revision: cache.revision,
+        revision: wordbook.revision,
         stale: Boolean(cache.stale),
-        wordbook: await effectiveLumoraWordbook(remoteWordbook, session),
+        wordbook,
         reason: "remote-refresh"
       });
       logLearningEvent("snapshot:cache-commit-complete");
@@ -1141,27 +1144,14 @@ export function createLumoraSessionService(options) {
         // A reset event is sufficient when a corrupt session cannot select a cache.
       }
       const cache = identity ? await readLumoraHighlightCache(identity) : null;
-      if (cache) {
-        const remoteWordbook = buildWordbookFromHighlightSnapshot(cache);
-        return broadcastHighlightStateUpdate({
-          source: "lumoralingo",
-          opaqueWordbookKey: lumoraOpaqueWordbookKey(session, cache.identity),
-          revision: cache.revision,
-          stale: Boolean(cache.stale),
-          wordbook: !options.forceReset
-            ? await effectiveLumoraWordbook(remoteWordbook, session)
-            : null,
-          reset: Boolean(options.forceReset),
-          reason
-        });
-      }
-      const localWordbook = buildLocalWordbook(await getLocalWordbookState());
+      const remoteWordbook = cache ? buildWordbookFromHighlightSnapshot(cache) : null;
+      const wordbook = options.forceReset ? null : await effectiveLumoraWordbook(remoteWordbook, session);
       return broadcastHighlightStateUpdate({
-        source: "local",
-        opaqueWordbookKey: LOCAL_OPAQUE_WORDBOOK_KEY,
-        revision: localWordbook.revision ?? null,
-        stale: true,
-        wordbook: !options.forceReset ? localWordbook : null,
+        source: "lumoralingo",
+        opaqueWordbookKey: lumoraOpaqueWordbookKey(session, identity),
+        revision: wordbook?.revision ?? null,
+        stale: !cache || Boolean(cache.stale),
+        wordbook,
         reset: Boolean(options.forceReset),
         reason
       });

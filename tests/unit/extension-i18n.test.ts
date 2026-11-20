@@ -84,7 +84,6 @@ const sourceEqualityAllowlist: Record<string, string[]> = {
     "common.backend",
     "common.optional",
     "options.account.status",
-    "options.wordLists.revision",
     "options.llm.minimal",
     "options.diagnostics.build",
     "history.source.podcast",

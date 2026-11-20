@@ -66,7 +66,7 @@ const messages = {
   "options.localBadge": "Cài đặt được lưu cục bộ",
   "options.sections.aria": "Các phần cài đặt",
   "options.sections.label": "Các phần",
-  "options.nav.wordLists": "Danh sách từ",
+  "options.nav.wordbooks": "Sổ từ",
   "options.nav.siteAccess": "Quyền truy cập trang web",
   "options.nav.lookupProviders": "Nhà cung cấp tra cứu",
   "options.nav.aiExplanations": "Giải thích bằng AI",
@@ -82,27 +82,19 @@ const messages = {
   "options.account.authorizationHint": "Đăng nhập hoặc đăng ký trong cửa sổ trang web, rồi cấp quyền cho tiện ích này.",
   "options.account.syncHint":
     "Khi đăng nhập, việc tra cứu từ và cụm từ được tô sáng sẽ đồng thời tìm trong các từ điển đã bật của tài khoản LumoraLingo. Thêm vào Học tập sẽ lưu cục bộ trước, rồi đồng bộ thuật ngữ, URL và tiêu đề trang cùng ngữ cảnh câu.",
-  "options.account.wordbooks": "Sổ từ dùng chung",
-  "options.account.wordbooksHint":
-    "Quản lý sổ từ đang hoạt động trên tài khoản LumoraLingo đã kết nối. Thay đổi áp dụng cho mọi ứng dụng sau khi xác thực lại phần tô sáng.",
-  "options.account.wordbooksSignedOut":
-    "Đăng nhập để quản lý sổ từ dùng chung.",
-  "options.account.uploadWordbook": "Tải lên sổ từ TXT hoặc CSV",
-  "options.account.uploadWordbookHint":
+  "options.wordbooks.fileLabel": "Sổ từ TXT hoặc CSV",
+  "options.wordbooks.import": "Nhập sổ từ",
+  "options.wordbooks.saved": "Sổ từ đã lưu",
+  "options.wordbooks.collected": "Từ đã thu thập",
+  "options.wordbooks.localHint": "Sổ từ được lưu trong trình duyệt này và đồng bộ với tài khoản khi bạn đăng nhập.",
+  "options.wordbooks.replaceHint": "Nhập tệp khác sẽ thay thế sổ từ hiện tại.",
+  "options.wordbooks.fileHint":
     "TXT dùng một mục mỗi dòng. CSV dùng cột word, term, phrase hoặc cột đầu tiên. Tên tệp sẽ thành tên sổ từ.",
-  "options.account.upload": "Tải sổ từ lên",
-  "options.account.refreshList": "Làm mới danh sách",
-  "options.wordLists.title": "Danh sách từ ngoại tuyến",
-  "options.wordLists.description":
-    "Nhập từ cần học và xuất những từ bạn đã thu thập.",
-  "options.wordLists.imported": "Danh sách đã nhập",
+  "options.wordbooks.pending": "Đang chờ đồng bộ “{name}”.",
+  "options.wordbooks.syncFailed": "Không thể đồng bộ “{name}”.",
+  "options.wordbooks.refresh": "Làm mới danh sách",
   "options.wordLists.unknown": "Từ chưa biết",
   "options.wordLists.cloudSync": "Đồng bộ đám mây",
-  "options.wordLists.revision": "Bản sửa đổi",
-  "options.wordLists.import": "Nhập danh sách từ TXT hoặc CSV",
-  "options.wordLists.importHint":
-    "Mỗi dòng một từ. Nhập danh sách mới sẽ thay thế danh sách hiện tại.",
-  "options.wordLists.importButton": "Nhập danh sách",
   "options.wordLists.exportTxt": "Xuất TXT",
   "options.wordLists.exportJson": "Xuất JSON",
   "options.wordLists.syncNow": "Đồng bộ ngay",

@@ -66,7 +66,7 @@ const messages = {
   "options.localBadge": "Configurações salvas localmente",
   "options.sections.aria": "Seções de configurações",
   "options.sections.label": "Seções",
-  "options.nav.wordLists": "Listas de palavras",
+  "options.nav.wordbooks": "Cadernos de palavras",
   "options.nav.siteAccess": "Acesso a sites",
   "options.nav.lookupProviders": "Provedores de consulta",
   "options.nav.aiExplanations": "Explicações por IA",
@@ -82,27 +82,19 @@ const messages = {
   "options.account.authorizationHint": "Entre ou cadastre-se na janela do site e autorize esta extensão.",
   "options.account.syncHint":
     "Ao entrar, as consultas de palavras e expressões destacadas pesquisam simultaneamente nos dicionários habilitados na conta do LumoraLingo. Adicionar ao Aprendizado salva primeiro no dispositivo e depois sincroniza o termo, a URL e o título da página e o contexto da frase.",
-  "options.account.wordbooks": "Cadernos de palavras compartilhados",
-  "options.account.wordbooksHint":
-    "Gerencie os cadernos ativos na conta do LumoraLingo conectada. As alterações se aplicam a todos os clientes após a revalidação dos destaques.",
-  "options.account.wordbooksSignedOut":
-    "Entre para gerenciar os cadernos compartilhados.",
-  "options.account.uploadWordbook": "Enviar caderno TXT ou CSV",
-  "options.account.uploadWordbookHint":
+  "options.wordbooks.fileLabel": "Caderno em TXT ou CSV",
+  "options.wordbooks.import": "Importar caderno",
+  "options.wordbooks.saved": "Caderno salvo",
+  "options.wordbooks.collected": "Palavras coletadas",
+  "options.wordbooks.localHint": "O caderno é salvo neste navegador e sincronizado com sua conta quando você entra.",
+  "options.wordbooks.replaceHint": "Importar outro arquivo substitui o caderno atual.",
+  "options.wordbooks.fileHint":
     "TXT usa uma entrada por linha. CSV usa a coluna word, term ou phrase, ou a primeira coluna. O nome do arquivo vira o nome do caderno.",
-  "options.account.upload": "Enviar caderno",
-  "options.account.refreshList": "Atualizar lista",
-  "options.wordLists.title": "Listas de palavras offline",
-  "options.wordLists.description":
-    "Importe palavras de estudo e exporte as que você coletou.",
-  "options.wordLists.imported": "Lista importada",
+  "options.wordbooks.pending": "Sincronização de “{name}” pendente.",
+  "options.wordbooks.syncFailed": "Não foi possível sincronizar “{name}”.",
+  "options.wordbooks.refresh": "Atualizar lista",
   "options.wordLists.unknown": "Palavras desconhecidas",
   "options.wordLists.cloudSync": "Sincronização na nuvem",
-  "options.wordLists.revision": "Revisão",
-  "options.wordLists.import": "Importar lista TXT ou CSV",
-  "options.wordLists.importHint":
-    "Uma palavra por linha. Importar uma nova lista substitui a lista importada atual.",
-  "options.wordLists.importButton": "Importar lista",
   "options.wordLists.exportTxt": "Exportar TXT",
   "options.wordLists.exportJson": "Exportar JSON",
   "options.wordLists.syncNow": "Sincronizar agora",

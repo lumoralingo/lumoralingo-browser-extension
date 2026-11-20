@@ -2427,6 +2427,7 @@ test("keeps interface and detailed-explanation locales independent across extens
 });
 
 test("options signs in through the MV3 worker and revalidates highlight state", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   const llmProfile = mockLlmProfile("mock-context-model");
   await saveOptions({
     providerId: "backend",
@@ -2951,7 +2952,7 @@ test("signed-out modifier double-click keeps the highlight and offers account si
     await expect(target).toBeVisible();
     await target.dblclick({ modifiers: ["Control"] });
     const signIn = page.locator("[data-owh-quick-add-status-button]");
-    await expect(signIn).toHaveText("Sign in");
+    await expect(signIn).toHaveText("Sign in on website");
     await expect(target).toBeVisible();
     const opened = context.waitForEvent("page");
     await signIn.click();
@@ -3473,8 +3474,8 @@ test("options page keeps a clear neutral top-level hierarchy", async () => {
   expect(visualContract.panel).toEqual({
     background: "rgb(255, 255, 255)",
     borderColor: "rgb(221, 225, 231)",
-    borderRadius: "12px",
-    boxShadow: "none"
+    borderRadius: "14px",
+    boxShadow: "rgba(27, 31, 36, 0.01) 0px 3px 12px 0px"
   });
   expect(visualContract.innerLayers).toEqual(
     visualContract.innerLayers.map(({ selector }) => ({
@@ -3488,7 +3489,7 @@ test("options page keeps a clear neutral top-level hierarchy", async () => {
   const navLinks = page.locator("[data-section-nav]");
   await expect(navLinks).toHaveCount(7);
   const desktopNav = await page.locator(".settings-nav").boundingBox();
-  const desktopPanel = await page.locator("#section-wordlists").boundingBox();
+  const desktopPanel = await page.locator("#section-wordbooks").boundingBox();
   expect(desktopNav).toBeTruthy();
   expect(desktopPanel).toBeTruthy();
   expect(desktopPanel!.x).toBeGreaterThan(desktopNav!.x + desktopNav!.width - 2);
@@ -4873,7 +4874,9 @@ async function resetLocalWordbook(): Promise<void> {
 }
 
 async function importWordListFile(page: Page, name: string, mimeType: string, content: string): Promise<void> {
-  await page.locator("#wordListFile").setInputFiles({
+  const input = page.locator("#wordListFile");
+  await expect(input).toBeEnabled();
+  await input.setInputFiles({
     name,
     mimeType,
     buffer: Buffer.from(content)

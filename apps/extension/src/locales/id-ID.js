@@ -66,7 +66,7 @@ const messages = {
   "options.localBadge": "Pengaturan disimpan secara lokal",
   "options.sections.aria": "Bagian pengaturan",
   "options.sections.label": "Bagian",
-  "options.nav.wordLists": "Daftar kata",
+  "options.nav.wordbooks": "Buku kata",
   "options.nav.siteAccess": "Akses situs",
   "options.nav.lookupProviders": "Penyedia pencarian",
   "options.nav.aiExplanations": "Penjelasan AI",
@@ -82,27 +82,19 @@ const messages = {
   "options.account.authorizationHint": "Masuk atau daftar di jendela situs, lalu izinkan ekstensi ini.",
   "options.account.syncHint":
     "Saat masuk, pencarian kata dan frasa yang disorot meminta kamus yang diaktifkan di akun LumoraLingo secara bersamaan. Tambahkan ke Pembelajaran menyimpan secara lokal lebih dahulu, lalu menyinkronkan istilah, URL dan judul halaman, serta konteks kalimatnya.",
-  "options.account.wordbooks": "Buku kata bersama",
-  "options.account.wordbooksHint":
-    "Kelola buku kata aktif di akun LumoraLingo yang terhubung. Perubahan berlaku di semua klien setelah sorotan divalidasi ulang.",
-  "options.account.wordbooksSignedOut":
-    "Masuk untuk mengelola buku kata bersama.",
-  "options.account.uploadWordbook": "Unggah buku kata TXT atau CSV",
-  "options.account.uploadWordbookHint":
+  "options.wordbooks.fileLabel": "Buku kata TXT atau CSV",
+  "options.wordbooks.import": "Impor buku kata",
+  "options.wordbooks.saved": "Buku kata tersimpan",
+  "options.wordbooks.collected": "Kata yang dikumpulkan",
+  "options.wordbooks.localHint": "Buku kata disimpan di browser ini dan disinkronkan dengan akun saat Anda masuk.",
+  "options.wordbooks.replaceHint": "Mengimpor berkas lain akan mengganti buku kata saat ini.",
+  "options.wordbooks.fileHint":
     "TXT berisi satu entri per baris. CSV memakai kolom word, term, phrase, atau kolom pertama. Nama file menjadi nama buku kata.",
-  "options.account.upload": "Unggah buku kata",
-  "options.account.refreshList": "Segarkan daftar",
-  "options.wordLists.title": "Daftar kata offline",
-  "options.wordLists.description":
-    "Impor kata yang dipelajari dan ekspor kata yang telah Anda kumpulkan.",
-  "options.wordLists.imported": "Daftar yang diimpor",
+  "options.wordbooks.pending": "Menunggu sinkronisasi “{name}”.",
+  "options.wordbooks.syncFailed": "“{name}” tidak dapat disinkronkan.",
+  "options.wordbooks.refresh": "Segarkan daftar",
   "options.wordLists.unknown": "Kata yang tidak dikenal",
   "options.wordLists.cloudSync": "Sinkronisasi cloud",
-  "options.wordLists.revision": "Revisi",
-  "options.wordLists.import": "Impor daftar kata TXT atau CSV",
-  "options.wordLists.importHint":
-    "Satu kata per baris. Mengimpor daftar baru akan mengganti daftar saat ini.",
-  "options.wordLists.importButton": "Impor daftar",
   "options.wordLists.exportTxt": "Ekspor TXT",
   "options.wordLists.exportJson": "Ekspor JSON",
   "options.wordLists.syncNow": "Sinkronkan sekarang",

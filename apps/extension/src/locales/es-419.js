@@ -66,7 +66,7 @@ const messages = {
   "options.localBadge": "Configuración guardada localmente",
   "options.sections.aria": "Secciones de configuración",
   "options.sections.label": "Secciones",
-  "options.nav.wordLists": "Listas de palabras",
+  "options.nav.wordbooks": "Cuadernos de palabras",
   "options.nav.siteAccess": "Acceso a sitios",
   "options.nav.lookupProviders": "Proveedores de consulta",
   "options.nav.aiExplanations": "Explicaciones con IA",
@@ -82,27 +82,19 @@ const messages = {
   "options.account.authorizationHint": "Inicia sesión o regístrate en la ventana del sitio web y autoriza esta extensión.",
   "options.account.syncHint":
     "Al iniciar sesión, las consultas de palabras y frases resaltadas buscan a la vez en los diccionarios habilitados de tu cuenta de LumoraLingo. Agregar a Aprendizaje guarda primero en el dispositivo y luego sincroniza el término, la URL y el título de la página, y el contexto de la oración.",
-  "options.account.wordbooks": "Cuadernos compartidos",
-  "options.account.wordbooksHint":
-    "Administra los cuadernos activos de la cuenta de LumoraLingo conectada. Los cambios se aplican a todos los clientes después de volver a validar el resaltado.",
-  "options.account.wordbooksSignedOut":
-    "Inicia sesión para administrar los cuadernos compartidos.",
-  "options.account.uploadWordbook": "Subir cuaderno TXT o CSV",
-  "options.account.uploadWordbookHint":
+  "options.wordbooks.fileLabel": "Cuaderno en TXT o CSV",
+  "options.wordbooks.import": "Importar cuaderno",
+  "options.wordbooks.saved": "Cuaderno guardado",
+  "options.wordbooks.collected": "Palabras recopiladas",
+  "options.wordbooks.localHint": "El cuaderno se guarda en este navegador y se sincroniza con tu cuenta cuando inicias sesión.",
+  "options.wordbooks.replaceHint": "Importar otro archivo reemplaza el cuaderno actual.",
+  "options.wordbooks.fileHint":
     "TXT usa una entrada por línea. CSV usa la columna word, term o phrase, o la primera columna. El nombre del archivo será el nombre del cuaderno.",
-  "options.account.upload": "Subir cuaderno",
-  "options.account.refreshList": "Actualizar lista",
-  "options.wordLists.title": "Listas de palabras sin conexión",
-  "options.wordLists.description":
-    "Importa palabras de aprendizaje y exporta las que hayas recopilado.",
-  "options.wordLists.imported": "Lista importada",
+  "options.wordbooks.pending": "Sincronización de «{name}» pendiente.",
+  "options.wordbooks.syncFailed": "No se pudo sincronizar «{name}».",
+  "options.wordbooks.refresh": "Actualizar lista",
   "options.wordLists.unknown": "Palabras desconocidas",
   "options.wordLists.cloudSync": "Sincronización en la nube",
-  "options.wordLists.revision": "Revisión",
-  "options.wordLists.import": "Importar lista TXT o CSV",
-  "options.wordLists.importHint":
-    "Una palabra por línea. Importar una lista nueva reemplaza la lista importada actual.",
-  "options.wordLists.importButton": "Importar lista",
   "options.wordLists.exportTxt": "Exportar TXT",
   "options.wordLists.exportJson": "Exportar JSON",
   "options.wordLists.syncNow": "Sincronizar ahora",

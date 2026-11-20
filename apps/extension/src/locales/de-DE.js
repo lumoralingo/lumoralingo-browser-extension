@@ -66,7 +66,7 @@ const messages = {
   "options.localBadge": "Einstellungen lokal gespeichert",
   "options.sections.aria": "Einstellungsbereiche",
   "options.sections.label": "Bereiche",
-  "options.nav.wordLists": "Wortlisten",
+  "options.nav.wordbooks": "Wortbücher",
   "options.nav.siteAccess": "Websitezugriff",
   "options.nav.lookupProviders": "Nachschlageanbieter",
   "options.nav.aiExplanations": "KI-Erklärungen",
@@ -82,27 +82,19 @@ const messages = {
   "options.account.authorizationHint": "Melde dich im Website-Fenster an oder registriere dich und erlaube dann dieser Erweiterung den Zugriff.",
   "options.account.syncHint":
     "Nach der Anmeldung fragen Wort- und Phrasensuchen gleichzeitig die im LumoraLingo-Konto aktivierten Wörterbücher ab. „Zum Lernen hinzufügen“ speichert zuerst lokal und synchronisiert dann den Begriff, Seiten-URL und -titel sowie den Satzkontext.",
-  "options.account.wordbooks": "Geteilte Wortlisten",
-  "options.account.wordbooksHint":
-    "Verwalten Sie aktive Wortlisten im verbundenen LumoraLingo-Konto. Änderungen gelten nach erneuter Markierungsprüfung für alle Clients.",
-  "options.account.wordbooksSignedOut":
-    "Melden Sie sich an, um geteilte Wortlisten zu verwalten.",
-  "options.account.uploadWordbook": "TXT- oder CSV-Wortliste hochladen",
-  "options.account.uploadWordbookHint":
+  "options.wordbooks.fileLabel": "Wortbuch als TXT oder CSV",
+  "options.wordbooks.import": "Wortbuch importieren",
+  "options.wordbooks.saved": "Gespeichertes Wortbuch",
+  "options.wordbooks.collected": "Gesammelte Wörter",
+  "options.wordbooks.localHint": "Das Wortbuch wird in diesem Browser gespeichert und bei der Anmeldung mit deinem Konto synchronisiert.",
+  "options.wordbooks.replaceHint": "Der Import einer neuen Datei ersetzt das aktuelle Wortbuch.",
+  "options.wordbooks.fileHint":
     "TXT enthält einen Eintrag pro Zeile. CSV verwendet die Spalte word, term oder phrase beziehungsweise die erste Spalte. Der Dateiname wird zum Namen der Wortliste.",
-  "options.account.upload": "Wortliste hochladen",
-  "options.account.refreshList": "Liste aktualisieren",
-  "options.wordLists.title": "Offline-Wortlisten",
-  "options.wordLists.description":
-    "Importieren Sie Lernwörter und exportieren Sie gesammelte Wörter.",
-  "options.wordLists.imported": "Importierte Liste",
+  "options.wordbooks.pending": "Synchronisierung von „{name}“ steht aus.",
+  "options.wordbooks.syncFailed": "„{name}“ konnte nicht synchronisiert werden.",
+  "options.wordbooks.refresh": "Liste aktualisieren",
   "options.wordLists.unknown": "Unbekannte Wörter",
   "options.wordLists.cloudSync": "Cloud-Synchronisierung",
-  "options.wordLists.revision": "Revision",
-  "options.wordLists.import": "TXT- oder CSV-Wortliste importieren",
-  "options.wordLists.importHint":
-    "Ein Wort pro Zeile. Eine neue Liste ersetzt die aktuell importierte Liste.",
-  "options.wordLists.importButton": "Liste importieren",
   "options.wordLists.exportTxt": "TXT exportieren",
   "options.wordLists.exportJson": "JSON exportieren",
   "options.wordLists.syncNow": "Jetzt synchronisieren",

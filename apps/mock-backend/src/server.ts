@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 export interface BackendRequestLog {
   method: string;
@@ -38,6 +38,14 @@ interface MockVocabularyLog {
   first_looked_up_at: string;
   last_looked_up_at: string;
   is_mastered: boolean;
+}
+
+interface MockWordbook {
+  id: number;
+  lifetime_id: string;
+  name: string;
+  is_active: boolean;
+  entries: Set<string>;
 }
 
 const DEFAULT_TOKEN = "test-token";
@@ -132,6 +140,22 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
   let failLumoraRefresh = false;
   let failNextLumoraRefresh = false;
   let failNextLumoraVocabularyMutation = false;
+  let failNextLumoraWordbookImport = false;
+  let nextWordbookId = 1;
+  const lumoraWordbooks = new Map<number, MockWordbook>();
+
+  function refreshWordbookHighlights() {
+    const highlights = createLumoraHighlightState(lumoraHighlightVersion).wordbook;
+    for (const book of lumoraWordbooks.values()) {
+      if (book.is_active) {
+        for (const entry of book.entries) {
+          addUnique(highlights[entry.includes(" ") ? "phrases" : "words"], entry);
+        }
+      }
+    }
+    lumoraHighlightState.wordbook = highlights;
+    updateLumoraHighlightRevision(lumoraHighlightState, ++lumoraHighlightVersion);
+  }
 
   const server = createServer(async (request, response) => {
     const requestUrl = new URL(request.url ?? "/", `http://${host}`);
@@ -180,6 +204,9 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       failLumoraRefresh = false;
       failNextLumoraRefresh = false;
       failNextLumoraVocabularyMutation = false;
+      failNextLumoraWordbookImport = false;
+      nextWordbookId = 1;
+      lumoraWordbooks.clear();
       writeJson(response, 200, { ok: true });
       return;
     }
@@ -195,6 +222,12 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       request.method === "POST"
     ) {
       failNextLumoraVocabularyMutation = true;
+      writeJson(response, 200, { ok: true });
+      return;
+    }
+
+    if (requestUrl.pathname === "/__fail-next-lumora-wordbook-import" && request.method === "POST") {
+      failNextLumoraWordbookImport = true;
       writeJson(response, 200, { ok: true });
       return;
     }
@@ -650,7 +683,87 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         writeJson(response, 401, { detail: "Not authenticated" });
         return;
       }
-      writeJson(response, 200, { items: [] });
+      writeJson(response, 200, { items: Array.from(lumoraWordbooks.values(), mockWordbookSummary) });
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/settings/wordbooks/import" && request.method === "POST") {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      if (failNextLumoraWordbookImport) {
+        failNextLumoraWordbookImport = false;
+        writeJson(response, 503, { detail: "Simulated wordbook upload failure" });
+        return;
+      }
+      let file: FormDataEntryValue | null = null;
+      if (typeof body === "string") {
+        const form = await new Response(body, {
+          headers: { "content-type": request.headers["content-type"] ?? "" }
+        }).formData().catch(() => null);
+        file = form?.get("file") ?? null;
+      }
+      if (!(file instanceof File) || !/\.txt$/iu.test(file.name)) {
+        writeJson(response, 422, { detail: "The fixture expects a TXT wordbook upload" });
+        return;
+      }
+      const name = file.name.slice(0, -4).trim();
+      const entries = (await file.text()).split(/\r?\n/).map(canonicalizeLumoraEntry).filter(Boolean);
+      if (!name || entries.length === 0) {
+        writeJson(response, 422, { detail: "Wordbook name and entries are required" });
+        return;
+      }
+      const existing = Array.from(lumoraWordbooks.values()).find((book) => book.name.toLowerCase() === name.toLowerCase());
+      const book = existing ?? {
+        id: nextWordbookId++, lifetime_id: randomUUID(), name, is_active: true, entries: new Set<string>()
+      };
+      const previousCount = book.entries.size;
+      for (const entry of entries) {
+        book.entries.add(entry);
+      }
+      const importedCount = book.entries.size - previousCount;
+      book.is_active = true;
+      lumoraWordbooks.set(book.id, book);
+      refreshWordbookHighlights();
+      writeJson(response, 200, {
+        item: mockWordbookSummary(book),
+        created: !existing,
+        imported_count: importedCount,
+        duplicate_count: entries.length - importedCount,
+        skipped_count: 0,
+        total_count: book.entries.size
+      });
+      return;
+    }
+
+    const wordbookMutation = /^\/api\/settings\/wordbooks\/(\d+)(\/active)?$/u.exec(requestUrl.pathname);
+    if (wordbookMutation && request.method === (wordbookMutation[2] ? "PATCH" : "DELETE")) {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      const bookId = Number(wordbookMutation[1]);
+      const book = lumoraWordbooks.get(bookId);
+      const fields = body as { book_lifetime_id?: string; is_active?: boolean } | null;
+      const lifetimeId = wordbookMutation[2] ? fields?.book_lifetime_id : requestUrl.searchParams.get("book_lifetime_id");
+      if (!lifetimeId || (wordbookMutation[2] && typeof fields?.is_active !== "boolean")) {
+        writeJson(response, 422, { detail: "Wordbook lifetime and mutation fields are required" });
+        return;
+      }
+      if (!book || book.lifetime_id !== lifetimeId) {
+        writeJson(response, 404, { detail: "Wordbook not found" });
+        return;
+      }
+      if (wordbookMutation[2]) {
+        book.is_active = fields!.is_active!;
+        refreshWordbookHighlights();
+        writeJson(response, 200, { item: mockWordbookSummary(book) });
+      } else {
+        lumoraWordbooks.delete(bookId);
+        refreshWordbookHighlights();
+        writeJson(response, 200, { status: "ok", book_id: bookId, book_lifetime_id: lifetimeId });
+      }
       return;
     }
 
@@ -889,6 +1002,16 @@ function isAuthorized(request: IncomingMessage, token: string): boolean {
 
 function isLumoraAuthorized(request: IncomingMessage, accessToken: string): boolean {
   return request.headers.authorization === `Bearer ${accessToken}`;
+}
+
+function mockWordbookSummary({ entries, ...book }: MockWordbook) {
+  const phraseCount = Array.from(entries).filter((entry) => entry.includes(" ")).length;
+  return {
+    ...book,
+    word_count: entries.size - phraseCount,
+    phrase_count: phraseCount,
+    entry_count: entries.size
+  };
 }
 
 function createLumoraHighlightState(version: number): {

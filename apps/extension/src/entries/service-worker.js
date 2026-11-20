@@ -28,6 +28,7 @@ import { createLookupCacheService } from "../background/lookup/lookup-cache.js";
 import { createProviderLookupService } from "../background/lookup/provider-lookup.js";
 import { createLumoraSessionService } from "../background/session/lumora-session.js";
 import {
+  PENDING_WORDBOOK_IMPORT_ALARM,
   PENDING_WORDBOOK_SYNC_ALARM,
   createLearningService
 } from "../background/wordbook/learning.js";
@@ -49,6 +50,7 @@ const OPTIONS_ONLY_MESSAGE_TYPES = new Set([
   "OWH_SET_LUMORA_WORDBOOK_ACTIVE",
   "OWH_DELETE_LUMORA_WORDBOOK",
   "OWH_IMPORT_WORDLIST",
+  "OWH_SYNC_IMPORTED_WORDBOOK",
   "OWH_GET_WORDLIST_STATUS",
   "OWH_EXPORT_UNKNOWN_WORDS",
   "OWH_CLEAR_LOOKUP_CACHE",
@@ -302,6 +304,7 @@ const {
   schedulePendingLearningSyncAlarm,
   setLumoraLexicalMastery,
   setLumoraWordbookActive,
+  syncImportedWordbook,
   syncPendingLearningWords,
   validateAddUnknownWordInteractionOrigin
 } = createLearningService({
@@ -344,10 +347,11 @@ chrome.runtime.onStartup?.addListener(() => {
 });
 
 chrome.alarms?.onAlarm.addListener((alarm) => {
-  if (alarm.name !== PENDING_WORDBOOK_SYNC_ALARM) {
-    return;
+  if (alarm.name === PENDING_WORDBOOK_IMPORT_ALARM) {
+    resumeImportedWordbookSync();
+  } else if (alarm.name === PENDING_WORDBOOK_SYNC_ALARM) {
+    void syncPendingLearningWords({ trigger: "retry-alarm" });
   }
-  void syncPendingLearningWords({ trigger: "retry-alarm" });
 });
 
 chrome.action.onClicked.addListener(() => {
@@ -395,6 +399,7 @@ chrome.storage.onChanged?.addListener((changes, areaName) => {
   }
   if (changes.lumoraSession?.newValue) {
     void syncPendingLearningWords({ trigger: "session-storage-change", force: true });
+    resumeImportedWordbookSync();
   } else if (changes.lumoraSession && !changes.lumoraSession.newValue) {
     void schedulePendingLearningSyncAlarm();
   }
@@ -419,6 +424,13 @@ void ensureConfigReady()
   .catch(() => {
     // A later wordbook read or retry alarm will resume pending synchronization.
   });
+resumeImportedWordbookSync();
+
+function resumeImportedWordbookSync() {
+  void ensureConfigReady().then(() => syncImportedWordbook()).catch(() => {
+    // The pending import stays on disk if the service worker cannot finish the attempt.
+  });
+}
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   handleMessage(message, sender)
@@ -652,15 +664,25 @@ async function dispatchMessage(message, sender) {
       return setLumoraWordbookActive(message);
     case "OWH_DELETE_LUMORA_WORDBOOK":
       return deleteLumoraWordbook(message);
-    case "OWH_IMPORT_WORDLIST":
-      return importWordList(message);
+    case "OWH_IMPORT_WORDLIST": {
+      if (await readLumoraSession()) {
+        return { ok: false, error: "The LumoraLingo account changed. Try importing again." };
+      }
+      const result = await importWordList(message);
+      if (result.ok) {
+        resumeImportedWordbookSync();
+      }
+      return result;
+    }
+    case "OWH_SYNC_IMPORTED_WORDBOOK":
+      return syncImportedWordbook({ force: true, opaqueWordbookKey: message.opaqueWordbookKey });
     case "OWH_GET_WORDLIST_STATUS": {
-      const [status, session] = await Promise.all([
-        getWordListStatus(),
-        readLumoraSession()
-      ]);
+      const session = await readLumoraSession();
+      const ownerIdentity = session ? sessionIdentity(session.backendOrigin, session.userId) : null;
+      const status = await getWordListStatus(ownerIdentity);
       return {
         ...status,
+        opaqueWordbookKey: session ? lumoraOpaqueWordbookKey(session) : LOCAL_OPAQUE_WORDBOOK_KEY,
         sync: {
           ...status.sync,
           signedIn: Boolean(session)
@@ -686,6 +708,7 @@ async function dispatchMessage(message, sender) {
       const response = await loginLumoraAccount(message);
       if (response.ok) {
         void syncPendingLearningWords({ trigger: "login", force: true });
+        resumeImportedWordbookSync();
       }
       return response;
     }
@@ -943,34 +966,18 @@ async function getWordbook(site) {
 
   if (lumoraSession) {
     const highlight = await getLumoraHighlightState();
-    if (highlight.cache) {
-      const remoteWordbook = buildWordbookFromHighlightSnapshot(highlight.cache);
-      const effectiveWordbook = mergePendingLocalWordbook(
-        remoteWordbook,
-        await getLocalWordbookState(),
-        sessionIdentity(lumoraSession.backendOrigin, lumoraSession.userId)
-      );
-      return {
-        ok: true,
-        diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
-        wordbookFetchMs: performance.now() - startedAt,
-        source: "lumoralingo",
-        opaqueWordbookKey,
-        stale: Boolean(highlight.stale),
-        wordbook: effectiveWordbook
-      };
-    }
-    localWordbook = buildLocalWordbook(await getLocalWordbookState());
+    const ownerIdentity = sessionIdentity(lumoraSession.backendOrigin, lumoraSession.userId);
+    const remoteWordbook = highlight.cache?.identity === ownerIdentity
+      ? buildWordbookFromHighlightSnapshot(highlight.cache)
+      : null;
     return {
       ok: true,
       diagnosticsEnabled: Boolean(config.diagnosticsEnabled),
       wordbookFetchMs: performance.now() - startedAt,
-      source: "local",
-      opaqueWordbookKey: LOCAL_OPAQUE_WORDBOOK_KEY,
-      stale: true,
-      fallbackCategory: highlight.category ?? "network",
-      fallbackError: highlight.error ?? "Highlight state is unavailable.",
-      wordbook: localWordbook
+      source: "lumoralingo",
+      opaqueWordbookKey,
+      stale: !remoteWordbook || Boolean(highlight.stale),
+      wordbook: mergePendingLocalWordbook(remoteWordbook, await getLocalWordbookState(), ownerIdentity)
     };
   }
 

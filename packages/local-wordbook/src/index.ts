@@ -55,6 +55,7 @@ export interface ImportedWordList {
   importedAt: string;
   revision: string;
   words: LocalWordEntry[];
+  phrases?: LocalWordEntry[];
 }
 
 export interface UnknownWordList {
@@ -472,34 +473,36 @@ export function parseWordListText(input: {
   const now = input.now ?? new Date().toISOString();
   const seen = new Set<string>();
   const words: LocalWordEntry[] = [];
+  const phrases: LocalWordEntry[] = [];
   let ignoredCount = 0;
   let duplicateCount = 0;
 
-  const rows = String(input.text)
-    .split(/\r?\n/)
-    .map((line) => parseInputLine(line, input.format));
-
-  for (let index = 0; index < rows.length; index += 1) {
-    const surface = rows[index].trim();
+  const text = String(input.text).replace(/^\uFEFF/u, "");
+  const values = input.format === "csv" ? csvWordListValues(text) : text.split(/\r\n?|\n/u);
+  for (const value of values) {
+    const surface = value.trim().replace(/\s+/gu, " ");
     if (!surface) {
       continue;
     }
-    if (input.format === "csv" && index === 0 && normalizeWord(surface) === "word") {
-      continue;
-    }
-    if (!isValidWordSurface(surface)) {
+    const canonical = normalizeImportedWordbookEntry(surface);
+    const phrase = canonical.includes(" ");
+    if (
+      surface.length < 2 || surface.length > 200 ||
+      !(phrase ? isValidPhraseSurface(canonical) : isValidWordSurface(canonical))
+    ) {
       ignoredCount += 1;
       continue;
     }
-
-    const canonical = normalizeWord(surface);
     if (seen.has(canonical)) {
       duplicateCount += 1;
       continue;
     }
 
     seen.add(canonical);
-    words.push(createLocalWordEntry({ surface, canonical, source: "imported", now }));
+    const entries = phrase ? phrases : words;
+    entries.push(createLocalWordEntry({
+      surface, canonical, source: "imported", now, kind: phrase ? "phrase" : "word"
+    }));
   }
 
   const revision = revisionFor("imported", now);
@@ -508,12 +511,13 @@ export function parseWordListText(input: {
     name: input.name?.trim() || "Imported Word List",
     importedAt: now,
     revision,
-    words
+    words,
+    phrases
   };
 
   return {
     list,
-    importedCount: words.length,
+    importedCount: words.length + phrases.length,
     ignoredCount,
     duplicateCount
   };
@@ -586,6 +590,11 @@ export function mergeWordbooks(input: {
     }
     words.set(word.canonical, word);
   }
+  for (const phrase of input.importedWordList?.phrases ?? []) {
+    if (phrase.highlight === true && phrase.status === "learning") {
+      phrases.set(phrase.canonical, phrase);
+    }
+  }
 
   for (const word of input.unknownWordList?.words ?? []) {
     if (word.highlight !== true || word.status !== "learning") {
@@ -652,6 +661,10 @@ export function normalizeWord(value: string): string {
   return value.trim().replace(/\s+/gu, " ").toLocaleLowerCase("en-US");
 }
 
+export function normalizeImportedWordbookEntry(value: string): string {
+  return normalizeWord(value.normalize("NFKC").replace(/[‘’]/gu, "'"));
+}
+
 export function isValidWordSurface(value: string): boolean {
   return WORD_RE.test(value.trim());
 }
@@ -700,33 +713,42 @@ function cloneUnknownWordList(list?: UnknownWordList | null): UnknownWordList | 
   };
 }
 
-function parseInputLine(line: string, format: WordListFormat): string {
-  if (format === "txt") {
-    return line;
-  }
-  return readFirstCsvCell(line);
-}
-
-function readFirstCsvCell(line: string): string {
-  const value = String(line);
-  if (!value.startsWith('"')) {
-    return value.split(",")[0] ?? "";
-  }
-
+function csvWordListValues(text: string): string[] {
+  const rows: string[][] = [];
+  let row: string[] = [];
   let cell = "";
-  for (let index = 1; index < value.length; index += 1) {
-    const char = value[index];
-    if (char === '"' && value[index + 1] === '"') {
-      cell += '"';
-      index += 1;
-      continue;
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === '"' && (quoted || !cell)) {
+      if (quoted && text[index + 1] === '"') {
+        cell += '"';
+        index += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (!quoted && (char === "," || char === "\n" || char === "\r")) {
+      row.push(cell);
+      cell = "";
+      if (char !== ",") {
+        rows.push(row);
+        row = [];
+        if (char === "\r" && text[index + 1] === "\n") {
+          index += 1;
+        }
+      }
+    } else {
+      cell += char;
     }
-    if (char === '"') {
-      return cell;
-    }
-    cell += char;
   }
-  return cell;
+  if (row.length || cell) {
+    rows.push([...row, cell]);
+  }
+  const entryHeaders = new Set(["word", "term", "phrase"]);
+  const header = rows[0]?.findIndex((value) => entryHeaders.has(normalizeWord(value))) ?? -1;
+  return header >= 0
+    ? rows.slice(1).map((values) => values[header] ?? "")
+    : rows.map((values) => values[0]);
 }
 
 function normalizePendingWordbookSyncItem(

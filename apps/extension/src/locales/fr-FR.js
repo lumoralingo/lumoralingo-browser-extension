@@ -66,7 +66,7 @@ const messages = {
   "options.localBadge": "Paramètres enregistrés localement",
   "options.sections.aria": "Sections des paramètres",
   "options.sections.label": "Sections",
-  "options.nav.wordLists": "Listes de mots",
+  "options.nav.wordbooks": "Carnets de mots",
   "options.nav.siteAccess": "Accès aux sites",
   "options.nav.lookupProviders": "Fournisseurs de recherche",
   "options.nav.aiExplanations": "Explications par IA",
@@ -82,27 +82,19 @@ const messages = {
   "options.account.authorizationHint": "Connectez-vous ou inscrivez-vous dans la fenêtre du site, puis autorisez cette extension.",
   "options.account.syncHint":
     "Une fois connecté, les recherches de mots et d’expressions surlignées interrogent en parallèle les dictionnaires activés du compte LumoraLingo. Ajouter à l’apprentissage enregistre d’abord localement, puis synchronise le terme, l’URL et le titre de la page ainsi que le contexte de la phrase.",
-  "options.account.wordbooks": "Carnets de mots partagés",
-  "options.account.wordbooksHint":
-    "Gérez les carnets actifs du compte LumoraLingo connecté. Les modifications s’appliquent à tous les clients après revalidation du surlignage.",
-  "options.account.wordbooksSignedOut":
-    "Connectez-vous pour gérer les carnets partagés.",
-  "options.account.uploadWordbook": "Importer un carnet TXT ou CSV",
-  "options.account.uploadWordbookHint":
+  "options.wordbooks.fileLabel": "Carnet au format TXT ou CSV",
+  "options.wordbooks.import": "Importer un carnet",
+  "options.wordbooks.saved": "Carnet enregistré",
+  "options.wordbooks.collected": "Mots collectés",
+  "options.wordbooks.localHint": "Le carnet est enregistré dans ce navigateur et synchronisé avec votre compte à la connexion.",
+  "options.wordbooks.replaceHint": "L’importation d’un autre fichier remplace le carnet actuel.",
+  "options.wordbooks.fileHint":
     "Le format TXT utilise une entrée par ligne. Le CSV utilise la colonne word, term ou phrase, ou la première colonne. Le nom du fichier devient celui du carnet.",
-  "options.account.upload": "Importer le carnet",
-  "options.account.refreshList": "Actualiser la liste",
-  "options.wordLists.title": "Listes de mots hors ligne",
-  "options.wordLists.description":
-    "Importez des mots à apprendre et exportez ceux que vous avez collectés.",
-  "options.wordLists.imported": "Liste importée",
+  "options.wordbooks.pending": "Synchronisation de « {name} » en attente.",
+  "options.wordbooks.syncFailed": "Impossible de synchroniser « {name} ».",
+  "options.wordbooks.refresh": "Actualiser la liste",
   "options.wordLists.unknown": "Mots inconnus",
   "options.wordLists.cloudSync": "Synchronisation cloud",
-  "options.wordLists.revision": "Révision",
-  "options.wordLists.import": "Importer une liste TXT ou CSV",
-  "options.wordLists.importHint":
-    "Un mot par ligne. L’importation d’une nouvelle liste remplace la liste actuelle.",
-  "options.wordLists.importButton": "Importer la liste",
   "options.wordLists.exportTxt": "Exporter en TXT",
   "options.wordLists.exportJson": "Exporter en JSON",
   "options.wordLists.syncNow": "Synchroniser maintenant",

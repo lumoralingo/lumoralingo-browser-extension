@@ -95,6 +95,7 @@ const LLM_EDITOR_FIELD_IDS = new Set([
 const form = byId("options-form");
 const statusNode = byId("status");
 const wordListFileInput = byId("wordListFile");
+const importWordbookButton = byId("import-wordlist");
 const providerIdInput = byId("providerId");
 const llmProfileList = byId("llm-profile-list");
 const llmNewPreset = byId("llm-new-preset");
@@ -103,6 +104,10 @@ const llmConnectionResult = byId("llm-connection-result");
 let llmProfiles = [];
 let activeLlmProfileId = "";
 let optionsReady = false;
+let wordbooksAccountKey;
+let latestSessionStatusRequestId = 0;
+let latestWordbookListRequestId = 0;
+let latestWordListStatusRequestId = 0;
 let llmApiKeyVisible = false;
 let deleteConfirmationTimer = null;
 let autoSaveTimer = null;
@@ -129,7 +134,7 @@ function registerEventHandlers() {
   });
 
   form.addEventListener("change", async (event) => {
-    if (!optionsReady || event.target === wordListFileInput || event.target?.matches?.("[data-no-autosave]")) {
+    if (!optionsReady || event.target?.matches?.("[data-no-autosave]")) {
       return;
     }
     const uiLocaleChanged = event.target.id === "uiLocale";
@@ -179,7 +184,7 @@ function registerEventHandlers() {
   });
 
   form.addEventListener("input", (event) => {
-    if (!optionsReady || event.target === wordListFileInput || event.target?.matches?.("[data-no-autosave]")) {
+    if (!optionsReady || event.target?.matches?.("[data-no-autosave]")) {
       return;
     }
     if (event.target === providerIdInput) {
@@ -204,18 +209,25 @@ function registerEventHandlers() {
   });
   window.addEventListener("pagehide", flushScheduledAutoSave);
   chrome.storage.onChanged?.addListener((changes, areaName) => {
-    if (
-      !optionsReady ||
-      areaName !== "local" ||
-      !["unknownWordList", "pendingWordbookSyncQueueV1", "wordbookRevision"].some(
-        (key) => Object.hasOwn(changes, key)
-      )
-    ) {
+    if (!optionsReady || areaName !== "local") {
       return;
     }
-    void refreshWordListStatus().catch(() => {
-      // The next foreground action will retry if the extension page is closing.
-    });
+    const sessionChange = changes.lumoraSession;
+    if (sessionChange && ["backendOrigin", "userId", "sessionVersion"].some(
+      (key) => sessionChange.oldValue?.[key] !== sessionChange.newValue?.[key]
+    )) {
+      renderWordbookMode(undefined);
+      void refreshLumoraSessionStatus().catch(() => {});
+      return;
+    }
+    if (changes.importedWordList?.oldValue?.sync && changes.importedWordList.newValue?.sync === null) {
+      void refreshLumoraWordbooks();
+    }
+    if (["importedWordList", "unknownWordList", "pendingWordbookSyncQueueV1"].some(
+      (key) => Object.hasOwn(changes, key)
+    )) {
+      void refreshWordListStatus().catch(() => {});
+    }
   });
 
   llmProfileList.addEventListener("click", async (event) => {
@@ -302,12 +314,10 @@ function registerEventHandlers() {
 
   byId("lumora-refresh-highlight").addEventListener("click", refreshLumoraHighlightState);
   byId("lumora-logout").addEventListener("click", signOutLumoraAccount);
-  byId("lumora-import-wordbook").addEventListener("click", importLumoraWordbookFile);
   byId("lumora-refresh-wordbooks").addEventListener("click", () => refreshLumoraWordbooks({ force: true }));
   byId("lumora-wordbook-list").addEventListener("click", handleLumoraWordbookListClick);
-
-  wordListFileInput.addEventListener("change", importSelectedWordList);
-  byId("import-wordlist").addEventListener("click", importSelectedWordList);
+  importWordbookButton.addEventListener("click", importSelectedWordbook);
+  byId("retry-wordbook-import").addEventListener("click", retryLocalWordbookImport);
   byId("export-unknown-txt").addEventListener("click", () => exportUnknownWords("txt"));
   byId("export-unknown-json").addEventListener("click", () => exportUnknownWords("json"));
   byId("sync-pending-words").addEventListener("click", syncPendingWords);
@@ -414,7 +424,6 @@ async function loadOptions() {
       ...(activeProfile ? legacyLlmFieldsForProfile(activeProfile) : {})
     });
   }
-  await refreshWordListStatus();
   await refreshLumoraSessionStatus();
   if (RUNTIME_DIAGNOSTICS_AVAILABLE) {
     await refreshRuntimeDiagnosticStatus();
@@ -1138,30 +1147,61 @@ function writeCollapsedSections() {
   localStorage.setItem(SECTION_STATE_KEY, JSON.stringify(collapsed));
 }
 
-async function importSelectedWordList() {
+async function importSelectedWordbook() {
+  const accountKey = wordbooksAccountKey;
+  if (accountKey === undefined || importWordbookButton.disabled) {
+    return;
+  }
   const file = wordListFileInput.files?.[0];
   if (!file) {
+    setStatus(t("options.status.chooseWordbookFile"), { state: "error", dismissAfterMs: 0 });
     return;
   }
   wordListFileInput.disabled = true;
-  setStatus(t("options.status.importing"), { state: "pending", dismissAfterMs: 0 });
+  importWordbookButton.disabled = true;
+  setStatus(accountKey
+    ? t("options.status.uploading", { name: file.name })
+    : t("options.status.importing"), { state: "pending", dismissAfterMs: 0 });
   try {
-    const response = await chrome.runtime.sendMessage({
-      type: "OWH_IMPORT_WORDLIST",
-      fileName: file.name,
-      text: await file.text()
-    });
+    const request = accountKey
+      ? {
+          type: "OWH_IMPORT_LUMORA_WORDBOOK",
+          fileName: file.name,
+          opaqueWordbookKey: accountKey,
+          bytes: Array.from(new Uint8Array(await file.arrayBuffer()))
+        }
+      : { type: "OWH_IMPORT_WORDLIST", fileName: file.name, text: await file.text() };
+    const response = await chrome.runtime.sendMessage(request);
     if (!response?.ok) {
-      setStatus(t("options.status.importFailed"), { state: "error", dismissAfterMs: 0 });
-      return;
+      throw new Error(response?.error);
     }
-    setStatus(t("options.status.importedWords", {
-      imported: extensionI18n.number(response.importedCount),
-      ignored: extensionI18n.number(response.ignoredCount),
-      duplicates: extensionI18n.number(response.duplicateCount)
-    }), { state: "success" });
-    await refreshWordListStatus();
+    if (accountKey) {
+      setStatus(t("options.status.wordbookImported", {
+        count: extensionI18n.number(response.importedCount),
+        name: response.item.name,
+        duplicates: extensionI18n.number(response.duplicateCount)
+      }), { state: "success" });
+      await Promise.all([refreshLumoraWordbooks(), refreshLumoraHighlightStatus()]);
+    } else {
+      const duplicates = extensionI18n.number(response.duplicateCount);
+      setStatus(response.phraseCount
+        ? t("options.status.wordbookImported", {
+            name: file.name,
+            count: extensionI18n.number(response.importedCount),
+            duplicates
+          })
+        : t("options.status.importedWords", {
+            imported: extensionI18n.number(response.importedCount),
+            ignored: extensionI18n.number(response.ignoredCount),
+            duplicates
+          }), { state: "success" });
+      await refreshWordListStatus();
+    }
+  } catch {
+    const errorKey = accountKey ? "options.status.wordbookUploadFailed" : "options.status.importFailed";
+    setStatus(t(errorKey), { state: "error", dismissAfterMs: 0 });
   } finally {
+    importWordbookButton.disabled = false;
     wordListFileInput.disabled = false;
     wordListFileInput.value = "";
   }
@@ -1169,21 +1209,32 @@ async function importSelectedWordList() {
 
 async function refreshLocalizedDynamicContent() {
   await Promise.all([
-    refreshWordListStatus(),
     refreshLumoraSessionStatus(),
     ...(RUNTIME_DIAGNOSTICS_AVAILABLE ? [refreshRuntimeDiagnosticStatus()] : [])
   ]);
 }
 
 async function refreshWordListStatus() {
+  const requestId = ++latestWordListStatusRequestId;
   const response = await chrome.runtime.sendMessage({ type: "OWH_GET_WORDLIST_STATUS" });
+  if (requestId !== latestWordListStatusRequestId) {
+    return;
+  }
   if (!response?.ok) {
     setStatus(t("options.status.wordListLoadFailed"), { state: "error", dismissAfterMs: 0 });
     return;
   }
-  byId("imported-status").textContent = response.imported
-    ? `${response.imported.name} (${wordCountLabel(response.imported.wordCount)} · ${formatDate(response.imported.importedAt)})`
+  const imported = response.imported;
+  byId("imported-status").textContent = imported
+    ? `${imported.name} (${[
+        wordCountLabel(imported.wordCount),
+        imported.phraseCount ? phraseCountLabel(imported.phraseCount) : "",
+        formatDate(imported.importedAt)
+      ].filter(Boolean).join(" · ")})`
     : t("common.none");
+  if (wordbooksAccountKey && response.opaqueWordbookKey === wordbooksAccountKey) {
+    renderLocalWordbookImportStatus(response.importSync);
+  }
   byId("unknown-status").textContent = [
     wordCountLabel(response.unknown.wordCount),
     response.unknown.phraseCount ? phraseCountLabel(response.unknown.phraseCount) : "",
@@ -1223,7 +1274,36 @@ async function refreshWordListStatus() {
     syncStatus.textContent = `${prefix}${phases ? ` (${phases})` : ""}${lastError}`;
   }
   byId("sync-pending-words").disabled = pendingCount === 0;
-  byId("revision-status").textContent = response.wordbookRevision ?? t("common.none");
+}
+
+function renderLocalWordbookImportStatus(pending) {
+  byId("wordbook-import-sync").hidden = !pending;
+  byId("wordbook-import-sync-status").textContent = pending
+    ? t(pending.failed ? "options.wordbooks.syncFailed" : "options.wordbooks.pending", { name: pending.name })
+    : "";
+  byId("retry-wordbook-import").hidden = !pending?.failed;
+}
+
+async function retryLocalWordbookImport() {
+  const button = byId("retry-wordbook-import");
+  button.disabled = true;
+  setStatus(t("options.status.syncing"), { state: "pending", dismissAfterMs: 0 });
+  try {
+    const response = await chrome.runtime.sendMessage({
+      type: "OWH_SYNC_IMPORTED_WORDBOOK",
+      opaqueWordbookKey: wordbooksAccountKey
+    });
+    if (!response?.ok) {
+      throw new Error(response?.error);
+    }
+    setStatus(t("options.status.synced"), { state: "success" });
+    await Promise.all([refreshLumoraWordbooks(), refreshLumoraHighlightStatus()]);
+  } catch {
+    setStatus(t("options.status.wordbookUploadFailed"), { state: "error", dismissAfterMs: 0 });
+  } finally {
+    button.disabled = false;
+    await refreshWordListStatus();
+  }
 }
 
 async function syncPendingWords() {
@@ -1251,32 +1331,25 @@ async function syncPendingWords() {
 }
 
 async function refreshLumoraSessionStatus() {
+  const requestId = ++latestSessionStatusRequestId;
   const response = await chrome.runtime.sendMessage({ type: "OWH_GET_LUMORA_SESSION" });
-  if (!response?.ok) {
-    byId("lumora-signed-in-status").textContent = t("common.unavailable");
-    byId("lumora-backend-status").textContent = "—";
-    byId("lumora-account-status").textContent = "—";
-    byId("lumora-highlight-status").textContent = "—";
-    renderLumoraWordbooks([], {
-      signedIn: false,
-      message: t("options.account.wordbooksSignedOut")
-    });
-    renderLumoraDictionarySources([], { signedIn: false });
+  if (requestId !== latestSessionStatusRequestId) {
     return;
   }
-  const session = response.session;
-  if (!session?.signedIn) {
-    byId("lumora-signed-in-status").textContent = t("common.signedOut");
-    byId("lumora-backend-status").textContent = byId("lumoraBackendOrigin").value.trim() || t("common.notSet");
+  const session = response?.session;
+  if (!response?.ok || !session?.signedIn) {
+    byId("lumora-signed-in-status").textContent = t(response?.ok ? "common.signedOut" : "common.unavailable");
+    byId("lumora-backend-status").textContent = response?.ok
+      ? byId("lumoraBackendOrigin").value.trim() || t("common.notSet")
+      : "—";
     byId("lumora-account-status").textContent = "—";
     byId("lumora-highlight-status").textContent = "—";
-    renderLumoraWordbooks([], {
-      signedIn: false,
-      message: t("options.account.wordbooksSignedOut")
-    });
+    renderWordbookMode(response?.ok ? null : undefined);
     renderLumoraDictionarySources([], { signedIn: false });
+    await refreshWordListStatus();
     return;
   }
+  renderWordbookMode(response.opaqueWordbookKey);
   byId("lumora-signed-in-status").textContent = t("common.signedIn");
   byId("lumora-backend-status").textContent = session.backendOrigin;
   byId("lumora-account-status").textContent = session.email || session.userId;
@@ -1286,7 +1359,8 @@ async function refreshLumoraSessionStatus() {
   await Promise.all([
     refreshLumoraHighlightStatus(),
     refreshLumoraWordbooks(),
-    refreshLumoraDictionarySources()
+    refreshLumoraDictionarySources(),
+    refreshWordListStatus()
   ]);
 }
 
@@ -1434,51 +1508,59 @@ async function refreshLumoraHighlightState() {
   }
 }
 
-async function refreshLumoraWordbooks(options = {}) {
+function renderWordbookMode(accountKey) {
   const list = byId("lumora-wordbook-list");
-  if (options.force) {
-    list.dataset.loading = "true";
+  if (accountKey !== wordbooksAccountKey) {
+    list.replaceChildren();
+    renderLocalWordbookImportStatus(null);
   }
+  wordbooksAccountKey = accountKey;
+  byId("wordbook-library").hidden = accountKey === undefined;
+  byId("local-wordbook-panel").hidden = Boolean(accountKey);
+  byId("wordbook-replace-hint").hidden = Boolean(accountKey);
+  list.hidden = !accountKey;
+  byId("lumora-refresh-wordbooks").hidden = !accountKey;
+}
+
+async function refreshLumoraWordbooks(options = {}) {
+  const accountKey = wordbooksAccountKey;
+  if (!accountKey) {
+    return;
+  }
+  const requestId = ++latestWordbookListRequestId;
   try {
     const response = await chrome.runtime.sendMessage({ type: "OWH_LIST_LUMORA_WORDBOOKS" });
-    if (!response?.ok) {
-      renderLumoraWordbooks([], {
-        signedIn: response?.category !== "signed_out",
-        message: t("options.status.wordbooksLoadFailed")
-      });
-      if (options.force) {
-        setStatus(t("options.status.wordbooksLoadFailed"), { state: "error", dismissAfterMs: 0 });
-      }
+    if (accountKey !== wordbooksAccountKey || requestId !== latestWordbookListRequestId) {
       return;
     }
-    renderLumoraWordbooks(response.items ?? [], { signedIn: true });
+    if (!response?.ok || response.opaqueWordbookKey !== accountKey) {
+      throw new Error(response?.error);
+    }
+    renderLumoraWordbooks(response.items);
     if (options.force) {
       setStatus(t("options.status.wordbooksLoaded", {
-        count: extensionI18n.number(response.items?.length ?? 0)
+        count: extensionI18n.number(response.items.length)
       }), { state: "success" });
     }
   } catch {
-    renderLumoraWordbooks([], {
-      signedIn: true,
-      message: t("options.status.wordbooksLoadFailed")
-    });
-  } finally {
-    delete list.dataset.loading;
+    if (accountKey === wordbooksAccountKey && requestId === latestWordbookListRequestId) {
+      const message = t("options.status.wordbooksLoadFailed");
+      renderLumoraWordbooks([], message);
+      if (options.force) {
+        setStatus(message, { state: "error", dismissAfterMs: 0 });
+      }
+    }
   }
 }
 
-function renderLumoraWordbooks(items, options = {}) {
+function renderLumoraWordbooks(items, emptyMessage = t("options.status.noWordbooks")) {
   const list = byId("lumora-wordbook-list");
   list.replaceChildren();
-  if (!options.signedIn || items.length === 0) {
+  if (items.length === 0) {
     const empty = document.createElement("p");
     empty.className = "field-hint";
     empty.id = "lumora-wordbook-empty";
-    empty.textContent = options.message ?? (
-      options.signedIn
-        ? t("options.status.noWordbooks")
-        : t("options.account.wordbooksSignedOut")
-    );
+    empty.textContent = emptyMessage;
     list.append(empty);
     return;
   }
@@ -1487,6 +1569,7 @@ function renderLumoraWordbooks(items, options = {}) {
     const row = document.createElement("article");
     row.className = "wordbook-item";
     row.dataset.bookId = String(item.id);
+    row.dataset.bookLifetimeId = item.lifetimeId;
 
     const info = document.createElement("div");
     const title = document.createElement("p");
@@ -1524,50 +1607,15 @@ function renderLumoraWordbooks(items, options = {}) {
   }
 }
 
-async function importLumoraWordbookFile() {
-  const input = byId("lumoraWordbookFile");
-  const file = input.files?.[0];
-  if (!file) {
-    setStatus(t("options.status.chooseWordbookFile"), { state: "error", dismissAfterMs: 0 });
-    return;
-  }
-  byId("lumora-import-wordbook").disabled = true;
-  setStatus(t("options.status.uploading", { name: file.name }), {
-    state: "pending",
-    dismissAfterMs: 0
-  });
-  try {
-    const response = await chrome.runtime.sendMessage({
-      type: "OWH_IMPORT_LUMORA_WORDBOOK",
-      fileName: file.name,
-      bytes: Array.from(new Uint8Array(await file.arrayBuffer()))
-    });
-    if (!response?.ok) {
-      setStatus(t("options.status.wordbookUploadFailed"), { state: "error", dismissAfterMs: 0 });
-      return;
-    }
-    setStatus(t("options.status.wordbookImported", {
-      count: extensionI18n.number(response.importedCount ?? 0),
-      name: response.item?.name ?? t("options.account.wordbooks"),
-      duplicates: extensionI18n.number(response.duplicateCount ?? 0)
-    }), { state: "success" });
-    await refreshLumoraWordbooks();
-    await refreshLumoraHighlightStatus();
-  } catch {
-    setStatus(t("options.status.wordbookUploadFailed"), { state: "error", dismissAfterMs: 0 });
-  } finally {
-    byId("lumora-import-wordbook").disabled = false;
-    input.value = "";
-  }
-}
-
 async function handleLumoraWordbookListClick(event) {
   const button = event.target.closest?.("button[data-action]");
   if (!button) {
     return;
   }
   const bookId = button.dataset.bookId;
-  if (!bookId) {
+  const bookLifetimeId = button.closest(".wordbook-item")?.dataset.bookLifetimeId;
+  const opaqueWordbookKey = wordbooksAccountKey;
+  if (!bookId || !bookLifetimeId || !opaqueWordbookKey) {
     return;
   }
   if (button.dataset.action === "toggle-active") {
@@ -1577,6 +1625,8 @@ async function handleLumoraWordbookListClick(event) {
       const response = await chrome.runtime.sendMessage({
         type: "OWH_SET_LUMORA_WORDBOOK_ACTIVE",
         bookId,
+        bookLifetimeId,
+        opaqueWordbookKey,
         isActive: nextActive
       });
       if (!response?.ok) {
@@ -1584,7 +1634,7 @@ async function handleLumoraWordbookListClick(event) {
         return;
       }
       setStatus(t("options.status.wordbookState", {
-        name: response.item?.name ?? t("options.account.wordbooks"),
+        name: response.item.name,
         state: t(response.item?.isActive ? "common.active" : "common.inactive")
       }), { state: "success" });
       await refreshLumoraWordbooks();
@@ -1617,7 +1667,9 @@ async function handleLumoraWordbookListClick(event) {
     try {
       const response = await chrome.runtime.sendMessage({
         type: "OWH_DELETE_LUMORA_WORDBOOK",
-        bookId
+        bookId,
+        bookLifetimeId,
+        opaqueWordbookKey
       });
       if (!response?.ok) {
         setStatus(t("options.status.wordbookDeleteFailed"), { state: "error", dismissAfterMs: 0 });
@@ -1688,7 +1740,7 @@ async function signInLumoraAccount() {
     setStatus(t("options.status.signedInAs", {
       email: response.session?.email ?? ""
     }), { state: "success" });
-    await Promise.all([refreshLumoraSessionStatus(), refreshWordListStatus()]);
+    await refreshLumoraSessionStatus();
   } catch {
     setStatus(t("options.status.signInFailed"), { state: "error", dismissAfterMs: 0 });
   } finally {
@@ -1706,7 +1758,7 @@ async function signOutLumoraAccount() {
       return;
     }
     setStatus(t("options.status.signedOut"), { state: "success" });
-    await Promise.all([refreshLumoraSessionStatus(), refreshWordListStatus()]);
+    await refreshLumoraSessionStatus();
   } catch {
     setStatus(t("options.status.signOutFailed"), { state: "error", dismissAfterMs: 0 });
   } finally {

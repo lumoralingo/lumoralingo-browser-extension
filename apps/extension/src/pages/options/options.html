@@ -36,7 +36,7 @@
             <span class="settings-nav-indicator" aria-hidden="true"></span>
             <a class="settings-nav-link" href="#section-language" data-section-nav="language" aria-current="location" data-i18n="localization.heading">Language</a>
             <a class="settings-nav-link" href="#section-account" data-section-nav="account" data-i18n="common.account">Account</a>
-            <a class="settings-nav-link" href="#section-wordlists" data-section-nav="wordlists" data-i18n="options.nav.wordLists">Word lists</a>
+            <a class="settings-nav-link" href="#section-wordbooks" data-section-nav="wordbooks" data-i18n="options.nav.wordbooks">Wordbooks</a>
             <a class="settings-nav-link" href="#section-sites" data-section-nav="sites" data-i18n="options.nav.siteAccess">Site access</a>
             <a class="settings-nav-link" href="#section-providers" data-section-nav="providers" data-i18n="options.nav.lookupProviders">Lookup providers</a>
             <a class="settings-nav-link" href="#section-llm" data-section-nav="llm" data-i18n="options.nav.aiExplanations">AI explanations</a>
@@ -145,58 +145,57 @@
                   sentence context.
                 </p>
               </form>
-
-              <div class="subsection" id="lumora-wordbooks-panel">
-                <h3 class="subsection-title" data-i18n="options.account.wordbooks">Shared Wordbooks</h3>
-                <p class="field-hint" data-i18n="options.account.wordbooksHint">Manage Active Wordbooks on the connected LumoraLingo account. Changes apply to all clients after highlight revalidation.</p>
-                <div id="lumora-wordbook-list" class="wordbook-list" aria-live="polite">
-                  <p class="field-hint" id="lumora-wordbook-empty" data-i18n="options.account.wordbooksSignedOut">Sign in to manage Shared Wordbooks.</p>
-                </div>
-                <label class="field">
-                  <span class="field-label" data-i18n="options.account.uploadWordbook">Upload TXT or CSV wordbook</span>
-                  <input id="lumoraWordbookFile" name="lumoraWordbookFile" type="file" accept=".txt,.csv,text/plain,text/csv" data-no-autosave />
-                  <span class="field-hint" data-i18n="options.account.uploadWordbookHint">One entry per line for TXT. CSV uses the word/term/phrase column or the first column. File name becomes the wordbook name.</span>
-                </label>
-                <div class="button-row">
-                  <button class="button soft" id="lumora-import-wordbook" type="button" data-i18n="options.account.upload">Upload wordbook</button>
-                  <button class="button soft" id="lumora-refresh-wordbooks" type="button" data-i18n="options.account.refreshList">Refresh list</button>
-                </div>
-              </div>
             </div>
           </section>
 
-          <section class="panel" id="section-wordlists" aria-labelledby="wordlist-heading" data-section-id="wordlists">
-            <h2 class="section-heading" id="wordlist-heading">
+          <section class="panel" id="section-wordbooks" aria-labelledby="wordbooks-heading" data-section-id="wordbooks">
+            <h2 class="section-heading" id="wordbooks-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
                 <span class="section-title-group">
-                  <span class="section-title" data-i18n="options.wordLists.title">Offline word lists</span>
-                  <span class="section-description" data-i18n="options.wordLists.description">Import learning words and export words you have collected.</span>
+                  <span class="section-title" data-i18n="options.nav.wordbooks">Wordbooks</span>
                 </span>
                 <span class="section-chevron" aria-hidden="true"></span>
               </button>
             </h2>
             <div data-section-body>
-              <dl class="status-grid" id="wordlist-status">
-                <dt data-i18n="options.wordLists.imported">Imported list</dt>
-                <dd id="imported-status" data-i18n="common.none">None</dd>
-                <dt data-i18n="options.wordLists.unknown">Unknown words</dt>
-                <dd id="unknown-status" data-i18n="options.status.zeroWords">0 words</dd>
-                <dt data-i18n="options.wordLists.cloudSync">Cloud sync</dt>
-                <dd id="wordbook-sync-status" data-i18n="options.status.upToDate">Up to date</dd>
-                <dt data-i18n="options.wordLists.revision">Revision</dt>
-                <dd id="revision-status" data-i18n="common.none">None</dd>
-              </dl>
-              <label class="field">
-                <span class="field-label" data-i18n="options.wordLists.import">Import a TXT or CSV word list</span>
-                <input id="wordListFile" name="wordListFile" type="file" accept=".txt,.csv,text/plain,text/csv" />
-                <span class="field-hint" data-i18n="options.wordLists.importHint">One word per line. Importing a new list replaces the current imported list.</span>
-              </label>
-              <div class="button-row">
-                <button class="button soft" id="import-wordlist" type="button" data-i18n="options.wordLists.importButton">Import list</button>
-                <button class="button" id="export-unknown-txt" type="button" data-i18n="options.wordLists.exportTxt">Export TXT</button>
-                <button class="button" id="export-unknown-json" type="button" data-i18n="options.wordLists.exportJson">Export JSON</button>
-                <button class="button soft" id="sync-pending-words" type="button" disabled data-i18n="options.wordLists.syncNow">Sync now</button>
-                <button class="button danger" id="clear-unknown" type="button" data-i18n="options.wordLists.clear">Clear collected words</button>
+              <div id="wordbook-library" hidden>
+                <div id="local-wordbook-panel" hidden>
+                  <p class="field-hint" data-i18n="options.wordbooks.localHint">Save one wordbook in this browser. It syncs to your account when you sign in.</p>
+                  <dl class="status-grid">
+                    <dt data-i18n="options.wordbooks.saved">Saved wordbook</dt>
+                    <dd id="imported-status" data-i18n="common.none">None</dd>
+                  </dl>
+                </div>
+                <div id="lumora-wordbook-list" class="wordbook-list" aria-live="polite" hidden></div>
+                <div class="button-row" id="wordbook-import-sync" hidden>
+                  <p class="field-hint" id="wordbook-import-sync-status" role="status"></p>
+                  <button class="button soft" id="retry-wordbook-import" type="button" data-i18n="common.retry">Retry</button>
+                </div>
+                <label class="field">
+                  <span class="field-label" data-i18n="options.wordbooks.fileLabel">TXT or CSV wordbook</span>
+                  <input id="wordListFile" name="wordListFile" type="file" accept=".txt,.csv,text/plain,text/csv" data-no-autosave />
+                  <span class="field-hint" data-i18n="options.wordbooks.fileHint">One entry per line for TXT. CSV uses the word, term, or phrase column, or the first column. The file name becomes the wordbook name.</span>
+                  <span class="field-hint" id="wordbook-replace-hint" data-i18n="options.wordbooks.replaceHint" hidden>Importing another file replaces the current wordbook.</span>
+                </label>
+                <div class="button-row">
+                  <button class="button soft" id="import-wordlist" type="button" data-i18n="options.wordbooks.import">Import wordbook</button>
+                  <button class="button soft" id="lumora-refresh-wordbooks" type="button" data-i18n="options.wordbooks.refresh" hidden>Refresh list</button>
+                </div>
+              </div>
+              <div class="subsection" id="collected-words">
+                <h3 class="subsection-title" data-i18n="options.wordbooks.collected">Collected words</h3>
+                <dl class="status-grid">
+                  <dt data-i18n="options.wordLists.unknown">Unknown words</dt>
+                  <dd id="unknown-status" data-i18n="options.status.zeroWords">0 words</dd>
+                  <dt data-i18n="options.wordLists.cloudSync">Cloud sync</dt>
+                  <dd id="wordbook-sync-status" data-i18n="options.status.upToDate">Up to date</dd>
+                </dl>
+                <div class="button-row">
+                  <button class="button" id="export-unknown-txt" type="button" data-i18n="options.wordLists.exportTxt">Export TXT</button>
+                  <button class="button" id="export-unknown-json" type="button" data-i18n="options.wordLists.exportJson">Export JSON</button>
+                  <button class="button soft" id="sync-pending-words" type="button" disabled data-i18n="options.wordLists.syncNow">Sync now</button>
+                  <button class="button danger" id="clear-unknown" type="button" data-i18n="options.wordLists.clear">Clear collected words</button>
+                </div>
               </div>
             </div>
           </section>

@@ -204,7 +204,9 @@ describe("LumoraAuthClient", () => {
     });
   });
 
-  test("lists and mutates shared wordbooks", async () => {
+  test("lists and mutates shared wordbooks using their lifetime ids", async () => {
+    const coreLifetimeId = "d9b1dd40-8597-4117-a88f-34c7c25c9840";
+    const uploadLifetimeId = "8aa1912f-c04a-42ba-89fe-5e6cecf73a85";
     const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/api/settings/wordbooks") && (!init?.method || init.method === "GET")) {
@@ -212,6 +214,7 @@ describe("LumoraAuthClient", () => {
           items: [
             {
               id: 3,
+              lifetime_id: coreLifetimeId,
               name: "Core",
               is_active: true,
               word_count: 10,
@@ -228,6 +231,7 @@ describe("LumoraAuthClient", () => {
         return jsonResponse({
           item: {
             id: 4,
+            lifetime_id: uploadLifetimeId,
             name: "upload",
             is_active: true,
             word_count: 1,
@@ -244,10 +248,14 @@ describe("LumoraAuthClient", () => {
         });
       }
       if (url.endsWith("/api/settings/wordbooks/3/active")) {
-        expect(JSON.parse(String(init?.body))).toEqual({ is_active: false });
+        expect(JSON.parse(String(init?.body))).toEqual({
+          book_lifetime_id: coreLifetimeId,
+          is_active: false
+        });
         return jsonResponse({
           item: {
             id: 3,
+            lifetime_id: coreLifetimeId,
             name: "Core",
             is_active: false,
             word_count: 10,
@@ -258,8 +266,8 @@ describe("LumoraAuthClient", () => {
           }
         });
       }
-      if (url.endsWith("/api/settings/wordbooks/3") && init?.method === "DELETE") {
-        return jsonResponse({ status: "ok", book_id: 3 });
+      if (url.endsWith(`/api/settings/wordbooks/3?book_lifetime_id=${coreLifetimeId}`) && init?.method === "DELETE") {
+        return jsonResponse({ status: "ok", book_id: 3, book_lifetime_id: coreLifetimeId });
       }
       throw new Error(`Unexpected url: ${url}`);
     });
@@ -271,6 +279,7 @@ describe("LumoraAuthClient", () => {
     await expect(client.listWordbooks("access-1")).resolves.toEqual([
       {
         id: 3,
+        lifetimeId: coreLifetimeId,
         name: "Core",
         isActive: true,
         wordCount: 10,
@@ -288,13 +297,14 @@ describe("LumoraAuthClient", () => {
     ).resolves.toMatchObject({
       created: true,
       importedCount: 1,
-      item: { id: 4, name: "upload" }
+      item: { id: 4, lifetimeId: uploadLifetimeId, name: "upload" }
     });
-    await expect(client.setWordbookActive("access-1", 3, false)).resolves.toMatchObject({
+    await expect(client.setWordbookActive("access-1", 3, coreLifetimeId, false)).resolves.toMatchObject({
       id: 3,
+      lifetimeId: coreLifetimeId,
       isActive: false
     });
-    await expect(client.deleteWordbook("access-1", 3)).resolves.toBeUndefined();
+    await expect(client.deleteWordbook("access-1", 3, coreLifetimeId)).resolves.toBeUndefined();
   });
 
   test("records fixed-shape YouTube content activity", async () => {

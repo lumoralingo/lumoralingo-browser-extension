@@ -4,6 +4,7 @@ import {
   exportUnknownWordsJson,
   exportUnknownWordsTxt,
   mergeWordbooks,
+  normalizeImportedWordbookEntry,
   normalizePendingWordbookSyncQueue,
   normalizeWord,
   parseWordListText
@@ -21,18 +22,36 @@ const LOCAL_WORDLIST_STORAGE_KEYS = [
 
 export function createLocalWordbookService(options) {
   const { broadcastEffectiveHighlightStateUpdate } = options;
+  let importStorageQueue = Promise.resolve();
+
+  function withImportStorageLock(operation) {
+    const task = importStorageQueue.then(operation, operation);
+    importStorageQueue = task.then(() => undefined, () => undefined);
+    return task;
+  }
 
   async function importWordList(message) {
-    const format = readWordListFormat(message);
+    const fileName = String(message.fileName ?? "").trim();
+    if (!/^.+\.(txt|csv)$/iu.test(fileName)) {
+      return { ok: false, error: "Choose a named TXT or CSV wordbook." };
+    }
     const parsed = parseWordListText({
       text: String(message.text ?? ""),
-      format,
-      name: String(message.fileName ?? message.name ?? "Imported Word List")
+      format: fileName.toLowerCase().endsWith(".csv") ? "csv" : "txt",
+      name: fileName
     });
-    await chrome.storage.local.set({
-      importedWordList: parsed.list,
-      wordbookRevision: parsed.list.revision
-    });
+    if (parsed.importedCount === 0) {
+      return { ok: false, error: "The wordbook contains no usable words or phrases." };
+    }
+    const importedWordList = {
+      ...parsed.list,
+      revision: `${parsed.list.revision}-${crypto.randomUUID()}`,
+      sync: { ownerIdentity: null, attemptCount: 0, nextAttemptAt: 0 }
+    };
+    await withImportStorageLock(() => chrome.storage.local.set({
+      importedWordList,
+      wordbookRevision: importedWordList.revision
+    }));
     const update = await broadcastEffectiveHighlightStateUpdate("local-import");
     return {
       ok: true,
@@ -40,13 +59,34 @@ export function createLocalWordbookService(options) {
       importedCount: parsed.importedCount,
       ignoredCount: parsed.ignoredCount,
       duplicateCount: parsed.duplicateCount,
-      revision: parsed.list.revision
+      phraseCount: importedWordList.phrases.length,
+      revision: importedWordList.revision
     };
   }
 
-  async function getWordListStatus() {
+  async function updateWordbookImportSync(revision, update) {
+    return withImportStorageLock(async () => {
+      const { importedWordList } = await chrome.storage.local.get("importedWordList");
+      if (importedWordList?.revision !== revision || !importedWordList.sync) {
+        return null;
+      }
+      const sync = update(importedWordList.sync);
+      if (sync === undefined) {
+        return null;
+      }
+      if (sync === importedWordList.sync) {
+        return importedWordList;
+      }
+      const updated = { ...importedWordList, sync };
+      await chrome.storage.local.set({ importedWordList: updated });
+      return updated;
+    });
+  }
+
+  async function getWordListStatus(ownerIdentity) {
     const localState = await getLocalWordbookState();
     const imported = localState.importedWordList;
+    const pending = pendingWordbookImportForOwner(imported, ownerIdentity);
     const unknown = localState.unknownWordList ?? createEmptyUnknownWordList();
     return {
       ok: true,
@@ -56,9 +96,11 @@ export function createLocalWordbookService(options) {
             name: imported.name,
             importedAt: imported.importedAt,
             revision: imported.revision,
-            wordCount: imported.words.length
+            wordCount: imported.words.length,
+            phraseCount: imported.phrases?.length ?? 0
           }
         : null,
+      importSync: pending ? { name: pending.name, failed: pending.sync.attemptCount > 0 } : null,
       unknown: {
         name: unknown.name,
         revision: unknown.revision,
@@ -149,28 +191,36 @@ export function createLocalWordbookService(options) {
   }
 
   function mergePendingLocalWordbook(remoteWordbook, localState, ownerIdentity) {
+    const imported = pendingWordbookImportForOwner(localState.importedWordList, ownerIdentity);
+    const base = remoteWordbook ?? { revision: "local", lang: "en", words: [], phrases: [] };
+    const effective = imported ? {
+      ...base,
+      revision: `${base.revision}|${imported.revision}`,
+      words: mergeImportedEntries(base.words, base.mastered?.words, imported.words),
+      phrases: mergeImportedEntries(base.phrases, base.mastered?.phrases, imported.phrases)
+    } : base;
     const pending = buildPendingLocalWordbook(localState, ownerIdentity);
     if (!localWordbookHasEntries(pending)) {
-      return remoteWordbook;
+      return effective;
     }
     const pendingCanonicals = new Set(
       [...pending.words, ...pending.phrases].map((entry) => normalizeWord(entry.canonical ?? entry.surface))
     );
-    const words = (remoteWordbook?.words ?? []).filter(
+    const words = effective.words.filter(
       (entry) => !pendingCanonicals.has(wordbookEntryCanonical(entry))
     );
-    const phrases = (remoteWordbook?.phrases ?? []).filter(
+    const phrases = effective.phrases.filter(
       (entry) => !pendingCanonicals.has(wordbookEntryCanonical(entry))
     );
-    const masteredWords = (remoteWordbook?.mastered?.words ?? []).filter(
+    const masteredWords = (effective.mastered?.words ?? []).filter(
       (entry) => !pendingCanonicals.has(normalizeWord(entry))
     );
-    const masteredPhrases = (remoteWordbook?.mastered?.phrases ?? []).filter(
+    const masteredPhrases = (effective.mastered?.phrases ?? []).filter(
       (entry) => !pendingCanonicals.has(normalizeWord(entry))
     );
     return {
-      ...remoteWordbook,
-      revision: `${remoteWordbook?.revision ?? "remote"}|${pending.revision}`,
+      ...effective,
+      revision: `${effective.revision}|${pending.revision}`,
       words: [...words, ...pending.words],
       phrases: [...phrases, ...pending.phrases],
       mastered: {
@@ -194,8 +244,24 @@ export function createLocalWordbookService(options) {
     importWordList,
     localWordbookHasEntries,
     mergePendingLocalWordbook,
-    mockBackendOpaqueWordbookKey
+    mockBackendOpaqueWordbookKey,
+    updateWordbookImportSync
   });
+}
+
+export function pendingWordbookImportForOwner(imported, ownerIdentity) {
+  const sync = imported?.sync;
+  return ownerIdentity && sync && (sync.ownerIdentity === null || sync.ownerIdentity === ownerIdentity)
+    ? imported
+    : null;
+}
+
+function mergeImportedEntries(remote, mastered = [], imported = []) {
+  const existing = new Set([
+    ...mastered.map(normalizeImportedWordbookEntry),
+    ...remote.map((entry) => normalizeImportedWordbookEntry(entry.canonical ?? entry.surface))
+  ]);
+  return [...remote, ...imported.filter((entry) => !existing.has(entry.canonical))];
 }
 
 function pendingSyncStatus(queue) {
@@ -224,15 +290,6 @@ function wordbookEntryCanonical(entry) {
 
 function mockBackendOpaqueWordbookKey(config) {
   return `mock-backend:${hashString(trimTrailingSlash(config.backendBaseUrl ?? ""))}`;
-}
-
-function readWordListFormat(message) {
-  const explicit = String(message.format ?? "").toLocaleLowerCase("en-US");
-  if (explicit === "txt" || explicit === "csv") {
-    return explicit;
-  }
-  const fileName = String(message.fileName ?? "").toLocaleLowerCase("en-US");
-  return fileName.endsWith(".csv") ? "csv" : "txt";
 }
 
 function latestWordAddedAt(list) {

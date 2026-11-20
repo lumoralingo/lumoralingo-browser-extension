@@ -65,7 +65,7 @@ const messages = {
   "options.localBadge": "सेटिंग स्थानीय रूप से सहेजी गई",
   "options.sections.aria": "सेटिंग अनुभाग",
   "options.sections.label": "अनुभाग",
-  "options.nav.wordLists": "शब्द सूचियाँ",
+  "options.nav.wordbooks": "शब्द-पुस्तिकाएँ",
   "options.nav.siteAccess": "साइट पहुँच",
   "options.nav.lookupProviders": "खोज प्रदाता",
   "options.nav.aiExplanations": "AI व्याख्याएँ",
@@ -81,27 +81,19 @@ const messages = {
   "options.account.authorizationHint": "वेबसाइट विंडो में साइन इन करें या खाता बनाएँ, फिर इस एक्सटेंशन को अनुमति दें।",
   "options.account.syncHint":
     "साइन इन होने पर शब्द और हाइलाइट किए गए वाक्यांश की खोज LumoraLingo खाते में चालू शब्दकोशों को साथ-साथ खोजती है। सीखने में जोड़ें पहले स्थानीय रूप से सहेजता है, फिर चुना शब्द, पेज URL व शीर्षक और वाक्य का संदर्भ सिंक करता है।",
-  "options.account.wordbooks": "साझा शब्द-पुस्तिकाएँ",
-  "options.account.wordbooksHint":
-    "जुड़े LumoraLingo खाते की सक्रिय शब्द-पुस्तिकाएँ प्रबंधित करें। हाइलाइट की दोबारा जाँच के बाद बदलाव सभी क्लाइंट पर लागू होंगे।",
-  "options.account.wordbooksSignedOut":
-    "साझा शब्द-पुस्तिकाएँ प्रबंधित करने के लिए साइन इन करें।",
-  "options.account.uploadWordbook": "TXT या CSV शब्द-पुस्तिका अपलोड करें",
-  "options.account.uploadWordbookHint":
+  "options.wordbooks.fileLabel": "TXT या CSV शब्द-पुस्तिका",
+  "options.wordbooks.import": "शब्द-पुस्तिका आयात करें",
+  "options.wordbooks.saved": "सहेजी गई शब्द-पुस्तिका",
+  "options.wordbooks.collected": "इकट्ठे किए गए शब्द",
+  "options.wordbooks.localHint": "शब्द-पुस्तिका इस ब्राउज़र में सहेजी जाती है और साइन इन करने पर आपके खाते से सिंक होती है।",
+  "options.wordbooks.replaceHint": "नई फ़ाइल आयात करने से मौजूदा शब्द-पुस्तिका बदल जाएगी।",
+  "options.wordbooks.fileHint":
     "TXT में हर पंक्ति पर एक प्रविष्टि रखें। CSV में word, term, phrase कॉलम या पहला कॉलम लिया जाता है। फ़ाइल का नाम शब्द-पुस्तिका का नाम बनता है।",
-  "options.account.upload": "शब्द-पुस्तिका अपलोड करें",
-  "options.account.refreshList": "सूची रीफ़्रेश करें",
-  "options.wordLists.title": "ऑफ़लाइन शब्द सूचियाँ",
-  "options.wordLists.description":
-    "सीखने वाले शब्द आयात करें और इकट्ठे किए गए शब्द निर्यात करें।",
-  "options.wordLists.imported": "आयातित सूची",
+  "options.wordbooks.pending": "“{name}” का सिंक बाकी है।",
+  "options.wordbooks.syncFailed": "“{name}” सिंक नहीं हो सकी।",
+  "options.wordbooks.refresh": "सूची रीफ़्रेश करें",
   "options.wordLists.unknown": "अज्ञात शब्द",
   "options.wordLists.cloudSync": "क्लाउड सिंक",
-  "options.wordLists.revision": "संशोधन",
-  "options.wordLists.import": "TXT या CSV शब्द सूची आयात करें",
-  "options.wordLists.importHint":
-    "हर पंक्ति में एक शब्द। नई सूची आयात करने पर मौजूदा आयातित सूची बदल जाएगी।",
-  "options.wordLists.importButton": "सूची आयात करें",
   "options.wordLists.exportTxt": "TXT निर्यात करें",
   "options.wordLists.exportJson": "JSON निर्यात करें",
   "options.wordLists.syncNow": "अभी सिंक करें",

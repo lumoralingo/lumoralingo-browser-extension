@@ -66,7 +66,7 @@ const messages = {
   "options.localBadge": "บันทึกการตั้งค่าไว้ในเครื่อง",
   "options.sections.aria": "ส่วนการตั้งค่า",
   "options.sections.label": "ส่วนต่างๆ",
-  "options.nav.wordLists": "รายการคำศัพท์",
+  "options.nav.wordbooks": "สมุดคำศัพท์",
   "options.nav.siteAccess": "การเข้าถึงเว็บไซต์",
   "options.nav.lookupProviders": "ผู้ให้บริการค้นหา",
   "options.nav.aiExplanations": "คำอธิบายด้วย AI",
@@ -82,27 +82,19 @@ const messages = {
   "options.account.authorizationHint": "เข้าสู่ระบบหรือสมัครในหน้าต่างเว็บไซต์ แล้วอนุญาตส่วนขยายนี้",
   "options.account.syncHint":
     "เมื่อลงชื่อเข้าใช้ การค้นหาคำและวลีที่ไฮไลต์จะค้นพจนานุกรมที่เปิดใช้ในบัญชี LumoraLingo พร้อมกัน การเพิ่มเพื่อเรียนรู้จะบันทึกในเครื่องก่อน แล้วจึงซิงค์คำที่เลือก URL และชื่อหน้า รวมถึงบริบทของประโยค",
-  "options.account.wordbooks": "สมุดคำศัพท์ที่แชร์",
-  "options.account.wordbooksHint":
-    "จัดการสมุดคำศัพท์ที่ใช้งานในบัญชี LumoraLingo ที่เชื่อมต่อ การเปลี่ยนแปลงจะมีผลกับไคลเอนต์ทั้งหมดหลังตรวจสอบการไฮไลต์อีกครั้ง",
-  "options.account.wordbooksSignedOut":
-    "ลงชื่อเข้าใช้เพื่อจัดการสมุดคำศัพท์ที่แชร์",
-  "options.account.uploadWordbook": "อัปโหลดสมุดคำศัพท์ TXT หรือ CSV",
-  "options.account.uploadWordbookHint":
+  "options.wordbooks.fileLabel": "สมุดคำศัพท์ TXT หรือ CSV",
+  "options.wordbooks.import": "นำเข้าสมุดคำศัพท์",
+  "options.wordbooks.saved": "สมุดคำศัพท์ที่บันทึกไว้",
+  "options.wordbooks.collected": "คำที่รวบรวมไว้",
+  "options.wordbooks.localHint": "สมุดคำศัพท์จะบันทึกในเบราว์เซอร์นี้และซิงค์กับบัญชีเมื่อคุณเข้าสู่ระบบ",
+  "options.wordbooks.replaceHint": "การนำเข้าไฟล์อื่นจะแทนที่สมุดคำศัพท์ปัจจุบัน",
+  "options.wordbooks.fileHint":
     "TXT ใช้หนึ่งรายการต่อบรรทัด ส่วน CSV ใช้คอลัมน์ word, term, phrase หรือคอลัมน์แรก ชื่อไฟล์จะเป็นชื่อสมุดคำศัพท์",
-  "options.account.upload": "อัปโหลดสมุดคำศัพท์",
-  "options.account.refreshList": "รีเฟรชรายการ",
-  "options.wordLists.title": "รายการคำศัพท์ออฟไลน์",
-  "options.wordLists.description":
-    "นำเข้าคำศัพท์ที่เรียนและส่งออกคำที่คุณรวบรวมไว้",
-  "options.wordLists.imported": "รายการที่นำเข้า",
+  "options.wordbooks.pending": "รอซิงค์ “{name}”",
+  "options.wordbooks.syncFailed": "ซิงค์ “{name}” ไม่สำเร็จ",
+  "options.wordbooks.refresh": "รีเฟรชรายการ",
   "options.wordLists.unknown": "คำที่ไม่รู้จัก",
   "options.wordLists.cloudSync": "ซิงค์คลาวด์",
-  "options.wordLists.revision": "รุ่นแก้ไข",
-  "options.wordLists.import": "นำเข้ารายการคำศัพท์ TXT หรือ CSV",
-  "options.wordLists.importHint":
-    "หนึ่งคำต่อบรรทัด การนำเข้ารายการใหม่จะแทนที่รายการปัจจุบัน",
-  "options.wordLists.importButton": "นำเข้ารายการ",
   "options.wordLists.exportTxt": "ส่งออก TXT",
   "options.wordLists.exportJson": "ส่งออก JSON",
   "options.wordLists.syncNow": "ซิงค์ตอนนี้",

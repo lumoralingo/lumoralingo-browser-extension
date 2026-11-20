@@ -102,6 +102,7 @@ export interface HighlightSnapshotCounts {
 
 export interface WordbookSummary {
   id: number;
+  lifetimeId: string;
   name: string;
   isActive: boolean;
   wordCount: number;
@@ -1310,6 +1311,7 @@ export class LumoraAuthClient {
   async setWordbookActive(
     accessToken: string,
     bookId: number | string,
+    bookLifetimeId: string,
     isActive: boolean
   ): Promise<WordbookSummary> {
     const response = await this.request(`/api/settings/wordbooks/${encodeURIComponent(String(bookId))}/active`, {
@@ -1318,14 +1320,15 @@ export class LumoraAuthClient {
         authorization: `Bearer ${accessToken}`,
         "content-type": "application/json"
       },
-      body: JSON.stringify({ is_active: Boolean(isActive) })
+      body: JSON.stringify({ book_lifetime_id: bookLifetimeId, is_active: Boolean(isActive) })
     });
     const body = (await readJson(response)) as Record<string, unknown>;
     return parseWordbookSummary(body.item);
   }
 
-  async deleteWordbook(accessToken: string, bookId: number | string): Promise<void> {
-    await this.request(`/api/settings/wordbooks/${encodeURIComponent(String(bookId))}`, {
+  async deleteWordbook(accessToken: string, bookId: number | string, bookLifetimeId: string): Promise<void> {
+    const params = new URLSearchParams({ book_lifetime_id: bookLifetimeId });
+    await this.request(`/api/settings/wordbooks/${encodeURIComponent(String(bookId))}?${params}`, {
       method: "DELETE",
       headers: {
         authorization: `Bearer ${accessToken}`
@@ -1540,12 +1543,14 @@ function parseWordbookSummary(value: unknown): WordbookSummary {
   }
   const record = value as Record<string, unknown>;
   const id = numberField(record, "id");
+  const lifetimeId = stringField(record, "lifetime_id");
   const name = stringField(record, "name");
-  if (id == null || !name) {
-    throw new LumoraApiError("protocol", "Wordbook summary is missing id or name.");
+  if (id == null || !lifetimeId || !name) {
+    throw new LumoraApiError("protocol", "Wordbook summary is missing id, lifetime id or name.");
   }
   return {
     id,
+    lifetimeId,
     name,
     isActive: Boolean(record.is_active ?? record.isActive),
     wordCount: numberField(record, "word_count") ?? numberField(record, "wordCount") ?? 0,

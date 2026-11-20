@@ -66,7 +66,7 @@ const messages = {
   "options.localBadge": "Настройки сохранены локально",
   "options.sections.aria": "Разделы настроек",
   "options.sections.label": "Разделы",
-  "options.nav.wordLists": "Списки слов",
+  "options.nav.wordbooks": "Словари",
   "options.nav.siteAccess": "Доступ к сайтам",
   "options.nav.lookupProviders": "Поставщики поиска",
   "options.nav.aiExplanations": "Объяснения ИИ",
@@ -82,27 +82,19 @@ const messages = {
   "options.account.authorizationHint": "Войдите или зарегистрируйтесь в окне сайта, затем разрешите доступ расширению.",
   "options.account.syncHint":
     "После входа слова и выделенные фразы одновременно ищутся во включённых словарях учётной записи LumoraLingo. Добавление в обучение сначала сохраняет данные локально, затем синхронизирует термин, URL и заголовок страницы, а также контекст предложения.",
-  "options.account.wordbooks": "Общие словари",
-  "options.account.wordbooksHint":
-    "Управляйте активными словарями подключённой учётной записи LumoraLingo. Изменения применятся на всех клиентах после повторной проверки выделения.",
-  "options.account.wordbooksSignedOut":
-    "Войдите, чтобы управлять общими словарями.",
-  "options.account.uploadWordbook": "Загрузить словарь TXT или CSV",
-  "options.account.uploadWordbookHint":
+  "options.wordbooks.fileLabel": "Словарь в формате TXT или CSV",
+  "options.wordbooks.import": "Импортировать словарь",
+  "options.wordbooks.saved": "Сохранённый словарь",
+  "options.wordbooks.collected": "Собранные слова",
+  "options.wordbooks.localHint": "Словарь сохраняется в этом браузере и синхронизируется с вашим аккаунтом при входе.",
+  "options.wordbooks.replaceHint": "Импорт нового файла заменит текущий словарь.",
+  "options.wordbooks.fileHint":
     "В TXT используется одна запись на строку. В CSV — столбец word, term, phrase или первый столбец. Имя файла станет названием словаря.",
-  "options.account.upload": "Загрузить словарь",
-  "options.account.refreshList": "Обновить список",
-  "options.wordLists.title": "Офлайн-списки слов",
-  "options.wordLists.description":
-    "Импортируйте изучаемые слова и экспортируйте собранные.",
-  "options.wordLists.imported": "Импортированный список",
+  "options.wordbooks.pending": "Ожидается синхронизация «{name}».",
+  "options.wordbooks.syncFailed": "Не удалось синхронизировать «{name}».",
+  "options.wordbooks.refresh": "Обновить список",
   "options.wordLists.unknown": "Незнакомые слова",
   "options.wordLists.cloudSync": "Облачная синхронизация",
-  "options.wordLists.revision": "Версия",
-  "options.wordLists.import": "Импортировать список TXT или CSV",
-  "options.wordLists.importHint":
-    "Одно слово в строке. Новый импорт заменяет текущий список.",
-  "options.wordLists.importButton": "Импортировать список",
   "options.wordLists.exportTxt": "Экспорт TXT",
   "options.wordLists.exportJson": "Экспорт JSON",
   "options.wordLists.syncNow": "Синхронизировать",
