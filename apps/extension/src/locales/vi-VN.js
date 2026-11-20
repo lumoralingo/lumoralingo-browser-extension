@@ -57,9 +57,6 @@ const messages = {
   "localization.thai": "ไทย",
   "options.documentTitle": "Cài đặt LumoraLingo",
   "options.skip": "Chuyển đến cài đặt",
-  "options.subtitle":
-    "Quản lý việc tô sáng, tra cứu và nhà cung cấp AI. Cấu hình của bạn được giữ trong bộ nhớ tiện ích.",
-  "options.localBadge": "Cài đặt được lưu cục bộ",
   "options.sections.aria": "Các phần cài đặt",
   "options.sections.label": "Các phần",
   "options.nav.wordbooks": "Sổ từ",
@@ -117,19 +114,13 @@ const messages = {
   "options.providers.accountSignedOut":
     "Đăng nhập để xem các từ điển đã đăng ký.",
   "options.providers.translations": "Bản dịch",
-  "options.providers.primaryId": "ID nhà cung cấp chính",
-  "options.providers.primaryIdHint":
-    "Dùng làm nhà cung cấp từ điển cũ hoặc dự phòng.",
   "options.providers.targetLanguage": "Ngôn ngữ dịch",
   "options.providers.targetLanguageHint": "Nhập mã ngôn ngữ, chẳng hạn như zh-Hans.",
-  "options.providers.backendUrl": "URL máy chủ",
   "options.providers.popupAppearance": "Giao diện cửa sổ kết quả tra cứu",
   "options.providers.popupLight": "Sáng trong mờ (mặc định)",
   "options.providers.popupDark": "Xám đậm",
   "options.providers.advanced":
     "Thông tin xác thực và cài đặt nâng cao của nhà cung cấp",
-  "options.providers.backendToken": "Mã Bearer máy chủ",
-  "options.providers.refreshToken": "Mã làm mới máy chủ",
   "options.providers.customJson": "JSON nhà cung cấp HTTP tùy chỉnh",
   "options.providers.myMemoryEmail": "Email MyMemory",
   "options.providers.googleKey": "Khóa API Google Translate",

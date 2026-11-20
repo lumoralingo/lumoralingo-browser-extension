@@ -57,9 +57,6 @@ const messages = {
   "localization.thai": "ไทย",
   "options.documentTitle": "LumoraLingo सेटिंग",
   "options.skip": "सेटिंग पर जाएँ",
-  "options.subtitle":
-    "हाइलाइटिंग, खोज और AI प्रदाताओं को प्रबंधित करें। आपका कॉन्फ़िगरेशन एक्सटेंशन स्टोरेज में रहता है।",
-  "options.localBadge": "सेटिंग स्थानीय रूप से सहेजी गई",
   "options.sections.aria": "सेटिंग अनुभाग",
   "options.sections.label": "अनुभाग",
   "options.nav.wordbooks": "शब्द-पुस्तिकाएँ",
@@ -117,18 +114,12 @@ const messages = {
   "options.providers.accountSignedOut":
     "पंजीकृत शब्दकोश देखने के लिए साइन इन करें।",
   "options.providers.translations": "अनुवाद",
-  "options.providers.primaryId": "प्राथमिक प्रदाता ID",
-  "options.providers.primaryIdHint":
-    "पुराने या फ़ॉलबैक शब्दकोश प्रदाता के रूप में उपयोग होता है।",
   "options.providers.targetLanguage": "अनुवाद की भाषा",
   "options.providers.targetLanguageHint": "भाषा का कोड भरें, जैसे zh-Hans।",
-  "options.providers.backendUrl": "बैकएंड URL",
   "options.providers.popupAppearance": "खोज नतीजों के पॉपअप का रूप",
   "options.providers.popupLight": "पारदर्शी हल्का (डिफ़ॉल्ट)",
   "options.providers.popupDark": "गहरा स्लेटी",
   "options.providers.advanced": "प्रदाता क्रेडेंशियल और उन्नत सेटिंग",
-  "options.providers.backendToken": "बैकएंड Bearer टोकन",
-  "options.providers.refreshToken": "बैकएंड रीफ़्रेश टोकन",
   "options.providers.customJson": "कस्टम HTTP प्रदाता JSON",
   "options.providers.myMemoryEmail": "MyMemory ईमेल",
   "options.providers.googleKey": "Google Translate API कुंजी",

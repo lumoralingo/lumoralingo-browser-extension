@@ -159,7 +159,6 @@ async function enableYouTubeFixture(): Promise<void> {
     configSchemaVersion: CONFIG_SCHEMA_VERSION,
     backendBaseUrl: mockBackend.apiBaseUrl,
     authToken: "test-token",
-    providerId: "backend",
     enabledDictionaryProviderIds: ["backend"],
     enabledTranslationProviderIds: [],
     diagnosticsEnabled: true,

@@ -57,9 +57,6 @@ const messages = {
   "localization.thai": "ไทย",
   "options.documentTitle": "การตั้งค่า LumoraLingo",
   "options.skip": "ข้ามไปยังการตั้งค่า",
-  "options.subtitle":
-    "จัดการการไฮไลต์ การค้นหา และผู้ให้บริการ AI การกำหนดค่าของคุณจะอยู่ในพื้นที่จัดเก็บของส่วนขยาย",
-  "options.localBadge": "บันทึกการตั้งค่าไว้ในเครื่อง",
   "options.sections.aria": "ส่วนการตั้งค่า",
   "options.sections.label": "ส่วนต่างๆ",
   "options.nav.wordbooks": "สมุดคำศัพท์",
@@ -116,18 +113,12 @@ const messages = {
   "options.providers.accountSignedOut":
     "ลงชื่อเข้าใช้เพื่อดูพจนานุกรมที่ลงทะเบียน",
   "options.providers.translations": "คำแปล",
-  "options.providers.primaryId": "ID ผู้ให้บริการหลัก",
-  "options.providers.primaryIdHint":
-    "ใช้เป็นผู้ให้บริการพจนานุกรมแบบเดิมหรือสำรอง",
   "options.providers.targetLanguage": "ภาษาสำหรับแปล",
   "options.providers.targetLanguageHint": "กรอกรหัสภาษา เช่น zh-Hans",
-  "options.providers.backendUrl": "URL แบ็กเอนด์",
   "options.providers.popupAppearance": "ลักษณะป๊อปอัปผลการค้นหา",
   "options.providers.popupLight": "สีอ่อนโปร่งแสง (ค่าเริ่มต้น)",
   "options.providers.popupDark": "สีเทาเข้ม",
   "options.providers.advanced": "ข้อมูลรับรองผู้ให้บริการและการตั้งค่าขั้นสูง",
-  "options.providers.backendToken": "โทเค็น Bearer ของแบ็กเอนด์",
-  "options.providers.refreshToken": "โทเค็นรีเฟรชของแบ็กเอนด์",
   "options.providers.customJson": "JSON ผู้ให้บริการ HTTP แบบกำหนดเอง",
   "options.providers.myMemoryEmail": "อีเมล MyMemory",
   "options.providers.googleKey": "คีย์ API ของ Google Translate",

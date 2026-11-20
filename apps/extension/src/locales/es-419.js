@@ -57,9 +57,6 @@ const messages = {
   "localization.thai": "ไทย",
   "options.documentTitle": "Configuración de LumoraLingo",
   "options.skip": "Ir a la configuración",
-  "options.subtitle":
-    "Administra el resaltado, las consultas y los proveedores de IA. Tu configuración permanece en el almacenamiento de la extensión.",
-  "options.localBadge": "Configuración guardada localmente",
   "options.sections.aria": "Secciones de configuración",
   "options.sections.label": "Secciones",
   "options.nav.wordbooks": "Cuadernos de palabras",
@@ -120,19 +117,13 @@ const messages = {
   "options.providers.accountSignedOut":
     "Inicia sesión para ver los diccionarios registrados.",
   "options.providers.translations": "Traducciones",
-  "options.providers.primaryId": "ID del proveedor principal",
-  "options.providers.primaryIdHint":
-    "Se usa como proveedor de diccionario heredado o de respaldo.",
   "options.providers.targetLanguage": "Idioma de traducción",
   "options.providers.targetLanguageHint": "Ingresa un código de idioma, como zh-Hans.",
-  "options.providers.backendUrl": "URL del backend",
   "options.providers.popupAppearance": "Apariencia de la ventana de resultados de consulta",
   "options.providers.popupLight": "Claro translúcido (predeterminado)",
   "options.providers.popupDark": "Gris oscuro",
   "options.providers.advanced":
     "Credenciales y configuración avanzada del proveedor",
-  "options.providers.backendToken": "Token Bearer del backend",
-  "options.providers.refreshToken": "Token de actualización del backend",
   "options.providers.customJson": "JSON de proveedor HTTP personalizado",
   "options.providers.myMemoryEmail": "Correo de MyMemory",
   "options.providers.googleKey": "Clave de API de Google Translate",

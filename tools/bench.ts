@@ -212,7 +212,6 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
       scenarioAction: "none",
       storage: {
         ...baseStorage,
-        providerId: "free-dictionary-api",
         enabledDictionaryProviderIds: ["free-dictionary-api"],
         importedWordList: importedWordListFixture(["resilient", "context", "before"]),
         unknownWordList: null,
@@ -229,7 +228,6 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
       scenarioAction: "double-click-lookup-add",
       storage: {
         ...baseStorage,
-        providerId: "backend",
         importedWordList: importedWordListFixture(["resilient"]),
         unknownWordList: null,
         lookupCacheByWord: createEmptyLookupCacheStore(),
@@ -246,7 +244,6 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
       scenarioAction: "export-unknown",
       storage: {
         ...baseStorage,
-        providerId: "backend",
         importedWordList: null,
         unknownWordList,
         lookupCacheByWord: createEmptyLookupCacheStore(),
@@ -262,7 +259,6 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
       scenarioAction: "youtube-caption-lifecycle",
       storage: {
         ...baseStorage,
-        providerId: "backend",
         importedWordList: null,
         unknownWordList: null,
         lookupCacheByWord: createEmptyLookupCacheStore(),
@@ -278,7 +274,6 @@ function benchmarkCaseFor(caseId: string, backendBaseUrl: string): BenchmarkCase
     scenarioAction: scenarioActionFor(caseId),
     storage: {
       ...baseStorage,
-      providerId: "backend",
       importedWordList: null,
       unknownWordList: null,
       lookupCacheByWord: createEmptyLookupCacheStore(),

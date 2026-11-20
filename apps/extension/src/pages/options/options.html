@@ -17,7 +17,6 @@
           <div>
             <p class="eyebrow" data-i18n="brand.extension">LumoraLingo extension</p>
             <h1 data-i18n="common.settings">Settings</h1>
-            <p class="page-subtitle" data-i18n="options.subtitle">Manage highlighting, lookup, and AI providers. Your configuration stays in extension storage.</p>
           </div>
         </div>
         <div class="page-tabs">
@@ -42,7 +41,6 @@
             <a class="settings-nav-link" href="#section-llm" data-section-nav="llm" data-i18n="options.nav.aiExplanations">AI explanations</a>
             <a class="settings-nav-link" href="#section-diagnostics" data-section-nav="diagnostics" hidden data-i18n="common.diagnostics">Diagnostics</a>
           </div>
-          <p class="settings-storage-note" data-i18n="options.localBadge">Settings stored locally</p>
         </nav>
         <div id="options-form">
           <section class="panel" id="section-language" aria-labelledby="language-heading" data-section-id="language">
@@ -315,18 +313,9 @@
 
               <div class="field-grid">
                 <label class="field">
-                  <span class="field-label" data-i18n="options.providers.primaryId">Primary provider ID</span>
-                  <input id="providerId" name="providerId" type="text" autocomplete="off" />
-                  <span class="field-hint" data-i18n="options.providers.primaryIdHint">Used as the legacy/fallback dictionary provider.</span>
-                </label>
-                <label class="field">
                   <span class="field-label" data-i18n="options.providers.targetLanguage">Translation language</span>
                   <input id="targetLanguage" name="targetLanguage" type="text" autocomplete="off" placeholder="zh-Hans" />
                   <span class="field-hint" data-i18n="options.providers.targetLanguageHint">Enter a language code, such as zh-Hans.</span>
-                </label>
-                <label class="field span-2">
-                  <span class="field-label" data-i18n="options.providers.backendUrl">Backend URL</span>
-                  <input id="backendBaseUrl" name="backendBaseUrl" type="url" autocomplete="off" />
                 </label>
                 <label class="field">
                   <span class="field-label" data-i18n="options.providers.popupAppearance">Lookup result popup appearance</span>
@@ -341,14 +330,6 @@
                 <summary data-i18n="options.providers.advanced">Provider credentials and advanced settings</summary>
                 <div class="details-content">
                   <div class="field-grid">
-                    <label class="field">
-                      <span class="field-label" data-i18n="options.providers.backendToken">Backend bearer token</span>
-                      <input id="authToken" name="authToken" type="password" autocomplete="off" />
-                    </label>
-                    <label class="field">
-                      <span class="field-label" data-i18n="options.providers.refreshToken">Backend refresh token</span>
-                      <input id="authRefreshToken" name="authRefreshToken" type="password" autocomplete="off" />
-                    </label>
                     <label class="field span-2">
                       <span class="field-label" data-i18n="options.providers.customJson">Custom HTTP provider JSON</span>
                       <textarea id="customHttpProviderConfig" name="customHttpProviderConfig" rows="8" spellcheck="false"></textarea>

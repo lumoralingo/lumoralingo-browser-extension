@@ -99,7 +99,7 @@ export function buildConfigForMode(mode: ExtensionBuildMode, buildId = `${mode}-
     buildId,
     diagnosticsEnabledDefault: mode === "test",
     enableLocalhostByDefaultDefault: configDefaults.enableLocalhostByDefault,
-    authTokenDefault: mode === "prod" ? "" : "test-token",
+    authTokenDefault: mode === "test" ? "test-token" : "",
     authRefreshTokenDefault: ""
   };
 }

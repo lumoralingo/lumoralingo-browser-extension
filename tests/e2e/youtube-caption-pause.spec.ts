@@ -328,7 +328,6 @@ test("caption history count saves in options and updates the open video without 
   try {
     const extensionId = await getExtensionId(context);
     await optionsPage.goto(`chrome-extension://${extensionId}/options.html#section-sites`);
-    await expect(optionsPage.locator("#providerId")).toHaveValue("backend");
     const countInput = optionsPage.getByLabel("Previous captions shown on hover", { exact: true });
     await expect(countInput).toHaveValue("2");
 
@@ -368,8 +367,11 @@ test("caption history count saves in options and updates the open video without 
     await optionsPage.bringToFront();
     await saveCount(0);
     await optionsPage.reload();
-    await expect(optionsPage.locator("#providerId")).toHaveValue("backend");
     await expect(countInput).toHaveValue("0");
+    const dictionaryIds = await optionsPage.evaluate(
+      "chrome.storage.local.get('enabledDictionaryProviderIds').then(values => values.enabledDictionaryProviderIds)"
+    );
+    expect(dictionaryIds).toEqual(["backend"]);
     await page.bringToFront();
     await page.getByRole("button", { name: "Look up resilient", exact: true }).hover();
     await expect(history).toBeHidden();
@@ -2687,7 +2689,6 @@ async function enableYouTubeFixture(): Promise<void> {
     configSchemaVersion: CONFIG_SCHEMA_VERSION,
     backendBaseUrl: mockBackend.apiBaseUrl,
     authToken: "test-token",
-    providerId: "backend",
     enabledDictionaryProviderIds: ["backend"],
     enabledTranslationProviderIds: [],
     diagnosticsEnabled: true,

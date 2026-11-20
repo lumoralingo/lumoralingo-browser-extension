@@ -57,9 +57,6 @@ const messages = {
   "localization.thai": "ไทย",
   "options.documentTitle": "Настройки LumoraLingo",
   "options.skip": "Перейти к настройкам",
-  "options.subtitle":
-    "Управляйте выделением, поиском и поставщиками ИИ. Конфигурация хранится в расширении.",
-  "options.localBadge": "Настройки сохранены локально",
   "options.sections.aria": "Разделы настроек",
   "options.sections.label": "Разделы",
   "options.nav.wordbooks": "Словари",
@@ -119,19 +116,13 @@ const messages = {
   "options.providers.accountSignedOut":
     "Войдите, чтобы просмотреть зарегистрированные словари.",
   "options.providers.translations": "Переводы",
-  "options.providers.primaryId": "ID основного поставщика",
-  "options.providers.primaryIdHint":
-    "Используется как прежний или резервный поставщик словаря.",
   "options.providers.targetLanguage": "Язык перевода",
   "options.providers.targetLanguageHint": "Введите код языка, например zh-Hans.",
-  "options.providers.backendUrl": "URL сервера",
   "options.providers.popupAppearance": "Вид всплывающего окна с результатами поиска",
   "options.providers.popupLight": "Полупрозрачная светлая (по умолчанию)",
   "options.providers.popupDark": "Тёмно-серая",
   "options.providers.advanced":
     "Учётные данные и расширенные настройки поставщика",
-  "options.providers.backendToken": "Bearer-токен сервера",
-  "options.providers.refreshToken": "Токен обновления сервера",
   "options.providers.customJson": "JSON пользовательского HTTP-поставщика",
   "options.providers.myMemoryEmail": "Электронная почта MyMemory",
   "options.providers.googleKey": "Ключ API Google Translate",

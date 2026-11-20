@@ -56,9 +56,6 @@ const messages = {
   "localization.thai": "ไทย",
   "options.documentTitle": "LumoraLingo 設定",
   "options.skip": "設定へスキップ",
-  "options.subtitle":
-    "強調表示、検索、AI プロバイダーを管理します。設定は拡張機能のストレージに保存されます。",
-  "options.localBadge": "設定はローカルに保存",
   "options.sections.aria": "設定セクション",
   "options.sections.label": "セクション",
   "options.nav.wordbooks": "単語帳",
@@ -114,18 +111,12 @@ const messages = {
   "options.providers.accountSignedOut":
     "ログインして登録済み辞書を表示します。",
   "options.providers.translations": "翻訳",
-  "options.providers.primaryId": "プライマリプロバイダー ID",
-  "options.providers.primaryIdHint":
-    "従来形式またはフォールバックの辞書プロバイダーとして使用します。",
   "options.providers.targetLanguage": "翻訳言語",
   "options.providers.targetLanguageHint": "zh-Hans などの言語コードを入力します。",
-  "options.providers.backendUrl": "バックエンド URL",
   "options.providers.popupAppearance": "検索結果ポップアップの外観",
   "options.providers.popupLight": "半透明ライト（既定）",
   "options.providers.popupDark": "ダークグレー",
   "options.providers.advanced": "プロバイダーの認証情報と詳細設定",
-  "options.providers.backendToken": "バックエンドの Bearer トークン",
-  "options.providers.refreshToken": "バックエンドの更新トークン",
   "options.providers.customJson": "カスタム HTTP プロバイダー JSON",
   "options.providers.myMemoryEmail": "MyMemory メール",
   "options.providers.googleKey": "Google Translate API キー",

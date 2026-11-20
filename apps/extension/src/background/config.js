@@ -16,13 +16,14 @@ const LOCALE_DEFAULTS = extensionLocaleDefaults();
 const SHARED_CONFIG_DEFAULTS = extensionConfigDefaultsForMode(CONFIG_MODE, LOCALE_DEFAULTS);
 
 const DEFAULT_CONFIG = {
-  backendBaseUrl: "http://127.0.0.1:5123/v1",
+  ...(CONFIG_MODE === "test" ? {
+    backendBaseUrl: "http://127.0.0.1:5123/v1",
+    authToken: BUILD_CONFIG.authTokenDefault ?? "",
+    authRefreshToken: BUILD_CONFIG.authRefreshTokenDefault ?? ""
+  } : {}),
   lumoraBackendOrigin: "",
-  authToken: BUILD_CONFIG.authTokenDefault ?? "",
-  authRefreshToken: BUILD_CONFIG.authRefreshTokenDefault ?? "",
   lumoraSession: null,
   lumoraHighlightCacheV2: null,
-  providerId: "free-dictionary-api",
   enabledDictionaryProviderIds: ["free-dictionary-api", "datamuse"],
   enabledTranslationProviderIds: BUILD_CONFIG.mode === "test" ? [] : ["mymemory-translate"],
   customHttpProviderConfig: "",
@@ -114,11 +115,9 @@ export function publicConfig(config) {
     configSchemaVersion: Number(config.configSchemaVersion),
     uiLocale: config.uiLocale,
     explanationLocale: config.explanationLocale,
-    backendBaseUrl: config.backendBaseUrl,
     lumoraBackendOrigin: config.lumoraBackendOrigin ?? "",
     lumoraSignedIn: Boolean(config.lumoraSession?.userId),
     lumoraSessionVersion: String(config.lumoraSession?.sessionVersion ?? ""),
-    providerId: config.providerId,
     enabledDictionaryProviderIds: arrayOfStrings(config.enabledDictionaryProviderIds),
     enabledTranslationProviderIds: arrayOfStrings(config.enabledTranslationProviderIds),
     targetLanguage: config.targetLanguage,

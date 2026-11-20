@@ -30,7 +30,7 @@ import {
 import { arrayOfStrings, trimTrailingSlash, safeJson, uniqueStrings } from "../values.js";
 
 const LUMORA_DICTIONARY_PROVIDER_ID = "lumoralingo";
-const BUILTIN_DICTIONARY_PROVIDER_IDS = new Set(["free-dictionary-api", "datamuse"]);
+const MOCK_BACKEND_AVAILABLE = typeof __OWH_TEST_BUILD__ !== "undefined" && __OWH_TEST_BUILD__;
 const BUILTIN_TRANSLATION_PROVIDER_IDS = new Set([
   "mymemory-translate",
   "google-translate",
@@ -55,7 +55,6 @@ export function createProviderLookupService(options) {
     const config = await getConfig();
     const cacheGeneration = lookupCacheService.generation;
     const canonical = normalizeWord(String(message.canonical ?? message.word ?? ""));
-    const provider = String(message.provider ?? config.providerId ?? "free-dictionary-api");
     const context = config.sendContext === false ? "" : String(message.context ?? "");
     const lookupKind = String(message.lookupKind ?? "word");
     const isSelectionLookup = lookupKind === "selection";
@@ -72,7 +71,7 @@ export function createProviderLookupService(options) {
       ? []
       : uniqueStrings([
           ...(includeLumoraDictionary ? [LUMORA_DICTIONARY_PROVIDER_ID] : []),
-          ...resolveEnabledDictionaryProviderIds(config, provider)
+          ...resolveEnabledDictionaryProviderIds(config)
         ]);
     const translationProviderIds = resolveEnabledTranslationProviderIds(config);
     const includeContextExplanation = shouldIncludeContextExplanation(config, context);
@@ -130,7 +129,6 @@ export function createProviderLookupService(options) {
         context,
         lookupKind,
         surface,
-        provider,
         lumoraSession: lumoraDictionarySelection?.session ?? lumoraSession,
         lumoraDictionarySelection,
         signal: options.signal
@@ -445,15 +443,8 @@ export function createProviderLookupService(options) {
     if (providerId === "custom-http" && config.customHttpProviderConfig) {
       return lookupCustomHttpProvider(config, input, timeoutSignal(config.lookupTimeoutMs, input.signal));
     }
-    if (providerId === "backend") {
-      return lookupBackendProvider(
-        config,
-        {
-          ...input,
-          provider: providerId
-        },
-        timeoutSignal(config.lookupTimeoutMs, input.signal)
-      );
+    if (MOCK_BACKEND_AVAILABLE && providerId === "backend") {
+      return lookupBackendProvider(config, input, timeoutSignal(config.lookupTimeoutMs, input.signal));
     }
     return {
       ok: false,
@@ -858,16 +849,13 @@ export function createProviderLookupService(options) {
   }
 
   function shouldUseLocalWordbookOnly(config) {
-    const dictionaryProviderIds = resolveEnabledDictionaryProviderIds(config, config.providerId);
-    return dictionaryProviderIds.length > 0 && dictionaryProviderIds.every((providerId) => BUILTIN_DICTIONARY_PROVIDER_IDS.has(providerId));
+    return !MOCK_BACKEND_AVAILABLE || !resolveEnabledDictionaryProviderIds(config).includes("backend");
   }
 
-  function resolveEnabledDictionaryProviderIds(config, fallbackProviderId) {
-    if (Array.isArray(config.enabledDictionaryProviderIds)) {
-      return uniqueStrings(arrayOfStrings(config.enabledDictionaryProviderIds));
-    }
-    const fallback = String(fallbackProviderId ?? config.providerId ?? "").trim();
-    return fallback ? [fallback] : [];
+  function resolveEnabledDictionaryProviderIds(config) {
+    return uniqueStrings(arrayOfStrings(config.enabledDictionaryProviderIds)).filter((providerId) =>
+      MOCK_BACKEND_AVAILABLE || providerId !== "backend"
+    );
   }
 
   function resolveEnabledTranslationProviderIds(config) {
@@ -1019,7 +1007,7 @@ export function createProviderLookupService(options) {
         word: input.word,
         lang: input.lang,
         sentence: input.context,
-        provider: input.provider
+        provider: "backend"
       }),
       signal
     });

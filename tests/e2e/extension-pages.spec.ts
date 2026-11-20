@@ -91,7 +91,6 @@ test("History shows local saves and updates when a saved word is removed or sync
     await setExtensionStorage(context, {
       backendBaseUrl: mockBackend.apiBaseUrl,
       authToken: "test-token",
-      providerId: "backend",
       enabledDictionaryProviderIds: ["backend"],
       enableAllSites: false,
       siteAllowlist: ["127.0.0.1"],

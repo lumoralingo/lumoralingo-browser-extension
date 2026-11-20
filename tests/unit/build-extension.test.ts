@@ -38,7 +38,7 @@ describe("extension build modes", () => {
     expect(buildConfigForMode("dev")).toMatchObject({
       mode: "dev",
       diagnosticsEnabledDefault: false,
-      authTokenDefault: "test-token"
+      authTokenDefault: ""
     });
   });
 

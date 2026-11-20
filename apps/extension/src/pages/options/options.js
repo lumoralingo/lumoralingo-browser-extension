@@ -32,11 +32,7 @@ const t = (key, values) => extensionI18n.t(key, values);
 localizeDocument(document);
 
 const DEFAULTS = {
-  backendBaseUrl: "http://127.0.0.1:5123/v1",
   lumoraBackendOrigin: "",
-  authToken: BUILD_CONFIG.authTokenDefault ?? "",
-  authRefreshToken: BUILD_CONFIG.authRefreshTokenDefault ?? "",
-  providerId: "free-dictionary-api",
   enabledDictionaryProviderIds: ["free-dictionary-api", "datamuse"],
   enabledTranslationProviderIds: BUILD_CONFIG.mode === "test" ? [] : ["mymemory-translate"],
   customHttpProviderConfig: "",
@@ -96,11 +92,11 @@ const form = byId("options-form");
 const statusNode = byId("status");
 const wordListFileInput = byId("wordListFile");
 const importWordbookButton = byId("import-wordlist");
-const providerIdInput = byId("providerId");
 const llmProfileList = byId("llm-profile-list");
 const llmNewPreset = byId("llm-new-preset");
 const llmConnectionResult = byId("llm-connection-result");
 
+let enabledDictionaryProviderIds = [];
 let llmProfiles = [];
 let activeLlmProfileId = "";
 let optionsReady = false;
@@ -138,6 +134,9 @@ function registerEventHandlers() {
       return;
     }
     const uiLocaleChanged = event.target.id === "uiLocale";
+    if (event.target.name === "dictionaryProvider") {
+      enabledDictionaryProviderIds = checkedValues("dictionaryProvider");
+    }
     if (event.target?.id === "enableAllSites" && event.target.checked) {
       userConfirmedEnableAllSitesAt = Date.now();
       globalAccessNeedsReconfirmation = false;
@@ -186,9 +185,6 @@ function registerEventHandlers() {
   form.addEventListener("input", (event) => {
     if (!optionsReady || event.target?.matches?.("[data-no-autosave]")) {
       return;
-    }
-    if (event.target === providerIdInput) {
-      syncDictionaryCheckboxesToProviderId(providerIdInput.value.trim());
     }
     if (isLlmEditorField(event.target)) {
       captureActiveLlmProfile();
@@ -377,12 +373,13 @@ async function loadOptions() {
     values.explanationLocale,
     LOCALE_DEFAULTS.explanationLocale
   ));
-  setValue("backendBaseUrl", values.backendBaseUrl);
   setValue("lumoraBackendOrigin", values.lumoraBackendOrigin);
-  setValue("authToken", values.authToken);
-  setValue("authRefreshToken", values.authRefreshToken);
-  setValue("providerId", values.providerId);
   setCheckedValues("dictionaryProvider", values.enabledDictionaryProviderIds);
+  const checkedDictionaryProviderIds = checkedValues("dictionaryProvider");
+  // Tests can select the fixture dictionary through storage, outside these controls.
+  enabledDictionaryProviderIds = BUILD_MODE === "test" && Array.isArray(values.enabledDictionaryProviderIds)
+    ? values.enabledDictionaryProviderIds
+    : checkedDictionaryProviderIds;
   setCheckedValues("translationProvider", values.enabledTranslationProviderIds);
   setValue("customHttpProviderConfig", values.customHttpProviderConfig);
   setValue("targetLanguage", values.targetLanguage);
@@ -447,9 +444,6 @@ function readForm() {
   if (!llmProfiles.some((profile) => profile.id === activeLlmProfileId)) {
     activeLlmProfileId = llmProfiles[0]?.id ?? "";
   }
-  const enabledDictionaryProviderIds = checkedValues("dictionaryProvider");
-  const enabledTranslationProviderIds = checkedValues("translationProvider");
-  const providerId = byId("providerId").value.trim() || enabledDictionaryProviderIds[0] || "free-dictionary-api";
   const activeProfile = activeLlmProfile();
   const legacyFields = activeProfile
     ? legacyLlmFieldsForProfile(activeProfile)
@@ -468,14 +462,9 @@ function readForm() {
       byId("explanationLocale").value,
       LOCALE_DEFAULTS.explanationLocale
     ),
-    backendBaseUrl: byId("backendBaseUrl").value.trim(),
     lumoraBackendOrigin: byId("lumoraBackendOrigin").value.trim(),
-    authToken: byId("authToken").value,
-    authRefreshToken: byId("authRefreshToken").value,
-    providerId,
-    enabledDictionaryProviderIds:
-      enabledDictionaryProviderIds.length > 0 || enabledTranslationProviderIds.length > 0 ? enabledDictionaryProviderIds : [providerId],
-    enabledTranslationProviderIds,
+    enabledDictionaryProviderIds,
+    enabledTranslationProviderIds: checkedValues("translationProvider"),
     customHttpProviderConfig: byId("customHttpProviderConfig").value.trim(),
     targetLanguage: byId("targetLanguage").value.trim() || "zh-Hans",
     myMemoryEmail: byId("myMemoryEmail").value.trim(),
@@ -916,7 +905,6 @@ function shouldRequestPermissionsForChange(target) {
     return false;
   }
   const permissionFieldIds = new Set([
-    "backendBaseUrl",
     "lumoraBackendOrigin",
     "deepLApiBaseUrl",
     "deepLXBaseUrl",
@@ -955,7 +943,6 @@ function configuredPermissionOrigins(values) {
     return [profile.baseUrl, /^https?:\/\//i.test(String(profile.endpointPath ?? "")) ? profile.endpointPath : ""];
   });
   const urls = [
-    values.backendBaseUrl,
     values.lumoraBackendOrigin,
     values.deepLApiBaseUrl,
     values.deepLXBaseUrl,
@@ -1897,21 +1884,6 @@ function setCheckedValues(name, values) {
   const selected = new Set(Array.isArray(values) ? values : []);
   for (const input of form.querySelectorAll(`input[name="${name}"]`)) {
     input.checked = selected.has(input.value);
-  }
-}
-
-function syncDictionaryCheckboxesToProviderId(providerId) {
-  if (!providerId) {
-    return;
-  }
-  const checkbox = Array.from(form.querySelectorAll('input[name="dictionaryProvider"]')).find(
-    (input) => input.value === providerId
-  );
-  if (!checkbox) {
-    return;
-  }
-  for (const input of form.querySelectorAll('input[name="dictionaryProvider"]')) {
-    input.checked = input === checkbox;
   }
 }
 

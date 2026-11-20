@@ -57,9 +57,6 @@ const messages = {
   "localization.thai": "ไทย",
   "options.documentTitle": "LumoraLingo settings",
   "options.skip": "Skip to settings",
-  "options.subtitle":
-    "Manage highlighting, lookup, and AI providers. Your configuration stays in extension storage.",
-  "options.localBadge": "Settings stored locally",
   "options.sections.aria": "Settings sections",
   "options.sections.label": "Sections",
   "options.nav.wordbooks": "Wordbooks",
@@ -118,18 +115,12 @@ const messages = {
   "options.providers.accountSignedOut":
     "Sign in to view registered dictionaries.",
   "options.providers.translations": "Translations",
-  "options.providers.primaryId": "Primary provider ID",
-  "options.providers.primaryIdHint":
-    "Used as the legacy/fallback dictionary provider.",
   "options.providers.targetLanguage": "Translation language",
   "options.providers.targetLanguageHint": "Enter a language code, such as zh-Hans.",
-  "options.providers.backendUrl": "Backend URL",
   "options.providers.popupAppearance": "Lookup result popup appearance",
   "options.providers.popupLight": "Translucent light (default)",
   "options.providers.popupDark": "Dark gray",
   "options.providers.advanced": "Provider credentials and advanced settings",
-  "options.providers.backendToken": "Backend bearer token",
-  "options.providers.refreshToken": "Backend refresh token",
   "options.providers.customJson": "Custom HTTP provider JSON",
   "options.providers.myMemoryEmail": "MyMemory email",
   "options.providers.googleKey": "Google Translate API key",

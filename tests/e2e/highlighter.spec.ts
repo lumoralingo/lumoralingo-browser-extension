@@ -2367,7 +2367,7 @@ test("highlight lookup can retry after timeout", async () => {
   expect(log.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(2);
 });
 
-test("options page automatically saves backend configuration", async () => {
+test("options page automatically saves dictionary selections and other settings", async () => {
   const extensionId = await getExtensionId(context);
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/options.html`);
@@ -2376,10 +2376,10 @@ test("options page automatically saves backend configuration", async () => {
   await expect(page.locator("#test-connection, #clear-cache")).toHaveCount(0);
   await expect(page.locator(".save-bar")).toHaveCount(0);
   await expect(page.locator("#status")).toBeHidden();
-  await page.locator("#backendBaseUrl").fill("http://127.0.0.1:5123/v1");
+  await expect(page.locator("#targetLanguage")).toHaveValue("zh-Hans");
+  await expect(page.locator("#providerId, #backendBaseUrl, #authToken, #authRefreshToken")).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Free Dictionary", exact: true }).check();
   await page.locator("[data-section-id='providers'] details > summary").click();
-  await page.locator("#authToken").fill("test-token");
-  await page.locator("#providerId").fill("free-dictionary-api");
   await page.locator("#siteAllowlist").fill("example.com\nlearning.test");
   await page.locator("#diagnosticsEnabled").setChecked(true);
   await page.locator("#enableLocalhostByDefault").setChecked(false);
@@ -2411,7 +2411,7 @@ test("options page automatically saves backend configuration", async () => {
       extensionChrome.storage.local.get(
         [
           "configSchemaVersion",
-          "providerId",
+          "enabledDictionaryProviderIds",
           "siteAllowlist",
           "lookupTimeoutMs",
           "sendContext",
@@ -2426,7 +2426,7 @@ test("options page automatically saves backend configuration", async () => {
   });
   expect(saved).toEqual({
     configSchemaVersion: CONFIG_SCHEMA_VERSION,
-    providerId: "free-dictionary-api",
+    enabledDictionaryProviderIds: ["free-dictionary-api"],
     siteAllowlist: ["example.com", "learning.test"],
     lookupTimeoutMs: 6200,
     sendContext: false,
@@ -4271,7 +4271,8 @@ test("custom HTTP provider lookup uses declarative mapping without remote code",
     const page = await context.newPage();
     await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
     await readDiagnostics(page);
-    await openHighlightLookup(page, page.locator("[data-owh-canonical='resilient']").first());
+    await doubleClickWord(page, "resilient");
+    await page.locator("[data-owh-lookup-trigger]").click();
 
     const popup = page.locator("[data-owh-popup]");
     await expect(popup).toBeVisible();
@@ -4290,6 +4291,7 @@ test("custom HTTP provider lookup uses declarative mapping without remote code",
     expect(customRequest?.body.query).toBe("resilient");
     expect(customRequest?.body.language).toBe("en");
     expect(customRequest?.body.sentence).toContain("resilient");
+    expect(log.requests.some((request) => request.path === "/v1/wordbook")).toBe(false);
     await page.close();
   } finally {
     await saveOptions({ providerId: "backend", customHttpProviderConfig: "", sendContext: true });
@@ -4703,7 +4705,6 @@ async function saveOptions(overrides: {
     backendBaseUrl: overrides.backendBaseUrl ?? mockBackend.apiBaseUrl,
     authToken: overrides.authToken ?? "test-token",
     authRefreshToken: overrides.authRefreshToken ?? "",
-    providerId,
     enabledDictionaryProviderIds: overrides.enabledDictionaryProviderIds ?? [providerId],
     enabledTranslationProviderIds: overrides.enabledTranslationProviderIds ?? [],
     customHttpProviderConfig: overrides.customHttpProviderConfig ?? "",

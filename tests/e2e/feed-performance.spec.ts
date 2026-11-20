@@ -23,7 +23,6 @@ test.beforeAll(async () => {
     configSchemaVersion: CONFIG_SCHEMA_VERSION,
     backendBaseUrl: backend.apiBaseUrl,
     authToken: "test-token",
-    providerId: "backend",
     enabledDictionaryProviderIds: ["backend"],
     siteAllowlist: ["127.0.0.1"],
     diagnosticsEnabled: true,

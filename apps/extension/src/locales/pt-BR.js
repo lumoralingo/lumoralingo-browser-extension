@@ -57,9 +57,6 @@ const messages = {
   "localization.thai": "ไทย",
   "options.documentTitle": "Configurações do LumoraLingo",
   "options.skip": "Ir para as configurações",
-  "options.subtitle":
-    "Gerencie destaques, consultas e provedores de IA. Sua configuração fica no armazenamento da extensão.",
-  "options.localBadge": "Configurações salvas localmente",
   "options.sections.aria": "Seções de configurações",
   "options.sections.label": "Seções",
   "options.nav.wordbooks": "Cadernos de palavras",
@@ -119,19 +116,13 @@ const messages = {
   "options.providers.accountSignedOut":
     "Entre para ver os dicionários registrados.",
   "options.providers.translations": "Traduções",
-  "options.providers.primaryId": "ID do provedor principal",
-  "options.providers.primaryIdHint":
-    "Usado como provedor de dicionário legado ou alternativo.",
   "options.providers.targetLanguage": "Idioma da tradução",
   "options.providers.targetLanguageHint": "Digite um código de idioma, como zh-Hans.",
-  "options.providers.backendUrl": "URL do backend",
   "options.providers.popupAppearance": "Aparência do pop-up de resultados da consulta",
   "options.providers.popupLight": "Claro translúcido (padrão)",
   "options.providers.popupDark": "Cinza-escuro",
   "options.providers.advanced":
     "Credenciais e configurações avançadas do provedor",
-  "options.providers.backendToken": "Token bearer do backend",
-  "options.providers.refreshToken": "Token de atualização do backend",
   "options.providers.customJson": "JSON de provedor HTTP personalizado",
   "options.providers.myMemoryEmail": "E-mail do MyMemory",
   "options.providers.googleKey": "Chave de API do Google Translate",

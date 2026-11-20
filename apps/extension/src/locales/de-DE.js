@@ -57,9 +57,6 @@ const messages = {
   "localization.thai": "ไทย",
   "options.documentTitle": "LumoraLingo-Einstellungen",
   "options.skip": "Zu den Einstellungen springen",
-  "options.subtitle":
-    "Verwalten Sie Markierungen, Nachschlagen und KI-Anbieter. Ihre Konfiguration bleibt im Erweiterungsspeicher.",
-  "options.localBadge": "Einstellungen lokal gespeichert",
   "options.sections.aria": "Einstellungsbereiche",
   "options.sections.label": "Bereiche",
   "options.nav.wordbooks": "Wortbücher",
@@ -120,19 +117,13 @@ const messages = {
   "options.providers.accountSignedOut":
     "Melden Sie sich an, um registrierte Wörterbücher anzuzeigen.",
   "options.providers.translations": "Übersetzungen",
-  "options.providers.primaryId": "ID des primären Anbieters",
-  "options.providers.primaryIdHint":
-    "Wird als bisheriger bzw. Ersatz-Wörterbuchanbieter verwendet.",
   "options.providers.targetLanguage": "Übersetzungssprache",
   "options.providers.targetLanguageHint": "Gib einen Sprachcode ein, etwa zh-Hans.",
-  "options.providers.backendUrl": "Backend-URL",
   "options.providers.popupAppearance": "Darstellung des Pop-ups mit Nachschlageergebnissen",
   "options.providers.popupLight": "Durchscheinend hell (Standard)",
   "options.providers.popupDark": "Dunkelgrau",
   "options.providers.advanced":
     "Anbieterzugangsdaten und erweiterte Einstellungen",
-  "options.providers.backendToken": "Backend-Bearer-Token",
-  "options.providers.refreshToken": "Backend-Aktualisierungstoken",
   "options.providers.customJson": "JSON für benutzerdefinierten HTTP-Anbieter",
   "options.providers.myMemoryEmail": "MyMemory-E-Mail",
   "options.providers.googleKey": "Google-Translate-API-Schlüssel",
