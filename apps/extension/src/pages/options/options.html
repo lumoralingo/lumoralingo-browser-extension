@@ -114,7 +114,7 @@
                 <dd id="lumora-backend-status" data-i18n="common.notSet">Not set</dd>
                 <dt data-i18n="common.account">Account</dt>
                 <dd id="lumora-account-status">—</dd>
-                <dt data-i18n="options.account.highlightSync">Highlight sync</dt>
+                <dt data-i18n="options.account.highlights">Account highlights</dt>
                 <dd id="lumora-highlight-status">—</dd>
               </dl>
               <form id="lumora-login-form">
@@ -145,44 +145,56 @@
             </h2>
             <div data-section-body>
               <div id="wordbook-library" hidden>
+                <div class="wordbook-import">
+                  <label class="field-label" for="wordListFile" data-i18n="options.wordbooks.fileLabel">TXT or CSV wordbook</label>
+                  <div class="wordbook-import-controls">
+                    <input id="wordListFile" name="wordListFile" type="file" accept=".txt,.csv,text/plain,text/csv" aria-describedby="wordbook-file-hint" data-no-autosave />
+                    <button class="button primary" id="import-wordlist" type="button" data-i18n="options.wordbooks.import">Import wordbook</button>
+                  </div>
+                  <p class="field-hint" id="wordbook-file-hint" data-i18n="options.wordbooks.fileHint">
+                    One entry per line for TXT. CSV uses the word, term, or phrase column, or the first column. The file name becomes the wordbook name.
+                  </p>
+                  <div id="local-wordbook-hints" hidden>
+                    <p class="field-hint" data-i18n="options.wordbooks.localHint">Save one wordbook in this browser. It syncs to your account when you sign in.</p>
+                    <p class="field-hint" id="wordbook-replace-hint" data-i18n="options.wordbooks.replaceHint" hidden>Importing another file replaces the current wordbook.</p>
+                  </div>
+                </div>
                 <div id="local-wordbook-panel" hidden>
-                  <p class="field-hint" data-i18n="options.wordbooks.localHint">Save one wordbook in this browser. It syncs to your account when you sign in.</p>
-                  <dl class="status-grid">
-                    <dt data-i18n="options.wordbooks.saved">Saved wordbook</dt>
-                    <dd>
-                      <span id="imported-status" data-i18n="common.none">None</span>
-                      <p class="field-hint" id="wordbook-replace-hint" data-i18n="options.wordbooks.replaceHint" hidden>Importing another file replaces the current wordbook.</p>
-                    </dd>
-                  </dl>
+                  <div class="wordbook-saved" id="local-wordbook-saved" hidden>
+                    <h3 class="subsection-title" data-i18n="options.wordbooks.saved">Saved wordbook</h3>
+                    <div class="wordbook-item">
+                      <p class="wordbook-item-title" id="imported-status"></p>
+                    </div>
+                  </div>
                 </div>
-                <div id="lumora-wordbook-list" class="wordbook-list" aria-live="polite" hidden></div>
-                <div class="button-row" id="wordbook-import-sync" hidden>
-                  <p class="field-hint" id="wordbook-import-sync-status" role="status"></p>
-                  <button class="button soft" id="retry-wordbook-import" type="button" data-i18n="common.retry">Retry</button>
-                </div>
-                <label class="field">
-                  <span class="field-label" data-i18n="options.wordbooks.fileLabel">TXT or CSV wordbook</span>
-                  <input id="wordListFile" name="wordListFile" type="file" accept=".txt,.csv,text/plain,text/csv" data-no-autosave />
-                  <span class="field-hint" data-i18n="options.wordbooks.fileHint">One entry per line for TXT. CSV uses the word, term, or phrase column, or the first column. The file name becomes the wordbook name.</span>
-                </label>
-                <div class="button-row">
-                  <button class="button soft" id="import-wordlist" type="button" data-i18n="options.wordbooks.import">Import wordbook</button>
-                  <button class="button soft" id="lumora-refresh-wordbooks" type="button" data-i18n="options.wordbooks.refresh" hidden>Refresh list</button>
+                <div class="wordbook-saved" id="account-wordbook-panel" hidden>
+                  <div class="wordbook-saved-header">
+                    <h3 class="subsection-title" data-i18n="options.wordbooks.shared">Shared wordbooks</h3>
+                    <button class="button compact" id="lumora-refresh-wordbooks" type="button" data-i18n="options.wordbooks.refresh">Refresh list</button>
+                  </div>
+                  <div class="button-row" id="wordbook-import-sync" hidden>
+                    <p class="field-hint" id="wordbook-import-sync-status" role="status"></p>
+                    <button class="button compact" id="retry-wordbook-import" type="button" data-i18n="common.retry">Retry</button>
+                  </div>
+                  <div id="lumora-wordbook-list" class="wordbook-list" aria-live="polite"></div>
                 </div>
               </div>
-              <div class="subsection" id="collected-words">
-                <h3 class="subsection-title" data-i18n="options.wordbooks.collected">Collected words</h3>
-                <dl class="status-grid">
-                  <dt data-i18n="options.wordLists.unknown">Unknown words</dt>
-                  <dd id="unknown-status" data-i18n="options.status.zeroWords">0 words</dd>
-                  <dt data-i18n="options.wordLists.cloudSync">Cloud sync</dt>
-                  <dd id="wordbook-sync-status" data-i18n="options.status.upToDate">Up to date</dd>
-                </dl>
+              <div class="collected-words" id="collected-words">
+                <div class="collected-words-summary">
+                  <h3 class="subsection-title" data-i18n="options.wordbooks.localWords">Locally saved words</h3>
+                  <p class="field-hint" data-i18n="options.wordbooks.localWordsHint">
+                    “Add to wordbook” saves words and phrases in this browser first. They sync to your account automatically when you’re signed in.
+                  </p>
+                  <div class="field-hint collected-words-status">
+                    <span id="unknown-status" hidden></span>
+                    <span id="wordbook-sync-status"></span>
+                  </div>
+                </div>
                 <div class="button-row">
-                  <button class="button" id="export-unknown-txt" type="button" data-i18n="options.wordLists.exportTxt">Export TXT</button>
-                  <button class="button" id="export-unknown-json" type="button" data-i18n="options.wordLists.exportJson">Export JSON</button>
-                  <button class="button soft" id="sync-pending-words" type="button" disabled data-i18n="options.wordLists.syncNow">Sync now</button>
-                  <button class="button danger" id="clear-unknown" type="button" data-i18n="options.wordLists.clear">Clear collected words</button>
+                  <button class="button compact" id="export-unknown-txt" type="button" data-i18n="options.wordLists.exportTxt">Export TXT</button>
+                  <button class="button compact" id="export-unknown-json" type="button" data-i18n="options.wordLists.exportJson">Export JSON</button>
+                  <button class="button soft compact" id="sync-pending-words" type="button" disabled data-i18n="options.wordLists.syncNow">Sync now</button>
+                  <button class="button danger compact" id="clear-unknown" type="button" data-i18n="options.wordLists.clear">Clear local copies</button>
                 </div>
               </div>
             </div>

@@ -1212,6 +1212,7 @@ async function refreshWordListStatus() {
     return;
   }
   const imported = response.imported;
+  byId("local-wordbook-saved").hidden = !imported;
   byId("wordbook-replace-hint").hidden = !imported;
   byId("imported-status").textContent = imported
     ? `${imported.name} (${[
@@ -1219,23 +1220,24 @@ async function refreshWordListStatus() {
         imported.phraseCount ? phraseCountLabel(imported.phraseCount) : "",
         formatDate(imported.importedAt)
       ].filter(Boolean).join(" · ")})`
-    : t("common.none");
+    : "";
   if (wordbooksAccountKey && response.opaqueWordbookKey === wordbooksAccountKey) {
     renderLocalWordbookImportStatus(response.importSync);
   }
-  byId("unknown-status").textContent = [
-    wordCountLabel(response.unknown.wordCount),
-    response.unknown.phraseCount ? phraseCountLabel(response.unknown.phraseCount) : "",
-    response.unknown.updatedAt
-      ? t("options.status.updatedAt", { date: formatDate(response.unknown.updatedAt) })
-      : ""
+  const { wordCount, phraseCount, updatedAt } = response.unknown;
+  const unknownStatus = byId("unknown-status");
+  unknownStatus.hidden = !wordCount && !phraseCount;
+  unknownStatus.textContent = [
+    wordCount ? wordCountLabel(wordCount) : "",
+    phraseCount ? phraseCountLabel(phraseCount) : "",
+    updatedAt ? t("options.status.updatedAt", { date: formatDate(updatedAt) }) : ""
   ].filter(Boolean).join(" · ");
   const pendingCount = Number(response.sync?.pendingCount ?? 0);
   const pendingUploadCount = Number(response.sync?.pendingUploadCount ?? 0);
   const awaitingConfirmationCount = Number(response.sync?.awaitingConfirmationCount ?? 0);
   const syncStatus = byId("wordbook-sync-status");
   if (pendingCount === 0) {
-    syncStatus.textContent = t("options.status.upToDate");
+    syncStatus.textContent = t("options.status.noPendingEntries");
   } else {
     const phases = [
       pendingUploadCount
@@ -1455,17 +1457,14 @@ async function refreshLumoraHighlightStatus() {
     byId("lumora-highlight-status").textContent = t("common.notLoaded");
     return;
   }
-  const counts = highlight.counts;
-  const countLabel = counts
-    ? t("options.status.highlightCounts", {
-      effective: extensionI18n.number(counts.effectiveHighlights),
-      unfamiliar: extensionI18n.number(counts.unfamiliarWords + counts.unfamiliarPhrases),
-      wordbook: extensionI18n.number(counts.wordbookWords + counts.wordbookPhrases),
-      mastered: extensionI18n.number(counts.masteredWords + counts.masteredPhrases)
-    })
-    : t("options.status.loaded");
+  const count = highlight.counts?.effectiveHighlights;
+  const countLabel = count === undefined
+    ? t("options.status.loaded")
+    : t(pluralKey("options.status.highlightCount", count), { count: extensionI18n.number(count) });
   const staleLabel = highlight.stale || response.stale ? t("options.status.highlightStale") : "";
-  const syncedAt = highlight.lastSuccessAt ? ` · ${formatDate(highlight.lastSuccessAt)}` : "";
+  const syncedAt = highlight.lastSuccessAt
+    ? ` · ${t("options.status.updatedAt", { date: formatDate(highlight.lastSuccessAt) })}`
+    : "";
   byId("lumora-highlight-status").textContent = `${countLabel}${staleLabel}${syncedAt}`;
 }
 
@@ -1504,10 +1503,11 @@ function renderWordbookMode(accountKey) {
     renderLocalWordbookImportStatus(null);
   }
   wordbooksAccountKey = accountKey;
+  const signedIn = Boolean(accountKey);
   byId("wordbook-library").hidden = accountKey === undefined;
-  byId("local-wordbook-panel").hidden = Boolean(accountKey);
-  list.hidden = !accountKey;
-  byId("lumora-refresh-wordbooks").hidden = !accountKey;
+  byId("local-wordbook-hints").hidden = signedIn;
+  byId("local-wordbook-panel").hidden = signedIn;
+  byId("account-wordbook-panel").hidden = !signedIn;
 }
 
 async function refreshLumoraWordbooks(options = {}) {
@@ -1577,14 +1577,14 @@ function renderLumoraWordbooks(items, emptyMessage = t("options.status.noWordboo
     actions.className = "wordbook-item-actions";
     const toggle = document.createElement("button");
     toggle.type = "button";
-    toggle.className = "button soft";
+    toggle.className = "button compact";
     toggle.dataset.action = "toggle-active";
     toggle.dataset.bookId = String(item.id);
     toggle.dataset.isActive = String(Boolean(item.isActive));
     toggle.textContent = t(item.isActive ? "common.deactivate" : "common.activate");
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "button danger";
+    remove.className = "button danger compact";
     remove.dataset.action = "delete";
     remove.dataset.bookId = String(item.id);
     remove.dataset.confirm = "false";

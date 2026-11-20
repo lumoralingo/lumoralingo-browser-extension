@@ -576,6 +576,70 @@ export function addUnknownWordToList(input: {
   return { list, entry, added: true };
 }
 
+export function removableLocalWordCanonicals(
+  list: UnknownWordList | null,
+  queue: PendingWordbookSyncQueue
+): Set<string> {
+  const queued = new Set<string>();
+  const removable = new Set<string>();
+  for (const item of queue.items) {
+    const canonical = normalizeImportedWordbookEntry(item.surface);
+    queued.add(canonical);
+    queued.add(normalizeImportedWordbookEntry(item.canonical));
+    if (isAnonymousPendingSave(item)) {
+      removable.add(canonical);
+    }
+  }
+  for (const entry of [...(list?.words ?? []), ...(list?.phrases ?? [])]) {
+    if (entry?.source === "unknown" && typeof entry.canonical === "string") {
+      const canonical = normalizeImportedWordbookEntry(entry.canonical);
+      if (canonical && !queued.has(canonical)) {
+        removable.add(canonical);
+      }
+    }
+  }
+  return removable;
+}
+
+export function removeLocallySavedWord(
+  list: UnknownWordList | null,
+  queue: PendingWordbookSyncQueue,
+  value: string,
+  now = Date.now()
+): { list: UnknownWordList | null; queue: PendingWordbookSyncQueue } {
+  const canonical = normalizeImportedWordbookEntry(value);
+  if (!canonical || !removableLocalWordCanonicals(list, queue).has(canonical)) {
+    return { list, queue };
+  }
+
+  // Match the saved surface so older queue items with a different lookup headword can be cancelled.
+  const matchesTerm = (item: PendingWordbookSyncItem) =>
+    normalizeImportedWordbookEntry(item.surface) === canonical;
+  const items = queue.items.filter((item) => !matchesTerm(item) || !isAnonymousPendingSave(item));
+  // Account-owned queue items may still need their copy in the local list.
+  const keepLocalCopy = items.some((item) =>
+    matchesTerm(item) || normalizeImportedWordbookEntry(item.canonical) === canonical
+  );
+  let nextList = list;
+  if (list && !keepLocalCopy) {
+    const keepEntry = (entry: LocalWordEntry) => entry?.source !== "unknown" ||
+      typeof entry.canonical !== "string" || normalizeImportedWordbookEntry(entry.canonical) !== canonical;
+    const words = list.words.filter(keepEntry);
+    const phrases = (list.phrases ?? []).filter(keepEntry);
+    if (words.length !== list.words.length || phrases.length !== (list.phrases?.length ?? 0)) {
+      nextList = { ...list, words, phrases, revision: revisionFor("unknown", new Date(now).toISOString()) };
+    }
+  }
+  return {
+    list: nextList,
+    queue: items.length !== queue.items.length ? pendingWordbookSyncQueueWithItems(items, now) : queue
+  };
+}
+
+function isAnonymousPendingSave(item: PendingWordbookSyncItem): boolean {
+  return item.ownerIdentity === null && item.phase === "pending";
+}
+
 export function mergeWordbooks(input: {
   importedWordList?: ImportedWordList | null;
   unknownWordList?: UnknownWordList | null;

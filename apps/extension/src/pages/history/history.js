@@ -10,7 +10,11 @@ const PAGE_SIZE = 100;
 const t = (key, values) => extensionI18n.t(key, values);
 localizeDocument(document);
 const historyCountNode = byId("history-count");
+const summaryNode = byId("history-summary");
+const summaryLabelNode = byId("history-activity-label");
 const summaryNoteNode = byId("history-summary-note");
+const subtitleNode = byId("history-subtitle");
+const masteredMetric = byId("history-mastered-metric");
 const stateNode = byId("history-state");
 const timelineNode = byId("history-timeline");
 const workspaceNode = byId("history-workspace");
@@ -23,7 +27,10 @@ let historyItems = [];
 let nextOffset = 0;
 let nextCursor = null;
 let paginationMode = "cursor";
+let historyScope = null;
 let loading = false;
+let initialized = false;
+let reloadRequested = false;
 let hasMore = false;
 let selectedBucket = "all";
 let currentBuckets = [];
@@ -43,28 +50,49 @@ periodsNode.addEventListener("click", (event) => {
   renderTimeline(currentBuckets);
 });
 
-void initializeHistory();
 chrome.storage.onChanged?.addListener((changes, areaName) => {
-  if (areaName !== "local" || !changes.uiLocale) {
+  if (areaName !== "local") {
     return;
   }
-  extensionI18n.setLocale(resolveSupportedLocale(changes.uiLocale.newValue, extensionI18n.locale));
-  localizeDocument(document);
-  renderHistory();
+  if (changes.uiLocale) {
+    extensionI18n.setLocale(resolveSupportedLocale(changes.uiLocale.newValue, extensionI18n.locale));
+    localizeDocument(document);
+    if (!loading && historyScope) renderHistory();
+  }
+  if (!initialized) {
+    return;
+  }
+  const session = changes.lumoraSession;
+  if (session && ["backendOrigin", "userId", "sessionVersion"].some(
+    (key) => session.oldValue?.[key] !== session.newValue?.[key]
+  )) {
+    selectedBucket = "all";
+    expandedGroups.clear();
+    historyScope = null;
+    if (loading) showLoadingHistory();
+    void loadHistory({ reset: true });
+  } else if ((!historyScope || historyScope === "local") &&
+      (changes.unknownWordList || changes.pendingWordbookSyncQueueV1)) {
+    void loadHistory({ reset: true });
+  }
 });
+void initializeHistory();
 
 async function initializeHistory() {
-  const stored = await chrome.storage.local.get(["uiLocale"]);
+  const stored = await chrome.storage.local.get(["uiLocale"]).catch(() => ({}));
   extensionI18n.setLocale(resolveSupportedLocale(stored.uiLocale, extensionI18n.locale));
   localizeDocument(document);
+  initialized = true;
   await loadHistory({ reset: true });
 }
 
 async function loadHistory(options = {}) {
   if (loading) {
+    reloadRequested ||= Boolean(options.reset);
     return;
   }
   loading = true;
+  reloadRequested = false;
   setControlsBusy(true);
   if (options.reset) {
     historyItems = [];
@@ -72,14 +100,7 @@ async function loadHistory(options = {}) {
     nextCursor = null;
     paginationMode = "cursor";
     hasMore = false;
-    timelineNode.hidden = true;
-    workspaceNode.hidden = true;
-    loadMoreRow.hidden = true;
-    showState("loading", t("history.loadingTitle"), t("history.loadingMessage"));
-    historyCountNode.textContent = "—";
-    byId("history-today-count").textContent = "—";
-    byId("history-mastered-count").textContent = "—";
-    summaryNoteNode.textContent = t("history.loadingSummary");
+    showLoadingHistory();
   }
 
   try {
@@ -88,16 +109,29 @@ async function loadHistory(options = {}) {
       limit: PAGE_SIZE,
       offset: nextOffset
     };
+    if (!options.reset) {
+      request.opaqueWordbookKey = historyScope;
+    }
     if (paginationMode === "cursor" && nextCursor) {
       request.beforeCreatedAt = nextCursor.beforeCreatedAt;
       request.beforeId = nextCursor.beforeId;
     }
     const response = await chrome.runtime.sendMessage(request);
+    if (reloadRequested) {
+      return;
+    }
     if (!response?.ok) {
-      renderLoadError(response);
+      if (response?.category === "history_scope_changed" && historyScope) {
+        historyScope = null;
+        showLoadingHistory();
+        reloadRequested = true;
+      } else {
+        renderLoadError();
+      }
       return;
     }
 
+    historyScope = response.opaqueWordbookKey;
     const pageItems = Array.isArray(response.items) ? response.items : [];
     const byId = new Map(historyItems.map((item) => [String(item.id), item]));
     for (const item of pageItems) {
@@ -116,11 +150,27 @@ async function loadHistory(options = {}) {
     );
     renderHistory();
   } catch {
-    renderLoadError();
+    if (!reloadRequested) renderLoadError();
   } finally {
     loading = false;
-    setControlsBusy(false);
+    if (reloadRequested) {
+      void loadHistory({ reset: true });
+    } else {
+      setControlsBusy(false);
+    }
   }
+}
+
+function showLoadingHistory() {
+  timelineNode.hidden = true;
+  timelineNode.replaceChildren();
+  workspaceNode.hidden = true;
+  loadMoreRow.hidden = true;
+  showState("loading", t("history.loadingTitle"));
+  historyCountNode.textContent = "—";
+  byId("history-today-count").textContent = "—";
+  byId("history-mastered-count").textContent = "—";
+  summaryNoteNode.textContent = t("history.loadingSummary");
 }
 
 function renderHistory() {
@@ -135,14 +185,23 @@ function renderHistory() {
     historyItems.filter((item) => item.isMastered && cleanText(item.word))
       .map((item) => cleanText(item.word).toLocaleLowerCase(extensionI18n.locale))
   ).size);
-  summaryNoteNode.textContent = t(pluralKey("history.lookup", totalLookups), {
-    count: extensionI18n.number(totalLookups),
-    more: hasMore ? t("history.lookup.more") : ""
-  });
+  const local = historyScope === "local";
+  summaryNode.classList.toggle("is-local", local);
+  summaryLabelNode.textContent = local ? t("options.wordbooks.localWords") : t("history.activity");
+  summaryNoteNode.hidden = local;
+  subtitleNode.hidden = local;
+  masteredMetric.hidden = local;
+  if (!local) {
+    summaryNoteNode.textContent = t(pluralKey("history.lookup", totalLookups), {
+      count: extensionI18n.number(totalLookups),
+      more: hasMore ? t("history.lookup.more") : ""
+    });
+  }
   loadMoreRow.hidden = !hasMore;
 
   if (buckets.length === 0) {
     timelineNode.hidden = true;
+    timelineNode.replaceChildren();
     workspaceNode.hidden = true;
     showState(
       "empty",
@@ -164,7 +223,7 @@ function renderHistory() {
 function renderPeriods(buckets, totalLookups) {
   const focusedPeriod = document.activeElement?.dataset.period;
   periodsNode.replaceChildren();
-  for (const period of [{ id: "all", label: t("history.activity"), count: totalLookups }, ...buckets]) {
+  for (const period of [{ id: "all", label: summaryLabelNode.textContent, count: totalLookups }, ...buckets]) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "period-button";
@@ -330,7 +389,8 @@ function renderActivityItem(item, groupTitle) {
   return row;
 }
 
-function renderLoadError(response = {}) {
+function renderLoadError() {
+  summaryNoteNode.hidden = false;
   timelineNode.hidden = true;
   workspaceNode.hidden = true;
   loadMoreRow.hidden = true;
@@ -340,16 +400,8 @@ function renderLoadError(response = {}) {
       0
     ))
     : "—";
-  const signedOut = response.category === "signed_out";
-  summaryNoteNode.textContent = signedOut
-    ? t("history.signInSummary")
-    : t("history.unavailableSummary");
-  showState(
-    "error",
-    signedOut ? t("history.signInTitle") : t("history.unavailableTitle"),
-    signedOut ? t("history.signInMessage") : t("history.unavailableMessage"),
-    signedOut ? "settings" : "retry"
-  );
+  summaryNoteNode.textContent = t("history.unavailableSummary");
+  showState("error", t("history.unavailableTitle"), t("history.unavailableMessage"), "retry");
 }
 
 function showState(state, title, message, action) {
@@ -371,19 +423,20 @@ function showState(state, title, message, action) {
   const copy = document.createElement("div");
   const heading = document.createElement("h2");
   heading.textContent = title;
-  const description = document.createElement("p");
-  description.textContent = message;
-  copy.append(heading, description);
+  copy.append(heading);
+  if (message) {
+    const description = document.createElement("p");
+    description.textContent = message;
+    copy.append(description);
+  }
   if (action) {
     const actions = document.createElement("div");
     actions.className = "state-actions";
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button secondary compact";
-    button.textContent = action === "settings" ? t("history.openSettings") : t("history.tryAgain");
-    button.addEventListener("click", action === "settings"
-      ? openSettings
-      : () => void loadHistory({ reset: true }));
+    button.textContent = t("history.tryAgain");
+    button.addEventListener("click", () => void loadHistory({ reset: true }));
     actions.append(button);
     copy.append(actions);
   }
@@ -423,7 +476,8 @@ function formatActivityTime(value) {
 }
 
 function countLabel(count) {
-  return t(pluralKey("history.count", count), { count: extensionI18n.number(count) });
+  const key = historyScope === "local" ? "options.status.entriesCount" : pluralKey("history.count", count);
+  return t(key, { count: extensionI18n.number(count) });
 }
 
 function normalizedLookupCount(value) {

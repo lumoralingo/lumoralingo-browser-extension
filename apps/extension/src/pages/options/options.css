@@ -425,14 +425,49 @@ input[type="file"]::file-selector-button {
   margin: 3px 0 0;
 }
 
-.subsection {
-  margin-top: 22px;
-  border-top: 1px solid var(--line);
-  padding-top: 18px;
+.wordbook-import,
+.wordbook-saved {
+  display: grid;
+  gap: 8px;
+}
+
+.wordbook-import {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 14px 16px;
+}
+
+.wordbook-import-controls,
+.wordbook-saved-header,
+.collected-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wordbook-import-controls {
+  align-items: stretch;
+}
+
+.wordbook-import-controls input[type="file"] {
+  flex: 1 1 15rem;
+  min-width: 0;
+  background: var(--surface-strong);
+}
+
+.wordbook-saved {
+  margin-top: 18px;
+}
+
+.wordbook-saved-header,
+.collected-words {
+  justify-content: space-between;
 }
 
 .subsection-title {
-  margin: 0 0 8px;
+  margin: 0;
   color: var(--ink);
   font-size: 14px;
   font-weight: 650;
@@ -440,8 +475,7 @@ input[type="file"]::file-selector-button {
 
 .wordbook-list {
   display: grid;
-  gap: 10px;
-  margin: 0 0 16px;
+  gap: 8px;
 }
 
 .wordbook-item {
@@ -460,6 +494,7 @@ input[type="file"]::file-selector-button {
   color: var(--ink);
   font-size: 13px;
   font-weight: 650;
+  overflow-wrap: anywhere;
 }
 
 .wordbook-item-meta {
@@ -473,6 +508,29 @@ input[type="file"]::file-selector-button {
   flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
+}
+
+.collected-words {
+  gap: 8px 16px;
+  margin-top: 22px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.collected-words-summary {
+  flex: 1 1 21rem;
+  min-width: 0;
+}
+
+.collected-words-summary > .field-hint {
+  margin-top: 3px;
+}
+
+.collected-words-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
 }
 
 .choice-groups {
@@ -1205,6 +1263,14 @@ html[dir="rtl"] .switch-track {
 
   .status-grid dt {
     font-size: 10px;
+  }
+
+  .wordbook-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wordbook-item-actions {
+    justify-content: flex-start;
   }
 
   .llm-enable-card,

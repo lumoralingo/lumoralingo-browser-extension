@@ -17,9 +17,11 @@ export function createLearningController(options) {
   const HIGHLIGHT_CLASS = options.highlightClass;
   const consumeTrustedOperationCapability = options.trustedOperationAuthority.consume;
   const {
+    canRemoveLocalWord,
     captionLookupOperationIsActive,
     isPopupWordbookAction,
     promotePopupWordbookToggle,
+    refreshPopupLocalWordbookActions,
     setPopupWordbookToggleError,
     setPopupWordbookTogglePending,
     setPopupWordbookToggleSaved,
@@ -51,18 +53,25 @@ export function createLearningController(options) {
     const dictionaryTarget = input.learningTarget?.kind === "dictionary"
       ? normalize(input.learningTarget.canonical)
       : "";
-    if (dictionaryTarget) {
+    const removesLocalWord = action === "remove-local-learning";
+    if (dictionaryTarget || removesLocalWord) {
       const inputCanonical = normalize(input.canonical ?? input.surface ?? "");
-      const sourcePolicy = lookupOperation?.actionSubject?.getActionPolicy?.() ?? {};
+      const subject = lookupOperation?.actionSubject ?? handle;
       const sourceIsCurrent = lookupOperation
-        ? captionLookupOperationIsActive(lookupOperation) && sourcePolicy.allowLookup !== false
+        ? captionLookupOperationIsActive(lookupOperation) && subject?.getActionPolicy?.()?.allowLookup !== false
         : validateTargetAction(handle, "lookup", handle?.token);
+      const targetCanonical = dictionaryTarget || normalize(subject?.canonical ?? subject?.matchedText);
+      if (!sourceIsCurrent || inputCanonical !== targetCanonical) {
+        return false;
+      }
+      if (removesLocalWord) {
+        if (!isPopupWordbookToggle(input.button) || !canRemoveLocalWord(inputCanonical)) {
+          return false;
+        }
+        return removeLocallySavedWord(inputCanonical, interactionOrigin, input);
+      }
       const targetPolicy = wordbook.actionPolicy(dictionaryTarget, interactionOrigin);
-      if (
-        dictionaryTarget !== inputCanonical ||
-        !sourceIsCurrent ||
-        !learningPolicyAllowsAction(targetPolicy, action)
-      ) {
+      if (!learningPolicyAllowsAction(targetPolicy, action)) {
         return false;
       }
     } else if (lookupOperation) {
@@ -211,7 +220,7 @@ export function createLearningController(options) {
       popupToggle &&
       canUpdateLearningUi(handle, button, lookupOperation)
     ) {
-      setPopupWordbookToggleSaved(button, response.syncStatus);
+      setPopupWordbookToggleSaved(button, response.syncStatus, response.entry?.canonical ?? requestedCanonical);
     }
 
     try {
@@ -282,11 +291,14 @@ export function createLearningController(options) {
         source: "local",
         kind: requestedKind
       };
-      wordbook.addVocabularyEntry(localEntry, operationId);
-      retainCaptionLearningSelection(
-        captionLearningSelection,
-        localEntry.canonical ?? requestedCanonical
-      );
+      // Guest highlights follow the stored wordbook so a cancelled save cannot be replayed as an overlay.
+      if (response.syncStatus !== "waiting-for-sign-in") {
+        wordbook.addVocabularyEntry(localEntry, operationId);
+        retainCaptionLearningSelection(
+          captionLearningSelection,
+          localEntry.canonical ?? requestedCanonical
+        );
+      }
       await rescanForCanonical(localEntry.canonical ?? requestedCanonical);
       if (!popupToggle && canUpdateLearningUi(handle, button, lookupOperation)) {
         button.textContent = response.added ? t("learning.added") : t("learning.alreadyAdded");
@@ -304,6 +316,32 @@ export function createLearningController(options) {
         siteHighlightingEnabled,
         syncStatus: response.syncStatus ?? "local"
       });
+      return true;
+    } finally {
+      releaseTargetRetention();
+    }
+  }
+
+  async function removeLocallySavedWord(canonical, interactionOrigin, { button, handle, lookupOperation }) {
+    setPopupWordbookTogglePending(button);
+    const releaseTargetRetention = retainTargetAcrossHighlightMutation(handle);
+    try {
+      const response = await sendMessage({
+        type: "OWH_REMOVE_LOCALLY_SAVED_WORD",
+        canonical,
+        interactionOrigin
+      }).catch(() => null);
+      if (!response?.ok) {
+        if (canUpdateLearningUi(handle, button, lookupOperation)) {
+          setPopupWordbookToggleError(button, "remove-local-learning");
+        }
+        return false;
+      }
+      forgetCaptionLearningSelection(canonical);
+      if (canUpdateLearningUi(handle, button, lookupOperation)) {
+        setPopupWordbookToggleState(button, "add-learning");
+        await refreshPopupLocalWordbookActions(button.closest("[data-owh-popup]"));
+      }
       return true;
     } finally {
       releaseTargetRetention();

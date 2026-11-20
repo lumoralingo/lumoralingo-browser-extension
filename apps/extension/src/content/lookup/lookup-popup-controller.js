@@ -23,6 +23,8 @@ export function createLookupPopupController(options) {
   const popupWordbookChoiceGroups = new WeakMap();
   const popupWordbookChoiceTargets = new WeakMap();
   const popupWordbookChoiceGroupByButton = new WeakMap();
+  let removableLocalCanonicals = new Set();
+  let localWordbookRequestId = 0;
   const lookupTransport = options.transport;
   const {
     cancelActiveLookup,
@@ -88,6 +90,7 @@ export function createLookupPopupController(options) {
     runLearningAction,
     sameInteractionHandle,
     scheduleCaptionHistoryWindowHide,
+    sendMessage,
     syncCaptionTargetVisual,
     validateTargetAction,
     wordbookActionPolicy,
@@ -322,6 +325,9 @@ export function createLookupPopupController(options) {
     popup.replaceChildren(progressRoot);
     if (learningActionOptions.learningActions.some((action) => isPopupWordbookAction(action.action))) {
       appendLearningActionButtons(progressRoot, learningActionOptions);
+    }
+    if (!runtimeConfigState.lumoraSignedIn) {
+      void refreshPopupLocalWordbookActions(popup);
     }
     return learningActionOptions;
   }
@@ -622,6 +628,9 @@ export function createLookupPopupController(options) {
     if (learningActionOptions.learningActions.some((action) => isPopupWordbookAction(action.action))) {
       appendLearningActionButtons(progressRoot, learningActionOptions);
     }
+    if (!runtimeConfigState.lumoraSignedIn) {
+      void refreshPopupLocalWordbookActions(popup);
+    }
     positionPopup(popup, initialRect);
     window.requestAnimationFrame(() => {
       if (popup.isConnected) {
@@ -716,11 +725,33 @@ export function createLookupPopupController(options) {
     writeDiagnostics();
   }
 
-  function learningActionsFor(handle) {
-    return learningActionsForPolicy(handle?.getActionPolicy?.() ?? {});
+  async function refreshPopupLocalWordbookActions(popup = document.querySelector("[data-owh-popup]")) {
+    const requestId = ++localWordbookRequestId;
+    const context = popupLearningContexts.get(popup);
+    if (!context) {
+      removableLocalCanonicals.clear();
+      return;
+    }
+    const response = await sendMessage({ type: "OWH_GET_REMOVABLE_LOCAL_WORDS" }).catch(() => null);
+    if (!popup.isConnected || requestId !== localWordbookRequestId || !Array.isArray(response?.canonicals)) {
+      return;
+    }
+    removableLocalCanonicals = new Set(response.canonicals);
+    reconcilePopupLearningActions(popup, learningActionsFor(context.handle));
   }
 
-  function learningActionsForPolicy(policy) {
+  function canRemoveLocalWord(canonical) {
+    return !runtimeConfigState.lumoraSignedIn && removableLocalCanonicals.has(normalize(canonical));
+  }
+
+  function learningActionsFor(handle) {
+    return learningActionsForPolicy(handle?.getActionPolicy?.() ?? {}, handle?.canonical ?? handle?.matchedText);
+  }
+
+  function learningActionsForPolicy(policy, canonical) {
+    if (policy.allowLookup !== false && canRemoveLocalWord(canonical)) {
+      return [{ action: "remove-local-learning", label: t("lookup.wordbook.remove") }];
+    }
     if (policy.allowMarkLearning) {
       return [{ action: "mark-learning", label: t("lookup.markLearning") }];
     }
@@ -738,7 +769,7 @@ export function createLookupPopupController(options) {
 
   function learningActionForCanonical(handle, canonical) {
     const policy = wordbookActionPolicy(canonical, interactionOriginForHandle(handle));
-    return learningActionsForPolicy(policy)[0] ?? null;
+    return learningActionsForPolicy(policy, canonical)[0] ?? null;
   }
 
   function learningTargetForChoice(context, wordChoice) {
@@ -1120,7 +1151,11 @@ export function createLookupPopupController(options) {
   }
 
   function isPopupWordbookAction(action) {
-    return action === "mark-known" || action === "mark-learning" || action === "add-learning";
+    return isWordbookRemovalAction(action) || action === "mark-learning" || action === "add-learning";
+  }
+
+  function isWordbookRemovalAction(action) {
+    return action === "mark-known" || action === "remove-local-learning";
   }
 
   function syncPopupWordbookChoices(popup, result, options = {}, settings = {}) {
@@ -1187,16 +1222,23 @@ export function createLookupPopupController(options) {
       return;
     }
     const currentToggle = popup.querySelector(":scope > [data-owh-popup-wordbook-toggle]");
+    const existingGroup = popupWordbookChoiceGroups.get(popup);
     if (
+      existingGroup?.busyButton ||
       currentToggle?.dataset.owhState === "saving" ||
-      (
-        learningActions.length === 0 &&
-        ["pending-sync", "waiting-for-sign-in"].includes(currentToggle?.dataset.owhState)
-      )
+      (learningActions.length === 0 && currentToggle?.dataset.owhState === "pending-sync")
     ) {
       return;
     }
-    const existingGroup = popupWordbookChoiceGroups.get(popup);
+    const learningActionOptions = context.learningActionOptions;
+    learningActionOptions.learningActions = learningActions;
+    const nextAction = learningActions[0]?.action;
+    if (nextAction && currentToggle?.dataset.owhLearningAction === nextAction) {
+      if (context.result) {
+        syncPopupWordbookChoices(popup, context.result, learningActionOptions);
+      }
+      return;
+    }
     const wasExpanded = existingGroup?.expanded === true;
     const previousMainButton = existingGroup?.mainButton ?? null;
     removePopupWordbookChoices(popup);
@@ -1205,8 +1247,6 @@ export function createLookupPopupController(options) {
     popup.querySelector("[data-owh-final-actions]")?.remove();
     const root = popup.querySelector("[data-owh-progressive-result]") ??
       popup.querySelector("[data-owh-popup-content]") ?? popup;
-    const learningActionOptions = context.learningActionOptions;
-    learningActionOptions.learningActions = learningActions;
     appendLearningActionButtons(root, learningActionOptions);
     if (context.result) {
       syncPopupWordbookChoices(popup, context.result, learningActionOptions, {
@@ -1438,7 +1478,10 @@ export function createLookupPopupController(options) {
   }
 
   function setPopupWordbookToggleState(button, action) {
-    const added = action === "mark-known";
+    const added = isWordbookRemovalAction(action);
+    if (action !== "remove-local-learning") {
+      button.removeAttribute("aria-description");
+    }
     const label = popupWordbookActionLabel(button, added);
     const group = popupWordbookChoiceGroupByButton.get(button);
     if (group?.busyButton === button) {
@@ -1452,7 +1495,7 @@ export function createLookupPopupController(options) {
     button.removeAttribute("aria-live");
     button.setAttribute("aria-pressed", String(added));
     button.setAttribute("aria-label", label);
-    button.title = label;
+    button.title = [label, button.getAttribute("aria-description")].filter(Boolean).join("\n");
     button.style.setProperty(
       "color",
       added ? "var(--owh-popup-accent)" : "var(--owh-popup-muted)",
@@ -1462,7 +1505,7 @@ export function createLookupPopupController(options) {
   }
 
   function setPopupWordbookTogglePending(button) {
-    const removing = button.dataset.owhLearningAction === "mark-known";
+    const removing = isWordbookRemovalAction(button.dataset.owhLearningAction);
     const label = popupWordbookActionLabel(button, removing, true);
     const group = popupWordbookChoiceGroupByButton.get(button);
     if (group) {
@@ -1480,20 +1523,23 @@ export function createLookupPopupController(options) {
     renderPopupWordbookToggle(button, "saving");
   }
 
-  function setPopupWordbookToggleSaved(button, syncStatus) {
+  function setPopupWordbookToggleSaved(button, syncStatus, canonical) {
+    if (syncStatus === "waiting-for-sign-in") {
+      removableLocalCanonicals.add(normalize(canonical));
+      button.setAttribute("aria-description", t("lookup.wordbook.savedSignIn"));
+      setPopupWordbookToggleState(button, "remove-local-learning");
+      return;
+    }
     const group = popupWordbookChoiceGroupByButton.get(button);
     if (group?.busyButton === button) {
       group.busyButton = null;
       group.mainButton.disabled = false;
       group.dictionaryButton.disabled = false;
     }
-    const waitingForSignIn = syncStatus === "waiting-for-sign-in";
-    const label = waitingForSignIn
-      ? t("lookup.wordbook.savedSignIn")
-      : t("lookup.wordbook.savedPending");
+    const label = t("lookup.wordbook.savedPending");
     button.disabled = false;
     delete button.dataset.owhLearningAction;
-    button.dataset.owhState = waitingForSignIn ? "waiting-for-sign-in" : "pending-sync";
+    button.dataset.owhState = "pending-sync";
     button.setAttribute("aria-live", "polite");
     button.setAttribute("aria-pressed", "true");
     button.setAttribute("aria-label", label);
@@ -1503,7 +1549,7 @@ export function createLookupPopupController(options) {
   }
 
   function setPopupWordbookToggleError(button, action, _errorMessage) {
-    const removing = action === "mark-known";
+    const removing = isWordbookRemovalAction(action);
     const target = popupWordbookChoiceTargets.get(button);
     const retryLabel = target
       ? t(
@@ -1987,6 +2033,7 @@ export function createLookupPopupController(options) {
 
   return Object.freeze({
     appendLearningActionButtons,
+    canRemoveLocalWord,
     cancelScheduledContextProgress,
     captionLookupOperationIsActive,
     closePopup,
@@ -2000,6 +2047,7 @@ export function createLookupPopupController(options) {
     reconcilePopupLearningActions,
     promotePopupWordbookToggle,
     refreshActiveLookupPopupTheme,
+    refreshPopupLocalWordbookActions,
     remountCaptionLookupOperationView,
     setPopupWordbookToggleError,
     setPopupWordbookTogglePending,

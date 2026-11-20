@@ -17,7 +17,7 @@
           <div>
             <p class="eyebrow" data-i18n="brand.extension">LumoraLingo extension</p>
             <h1 data-i18n="history.title">Learning history</h1>
-            <p class="page-subtitle" data-i18n="history.subtitle">Your lookups, organized first by time and then by the content you studied.</p>
+            <p class="page-subtitle" id="history-subtitle" data-i18n="history.subtitle" hidden>Your lookups, organized first by time and then by the content you studied.</p>
           </div>
         </div>
         <div class="page-tabs">
@@ -30,9 +30,9 @@
       </header>
 
       <main id="history-content">
-        <section class="history-summary" aria-label="History summary" data-i18n-aria-label="history.summaryAria">
+        <section class="history-summary" id="history-summary" aria-label="History summary" data-i18n-aria-label="history.summaryAria">
           <div class="summary-primary">
-            <p class="summary-label" data-i18n="history.activity">Activity</p>
+            <p class="summary-label" id="history-activity-label" data-i18n="history.activity">Activity</p>
             <p class="summary-value" id="history-count">—</p>
             <p class="summary-note" id="history-summary-note" data-i18n="history.loadingSummary">Loading your learning activity…</p>
           </div>
@@ -40,7 +40,7 @@
             <p class="summary-label" data-i18n="history.today">Today</p>
             <p class="summary-value" id="history-today-count">—</p>
           </div>
-          <div class="summary-metric">
+          <div class="summary-metric" id="history-mastered-metric" hidden>
             <p class="summary-label" data-i18n="history.mastered">Mastered</p>
             <p class="summary-value" id="history-mastered-count">—</p>
           </div>
@@ -51,7 +51,6 @@
           <span class="state-spinner" aria-hidden="true"></span>
           <div>
             <h2 data-i18n="history.loadingTitle">Loading history</h2>
-            <p data-i18n="history.loadingMessage">Connecting to your LumoraLingo account.</p>
           </div>
         </div>
 

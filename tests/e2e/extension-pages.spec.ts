@@ -1,16 +1,21 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { startBenchSite, type StartedBenchSite } from "../../apps/bench-site/src/server.js";
 import { startMockBackend, type StartedMockBackend } from "../../apps/mock-backend/src/server.js";
+import { addUnknownWordToList, enqueuePendingWordbookSync, parseWordListText } from "../../packages/local-wordbook/src/index.js";
 import {
   getExtensionId,
-  launchExtensionContext
+  launchExtensionContext,
+  setExtensionStorage
 } from "../../packages/test-harness/src/extension.js";
 
 let context: BrowserContext;
 let extensionId: string;
 let mockBackend: StartedMockBackend;
+let benchSite: StartedBenchSite;
 
 test.beforeAll(async () => {
   mockBackend = await startMockBackend({ port: 0 });
+  benchSite = await startBenchSite();
   const launched = await launchExtensionContext();
   context = launched.context;
   extensionId = await getExtensionId(context);
@@ -18,7 +23,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await context?.close();
-  await mockBackend?.close();
+  await Promise.all([mockBackend?.close(), benchSite?.close()]);
 });
 
 test("History opens Settings without an intermediate toolbar menu", async () => {
@@ -37,9 +42,6 @@ test("History opens Settings without an intermediate toolbar menu", async () => 
   await settingsPage.locator("#lumora-login").click();
   await expect(settingsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
 
-  const refreshButton = historyPage.getByRole("button", { name: "Refresh" });
-  await expect(refreshButton).toBeEnabled();
-  await refreshButton.click();
   await expect(historyPage.locator("#history-state")).toBeHidden();
 
   const today = historyPage.locator("[data-time-bucket='today']");
@@ -71,8 +73,136 @@ test("History opens Settings without an intermediate toolbar menu", async () => 
   const historyRequest = mockBackend.requests.find((request) => request.path === "/api/vocabulary/logs");
   expect(historyRequest?.query).toEqual({ limit: ["100"], offset: ["0"] });
 
+  await settingsPage.locator("#lumora-logout").click();
+  await expect(historyPage.locator("#history-state")).toHaveAttribute("data-state", "empty");
+  await expect(historyPage.locator("#history-activity-label")).toHaveText("Locally saved words");
+  await expect(historyPage.locator(".activity-item")).toHaveCount(0);
   await historyPage.close();
   await settingsPage.close();
+});
+
+test("History shows local saves and updates when a saved word is removed or synced", async () => {
+  const options = await openExtensionPage("options.html");
+  const history = await openExtensionPage("history.html");
+  const article = await context.newPage();
+  const savedWords = history.locator(".activity-item .activity-word");
+  const word = "bespoke";
+  try {
+    await setExtensionStorage(context, {
+      backendBaseUrl: mockBackend.apiBaseUrl,
+      authToken: "test-token",
+      providerId: "backend",
+      enabledDictionaryProviderIds: ["backend"],
+      enableAllSites: false,
+      siteAllowlist: ["127.0.0.1"],
+      siteBlocklist: [],
+      sendContext: true
+    });
+    await expect(history.locator("#history-state")).toHaveAttribute("data-state", "empty");
+    const accountHistoryReads = mockBackend.requests.filter((request) => request.path === "/api/vocabulary/logs").length;
+
+    const url = `${benchSite.baseUrl}/cases/basic-article.html`;
+    await article.goto(url);
+    await article.evaluate((term) => {
+      const paragraph = document.createElement("p");
+      paragraph.textContent = `This ${term} design solved the problem.`;
+      document.body.prepend(paragraph);
+    }, word);
+    const paragraph = article.getByText(`This ${word} design solved the problem.`, { exact: true });
+    const point = await paragraph.evaluate((element, word) => {
+      const text = element.firstChild!;
+      const offset = text.textContent!.indexOf(word);
+      const range = document.createRange();
+      range.setStart(text, offset);
+      range.setEnd(text, offset + word.length);
+      const { x, y, width, height } = range.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    }, word);
+    const popup = article.locator("[data-owh-popup]");
+    const toggle = popup.locator("[data-owh-popup-wordbook-toggle]");
+    const lookup = async () => {
+      await article.mouse.dblclick(point.x, point.y);
+      if (!(await popup.isVisible())) await article.locator("[data-owh-lookup-trigger]").click();
+    };
+    await lookup();
+    await expect(toggle).toHaveAccessibleName("Add to wordbook");
+    await toggle.click();
+    await expect(savedWords).toHaveText([word]);
+    await expect(history.locator("#history-count")).toHaveText("1");
+    await expect(history.locator(".content-title")).toHaveText("Basic Article Case");
+    await expect(history.locator(".content-source a")).toHaveAttribute("href", url);
+    await expect(history.locator(".activity-context mark")).toHaveText(word);
+    await expect(history.locator("#history-mastered-metric")).toBeHidden();
+    expect(mockBackend.requests.filter((request) => request.path === "/api/vocabulary/logs")).toHaveLength(accountHistoryReads);
+
+    await expect(toggle).toHaveAccessibleName("Remove from wordbook");
+    await toggle.click();
+    await expect(history.locator("#history-state")).toHaveAttribute("data-state", "empty");
+    await expect(savedWords).toHaveCount(0);
+
+    await article.keyboard.press("Escape");
+    await lookup();
+    await expect(toggle).toHaveAccessibleName("Add to wordbook");
+    await toggle.click();
+    await expect(savedWords).toHaveText([word]);
+    await options.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await options.locator("#lumora-login").click();
+    await expect(options.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    await expect(options.locator("#wordbook-sync-status")).toHaveText("Nothing to sync");
+    await history.getByRole("button", { name: "Refresh" }).click();
+    await expect(history.locator("#history-activity-label")).toHaveText("Activity");
+    await expect(savedWords.filter({ hasText: word })).toHaveCount(1);
+
+    await options.locator("#lumora-logout").click();
+    await expect(history.locator("#history-state")).toHaveAttribute("data-state", "empty");
+    await expect(savedWords).toHaveCount(0);
+  } finally {
+    await article.close();
+    await history.close();
+    await options.close();
+  }
+});
+
+test("Local History paginates older saves and keeps account-owned entries private", async () => {
+  const date = new Date();
+  const legacyWords = Array.from({ length: 100 }, (_, index) => ({
+    id: `unknown:term-${index}`,
+    surface: `Term${index}`,
+    canonical: `term${index}`,
+    source: "unknown",
+    addedAt: new Date(date.getTime() - 60_000 - index).toISOString()
+  }));
+  const { list } = addUnknownWordToList({ surface: "accountword", now: date.toISOString() });
+  const owned = enqueuePendingWordbookSync(null, {
+    id: "account-item",
+    ownerIdentity: JSON.stringify([mockBackend.baseUrl, "account-user"]),
+    surface: "accountword",
+    sourceTitle: "Private account source"
+  });
+  const guest = enqueuePendingWordbookSync(owned.queue, { id: "guest-item", surface: "take care" });
+  await setExtensionStorage(context, {
+    unknownWordList: { ...list, words: [...list.words, ...legacyWords] },
+    pendingWordbookSyncQueueV1: guest.queue,
+    importedWordList: parseWordListText({ text: "importedword", format: "txt" }).list
+  });
+  const history = await openExtensionPage("history.html");
+  try {
+    const rows = history.locator(".activity-item .activity-word");
+    await expect(history.locator("#history-count")).toHaveText("100");
+    await expect(rows.first()).toHaveText("take care");
+    await history.getByRole("button", { name: "Load more" }).click();
+    await expect(history.locator("#history-count")).toHaveText("101");
+    await expect(rows.last()).toHaveText("Term99");
+    await expect(history.getByRole("button", { name: "Load more" })).toBeHidden();
+    await expect(history.locator("#history-timeline")).not.toContainText(/accountword|importedword|Private account source/);
+  } finally {
+    await history.close();
+    await setExtensionStorage(context, {
+      unknownWordList: null,
+      importedWordList: null,
+      pendingWordbookSyncQueueV1: null
+    });
+  }
 });
 
 async function openExtensionPage(path: string): Promise<Page> {

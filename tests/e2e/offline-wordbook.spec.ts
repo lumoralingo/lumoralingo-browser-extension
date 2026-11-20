@@ -41,7 +41,9 @@ test("imported word list highlights bench page without starting mock backend", a
     "Importing another file replaces the current wordbook.",
     { exact: true }
   );
+  const savedWordbook = optionsPage.getByRole("heading", { name: "Saved wordbook", exact: true });
   await expect(wordbookFile).toBeVisible();
+  await expect(savedWordbook).toBeHidden();
   await expect(replacementNotice).toBeHidden();
   await wordbookFile.setInputFiles({
     name: "offline-only.txt",
@@ -50,6 +52,7 @@ test("imported word list highlights bench page without starting mock backend", a
   });
   await optionsPage.locator("#import-wordlist").click();
   await expect(optionsPage.locator("#status")).toHaveText("Imported 3 words. Ignored 0; duplicates 0.");
+  await expect(savedWordbook).toBeVisible();
   await expect(replacementNotice).toBeVisible();
   await optionsPage.close();
 
@@ -123,7 +126,7 @@ test("one wordbooks panel keeps a failed guest import local and syncs it once to
     await signOut(options);
     await signIn(options, backend.baseUrl);
     await options.getByRole("button", { name: "Retry", exact: true }).click();
-    const book = options.locator(".wordbook-item", { hasText: "Reading terms" });
+    const book = options.locator("#lumora-wordbook-list .wordbook-item", { hasText: "Reading terms" });
     await expect(book).toContainText("2 entries");
     await expect(options.locator("#wordbook-import-sync")).toBeHidden();
     await expect(word).toBeVisible();

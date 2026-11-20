@@ -1675,7 +1675,8 @@ test("selected clean phrase can be added to unknown words on a regular page", as
     await expect(addButton).toHaveAccessibleName("Add to wordbook");
     await addButton.click();
     await expect(addButton.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
-    await expect(addButton).toHaveAccessibleName("Saved locally. Sign in to sync.");
+    await expect(addButton).toHaveAccessibleName("Remove from wordbook");
+    await expect(addButton).toHaveAccessibleDescription("Saved locally. Sign in to sync.");
     await expect(page.locator("[data-owh-canonical='look beyond limits']")).toHaveCount(1);
 
     await page.reload();
@@ -1848,12 +1849,15 @@ test("a signed-out local add syncs automatically after login", async () => {
     await expect(toggle.locator("[data-owh-wordbook-icon='add']")).toBeVisible();
     await toggle.click();
     await expect(toggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
-    await expect(toggle).toHaveAccessibleName("Saved locally. Sign in to sync.");
+    await expect(toggle).toHaveAccessibleName("Remove from wordbook");
+    await expect(toggle).toHaveAccessibleDescription("Saved locally. Sign in to sync.");
     await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(1);
     await expect.poll(async () => (await getWordListStatus()).sync.pendingCount).toBe(1);
     expect(mockBackend.requests.filter((request) => request.path === "/api/vocabulary/log")).toHaveLength(0);
 
     await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await expect(optionsPage.getByRole("heading", { name: "Locally saved words" })).toBeVisible();
+    await expect(optionsPage.locator("#unknown-status")).toContainText("1 word");
     await expect(optionsPage.locator("#wordbook-sync-status")).toContainText(
       "Saved locally. Sign in to sync 1 item"
     );
@@ -1869,7 +1873,8 @@ test("a signed-out local add syncs automatically after login", async () => {
     ).toEqual(["before"]);
     await expect.poll(async () => (await getWordListStatus()).sync.pendingCount).toBe(0);
     await expect.poll(async () => (await getWordListStatus()).unknown.wordCount).toBe(0);
-    await expect(optionsPage.locator("#wordbook-sync-status")).toHaveText("Up to date");
+    await expect(optionsPage.locator("#wordbook-sync-status")).toHaveText("Nothing to sync");
+    await expect(optionsPage.locator("#unknown-status")).toBeHidden();
   } finally {
     await contentPage.close();
     if (signedIn) {
@@ -1877,6 +1882,86 @@ test("a signed-out local add syncs automatically after login", async () => {
     }
     await optionsPage.close();
     await resetLocalWordbook();
+  }
+});
+
+test("after logout, lookup removes a locally saved word on enabled and blocked sites", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await resetLocalWordbook();
+  await saveOptions({ providerId: "backend" });
+  const extensionId = await getExtensionId(context);
+  const optionsPage = await context.newPage();
+  const contentPage = await context.newPage();
+  let signedIn = false;
+  try {
+    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await optionsPage.locator("#lumora-login").click();
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    signedIn = true;
+    await contentPage.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
+    await expect(contentPage.locator("[data-owh-canonical='resilient']").first()).toBeVisible();
+    await optionsPage.locator("#lumora-logout").click();
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed out");
+    signedIn = false;
+    await expect(optionsPage.locator("#lumora-login")).toBeEnabled();
+
+    const popup = contentPage.locator("[data-owh-popup]");
+    const toggle = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
+    const highlight = contentPage.locator("[data-owh-canonical='before']");
+    const wordListStatus = () => sendExtensionRuntimeMessage(optionsPage, { type: "OWH_GET_WORDLIST_STATUS" });
+    for (const blocked of [false, true]) {
+      if (blocked) {
+        await saveOptions({ providerId: "backend", siteBlocklist: TEST_SITE_ALLOWLIST });
+        await contentPage.reload();
+      }
+      await doubleClickWord(contentPage, "before");
+      await contentPage.locator("[data-owh-lookup-trigger]").click();
+      await expect(toggle).toHaveAccessibleName("Add to wordbook");
+      await toggle.click();
+      await expect(toggle).toHaveAccessibleName("Remove from wordbook");
+      await expect(highlight).toHaveCount(blocked ? 0 : 1);
+      await expect(optionsPage.locator("#unknown-status")).toContainText("1 word");
+      await expect(optionsPage.locator("#wordbook-sync-status")).toContainText("Saved locally. Sign in to sync 1 item");
+
+      await contentPage.keyboard.press("Escape");
+      await expect(popup).toHaveCount(0);
+      if (blocked) {
+        await doubleClickWord(contentPage, "before");
+        await contentPage.locator("[data-owh-lookup-trigger]").click();
+      } else {
+        await openHighlightLookup(contentPage, highlight);
+      }
+      await expect(toggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
+      await expect(toggle).toHaveAccessibleName("Remove from wordbook");
+      await toggle.click();
+      await expect(highlight).toHaveCount(0);
+      await expect.poll(wordListStatus).toMatchObject({
+        unknown: { wordCount: 0 },
+        sync: { pendingCount: 0 }
+      });
+      await expect(optionsPage.locator("#wordbook-sync-status")).toHaveText("Nothing to sync");
+      if (blocked) {
+        await expect(toggle).toHaveAccessibleName("Add to wordbook");
+      }
+    }
+
+    await optionsPage.locator("#lumora-login").click();
+    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    signedIn = true;
+    await sendExtensionRuntimeMessage(optionsPage, { type: "OWH_SYNC_PENDING_WORDS" });
+    expect(mockBackend.requests.filter((request) =>
+      ["/api/vocabulary/log", "/api/vocabulary/mastery"].includes(request.path)
+    )).toHaveLength(0);
+  } finally {
+    await contentPage.close();
+    if (signedIn) {
+      await optionsPage.locator("#lumora-logout").click({ timeout: 3500 });
+      await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed out");
+    }
+    await optionsPage.close();
+    await resetLocalWordbook();
+    await saveOptions({ providerId: "backend" });
   }
 });
 
@@ -2449,7 +2534,8 @@ test("options signs in through the MV3 worker and revalidates highlight state", 
     await expect(page.locator("#lumora-signed-in-status")).toHaveText("Signed in");
     await expect(page.locator("#lumora-account-status")).toHaveText("learner@example.com");
     await expect(page.locator("#lumoraPassword")).toHaveCount(0);
-    await expect(page.locator("#lumora-highlight-status")).toContainText("3 effective");
+    await expect(page.locator("#lumora-session-status").getByText("Account highlights", { exact: true })).toBeVisible();
+    await expect(page.locator("#lumora-highlight-status")).toHaveText(/^3 items · updated \d/);
     await expect(page.locator("#lumora-dictionary-summary")).toHaveText(
       "2 enabled · 3 registered"
     );

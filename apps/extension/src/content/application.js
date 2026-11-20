@@ -833,6 +833,7 @@ export function startContentApplication() {
       runLearningAction: (...args) => learning.runLearningAction(...args),
       sameInteractionHandle,
       scheduleCaptionHistoryWindowHide,
+      sendMessage,
       syncCaptionTargetVisual: (...args) => lookupToolbar.syncCaptionTargetVisual(...args),
       validateTargetAction,
       wordbookActionPolicy: (...args) => wordbook.actionPolicy(...args),
@@ -1280,11 +1281,19 @@ export function startContentApplication() {
     if (changes[QUICK_MARK_KNOWN_USED_KEY]) {
       quickMarkKnownUsed = changes[QUICK_MARK_KNOWN_USED_KEY].newValue === true;
     }
+    if (changes.unknownWordList || changes.pendingWordbookSyncQueueV1 || changes.lumoraSession) {
+      void lookupPopup.refreshPopupLocalWordbookActions();
+    }
     const changedConfigKeys = Object.keys(changes).filter((key) => CONFIG_STORAGE_KEYS.has(key));
     if (changes.llmProfiles || changes.activeLlmProfileId) {
       inlineGloss?.invalidateProvider({ schedule: false });
     }
     if (changedConfigKeys.length > 0) {
+      // A local save does not require tearing down lookup on an already-disabled page.
+      if (runtimeConfigState.initialized && !runtimeConfigState.siteEnabled &&
+          changedConfigKeys.every((key) => key === "unknownWordList" || key === "wordbookRevision")) {
+        return;
+      }
       scheduleConfigReconcile("storage", {
         reloadWordbook: changedConfigKeys.some((key) => WORDBOOK_STORAGE_KEYS.has(key))
       });

@@ -237,7 +237,6 @@ const localWordbookService = createLocalWordbookService({
 });
 const {
   buildLocalWordbook,
-  clearUnknownWords,
   exportUnknownWords,
   getLocalWordbookState,
   getWordListStatus,
@@ -297,10 +296,13 @@ const {
 
 const {
   addUnknownWord,
+  clearUnknownWords,
   deleteLumoraWordbook,
+  getRemovableLocalWords,
   importLumoraWordbook,
   listLumoraHistory,
   listLumoraWordbooks,
+  removeLocallySavedWord,
   schedulePendingLearningSyncAlarm,
   setLumoraLexicalMastery,
   setLumoraWordbookActive,
@@ -650,6 +652,14 @@ async function dispatchMessage(message, sender) {
       return fetchDictionaryAudio(message);
     case "OWH_ADD_UNKNOWN_WORD":
       return addUnknownWord(message, sender);
+    case "OWH_GET_REMOVABLE_LOCAL_WORDS":
+    case "OWH_REMOVE_LOCALLY_SAVED_WORD":
+      if (!isAllowedDiagnosticContentSender(sender, chrome.runtime.id)) {
+        return { ok: false, status: "sender-not-allowed" };
+      }
+      return message.type === "OWH_GET_REMOVABLE_LOCAL_WORDS"
+        ? getRemovableLocalWords()
+        : removeLocallySavedWord(message);
     case "OWH_MARK_KNOWN":
       return setLumoraLexicalMastery(message, true);
     case "OWH_MARK_LEARNING":

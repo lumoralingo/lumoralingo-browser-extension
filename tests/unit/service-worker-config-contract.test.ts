@@ -153,7 +153,7 @@ describe("service worker v5 config and protocol contracts", () => {
   test("validates add origins before the config storage barrier", () => {
     const origins = section(
       learningSource,
-      "const ALLOWED_ADD_INTERACTION_ORIGINS",
+      "const ALLOWED_LEARNING_INTERACTION_ORIGINS",
       "export function createLearningService"
     );
     for (const origin of ["legacy-dom", "manual-page", "youtube-caption", "reserved-player-selection"]) {
@@ -170,6 +170,13 @@ describe("service worker v5 config and protocol contracts", () => {
       add.indexOf("await ensureConfigReady()")
     );
     expect(add.indexOf("await ensureConfigReady()")).toBeLessThan(add.indexOf("readLumoraSession()"));
+  });
+
+  test("limits local save removal and membership reads to page content scripts", () => {
+    const commands = section(serviceWorkerSource, 'case "OWH_GET_REMOVABLE_LOCAL_WORDS":', 'case "OWH_MARK_KNOWN":');
+    expect(commands).toContain('case "OWH_REMOVE_LOCALLY_SAVED_WORD":');
+    expect(commands).toContain("!isAllowedDiagnosticContentSender(sender, chrome.runtime.id)");
+    expect(commands.indexOf('status: "sender-not-allowed"')).toBeLessThan(commands.indexOf("removeLocallySavedWord(message)"));
   });
 
   test("validates YouTube activity senders before the config storage barrier", () => {
@@ -322,7 +329,8 @@ describe("service worker v5 config and protocol contracts", () => {
     expect(broadcaster).not.toMatch(/authToken|refreshToken|apiKey|identity/);
 
     expect(localWordbookSource).toContain('broadcastEffectiveHighlightStateUpdate("local-import")');
-    expect(localWordbookSource).toContain('broadcastEffectiveHighlightStateUpdate("local-clear")');
+    expect(learningSource).toContain('broadcastEffectiveHighlightStateUpdate("local-clear")');
     expect(learningSource).toContain('broadcastEffectiveHighlightStateUpdate("add-learning-local-commit")');
+    expect(learningSource).toContain('broadcastEffectiveHighlightStateUpdate("remove-learning-local-commit")');
   });
 });

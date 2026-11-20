@@ -7,7 +7,8 @@ import {
   normalizeImportedWordbookEntry,
   normalizePendingWordbookSyncQueue,
   normalizeWord,
-  parseWordListText
+  parseWordListText,
+  removableLocalWordCanonicals
 } from "../../local-wordbook.js";
 import { hashString, trimTrailingSlash } from "../values.js";
 
@@ -136,19 +137,14 @@ export function createLocalWordbookService(options) {
     return { ok: false, error: `Unsupported export format: ${format}` };
   }
 
-  async function clearUnknownWords() {
+  async function clearUnknownWordStorage() {
     const list = createEmptyUnknownWordList();
     await chrome.storage.local.set({
       unknownWordList: list,
       wordbookRevision: list.revision,
       [PENDING_WORDBOOK_SYNC_STORAGE_KEY]: createEmptyPendingWordbookSyncQueue()
     });
-    const update = await broadcastEffectiveHighlightStateUpdate("local-clear");
-    return {
-      ok: true,
-      opaqueWordbookKey: update.opaqueWordbookKey,
-      revision: list.revision
-    };
+    return list.revision;
   }
 
   async function getLocalWordbookState() {
@@ -160,6 +156,54 @@ export function createLocalWordbookService(options) {
         stored[PENDING_WORDBOOK_SYNC_STORAGE_KEY]
       ).queue,
       wordbookRevision: typeof stored.wordbookRevision === "string" ? stored.wordbookRevision : undefined
+    };
+  }
+
+  async function listLocalHistory({ limit, offset }) {
+    const stored = await chrome.storage.local.get(["unknownWordList", PENDING_WORDBOOK_SYNC_STORAGE_KEY]);
+    const list = isLocalWordList(stored.unknownWordList) ? stored.unknownWordList : null;
+    const { queue } = normalizePendingWordbookSyncQueue(stored[PENDING_WORDBOOK_SYNC_STORAGE_KEY]);
+    const visibleCanonicals = removableLocalWordCanonicals(list, queue);
+    const items = new Map();
+    for (const item of queue.items) {
+      if (item.ownerIdentity === null && item.phase === "pending") {
+        const canonical = normalizeImportedWordbookEntry(item.surface);
+        items.set(canonical, {
+          id: `local:${canonical}`,
+          word: item.surface,
+          sourceType: "browser_extension",
+          sourceId: item.sourceId,
+          sourceTitle: item.sourceTitle,
+          contextSentence: item.contextSentence,
+          createdAt: item.createdAt
+        });
+      }
+    }
+    // Older local saves can predate the sync queue and have no source metadata.
+    for (const entry of [...(list?.words ?? []), ...(list?.phrases ?? [])]) {
+      if (entry?.source !== "unknown" || typeof entry.canonical !== "string" ||
+          !Number.isFinite(Date.parse(entry.addedAt))) {
+        continue;
+      }
+      const canonical = normalizeImportedWordbookEntry(entry.canonical);
+      if (visibleCanonicals.has(canonical) && !items.has(canonical)) {
+        items.set(canonical, {
+          id: `local:${canonical}`,
+          word: entry.surface || canonical,
+          sourceType: "unknown",
+          createdAt: entry.addedAt
+        });
+      }
+    }
+    const ordered = [...items.values()].sort((left, right) =>
+      Date.parse(right.createdAt) - Date.parse(left.createdAt) || left.id.localeCompare(right.id)
+    );
+    return {
+      ok: true,
+      opaqueWordbookKey: LOCAL_OPAQUE_WORDBOOK_KEY,
+      items: ordered.slice(offset, offset + limit),
+      hasMore: offset + limit < ordered.length,
+      paginationMode: "offset"
     };
   }
 
@@ -237,11 +281,12 @@ export function createLocalWordbookService(options) {
   return Object.freeze({
     buildLocalWordbook,
     buildPendingLocalWordbook,
-    clearUnknownWords,
+    clearUnknownWordStorage,
     exportUnknownWords,
     getLocalWordbookState,
     getWordListStatus,
     importWordList,
+    listLocalHistory,
     localWordbookHasEntries,
     mergePendingLocalWordbook,
     mockBackendOpaqueWordbookKey,

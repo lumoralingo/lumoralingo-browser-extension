@@ -18,7 +18,9 @@ import {
   pendingWordbookSyncItemsForOwner,
   PENDING_WORDBOOK_SYNC_INITIAL_RETRY_MS,
   putLookupCacheEntry,
+  removableLocalWordCanonicals,
   removeConfirmedPendingWordbookSyncItems,
+  removeLocallySavedWord,
   parseWordListText
 } from "../../packages/local-wordbook/src/index.js";
 
@@ -136,6 +138,43 @@ describe("pending wordbook synchronization", () => {
     expect(claimed.claimedCount).toBe(1);
     expect(pendingWordbookSyncItemsForOwner(claimed.queue, ownerA)).toHaveLength(1);
     expect(pendingWordbookSyncItemsForOwner(claimed.queue, ownerB)).toHaveLength(0);
+  });
+
+  test("removes an unqueued local word and an anonymous phrase with a different lookup headword", () => {
+    const { list: olderList } = addUnknownWordToList({ surface: "Resilient", now: NOW });
+    const { list } = addUnknownWordToList({ list: olderList, surface: "Take Care", now: NOW });
+    const queued = enqueuePendingWordbookSync(null, {
+      id: "anonymous",
+      surface: "Take Care",
+      canonical: "care",
+      now
+    });
+    expect([...removableLocalWordCanonicals(list, queued.queue)].sort()).toEqual(["resilient", "take care"]);
+
+    const phraseRemoved = removeLocallySavedWord(list, queued.queue, "take care", now + 1);
+    expect(phraseRemoved.queue.items).toEqual([]);
+    expect(phraseRemoved.list?.phrases).toEqual([]);
+    expect(phraseRemoved.list?.words).toEqual(olderList.words);
+
+    const wordRemoved = removeLocallySavedWord(phraseRemoved.list, phraseRemoved.queue, "resilient", now + 2);
+    expect(wordRemoved.list?.words).toEqual([]);
+    const imported = parseWordListText({ text: "Resilient\nTake Care", format: "txt", now: NOW }).list;
+    const wordbook = mergeWordbooks({ importedWordList: imported, unknownWordList: wordRemoved.list });
+    expect(wordbook.words.map((entry) => entry.canonical)).toEqual(["resilient"]);
+    expect(wordbook.phrases.map((entry) => entry.canonical)).toEqual(["take care"]);
+  });
+
+  test("cancelling an anonymous save preserves an account's pending item and local copy", () => {
+    const { list } = addUnknownWordToList({ surface: "Context", now: NOW });
+    const owned = enqueuePendingWordbookSync(null, { id: "owned", ownerIdentity: ownerA, surface: "Context", now });
+    const guest = enqueuePendingWordbookSync(owned.queue, { id: "guest", surface: "context", now });
+
+    expect(removableLocalWordCanonicals(list, guest.queue).has("context")).toBe(true);
+    const removed = removeLocallySavedWord(list, guest.queue, "context", now + 1);
+    expect(removed.queue.items).toEqual([owned.item]);
+    expect(removed.list).toEqual(list);
+    expect(removableLocalWordCanonicals(removed.list, removed.queue).has("context")).toBe(false);
+    expect(removeLocallySavedWord(removed.list, removed.queue, "context", now + 2)).toEqual(removed);
   });
 
   test("backs off failures and removes only uploaded items after snapshot confirmation", () => {
