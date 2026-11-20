@@ -36,8 +36,6 @@ const messages = {
   "manifest.actionTitle": "LumoraLingo の学習履歴を開く",
   "brand.extension": "LumoraLingo 拡張機能",
   "localization.heading": "言語",
-  "localization.description":
-    "インターフェースと詳しい解説に使用する言語を選択します。",
   "localization.uiLocale": "インターフェース言語",
   "localization.uiLocaleHint":
     "拡張機能のページ、メニュー、検索コントロールに適用されます。初回はブラウザーの言語から決定し、その後保存されます。",
@@ -71,7 +69,6 @@ const messages = {
   "options.nav.lookupProviders": "検索プロバイダー",
   "options.nav.aiExplanations": "AI 解説",
   "options.account.title": "LumoraLingo アカウント",
-  "options.account.description": "LumoraLingo のウェブサイトでアカウントを接続します。",
   "options.account.status": "状態",
   "options.account.highlightSync": "強調表示の同期",
   "options.account.backendOrigin": "ウェブサイトのURL",
@@ -100,7 +97,6 @@ const messages = {
   "options.wordLists.syncNow": "今すぐ同期",
   "options.wordLists.clear": "収集した単語を消去",
   "options.sites.title": "サイトの有効化",
-  "options.sites.description": "強調表示を実行できるサイトを選択します。",
   "options.sites.allowed": "許可するホスト",
   "options.sites.onePerLine": "1 行に 1 つのホスト名を入力します。",
   "options.sites.blocked": "ブロックするホスト",
@@ -117,7 +113,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "新規インストールでは再生学習時間の追跡が既定で有効ですが、いつでも無効にできます。有効かつログイン中は、集計した有効秒数とローカル日付だけを接続先 LumoraLingo バックエンドへ送信します。動画 ID、タイトル、URL、字幕は送信しません。",
   "options.providers.title": "辞書・翻訳プロバイダー",
-  "options.providers.description": "各検索結果で複数のソースを組み合わせます。",
   "options.providers.dictionaries": "辞書",
   "options.providers.dictionariesHint":
     "定義と例文を提供します。LumoraLingo アカウントで有効な辞書は自動的に含まれます。",
@@ -155,8 +150,6 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Playwright 用のページ内フィクスチャ診断を公開",
   "options.llm.title": "AI 文脈解説",
-  "options.llm.description":
-    "複数の LLM 設定を保存し、ワンクリックで切り替えます。",
   "options.llm.explain": "選択した意味を文脈に沿って説明",
   "options.llm.enabledHint":
     "文に文脈があり、アクティブなプロファイルの準備ができた場合にのみ AI が動作します。",
@@ -229,8 +222,6 @@ const messages = {
   "options.llm.category.custom": "カスタム",
   "options.llm.presetDescription": "{name} の文脈解説用プリセット設定。",
   "options.diagnostics.title": "ランタイム診断",
-  "options.diagnostics.description":
-    "実際の使用中に問題が起きた後、上限付きで機密情報を除いたトレースをエクスポートします。",
   "options.diagnostics.enable":
     "診断記録とページ上のデバッグドロワーを有効にする",
   "options.diagnostics.enableHint":

@@ -36,8 +36,6 @@ const messages = {
   "manifest.actionTitle": "LumoraLingo 학습 기록 열기",
   "brand.extension": "LumoraLingo 확장 프로그램",
   "localization.heading": "언어",
-  "localization.description":
-    "인터페이스 언어와 자세한 설명에 사용할 언어를 선택하세요.",
   "localization.uiLocale": "인터페이스 언어",
   "localization.uiLocaleHint":
     "확장 프로그램 페이지, 메뉴 및 조회 컨트롤에 적용됩니다. 처음에는 브라우저 언어에 따라 결정된 후 저장됩니다.",
@@ -71,7 +69,6 @@ const messages = {
   "options.nav.lookupProviders": "조회 공급자",
   "options.nav.aiExplanations": "AI 설명",
   "options.account.title": "LumoraLingo 계정",
-  "options.account.description": "LumoraLingo 웹사이트에서 계정을 연결하세요.",
   "options.account.status": "상태",
   "options.account.highlightSync": "강조 표시 동기화",
   "options.account.backendOrigin": "웹사이트 주소",
@@ -100,7 +97,6 @@ const messages = {
   "options.wordLists.syncNow": "지금 동기화",
   "options.wordLists.clear": "수집한 단어 지우기",
   "options.sites.title": "사이트 활성화",
-  "options.sites.description": "강조 표시를 실행할 사이트를 선택하세요.",
   "options.sites.allowed": "허용된 호스트",
   "options.sites.onePerLine": "한 줄에 호스트 이름 하나를 입력하세요.",
   "options.sites.blocked": "차단된 호스트",
@@ -116,7 +112,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "새 설치에서는 재생 학습 시간 추적이 기본적으로 활성화되며 언제든 끌 수 있습니다. 활성화되고 로그인한 동안 확장 프로그램은 집계된 활성 초와 현지 날짜만 연결된 LumoraLingo 백엔드로 보냅니다. 동영상 식별자, 제목, URL 또는 자막은 보내지 않습니다.",
   "options.providers.title": "사전 및 번역 공급자",
-  "options.providers.description": "각 조회 결과에서 여러 출처를 결합합니다.",
   "options.providers.dictionaries": "사전",
   "options.providers.dictionariesHint":
     "정의와 예문을 제공합니다. LumoraLingo 계정에서 활성화된 사전은 자동으로 포함됩니다.",
@@ -153,7 +148,6 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Playwright용 페이지 내 픽스처 진단 게시",
   "options.llm.title": "AI 맥락 설명",
-  "options.llm.description": "여러 LLM 구성을 저장하고 한 번에 전환합니다.",
   "options.llm.explain": "선택한 의미를 맥락에 맞게 설명",
   "options.llm.enabledHint":
     "문장에 맥락이 있고 활성 프로필이 준비된 경우에만 AI가 실행됩니다.",
@@ -226,8 +220,6 @@ const messages = {
   "options.llm.category.custom": "사용자 지정",
   "options.llm.presetDescription": "{name} 맥락 설명을 위한 프리셋 구성입니다.",
   "options.diagnostics.title": "런타임 진단",
-  "options.diagnostics.description":
-    "실제 사용 중 문제가 발생한 뒤 제한되고 민감 정보가 제거된 추적을 내보냅니다.",
   "options.diagnostics.enable": "진단 기록 및 페이지 디버그 창 활성화",
   "options.diagnostics.enableHint":
     "기본값은 꺼짐입니다. 실제 문제를 재현하기 전에 켜세요.",

@@ -36,8 +36,6 @@ const messages = {
   "manifest.actionTitle": "Mở lịch sử LumoraLingo",
   "brand.extension": "Tiện ích LumoraLingo",
   "localization.heading": "Ngôn ngữ",
-  "localization.description":
-    "Chọn ngôn ngữ giao diện và ngôn ngữ dùng cho phần giải thích chi tiết.",
   "localization.uiLocale": "Ngôn ngữ giao diện",
   "localization.uiLocaleHint":
     "Thay đổi các trang, menu và điều khiển tra cứu của tiện ích. Lựa chọn đầu tiên được xác định từ ngôn ngữ trình duyệt rồi được lưu.",
@@ -71,7 +69,6 @@ const messages = {
   "options.nav.lookupProviders": "Nhà cung cấp tra cứu",
   "options.nav.aiExplanations": "Giải thích bằng AI",
   "options.account.title": "Tài khoản LumoraLingo",
-  "options.account.description": "Kết nối tài khoản qua trang web LumoraLingo.",
   "options.account.status": "Trạng thái",
   "options.account.highlightSync": "Đồng bộ phần tô sáng",
   "options.account.backendOrigin": "Địa chỉ trang web",
@@ -100,7 +97,6 @@ const messages = {
   "options.wordLists.syncNow": "Đồng bộ ngay",
   "options.wordLists.clear": "Xóa các từ đã thu thập",
   "options.sites.title": "Kích hoạt trang web",
-  "options.sites.description": "Chọn nơi tính năng tô sáng có thể hoạt động.",
   "options.sites.allowed": "Máy chủ được phép",
   "options.sites.onePerLine": "Mỗi dòng một tên máy chủ.",
   "options.sites.blocked": "Máy chủ bị chặn",
@@ -118,8 +114,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "Theo dõi thời gian học khi phát được bật mặc định cho bản cài mới và có thể tắt bất cứ lúc nào. Khi tính năng bật và bạn đã đăng nhập, tiện ích chỉ gửi tổng số giây hoạt động và ngày cục bộ đến máy chủ LumoraLingo đã kết nối. Tiện ích không gửi danh tính video, tiêu đề, URL hay phụ đề.",
   "options.providers.title": "Nhà cung cấp từ điển và dịch thuật",
-  "options.providers.description":
-    "Kết hợp nhiều nguồn trong mỗi kết quả tra cứu.",
   "options.providers.dictionaries": "Từ điển",
   "options.providers.dictionariesHint":
     "Định nghĩa và ví dụ. Các từ điển đã bật trong tài khoản LumoraLingo được tự động đưa vào.",
@@ -158,8 +152,6 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Công bố chẩn đoán dữ liệu kiểm thử trong trang cho Playwright",
   "options.llm.title": "Giải thích ngữ cảnh bằng AI",
-  "options.llm.description":
-    "Lưu nhiều cấu hình LLM và chuyển đổi chỉ bằng một lần nhấp.",
   "options.llm.explain": "Giải thích nghĩa đã chọn theo ngữ cảnh",
   "options.llm.enabledHint":
     "AI chỉ chạy khi câu có ngữ cảnh và hồ sơ đang dùng đã sẵn sàng.",
@@ -234,8 +226,6 @@ const messages = {
   "options.llm.presetDescription":
     "Cấu hình đặt sẵn cho phần giải thích ngữ cảnh của {name}.",
   "options.diagnostics.title": "Chẩn đoán thời gian chạy",
-  "options.diagnostics.description":
-    "Xuất dấu vết có giới hạn và đã ẩn dữ liệu nhạy cảm sau sự cố thực tế.",
   "options.diagnostics.enable": "Bật ghi chẩn đoán và ngăn gỡ lỗi trên trang",
   "options.diagnostics.enableHint":
     "Tắt theo mặc định. Hãy bật trước khi tái hiện sự cố thực tế.",

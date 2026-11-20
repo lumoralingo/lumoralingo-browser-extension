@@ -36,8 +36,6 @@ const messages = {
   "manifest.actionTitle": "Открыть историю LumoraLingo",
   "brand.extension": "Расширение LumoraLingo",
   "localization.heading": "Язык",
-  "localization.description":
-    "Выберите язык интерфейса и подробных объяснений.",
   "localization.uiLocale": "Язык интерфейса",
   "localization.uiLocaleHint":
     "Изменяет страницы, меню и элементы поиска расширения. При первом запуске выбор определяется языком браузера, а затем сохраняется.",
@@ -71,7 +69,6 @@ const messages = {
   "options.nav.lookupProviders": "Поставщики поиска",
   "options.nav.aiExplanations": "Объяснения ИИ",
   "options.account.title": "Учётная запись LumoraLingo",
-  "options.account.description": "Подключите аккаунт через сайт LumoraLingo.",
   "options.account.status": "Состояние",
   "options.account.highlightSync": "Синхронизация выделения",
   "options.account.backendOrigin": "Адрес сайта",
@@ -100,8 +97,6 @@ const messages = {
   "options.wordLists.syncNow": "Синхронизировать",
   "options.wordLists.clear": "Очистить собранные слова",
   "options.sites.title": "Активация сайтов",
-  "options.sites.description":
-    "Выберите сайты, на которых может работать выделение.",
   "options.sites.allowed": "Разрешённые хосты",
   "options.sites.onePerLine": "Одно имя хоста в строке.",
   "options.sites.blocked": "Заблокированные хосты",
@@ -119,8 +114,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "В новых установках учёт времени активного воспроизведения включён по умолчанию и может быть отключён в любой момент. Когда он включён и выполнен вход, расширение отправляет подключённому серверу LumoraLingo только суммарное число активных секунд и локальную дату. Идентификатор видео, название, URL и субтитры не отправляются.",
   "options.providers.title": "Поставщики словарей и перевода",
-  "options.providers.description":
-    "Объединяйте несколько источников в каждом результате поиска.",
   "options.providers.dictionaries": "Словари",
   "options.providers.dictionariesHint":
     "Определения и примеры. Словари, включённые в учётной записи LumoraLingo, добавляются автоматически.",
@@ -159,8 +152,6 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Публиковать диагностику тестовых данных на странице для Playwright",
   "options.llm.title": "Контекстные объяснения ИИ",
-  "options.llm.description":
-    "Храните несколько конфигураций LLM и переключайтесь между ними одним нажатием.",
   "options.llm.explain": "Объяснять выбранное значение в контексте",
   "options.llm.enabledHint":
     "ИИ запускается только при наличии контекста предложения и готового активного профиля.",
@@ -235,8 +226,6 @@ const messages = {
   "options.llm.presetDescription":
     "Шаблон конфигурации для контекстных объяснений {name}.",
   "options.diagnostics.title": "Диагностика выполнения",
-  "options.diagnostics.description":
-    "Экспортируйте ограниченную обезличенную трассировку после реального сбоя.",
   "options.diagnostics.enable":
     "Включить запись диагностики и панель отладки на странице",
   "options.diagnostics.enableHint":

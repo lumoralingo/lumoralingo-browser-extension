@@ -36,8 +36,6 @@ const messages = {
   "manifest.actionTitle": "Abrir o histórico do LumoraLingo",
   "brand.extension": "Extensão LumoraLingo",
   "localization.heading": "Idioma",
-  "localization.description":
-    "Escolha o idioma da interface e o usado nas explicações detalhadas.",
   "localization.uiLocale": "Idioma da interface",
   "localization.uiLocaleHint":
     "Altera as páginas, os menus e os controles de consulta da extensão. A primeira escolha é definida pelo idioma do navegador e depois salva.",
@@ -71,7 +69,6 @@ const messages = {
   "options.nav.lookupProviders": "Provedores de consulta",
   "options.nav.aiExplanations": "Explicações por IA",
   "options.account.title": "Conta do LumoraLingo",
-  "options.account.description": "Conecte sua conta pelo site do LumoraLingo.",
   "options.account.status": "Status",
   "options.account.highlightSync": "Sincronização de destaques",
   "options.account.backendOrigin": "Endereço do site",
@@ -100,7 +97,6 @@ const messages = {
   "options.wordLists.syncNow": "Sincronizar agora",
   "options.wordLists.clear": "Limpar palavras coletadas",
   "options.sites.title": "Ativação de sites",
-  "options.sites.description": "Escolha onde os destaques podem funcionar.",
   "options.sites.allowed": "Hosts permitidos",
   "options.sites.onePerLine": "Um nome de host por linha.",
   "options.sites.blocked": "Hosts bloqueados",
@@ -118,8 +114,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "O acompanhamento do tempo de estudo por reprodução vem ativado em novas instalações e pode ser desativado a qualquer momento. Quando ativado e com login, a extensão envia ao backend do LumoraLingo apenas os segundos ativos agregados e sua data local. Não envia identidade, título, URL nem legendas do vídeo.",
   "options.providers.title": "Provedores de dicionário e tradução",
-  "options.providers.description":
-    "Combine várias fontes em cada resultado de consulta.",
   "options.providers.dictionaries": "Dicionários",
   "options.providers.dictionariesHint":
     "Definições e exemplos. Os dicionários habilitados na conta do LumoraLingo são incluídos automaticamente.",
@@ -158,8 +152,6 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Publicar diagnóstico de fixture na página para o Playwright",
   "options.llm.title": "Explicações de contexto por IA",
-  "options.llm.description":
-    "Mantenha várias configurações de LLM e alterne entre elas com um clique.",
   "options.llm.explain": "Explicar o significado selecionado no contexto",
   "options.llm.enabledHint":
     "A IA só é executada quando há contexto da frase e o perfil ativo está pronto.",
@@ -236,8 +228,6 @@ const messages = {
   "options.llm.presetDescription":
     "Configuração predefinida para explicações de contexto do {name}.",
   "options.diagnostics.title": "Diagnóstico de execução",
-  "options.diagnostics.description":
-    "Exporte um rastreamento limitado e editado após um problema de uso real.",
   "options.diagnostics.enable":
     "Ativar gravação de diagnóstico e painel de depuração na página",
   "options.diagnostics.enableHint":

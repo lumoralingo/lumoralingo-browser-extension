@@ -155,7 +155,6 @@ form,
   width: 30px;
   height: 32px;
   place-items: center;
-  align-self: flex-start;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
@@ -169,26 +168,15 @@ form,
   color: var(--ink-soft);
 }
 
-.section-title-group {
-  display: grid;
+.section-title {
   flex: 1 1 auto;
   min-width: 0;
-  gap: 3px;
-}
-
-.section-title {
   font-family: "DM Serif Display", "Iowan Old Style", Georgia, serif;
   font-size: 19px;
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.25;
   transition: color 120ms ease;
-}
-
-.section-description {
-  color: var(--ink-faint);
-  font-size: 12px;
-  font-weight: 400;
 }
 
 .section-chevron {

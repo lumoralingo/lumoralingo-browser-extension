@@ -36,7 +36,6 @@ const messages = {
   "manifest.actionTitle": "打开 LumoraLingo 学习记录",
   "brand.extension": "LumoraLingo 扩展",
   "localization.heading": "语言",
-  "localization.description": "选择界面语言和详细讲解使用的语言。",
   "localization.uiLocale": "界面语言",
   "localization.uiLocaleHint":
     "控制扩展页面、菜单和查询控件。首次会根据浏览器语言确定，之后独立保存。",
@@ -69,7 +68,6 @@ const messages = {
   "options.nav.lookupProviders": "查询服务商",
   "options.nav.aiExplanations": "AI 讲解",
   "options.account.title": "LumoraLingo 账户",
-  "options.account.description": "通过 LumoraLingo 网站连接你的账户。",
   "options.account.status": "状态",
   "options.account.highlightSync": "高亮同步",
   "options.account.backendOrigin": "网站地址",
@@ -98,7 +96,6 @@ const messages = {
   "options.wordLists.syncNow": "立即同步",
   "options.wordLists.clear": "清除已收集词汇",
   "options.sites.title": "网站启用范围",
-  "options.sites.description": "选择允许高亮运行的网站。",
   "options.sites.allowed": "允许的主机",
   "options.sites.onePerLine": "每行一个主机名。",
   "options.sites.blocked": "屏蔽的主机",
@@ -114,7 +111,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "新安装默认启用播放学习时长统计，且可随时关闭。启用并登录后，扩展只会向已连接的 LumoraLingo 后端发送汇总的有效秒数和本地日期，不会发送视频标识、标题、网址或字幕。",
   "options.providers.title": "词典与翻译服务商",
-  "options.providers.description": "在每次查询结果中组合多个来源。",
   "options.providers.dictionaries": "词典",
   "options.providers.dictionariesHint":
     "提供释义和例句。LumoraLingo 账户中启用的词典会自动加入。",
@@ -148,7 +144,6 @@ const messages = {
   "options.providers.sendContext": "查询时发送句子语境",
   "options.providers.fixtureDiagnostics": "为 Playwright 发布页面内夹具诊断",
   "options.llm.title": "AI 语境讲解",
-  "options.llm.description": "保存多套 LLM 配置，并可一键切换。",
   "options.llm.explain": "结合语境讲解所选含义",
   "options.llm.enabledHint": "仅当句子有语境且当前配置可用时才会调用 AI。",
   "options.llm.enableTitle": "启用 AI 语境讲解",
@@ -218,8 +213,6 @@ const messages = {
   "options.llm.category.custom": "自定义",
   "options.llm.presetDescription": "用于 {name} 语境讲解的预设配置。",
   "options.diagnostics.title": "运行时诊断",
-  "options.diagnostics.description":
-    "真实问题发生后导出有上限且已脱敏的追踪记录。",
   "options.diagnostics.enable": "启用诊断记录和页面调试抽屉",
   "options.diagnostics.enableHint": "默认关闭。复现真实问题前请先开启。",
   "options.diagnostics.recording": "记录状态",

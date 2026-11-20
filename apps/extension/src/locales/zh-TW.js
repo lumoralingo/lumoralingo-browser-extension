@@ -36,7 +36,6 @@ const messages = {
   "manifest.actionTitle": "開啟 LumoraLingo 學習記錄",
   "brand.extension": "LumoraLingo 擴充功能",
   "localization.heading": "語言",
-  "localization.description": "選擇介面語言及詳細講解使用的語言。",
   "localization.uiLocale": "介面語言",
   "localization.uiLocaleHint":
     "變更擴充功能頁面、選單和查詢控制項。首次選擇會依瀏覽器語言決定，之後儲存。",
@@ -70,7 +69,6 @@ const messages = {
   "options.nav.lookupProviders": "查詢服務供應商",
   "options.nav.aiExplanations": "AI 講解",
   "options.account.title": "LumoraLingo 帳戶",
-  "options.account.description": "透過 LumoraLingo 網站連結你的帳戶。",
   "options.account.status": "狀態",
   "options.account.highlightSync": "醒目提示同步",
   "options.account.backendOrigin": "網站位址",
@@ -99,7 +97,6 @@ const messages = {
   "options.wordLists.syncNow": "立即同步",
   "options.wordLists.clear": "清除已收集的單字",
   "options.sites.title": "網站啟用",
-  "options.sites.description": "選擇可執行醒目提示的網站。",
   "options.sites.allowed": "允許的主機",
   "options.sites.onePerLine": "每行一個主機名稱。",
   "options.sites.blocked": "封鎖的主機",
@@ -115,7 +112,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "新安裝預設啟用播放學習時間追蹤，且可隨時停用。啟用並登入時，擴充功能只會向已連線的 LumoraLingo 後端傳送彙總的有效秒數和本機日期；不會傳送影片識別、標題、URL 或字幕。",
   "options.providers.title": "字典與翻譯服務供應商",
-  "options.providers.description": "在每次查詢結果中合併多個來源。",
   "options.providers.dictionaries": "字典",
   "options.providers.dictionariesHint":
     "提供定義和例句。LumoraLingo 帳戶中已啟用的字典會自動加入。",
@@ -151,7 +147,6 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "為 Playwright 發布頁面內測試資料診斷",
   "options.llm.title": "AI 語境講解",
-  "options.llm.description": "保留多個 LLM 設定，並可按一下切換。",
   "options.llm.explain": "依語境講解所選含義",
   "options.llm.enabledHint":
     "只有句子具備語境且目前設定檔已就緒時，AI 才會執行。",
@@ -222,8 +217,6 @@ const messages = {
   "options.llm.category.custom": "自訂",
   "options.llm.presetDescription": "{name} 語境講解的預設設定。",
   "options.diagnostics.title": "執行階段診斷",
-  "options.diagnostics.description":
-    "發生實際使用問題後，匯出有大小限制且已移除敏感資訊的追蹤。",
   "options.diagnostics.enable": "啟用診斷記錄和頁面偵錯抽屜",
   "options.diagnostics.enableHint": "預設為關閉。重現實際問題前先開啟。",
   "options.diagnostics.recording": "記錄中",

@@ -36,7 +36,6 @@ const messages = {
   "manifest.actionTitle": "LumoraLingo सीखने का इतिहास खोलें",
   "brand.extension": "LumoraLingo एक्सटेंशन",
   "localization.heading": "भाषा",
-  "localization.description": "इंटरफ़ेस और विस्तृत व्याख्याओं की भाषा चुनें।",
   "localization.uiLocale": "इंटरफ़ेस की भाषा",
   "localization.uiLocaleHint":
     "यह एक्सटेंशन के पेज, मेन्यू और खोज नियंत्रण बदलता है। पहली पसंद ब्राउज़र की भाषा से तय होकर सहेजी जाती है।",
@@ -70,7 +69,6 @@ const messages = {
   "options.nav.lookupProviders": "खोज प्रदाता",
   "options.nav.aiExplanations": "AI व्याख्याएँ",
   "options.account.title": "LumoraLingo खाता",
-  "options.account.description": "LumoraLingo वेबसाइट से अपना खाता जोड़ें।",
   "options.account.status": "स्थिति",
   "options.account.highlightSync": "हाइलाइट सिंक",
   "options.account.backendOrigin": "वेबसाइट का पता",
@@ -99,7 +97,6 @@ const messages = {
   "options.wordLists.syncNow": "अभी सिंक करें",
   "options.wordLists.clear": "इकट्ठे शब्द साफ़ करें",
   "options.sites.title": "साइट सक्रियण",
-  "options.sites.description": "चुनें कि हाइलाइटिंग कहाँ चल सकती है।",
   "options.sites.allowed": "अनुमत होस्ट",
   "options.sites.onePerLine": "हर पंक्ति में एक होस्ट नाम।",
   "options.sites.blocked": "ब्लॉक किए गए होस्ट",
@@ -116,7 +113,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "नई इंस्टॉल में प्लेबैक अध्ययन-समय ट्रैकिंग डिफ़ॉल्ट रूप से चालू रहती है और कभी भी बंद की जा सकती है। चालू और साइन इन होने पर एक्सटेंशन केवल कुल सक्रिय सेकंड और आपकी स्थानीय तारीख जुड़े LumoraLingo बैकएंड को भेजता है। यह वीडियो की पहचान, शीर्षक, URL या कैप्शन नहीं भेजता।",
   "options.providers.title": "शब्दकोश और अनुवाद प्रदाता",
-  "options.providers.description": "हर खोज परिणाम में कई स्रोत मिलाएँ।",
   "options.providers.dictionaries": "शब्दकोश",
   "options.providers.dictionariesHint":
     "परिभाषाएँ और उदाहरण। LumoraLingo खाते में चालू शब्दकोश अपने-आप शामिल होते हैं।",
@@ -154,7 +150,6 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Playwright के लिए पेज में फ़िक्स्चर निदान प्रकाशित करें",
   "options.llm.title": "AI संदर्भ व्याख्याएँ",
-  "options.llm.description": "कई LLM कॉन्फ़िगरेशन रखें और एक क्लिक में बदलें।",
   "options.llm.explain": "चुने अर्थ को संदर्भ में समझाएँ",
   "options.llm.enabledHint":
     "AI तभी चलता है जब वाक्य का संदर्भ हो और सक्रिय प्रोफ़ाइल तैयार हो।",
@@ -229,8 +224,6 @@ const messages = {
   "options.llm.presetDescription":
     "{name} संदर्भ व्याख्याओं के लिए प्रीसेट कॉन्फ़िगरेशन।",
   "options.diagnostics.title": "रनटाइम निदान",
-  "options.diagnostics.description":
-    "वास्तविक उपयोग की समस्या के बाद सीमित और संवेदनशील जानकारी हटाया हुआ ट्रेस निर्यात करें।",
   "options.diagnostics.enable":
     "निदान रिकॉर्डिंग और पेज के डीबग पैनल को चालू करें",
   "options.diagnostics.enableHint":

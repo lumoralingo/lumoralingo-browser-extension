@@ -36,8 +36,6 @@ const messages = {
   "manifest.actionTitle": "فتح سجل التعلّم في LumoraLingo",
   "brand.extension": "إضافة LumoraLingo",
   "localization.heading": "اللغة",
-  "localization.description":
-    "اختر لغة الواجهة واللغة المستخدمة في الشروحات المفصلة.",
   "localization.uiLocale": "لغة الواجهة",
   "localization.uiLocaleHint":
     "تغيّر صفحات الإضافة وقوائمها وعناصر البحث. يُحدَّد الخيار الأول من لغة المتصفح ثم يُحفظ.",
@@ -71,7 +69,6 @@ const messages = {
   "options.nav.lookupProviders": "مزوّدو البحث",
   "options.nav.aiExplanations": "شروحات الذكاء الاصطناعي",
   "options.account.title": "حساب LumoraLingo",
-  "options.account.description": "اربط حسابك عبر موقع LumoraLingo.",
   "options.account.status": "الحالة",
   "options.account.highlightSync": "مزامنة التمييز",
   "options.account.backendOrigin": "عنوان الموقع",
@@ -100,7 +97,6 @@ const messages = {
   "options.wordLists.syncNow": "المزامنة الآن",
   "options.wordLists.clear": "مسح الكلمات المجمعة",
   "options.sites.title": "تفعيل المواقع",
-  "options.sites.description": "اختر المواقع التي يمكن تشغيل التمييز فيها.",
   "options.sites.allowed": "المضيفون المسموحون",
   "options.sites.onePerLine": "اسم مضيف واحد في كل سطر.",
   "options.sites.blocked": "المضيفون المحظورون",
@@ -117,7 +113,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "يكون تتبع وقت الدراسة أثناء التشغيل مفعّلًا افتراضيًا في التثبيتات الجديدة ويمكن تعطيله في أي وقت. عند تفعيله وتسجيل الدخول، ترسل الإضافة الثواني النشطة المجمعة وتاريخك المحلي فقط إلى خادم LumoraLingo المتصل. ولا ترسل هوية الفيديو أو عنوانه أو رابط URL أو الترجمات النصية.",
   "options.providers.title": "مزوّدو القواميس والترجمة",
-  "options.providers.description": "ادمج مصادر متعددة في كل نتيجة بحث.",
   "options.providers.dictionaries": "القواميس",
   "options.providers.dictionariesHint":
     "تعريفات وأمثلة. تُضمّن تلقائيًا القواميس المفعّلة في حساب LumoraLingo.",
@@ -154,7 +149,6 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "نشر تشخيص بيانات الاختبار داخل الصفحة لـ Playwright",
   "options.llm.title": "شروحات السياق بالذكاء الاصطناعي",
-  "options.llm.description": "احتفظ بعدة إعدادات LLM وبدّل بينها بنقرة واحدة.",
   "options.llm.explain": "شرح المعنى المحدد ضمن السياق",
   "options.llm.enabledHint":
     "لا يعمل الذكاء الاصطناعي إلا عند توفر سياق للجملة وجاهزية الملف النشط.",
@@ -227,8 +221,6 @@ const messages = {
   "options.llm.category.custom": "مخصص",
   "options.llm.presetDescription": "إعداد مسبق لشروحات السياق عبر {name}.",
   "options.diagnostics.title": "تشخيص وقت التشغيل",
-  "options.diagnostics.description":
-    "صدّر تتبعًا محدودًا ومنقحًا بعد مشكلة استخدام فعلية.",
   "options.diagnostics.enable": "تفعيل تسجيل التشخيص ودرج التصحيح داخل الصفحة",
   "options.diagnostics.enableHint":
     "متوقف افتراضيًا. فعّله قبل إعادة إظهار مشكلة فعلية.",

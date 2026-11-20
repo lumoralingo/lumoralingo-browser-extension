@@ -36,8 +36,6 @@ const messages = {
   "manifest.actionTitle": "เปิดประวัติการเรียนรู้ LumoraLingo",
   "brand.extension": "ส่วนขยาย LumoraLingo",
   "localization.heading": "ภาษา",
-  "localization.description":
-    "เลือกภาษาของอินเทอร์เฟซและภาษาที่ใช้สำหรับคำอธิบายโดยละเอียด",
   "localization.uiLocale": "ภาษาของอินเทอร์เฟซ",
   "localization.uiLocaleHint":
     "เปลี่ยนหน้า เมนู และตัวควบคุมการค้นหาของส่วนขยาย ตัวเลือกแรกจะกำหนดจากภาษาของเบราว์เซอร์แล้วบันทึกไว้",
@@ -71,7 +69,6 @@ const messages = {
   "options.nav.lookupProviders": "ผู้ให้บริการค้นหา",
   "options.nav.aiExplanations": "คำอธิบายด้วย AI",
   "options.account.title": "บัญชี LumoraLingo",
-  "options.account.description": "เชื่อมต่อบัญชีผ่านเว็บไซต์ LumoraLingo",
   "options.account.status": "สถานะ",
   "options.account.highlightSync": "ซิงค์การไฮไลต์",
   "options.account.backendOrigin": "ที่อยู่เว็บไซต์",
@@ -100,7 +97,6 @@ const messages = {
   "options.wordLists.syncNow": "ซิงค์ตอนนี้",
   "options.wordLists.clear": "ล้างคำศัพท์ที่รวบรวมไว้",
   "options.sites.title": "การเปิดใช้เว็บไซต์",
-  "options.sites.description": "เลือกเว็บไซต์ที่อนุญาตให้ใช้การไฮไลต์",
   "options.sites.allowed": "โฮสต์ที่อนุญาต",
   "options.sites.onePerLine": "หนึ่งชื่อโฮสต์ต่อบรรทัด",
   "options.sites.blocked": "โฮสต์ที่บล็อก",
@@ -117,8 +113,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "การติดตามเวลาเรียนจากการเล่นจะเปิดเป็นค่าเริ่มต้นสำหรับการติดตั้งใหม่และปิดได้ทุกเมื่อ เมื่อเปิดและลงชื่อเข้าใช้ ส่วนขยายจะส่งเฉพาะจำนวนวินาทีที่ใช้งานรวมและวันที่ในเครื่องไปยังแบ็กเอนด์ LumoraLingo ที่เชื่อมต่อ โดยไม่ส่งข้อมูลระบุตัวตน ชื่อ URL หรือคำบรรยายของวิดีโอ",
   "options.providers.title": "ผู้ให้บริการพจนานุกรมและการแปล",
-  "options.providers.description":
-    "รวมหลายแหล่งข้อมูลไว้ในผลการค้นหาแต่ละครั้ง",
   "options.providers.dictionaries": "พจนานุกรม",
   "options.providers.dictionariesHint":
     "คำจำกัดความและตัวอย่าง พจนานุกรมที่เปิดใช้ในบัญชี LumoraLingo จะถูกรวมโดยอัตโนมัติ",
@@ -156,7 +150,6 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "เผยแพร่การวินิจฉัยฟิกซ์เจอร์ในหน้าสำหรับ Playwright",
   "options.llm.title": "คำอธิบายบริบทด้วย AI",
-  "options.llm.description": "เก็บการกำหนดค่า LLM หลายชุดและสลับได้ในคลิกเดียว",
   "options.llm.explain": "อธิบายความหมายที่เลือกตามบริบท",
   "options.llm.enabledHint":
     "AI จะทำงานเมื่อประโยคมีบริบทและโปรไฟล์ที่ใช้งานพร้อมเท่านั้น",
@@ -231,8 +224,6 @@ const messages = {
   "options.llm.presetDescription":
     "การกำหนดค่าที่ตั้งไว้สำหรับคำอธิบายบริบทของ {name}",
   "options.diagnostics.title": "การวินิจฉัยรันไทม์",
-  "options.diagnostics.description":
-    "ส่งออกร่องรอยที่จำกัดและปกปิดข้อมูลหลังเกิดปัญหาในการใช้งานจริง",
   "options.diagnostics.enable": "เปิดการบันทึกการวินิจฉัยและแผงดีบักในหน้า",
   "options.diagnostics.enableHint":
     "ปิดเป็นค่าเริ่มต้น โปรดเปิดก่อนทำให้ปัญหาจริงเกิดซ้ำ",

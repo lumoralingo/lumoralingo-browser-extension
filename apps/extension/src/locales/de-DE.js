@@ -36,8 +36,6 @@ const messages = {
   "manifest.actionTitle": "LumoraLingo-Lernverlauf öffnen",
   "brand.extension": "LumoraLingo-Erweiterung",
   "localization.heading": "Sprache",
-  "localization.description":
-    "Wählen Sie die Sprache der Benutzeroberfläche und der ausführlichen Erklärungen.",
   "localization.uiLocale": "Sprache der Benutzeroberfläche",
   "localization.uiLocaleHint":
     "Ändert Erweiterungsseiten, Menüs und Nachschlageelemente. Die erste Auswahl wird aus der Browsersprache ermittelt und anschließend gespeichert.",
@@ -71,7 +69,6 @@ const messages = {
   "options.nav.lookupProviders": "Nachschlageanbieter",
   "options.nav.aiExplanations": "KI-Erklärungen",
   "options.account.title": "LumoraLingo-Konto",
-  "options.account.description": "Verbinde dein Konto über die LumoraLingo-Website.",
   "options.account.status": "Status",
   "options.account.highlightSync": "Markierungssynchronisierung",
   "options.account.backendOrigin": "Website-Adresse",
@@ -100,8 +97,6 @@ const messages = {
   "options.wordLists.syncNow": "Jetzt synchronisieren",
   "options.wordLists.clear": "Gesammelte Wörter löschen",
   "options.sites.title": "Websiteaktivierung",
-  "options.sites.description":
-    "Wählen Sie, wo Markierungen ausgeführt werden dürfen.",
   "options.sites.allowed": "Zulässige Hosts",
   "options.sites.onePerLine": "Ein Hostname pro Zeile.",
   "options.sites.blocked": "Blockierte Hosts",
@@ -120,8 +115,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "Die Erfassung aktiver Wiedergabe als Lernzeit ist bei Neuinstallationen standardmäßig aktiviert und kann jederzeit deaktiviert werden. Wenn sie aktiv und Sie angemeldet sind, sendet die Erweiterung nur zusammengefasste aktive Sekunden und Ihr lokales Datum an das verbundene LumoraLingo-Backend. Video-ID, Titel, URL und Untertitel werden nicht gesendet.",
   "options.providers.title": "Wörterbuch- und Übersetzungsanbieter",
-  "options.providers.description":
-    "Kombinieren Sie mehrere Quellen in jedem Nachschlageergebnis.",
   "options.providers.dictionaries": "Wörterbücher",
   "options.providers.dictionariesHint":
     "Definitionen und Beispiele. Im LumoraLingo-Konto aktivierte Wörterbücher werden automatisch einbezogen.",
@@ -160,8 +153,6 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "In-Page-Fixture-Diagnose für Playwright veröffentlichen",
   "options.llm.title": "KI-Kontexterklärungen",
-  "options.llm.description":
-    "Speichern Sie mehrere LLM-Konfigurationen und wechseln Sie mit einem Klick.",
   "options.llm.explain": "Ausgewählte Bedeutung im Kontext erklären",
   "options.llm.enabledHint":
     "Die KI wird nur ausgeführt, wenn Satzkontext vorhanden und das aktive Profil bereit ist.",
@@ -237,8 +228,6 @@ const messages = {
   "options.llm.presetDescription":
     "Vorlagenkonfiguration für Kontexterklärungen mit {name}.",
   "options.diagnostics.title": "Laufzeitdiagnose",
-  "options.diagnostics.description":
-    "Exportieren Sie nach einem Vorfall eine begrenzte, bereinigte Ablaufverfolgung.",
   "options.diagnostics.enable":
     "Diagnoseaufzeichnung und Debug-Leiste auf der Seite aktivieren",
   "options.diagnostics.enableHint":

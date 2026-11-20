@@ -36,8 +36,6 @@ const messages = {
   "manifest.actionTitle": "Ouvrir l’historique LumoraLingo",
   "brand.extension": "Extension LumoraLingo",
   "localization.heading": "Langue",
-  "localization.description":
-    "Choisissez la langue de l’interface et celle des explications détaillées.",
   "localization.uiLocale": "Langue de l’interface",
   "localization.uiLocaleHint":
     "Modifie les pages, menus et commandes de recherche de l’extension. Le premier choix est déterminé à partir de la langue du navigateur, puis enregistré.",
@@ -71,7 +69,6 @@ const messages = {
   "options.nav.lookupProviders": "Fournisseurs de recherche",
   "options.nav.aiExplanations": "Explications par IA",
   "options.account.title": "Compte LumoraLingo",
-  "options.account.description": "Connectez votre compte depuis le site LumoraLingo.",
   "options.account.status": "État",
   "options.account.highlightSync": "Synchronisation du surlignage",
   "options.account.backendOrigin": "Adresse du site",
@@ -100,8 +97,6 @@ const messages = {
   "options.wordLists.syncNow": "Synchroniser maintenant",
   "options.wordLists.clear": "Effacer les mots collectés",
   "options.sites.title": "Activation des sites",
-  "options.sites.description":
-    "Choisissez les sites sur lesquels le surlignage peut fonctionner.",
   "options.sites.allowed": "Hôtes autorisés",
   "options.sites.onePerLine": "Un nom d’hôte par ligne.",
   "options.sites.blocked": "Hôtes bloqués",
@@ -120,8 +115,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "Le suivi du temps d’étude pendant la lecture est activé par défaut pour les nouvelles installations et peut être désactivé à tout moment. Lorsqu’il est activé et que vous êtes connecté, l’extension envoie uniquement le nombre cumulé de secondes actives et votre date locale au backend LumoraLingo. Elle n’envoie ni l’identité, ni le titre, ni l’URL, ni les sous-titres de la vidéo.",
   "options.providers.title": "Fournisseurs de dictionnaire et de traduction",
-  "options.providers.description":
-    "Combinez plusieurs sources dans chaque résultat de recherche.",
   "options.providers.dictionaries": "Dictionnaires",
   "options.providers.dictionariesHint":
     "Définitions et exemples. Les dictionnaires activés dans le compte LumoraLingo sont inclus automatiquement.",
@@ -161,8 +154,6 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Publier les diagnostics des données de test dans la page pour Playwright",
   "options.llm.title": "Explications contextuelles par IA",
-  "options.llm.description":
-    "Conservez plusieurs configurations LLM et passez de l’une à l’autre en un clic.",
   "options.llm.explain": "Expliquer le sens sélectionné dans son contexte",
   "options.llm.enabledHint":
     "L’IA ne s’exécute que si la phrase a un contexte et si le profil actif est prêt.",
@@ -238,8 +229,6 @@ const messages = {
   "options.llm.presetDescription":
     "Configuration prédéfinie pour les explications contextuelles de {name}.",
   "options.diagnostics.title": "Diagnostic d’exécution",
-  "options.diagnostics.description":
-    "Exportez une trace limitée et expurgée après un incident réel.",
   "options.diagnostics.enable":
     "Activer l’enregistrement du diagnostic et le panneau de débogage dans la page",
   "options.diagnostics.enableHint":

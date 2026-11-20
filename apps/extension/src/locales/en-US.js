@@ -36,8 +36,6 @@ const messages = {
   "manifest.actionTitle": "Open LumoraLingo history",
   "brand.extension": "LumoraLingo extension",
   "localization.heading": "Language",
-  "localization.description":
-    "Choose the interface language and the language used for detailed explanations.",
   "localization.uiLocale": "Interface language",
   "localization.uiLocaleHint":
     "Changes extension pages, menus, and lookup controls. Your first choice is resolved from the browser language and then stored.",
@@ -71,7 +69,6 @@ const messages = {
   "options.nav.lookupProviders": "Lookup providers",
   "options.nav.aiExplanations": "AI explanations",
   "options.account.title": "LumoraLingo account",
-  "options.account.description": "Connect your account through the LumoraLingo website.",
   "options.account.status": "Status",
   "options.account.highlightSync": "Highlight sync",
   "options.account.backendOrigin": "Website address",
@@ -100,7 +97,6 @@ const messages = {
   "options.wordLists.syncNow": "Sync now",
   "options.wordLists.clear": "Clear collected words",
   "options.sites.title": "Site activation",
-  "options.sites.description": "Choose where highlighting can run.",
   "options.sites.allowed": "Allowed hosts",
   "options.sites.onePerLine": "One hostname per line.",
   "options.sites.blocked": "Blocked hosts",
@@ -118,8 +114,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "Playback study-time tracking is enabled by default for new installs and can be disabled at any time. While enabled and signed in, the extension sends aggregated active seconds and your local date to the connected LumoraLingo backend. It does not send video identity, title, URL, or captions.",
   "options.providers.title": "Dictionary & translation providers",
-  "options.providers.description":
-    "Combine multiple sources in each lookup result.",
   "options.providers.dictionaries": "Dictionaries",
   "options.providers.dictionariesHint":
     "Definitions and examples. Account-enabled LumoraLingo dictionaries are included automatically.",
@@ -157,8 +151,6 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Publish in-page fixture diagnostics for Playwright",
   "options.llm.title": "AI context explanations",
-  "options.llm.description":
-    "Keep multiple LLM configurations and switch between them in one click.",
   "options.llm.explain": "Explain the selected meaning in context",
   "options.llm.enabledHint":
     "AI runs only when a sentence has context and the active profile is ready.",
@@ -233,8 +225,6 @@ const messages = {
   "options.llm.presetDescription":
     "Preset configuration for {name} contextual explanations.",
   "options.diagnostics.title": "Runtime diagnostics",
-  "options.diagnostics.description":
-    "Export a bounded, redacted trace after a real-use incident.",
   "options.diagnostics.enable":
     "Enable Diagnose recording and the on-page debug drawer",
   "options.diagnostics.enableHint":

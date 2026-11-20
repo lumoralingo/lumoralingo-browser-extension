@@ -36,8 +36,6 @@ const messages = {
   "manifest.actionTitle": "Buka riwayat LumoraLingo",
   "brand.extension": "Ekstensi LumoraLingo",
   "localization.heading": "Bahasa",
-  "localization.description":
-    "Pilih bahasa antarmuka dan bahasa untuk penjelasan terperinci.",
   "localization.uiLocale": "Bahasa antarmuka",
   "localization.uiLocaleHint":
     "Mengubah halaman, menu, dan kontrol pencarian ekstensi. Pilihan pertama ditentukan dari bahasa browser lalu disimpan.",
@@ -71,7 +69,6 @@ const messages = {
   "options.nav.lookupProviders": "Penyedia pencarian",
   "options.nav.aiExplanations": "Penjelasan AI",
   "options.account.title": "Akun LumoraLingo",
-  "options.account.description": "Hubungkan akun melalui situs LumoraLingo.",
   "options.account.status": "Status",
   "options.account.highlightSync": "Sinkronisasi sorotan",
   "options.account.backendOrigin": "Alamat situs",
@@ -100,7 +97,6 @@ const messages = {
   "options.wordLists.syncNow": "Sinkronkan sekarang",
   "options.wordLists.clear": "Hapus kata yang dikumpulkan",
   "options.sites.title": "Aktivasi situs",
-  "options.sites.description": "Pilih situs tempat penyorotan dapat berjalan.",
   "options.sites.allowed": "Host yang diizinkan",
   "options.sites.onePerLine": "Satu nama host per baris.",
   "options.sites.blocked": "Host yang diblokir",
@@ -118,8 +114,6 @@ const messages = {
   "options.sites.youtubeTrackingHint":
     "Pelacakan waktu belajar selama pemutaran aktif secara default untuk instalasi baru dan dapat dimatikan kapan saja. Saat aktif dan Anda sudah masuk, ekstensi hanya mengirim total detik aktif dan tanggal lokal Anda ke backend LumoraLingo yang terhubung. Ekstensi tidak mengirim identitas video, judul, URL, atau takarir.",
   "options.providers.title": "Penyedia kamus dan terjemahan",
-  "options.providers.description":
-    "Gabungkan beberapa sumber dalam setiap hasil pencarian.",
   "options.providers.dictionaries": "Kamus",
   "options.providers.dictionariesHint":
     "Definisi dan contoh. Kamus yang diaktifkan di akun LumoraLingo disertakan secara otomatis.",
@@ -156,8 +150,6 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Publikasikan diagnostik fixture dalam halaman untuk Playwright",
   "options.llm.title": "Penjelasan konteks AI",
-  "options.llm.description":
-    "Simpan beberapa konfigurasi LLM dan beralih dengan sekali klik.",
   "options.llm.explain": "Jelaskan arti yang dipilih dalam konteks",
   "options.llm.enabledHint":
     "AI hanya berjalan jika ada konteks kalimat dan profil aktif siap.",
@@ -232,8 +224,6 @@ const messages = {
   "options.llm.presetDescription":
     "Konfigurasi preset untuk penjelasan konteks {name}.",
   "options.diagnostics.title": "Diagnostik runtime",
-  "options.diagnostics.description":
-    "Ekspor jejak terbatas dan tersunting setelah insiden penggunaan nyata.",
   "options.diagnostics.enable":
     "Aktifkan perekaman diagnostik dan panel debug di halaman",
   "options.diagnostics.enableHint":
