@@ -34,7 +34,7 @@ localizeDocument(document);
 const DEFAULTS = {
   lumoraBackendOrigin: "",
   enabledDictionaryProviderIds: ["free-dictionary-api", "datamuse"],
-  enabledTranslationProviderIds: BUILD_CONFIG.mode === "test" ? [] : ["mymemory-translate"],
+  enabledTranslationProviderIds: [],
   customHttpProviderConfig: "",
   targetLanguage: "zh-Hans",
   myMemoryEmail: "",

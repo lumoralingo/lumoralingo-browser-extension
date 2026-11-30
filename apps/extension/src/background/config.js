@@ -25,7 +25,7 @@ const DEFAULT_CONFIG = {
   lumoraSession: null,
   lumoraHighlightCacheV2: null,
   enabledDictionaryProviderIds: ["free-dictionary-api", "datamuse"],
-  enabledTranslationProviderIds: BUILD_CONFIG.mode === "test" ? [] : ["mymemory-translate"],
+  enabledTranslationProviderIds: [],
   customHttpProviderConfig: "",
   targetLanguage: "zh-Hans",
   myMemoryEmail: "",
