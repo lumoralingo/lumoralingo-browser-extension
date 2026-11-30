@@ -88,10 +88,6 @@ button { color: inherit; }
   width: 48px;
   height: 48px;
   place-items: center;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: var(--surface-strong);
-  box-shadow: 0 2px 4px #1b1f2404;
 }
 
 .brand-mark img { width: 36px; height: 36px; }
@@ -216,7 +212,7 @@ h1 {
   .page-tabs { width: 100%; }
   .page-tab { flex: 1; }
   .brand { align-items: flex-start; gap: 12px; }
-  .brand-mark { width: 40px; height: 40px; border-radius: 11px; }
+  .brand-mark { width: 40px; height: 40px; }
   .brand-mark img { width: 30px; height: 30px; }
 }
 
