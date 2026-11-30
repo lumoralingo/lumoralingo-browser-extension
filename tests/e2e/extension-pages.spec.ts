@@ -26,6 +26,24 @@ test.afterAll(async () => {
   await Promise.all([mockBackend?.close(), benchSite?.close()]);
 });
 
+test("Datamuse is off by default and can be enabled in Settings", async () => {
+  const { context: freshContext } = await launchExtensionContext();
+  try {
+    const page = await freshContext.newPage();
+    await page.goto(`chrome-extension://${await getExtensionId(freshContext)}/options.html#section-providers`);
+    const datamuse = page.getByRole("checkbox", { name: "Datamuse", exact: true });
+    await expect(page.getByRole("checkbox", { name: "Free Dictionary", exact: true })).toBeChecked();
+    await expect(datamuse).not.toBeChecked();
+
+    await datamuse.check();
+    await expect(page.locator("#status")).toHaveText("Saved automatically.");
+    await page.reload();
+    await expect(datamuse).toBeChecked();
+  } finally {
+    await freshContext.close();
+  }
+});
+
 test("History opens Settings without an intermediate toolbar menu", async () => {
   const historyPage = await openExtensionPage("history.html");
   await expect(historyPage).toHaveURL(`chrome-extension://${extensionId}/history.html`);

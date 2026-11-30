@@ -24,7 +24,7 @@ const DEFAULT_CONFIG = {
   lumoraBackendOrigin: "",
   lumoraSession: null,
   lumoraHighlightCacheV2: null,
-  enabledDictionaryProviderIds: ["free-dictionary-api", "datamuse"],
+  enabledDictionaryProviderIds: ["free-dictionary-api"],
   enabledTranslationProviderIds: [],
   customHttpProviderConfig: "",
   targetLanguage: "zh-Hans",

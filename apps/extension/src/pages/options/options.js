@@ -33,7 +33,7 @@ localizeDocument(document);
 
 const DEFAULTS = {
   lumoraBackendOrigin: "",
-  enabledDictionaryProviderIds: ["free-dictionary-api", "datamuse"],
+  enabledDictionaryProviderIds: ["free-dictionary-api"],
   enabledTranslationProviderIds: [],
   customHttpProviderConfig: "",
   targetLanguage: "zh-Hans",
