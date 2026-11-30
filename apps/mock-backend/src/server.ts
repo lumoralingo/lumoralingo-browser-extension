@@ -137,6 +137,9 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
     lumoraVocabularyLogs
   );
   let failLumoraHighlightState = false;
+  let phraseAiEnabled = false;
+  let explanationDelayMs = 0;
+  let explanationAborts = 0;
   let failLumoraRefresh = false;
   let failNextLumoraRefresh = false;
   let failNextLumoraVocabularyMutation = false;
@@ -201,6 +204,9 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         lumoraVocabularyLogs
       );
       failLumoraHighlightState = false;
+      phraseAiEnabled = false;
+      explanationDelayMs = 0;
+      explanationAborts = 0;
       failLumoraRefresh = false;
       failNextLumoraRefresh = false;
       failNextLumoraVocabularyMutation = false;
@@ -208,6 +214,16 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       nextWordbookId = 1;
       lumoraWordbooks.clear();
       writeJson(response, 200, { ok: true });
+      return;
+    }
+
+    if (requestUrl.pathname === "/__lumora-phrase-ai") {
+      if (request.method === "POST") {
+        const settings = body as { enabled?: boolean; delayMs?: number } | null;
+        phraseAiEnabled = settings?.enabled === true;
+        explanationDelayMs = Math.max(0, Math.min(10_000, Number(settings?.delayMs) || 0));
+      }
+      writeJson(response, 200, { enabled: phraseAiEnabled, aborted: explanationAborts });
       return;
     }
 
@@ -413,6 +429,55 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         },
         field_updated_at: {},
         updated_at: "2026-07-20T00:00:00Z"
+      });
+      return;
+    }
+
+    if (requestUrl.pathname === "/api/settings/ai-consent" && request.method === "GET") {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      writeJson(response, 200, { choices: [{ feature: "phrase", enabled: phraseAiEnabled }] },
+        { "Cache-Control": "private, no-store" });
+      return;
+    }
+
+    if (request.method === "POST" && (requestUrl.pathname === "/api/sentence-study/explain-word" ||
+      requestUrl.pathname === "/api/dictionary/explain-selection")) {
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+        return;
+      }
+      if (!phraseAiEnabled) {
+        writeJson(response, 403, { error: "ai.consent.required", message: "AI permission is required." });
+        return;
+      }
+      const { text, stage } = (body ?? {}) as { text?: string; stage?: string };
+      if (typeof text !== "string" || !text.trim()) {
+        writeJson(response, 422, { detail: "Selected text is required." });
+        return;
+      }
+      const accept = request.headers.accept ?? "";
+      const selectionOnly = requestUrl.pathname === "/api/dictionary/explain-selection";
+      const label = selectionOnly ? "Account selection explanation" : "Account contextual explanation";
+      if (selectionOnly && !accept.includes("text/event-stream")) {
+        writeJson(response, 200, { stage, explanation: `${label} for ${text}.` });
+        return;
+      }
+      const staged = accept === "text/event-stream; profile=lumora-context-stages-v1";
+      response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+      const event = (payload: object) => `data: ${JSON.stringify(payload)}\n\n`;
+      const chunk = (content: string) => event({ type: "chunk", content });
+      response.write(staged ? chunk("## E") + chunk(`N\n${label}`) : chunk(label));
+      const finish = setTimeout(() => {
+        const supplemental = staged ? chunk(`\n## SE\nA simpler explanation for ${text}.`) +
+          chunk("\n## LOCAL\n这是详细解释。") : "";
+        response.end(chunk(` for ${text}.`) + supplemental + event({ type: "done" }));
+      }, explanationDelayMs);
+      response.on("close", () => {
+        clearTimeout(finish);
+        if (!response.writableEnded) explanationAborts += 1;
       });
       return;
     }

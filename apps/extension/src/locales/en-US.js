@@ -135,7 +135,9 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Publish in-page fixture diagnostics for Playwright",
   "options.llm.title": "AI context explanations",
-  "options.llm.explain": "Explain the selected meaning in context",
+  "options.llm.accountTitle": "LumoraLingo AI explanations",
+  "options.llm.accountHint": "Sign in and allow phrase explanations in your LumoraLingo AI settings. No API key needed. Turn off sentence context to share only the text you look up.",
+  "options.llm.explain": "Use a custom provider instead",
   "options.llm.enabledHint":
     "AI runs only when a sentence has context and the active profile is ready.",
   "options.llm.enableTitle": "Enable AI context explanations",
@@ -455,6 +457,7 @@ const messages = {
     "Response incomplete: no new stream data arrived before the timeout.",
   "lookup.context.incompleteGeneric": "Response incomplete.",
   "lookup.context.failed": "Context explanation failed.",
+  "lookup.context.consentRequired": "Go to LumoraLingo → Settings → AI permissions and turn on “Explain a phrase”",
   "lookup.context.didNotFinish": "Context explanation did not finish.",
   "lookup.dictionary": "Dictionary",
   "lookup.translation": "Translation",

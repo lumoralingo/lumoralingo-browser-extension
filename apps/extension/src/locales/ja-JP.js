@@ -131,7 +131,9 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Playwright 用のページ内フィクスチャ診断を公開",
   "options.llm.title": "AI 文脈解説",
-  "options.llm.explain": "選択した意味を文脈に沿って説明",
+  "options.llm.accountTitle": "LumoraLingo の AI 解説",
+  "options.llm.accountHint": "ログインし、LumoraLingo の AI 権限設定でフレーズ解説を許可してください。API キーは不要です。文脈の送信をオフにすると、調べたテキストだけが共有されます。",
+  "options.llm.explain": "カスタムプロバイダーを使用",
   "options.llm.enabledHint":
     "文に文脈があり、アクティブなプロファイルの準備ができた場合にのみ AI が動作します。",
   "options.llm.enableTitle": "AI 文脈解説を有効にする",
@@ -457,6 +459,7 @@ const messages = {
     "応答が不完全です。タイムアウトまでに新しいストリームデータを受信しませんでした。",
   "lookup.context.incompleteGeneric": "応答が不完全です。",
   "lookup.context.failed": "文脈解説に失敗しました。",
+  "lookup.context.consentRequired": "LumoraLingo → 設定 → AI の利用許可で「フレーズを解説」をオンにしてください",
   "lookup.context.didNotFinish": "文脈解説が完了しませんでした。",
   "lookup.dictionary": "辞書",
   "lookup.translation": "翻訳",

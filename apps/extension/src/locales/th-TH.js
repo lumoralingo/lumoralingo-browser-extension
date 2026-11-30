@@ -133,7 +133,9 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "เผยแพร่การวินิจฉัยฟิกซ์เจอร์ในหน้าสำหรับ Playwright",
   "options.llm.title": "คำอธิบายบริบทด้วย AI",
-  "options.llm.explain": "อธิบายความหมายที่เลือกตามบริบท",
+  "options.llm.accountTitle": "คำอธิบายด้วย AI ของ LumoraLingo",
+  "options.llm.accountHint": "ลงชื่อเข้าใช้และอนุญาตให้อธิบายวลีในการตั้งค่า AI ของ LumoraLingo โดยไม่ต้องใช้คีย์ API ปิดการส่งบริบทประโยคเพื่อแชร์เฉพาะข้อความที่ค้นหา",
+  "options.llm.explain": "ใช้ผู้ให้บริการที่กำหนดเองแทน",
   "options.llm.enabledHint":
     "AI จะทำงานเมื่อประโยคมีบริบทและโปรไฟล์ที่ใช้งานพร้อมเท่านั้น",
   "options.llm.enableTitle": "เปิดคำอธิบายบริบทด้วย AI",
@@ -447,6 +449,7 @@ const messages = {
     "การตอบกลับไม่สมบูรณ์: ไม่มีข้อมูลสตรีมใหม่ก่อนหมดเวลา",
   "lookup.context.incompleteGeneric": "การตอบกลับไม่สมบูรณ์",
   "lookup.context.failed": "คำอธิบายบริบทล้มเหลว",
+  "lookup.context.consentRequired": "ไปที่ LumoraLingo → การตั้งค่า → สิทธิ์การใช้ AI แล้วเปิด “อธิบายวลี”",
   "lookup.context.didNotFinish": "คำอธิบายบริบทยังไม่เสร็จ",
   "lookup.dictionary": "พจนานุกรม",
   "lookup.translation": "คำแปล",

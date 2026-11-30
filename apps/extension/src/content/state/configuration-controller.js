@@ -141,6 +141,12 @@ export function createConfigurationController(options) {
         ""
       ),
       sendContext: options.firstBoolean(payload?.sendContext, config.sendContext, state.sendContext) ?? true,
+      accountExplanationsEnabled: options.firstBoolean(
+        payload?.accountExplanationsEnabled,
+        config.accountExplanationsEnabled,
+        state.accountExplanationsEnabled
+      ) ?? true,
+      llmEnabled: options.firstBoolean(payload?.llmEnabled, config.llmEnabled, state.llmEnabled) ?? false,
       inlineGlossEnabled: options.firstBoolean(
         payload?.inlineGlossEnabled,
         config.inlineGlossEnabled,
@@ -212,15 +218,17 @@ export function createConfigurationController(options) {
 
   function apply(next, reason) {
     const previous = { ...state };
+    const accountSessionChanged = next.lumoraSignedIn !== previous.lumoraSignedIn ||
+      next.lumoraSessionVersion !== previous.lumoraSessionVersion;
+    const lookupPolicyChanged = accountSessionChanged || next.sendContext !== previous.sendContext ||
+      next.accountExplanationsEnabled !== previous.accountExplanationsEnabled || next.llmEnabled !== previous.llmEnabled;
     const changed =
       !state.initialized ||
       next.siteEnabled !== previous.siteEnabled ||
       next.youtubeCaptionsEnabled !== previous.youtubeCaptionsEnabled ||
       next.youtubeCaptionHistoryCount !== previous.youtubeCaptionHistoryCount ||
       next.youtubePlaybackTrackingEnabled !== previous.youtubePlaybackTrackingEnabled ||
-      next.lumoraSignedIn !== previous.lumoraSignedIn ||
-      next.lumoraSessionVersion !== previous.lumoraSessionVersion ||
-      next.sendContext !== previous.sendContext ||
+      lookupPolicyChanged ||
       next.inlineGlossEnabled !== previous.inlineGlossEnabled ||
       next.activeLlmProfileId !== previous.activeLlmProfileId ||
       next.activeLlmProfileRevision !== previous.activeLlmProfileRevision ||
@@ -235,10 +243,8 @@ export function createConfigurationController(options) {
       next.opaqueWordbookKey !== previous.opaqueWordbookKey;
     const siteChanged = next.siteEnabled !== previous.siteEnabled;
     const featureChanged = next.youtubeCaptionsEnabled !== previous.youtubeCaptionsEnabled;
-    const activityScopeChanged =
-      next.youtubePlaybackTrackingEnabled !== previous.youtubePlaybackTrackingEnabled ||
-      next.lumoraSignedIn !== previous.lumoraSignedIn ||
-      next.lumoraSessionVersion !== previous.lumoraSessionVersion;
+    const activityScopeChanged = accountSessionChanged ||
+      next.youtubePlaybackTrackingEnabled !== previous.youtubePlaybackTrackingEnabled;
     const popupThemeChanged = next.lookupPopupTheme !== previous.lookupPopupTheme;
     const localeChanged = next.uiLocale !== previous.uiLocale;
     const inlineGlossChanged =
@@ -287,6 +293,7 @@ export function createConfigurationController(options) {
       siteChanged,
       featureChanged,
       activityScopeChanged,
+      lookupPolicyChanged: previous.initialized && lookupPolicyChanged,
       localeChanged,
       inlineGlossChanged,
       scopeChanged

@@ -939,6 +939,134 @@ describe("dictionary lookup helpers", () => {
   });
 });
 
+describe("account lookup explanations", () => {
+  function makeClient(fetchImpl: (url: string, init?: RequestInit) => Promise<Response>, timeoutMs?: number) {
+    return new LumoraAuthClient({ backendOrigin: "https://app.example.com", fetchImpl, timeoutMs });
+  }
+
+  test("reads current phrase consent without look-up data; other permissions do not apply", async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse({ choices: [
+      { feature: "library", enabled: true },
+      { feature: "phrase", enabled: false }
+    ] }));
+    await expect(makeClient(fetch).hasPhraseAiConsent("test-access")).resolves.toBe(false);
+    expect(fetch.mock.calls[0][0]).toBe("https://app.example.com/api/settings/ai-consent");
+    expect(fetch.mock.calls[0][1]).toMatchObject({
+      credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer",
+      headers: { authorization: "Bearer test-access" }
+    });
+    expect(fetch.mock.calls[0][1]?.body).toBeUndefined();
+    fetch.mockResolvedValueOnce(jsonResponse({ choices: [{ feature: "phrase", enabled: true }] }));
+    await expect(makeClient(fetch).hasPhraseAiConsent("test-access")).resolves.toBe(true);
+    fetch.mockResolvedValueOnce(jsonResponse({ allowed: true }));
+    await expect(makeClient(fetch).hasPhraseAiConsent("test-access")).rejects.toMatchObject({ category: "protocol" });
+  });
+
+  test("streams selection-only explanations without sending surrounding context", async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response(
+      'data: {"type":"chunk","content":"A brief"}\n\n' +
+      'data: {"type":"chunk","content":" explanation."}\n\n' +
+      'data: {"type":"done"}\n\n',
+      { headers: { "content-type": "text/event-stream" } }
+    ));
+    const progress = vi.fn();
+    await expect(makeClient(fetch).explainLookup("test-access", {
+      text: " take stock ", explanationLocale: "zh-CN", onProgress: progress
+    })).resolves.toBe("A brief explanation.");
+    expect(progress.mock.calls).toEqual([["A brief"], ["A brief explanation."]]);
+    expect(fetch.mock.calls[0][0]).toBe("https://app.example.com/api/dictionary/explain-selection");
+    const init = fetch.mock.calls[0][1]!;
+    expect(init).toMatchObject({
+      method: "POST", credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer",
+      headers: { accept: "text/event-stream; profile=lumora-context-stages-v1", authorization: "Bearer test-access" }
+    });
+    expect(JSON.parse(String(init.body))).toEqual({ text: "take stock", stage: "brief", explanation_locale: "zh-CN" });
+  });
+
+  test("streams text across UTF-8 and SSE frame boundaries, ending on done", async () => {
+    const bytes = new TextEncoder().encode(
+      'data: {"type":"chunk","content":"Déjà"}\r\n\r\n' +
+      'data: {"type":"chunk","content":" vu"}\n\ndata: {"type":"done"}\n\n'
+    );
+    const split = bytes.indexOf(0xc3) + 1;
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, split));
+        controller.enqueue(bytes.slice(split, split + 12));
+        controller.enqueue(bytes.slice(split + 12));
+        controller.close();
+      }
+    }), { headers: { "content-type": "text/event-stream; charset=utf-8" } }));
+    const progress = vi.fn();
+    await expect(makeClient(fetch).explainLookup("test-access", {
+      text: "seen", sentence: "I've seen it before." + " ".repeat(280) + "tail",
+      explanationLocale: "fr-FR", onProgress: progress
+    })).resolves.toBe("Déjà vu");
+    expect(progress.mock.calls).toEqual([["Déjà"], ["Déjà vu"]]);
+    expect(fetch.mock.calls[0][0]).toBe("https://app.example.com/api/sentence-study/explain-word");
+    expect(fetch.mock.calls[0][1]?.headers).toMatchObject({ accept: "text/event-stream; profile=lumora-context-stages-v1" });
+    const body = JSON.parse(String(fetch.mock.calls[0][1]?.body));
+    expect(body).toEqual({ text: "seen", sentence: expect.stringMatching(/^I've seen it before\. +$/),
+      learning_language: "en", explanation_locale: "fr-FR" });
+    expect(body.sentence).toHaveLength(280);
+  });
+
+  test("does not accept a partial stream as a completed explanation", async () => {
+    const chunk = 'data: {"type":"chunk","content":"partial"}\n\n';
+    const fetch = vi.fn(async () => new Response(chunk, { headers: { "content-type": "text/event-stream" } }));
+    const input = { text: "word", sentence: "A word in a sentence.", explanationLocale: "en-US" };
+    await expect(makeClient(fetch).explainLookup("test-access", input)).rejects.toMatchObject({ category: "protocol" });
+    fetch.mockResolvedValueOnce(new Response(
+      chunk + 'data: {"type":"error","code":"word.explanation.empty"}\n\ndata: {"type":"done"}\n\n',
+      { headers: { "content-type": "text/event-stream" } }
+    ));
+    await expect(makeClient(fetch).explainLookup("test-access", input)).rejects.toMatchObject({
+      code: "word.explanation.empty"
+    });
+  });
+
+  test("preserves the structured consent denial separately from other 403s", async () => {
+    const fetch = vi.fn(async () => jsonResponse({ error: "ai.consent.required" }, 403));
+    const input = { text: "word", explanationLocale: "en-US" };
+    await expect(makeClient(fetch).explainLookup("test-access", input)).rejects.toMatchObject({
+      status: 403, code: "ai.consent.required"
+    });
+    fetch.mockResolvedValueOnce(jsonResponse({ detail: "Not authorized for this route" }, 403));
+    await expect(makeClient(fetch).explainLookup("test-access", input)).rejects.toMatchObject({
+      status: 403, code: undefined
+    });
+  });
+
+  test.each(["cancel", "timeout"] as const)("%s interrupts reading the body after headers", async (mode) => {
+    vi.useFakeTimers();
+    try {
+      const cancel = vi.fn();
+      const controller = new AbortController();
+      const fetch = vi.fn(async () => new Response(new ReadableStream({
+        start(stream) {
+          stream.enqueue(new TextEncoder().encode('data: {"type":"chunk","content":"partial"}\n\n'));
+        },
+        cancel
+      }), { headers: { "content-type": "text/event-stream" } }));
+      let receivedChunk!: (value: string) => void;
+      const firstChunk = new Promise<string>((resolve) => { receivedChunk = resolve; });
+      const task = makeClient(fetch, 50).explainLookup("test-access", {
+        text: "word", sentence: "A word in a sentence.", explanationLocale: "en-US",
+        signal: controller.signal, onProgress: receivedChunk
+      });
+      await expect(firstChunk).resolves.toBe("partial");
+      const failure = expect(task).rejects.toMatchObject(mode === "cancel"
+        ? { name: "AbortError" } : { category: "network", message: "Request timed out." });
+      if (mode === "cancel") controller.abort();
+      else await vi.advanceTimersByTimeAsync(50);
+      await failure;
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 function jsonResponse(
   body: unknown,
   status = 200,

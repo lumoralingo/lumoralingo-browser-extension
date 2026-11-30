@@ -134,7 +134,9 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Playwright के लिए पेज में फ़िक्स्चर निदान प्रकाशित करें",
   "options.llm.title": "AI संदर्भ व्याख्याएँ",
-  "options.llm.explain": "चुने अर्थ को संदर्भ में समझाएँ",
+  "options.llm.accountTitle": "LumoraLingo की AI व्याख्याएँ",
+  "options.llm.accountHint": "साइन इन करें और LumoraLingo की AI सेटिंग में वाक्यांशों की व्याख्या की अनुमति दें। API कुंजी की ज़रूरत नहीं है। केवल खोजा गया टेक्स्ट साझा करने के लिए वाक्य का संदर्भ भेजना बंद करें।",
+  "options.llm.explain": "इसके बजाय अपना प्रदाता इस्तेमाल करें",
   "options.llm.enabledHint":
     "AI तभी चलता है जब वाक्य का संदर्भ हो और सक्रिय प्रोफ़ाइल तैयार हो।",
   "options.llm.enableTitle": "AI संदर्भ व्याख्याएँ चालू करें",
@@ -451,6 +453,7 @@ const messages = {
     "प्रतिक्रिया अधूरी है: टाइमआउट से पहले नया स्ट्रीम डेटा नहीं आया।",
   "lookup.context.incompleteGeneric": "प्रतिक्रिया अधूरी है।",
   "lookup.context.failed": "संदर्भ व्याख्या विफल रही।",
+  "lookup.context.consentRequired": "LumoraLingo → सेटिंग → AI की अनुमतियाँ में जाएँ और ‘वाक्यांश का अर्थ समझें’ चालू करें",
   "lookup.context.didNotFinish": "संदर्भ व्याख्या पूरी नहीं हुई।",
   "lookup.dictionary": "शब्दकोश",
   "lookup.translation": "अनुवाद",

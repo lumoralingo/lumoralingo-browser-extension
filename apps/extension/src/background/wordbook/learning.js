@@ -94,8 +94,11 @@ export function createLearningService(options) {
     const canonical = normalizeWord(String(message.canonical ?? surface));
     const operationId = String(message.operationId ?? "") || null;
     const definitionInput = message.definition ?? message.result;
+    // An explicit wordbook save can retain definitions, not account AI output.
     const definition = definitionInput && typeof definitionInput === "object"
-      ? cachedLookupResult(definitionInput, canonical)
+      ? cachedLookupResult(definitionInput.contextExplanation?.source === "LumoraLingo"
+        ? { ...definitionInput, contextExplanation: undefined }
+        : definitionInput, canonical)
       : undefined;
     const sourceId = httpPageUrlForSender(sender) || message.sourceId || message.pageUrl || null;
     const sourceTitle = tabTitleForSender(sender) || message.sourceTitle || message.pageTitle || null;

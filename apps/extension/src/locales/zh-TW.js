@@ -127,7 +127,9 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "為 Playwright 發布頁面內測試資料診斷",
   "options.llm.title": "AI 語境講解",
-  "options.llm.explain": "依語境講解所選含義",
+  "options.llm.accountTitle": "LumoraLingo AI 講解",
+  "options.llm.accountHint": "登入後，在 LumoraLingo 的 AI 權限設定中開啟片語講解，不需要 API 金鑰。關閉傳送句子語境後，只會分享你查詢的文字。",
+  "options.llm.explain": "改用自訂服務提供者",
   "options.llm.enabledHint":
     "只有句子具備語境且目前設定檔已就緒時，AI 才會執行。",
   "options.llm.enableTitle": "啟用 AI 語境講解",
@@ -421,6 +423,7 @@ const messages = {
   "lookup.context.incompleteTimeout": "回應不完整：逾時前未收到新的串流資料。",
   "lookup.context.incompleteGeneric": "回應不完整。",
   "lookup.context.failed": "語境講解失敗。",
+  "lookup.context.consentRequired": "請前往 LumoraLingo → 設定 → AI 權限，開啟片語講解",
   "lookup.context.didNotFinish": "語境講解未完成。",
   "lookup.dictionary": "字典",
   "lookup.translation": "翻譯",

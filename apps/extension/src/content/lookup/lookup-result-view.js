@@ -2033,9 +2033,9 @@ export function createLookupResultView(options) {
     const list = document.createElement("ul");
     for (const error of errors.slice(0, 3)) {
       const item = document.createElement("li");
-      item.textContent = t("lookup.providerIssue", {
-        source: error.source || t("common.unknown")
-      });
+      item.textContent = error.status === "ai-consent-required"
+        ? t("lookup.context.consentRequired")
+        : t("lookup.providerIssue", { source: error.source || t("common.unknown") });
       list.append(item);
     }
     section.append(title, list);
@@ -2078,7 +2078,9 @@ export function createLookupResultView(options) {
     const wrapper = document.createElement("div");
     applyPopupContentStyle(wrapper);
     const message = document.createElement("p");
-    if (response.status === 401) {
+    if (response.status === "ai-consent-required") {
+      message.textContent = t("lookup.context.consentRequired");
+    } else if (response.status === 401) {
       message.textContent = t("lookup.authRequired");
     } else if (response.status === "timeout") {
       message.textContent = t("lookup.timedOut");
@@ -2103,9 +2105,9 @@ export function createLookupResultView(options) {
     actions.style.setProperty("gap", "8px", "important");
     actions.append(retry);
     wrapper.append(message);
-    if (Array.isArray(response.errors) && response.errors.length > 0) {
-      wrapper.append(providerErrorsNode(response.errors));
-    }
+    const errors = actionableProviderErrors(response.errors).filter((error) =>
+      response.status !== "ai-consent-required" || error.status !== response.status);
+    if (errors.length > 0) wrapper.append(providerErrorsNode(errors));
     wrapper.append(actions);
     return wrapper;
   }

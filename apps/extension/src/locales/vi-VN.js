@@ -135,7 +135,9 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Công bố chẩn đoán dữ liệu kiểm thử trong trang cho Playwright",
   "options.llm.title": "Giải thích ngữ cảnh bằng AI",
-  "options.llm.explain": "Giải thích nghĩa đã chọn theo ngữ cảnh",
+  "options.llm.accountTitle": "Giải thích bằng AI của LumoraLingo",
+  "options.llm.accountHint": "Đăng nhập và cho phép giải thích cụm từ trong cài đặt AI của LumoraLingo. Không cần khóa API. Tắt gửi ngữ cảnh câu để chỉ chia sẻ văn bản bạn tra cứu.",
+  "options.llm.explain": "Dùng nhà cung cấp tùy chỉnh thay thế",
   "options.llm.enabledHint":
     "AI chỉ chạy khi câu có ngữ cảnh và hồ sơ đang dùng đã sẵn sàng.",
   "options.llm.enableTitle": "Bật giải thích ngữ cảnh bằng AI",
@@ -458,6 +460,7 @@ const messages = {
     "Phản hồi chưa hoàn tất: không có dữ liệu luồng mới trước khi hết thời gian chờ.",
   "lookup.context.incompleteGeneric": "Phản hồi chưa hoàn tất.",
   "lookup.context.failed": "Giải thích ngữ cảnh thất bại.",
+  "lookup.context.consentRequired": "Vào LumoraLingo → Cài đặt → Quyền sử dụng AI rồi bật “Giải thích cụm từ”",
   "lookup.context.didNotFinish": "Giải thích ngữ cảnh chưa hoàn tất.",
   "lookup.dictionary": "Từ điển",
   "lookup.translation": "Bản dịch",

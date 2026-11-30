@@ -199,12 +199,14 @@ export interface LumoraDictionarySource {
 export class LumoraApiError extends Error {
   readonly category: LumoraAuthErrorCategory;
   readonly status?: number;
+  readonly code?: string;
 
-  constructor(category: LumoraAuthErrorCategory, message: string, status?: number) {
+  constructor(category: LumoraAuthErrorCategory, message: string, status?: number, code?: string) {
     super(message);
     this.name = "LumoraApiError";
     this.category = category;
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -1034,6 +1036,55 @@ export class LumoraAuthClient {
     };
   }
 
+  async hasPhraseAiConsent(accessToken: string, signal?: AbortSignal): Promise<boolean> {
+    const body = await this.requestAndConsume("/api/settings/ai-consent", {
+      headers: { authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal
+    }, readJson) as { choices?: unknown } | null;
+    if (!Array.isArray(body?.choices)) {
+      throw new LumoraApiError("protocol", "Invalid AI permissions response.");
+    }
+    return body.choices.some((choice) => choice?.feature === "phrase" && choice.enabled === true);
+  }
+
+  async explainLookup(accessToken: string, input: {
+    text: string;
+    sentence?: string;
+    explanationLocale: string;
+    signal?: AbortSignal;
+    onProgress?: (text: string) => void;
+  }): Promise<string> {
+    const text = Array.from(input.text.trim()).slice(0, 2_000).join("");
+    const sentence = Array.from(input.sentence?.trim() ?? "").slice(0, 280).join("");
+    if (!text) {
+      throw new LumoraApiError("protocol", "Selected text is required for explanation.");
+    }
+    const payload = sentence
+      ? { text, sentence, learning_language: "en", explanation_locale: input.explanationLocale }
+      : { text, stage: "brief", explanation_locale: input.explanationLocale };
+    return this.requestAndConsume(
+      sentence ? "/api/sentence-study/explain-word" : "/api/dictionary/explain-selection",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          "content-type": "application/json",
+          // Older backends ignore the profile and stream a single explanation.
+          accept: "text/event-stream; profile=lumora-context-stages-v1"
+        },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        signal: input.signal
+      },
+      (response, signal) => readLookupExplanationStream(response, signal, input.onProgress)
+    );
+  }
+
   async lookupDictionary(
     accessToken: string,
     value: string,
@@ -1362,11 +1413,20 @@ export class LumoraAuthClient {
     return parseTokenResponse(await readJson(response));
   }
 
-  private async request(
+  private request(
     path: string,
     init: RequestInit = {},
     options: { acceptStatuses?: number[]; extensionAuth?: boolean } = {}
   ): Promise<Response> {
+    return this.requestAndConsume(path, init, (response) => response, options);
+  }
+
+  private async requestAndConsume<T>(
+    path: string,
+    init: RequestInit,
+    consume: (response: Response, signal: AbortSignal) => T | Promise<T>,
+    options: { acceptStatuses?: number[]; extensionAuth?: boolean } = {}
+  ): Promise<T> {
     const controller = new AbortController();
     const parentSignal = init.signal ?? undefined;
     const abortFromParent = () => controller.abort(parentSignal?.reason);
@@ -1386,6 +1446,7 @@ export class LumoraAuthClient {
         delete (headers as Record<string, string>)["content-type"];
         delete (headers as Record<string, string>)["Content-Type"];
       }
+      controller.signal.throwIfAborted();
       const response = await this.fetchImpl(`${this.backendOrigin}${path}`, {
         ...init,
         credentials: "omit",
@@ -1393,25 +1454,28 @@ export class LumoraAuthClient {
         headers
       });
       if (response.ok || acceptStatuses.has(response.status)) {
-        return response;
+        controller.signal.throwIfAborted();
+        const value = await consume(response, controller.signal);
+        controller.signal.throwIfAborted();
+        return value;
       }
       if (options.extensionAuth) {
         const category = response.status === 400 || response.status === 401
           ? "auth_failed" : response.status === 403 ? "account_unavailable" : "network";
         throw new LumoraApiError(category, "Extension authorization failed. Please sign in again.", response.status);
       }
-      throw mapHttpError(response.status, await safeErrorMessage(response));
+      throw await readHttpError(response);
     } catch (error) {
-      if (error instanceof LumoraApiError) {
-        throw error;
-      }
       if (parentSignal?.aborted) {
         throw parentSignal.reason instanceof Error
           ? parentSignal.reason
           : new DOMException("The operation was aborted.", "AbortError");
       }
-      if (error instanceof Error && error.name === "AbortError") {
+      if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
         throw new LumoraApiError("network", "Request timed out.");
+      }
+      if (error instanceof LumoraApiError) {
+        throw error;
       }
       throw new LumoraApiError(
         "network",
@@ -1421,6 +1485,77 @@ export class LumoraAuthClient {
       clearTimeout(timer);
       parentSignal?.removeEventListener("abort", abortFromParent);
     }
+  }
+}
+
+const MAX_LOOKUP_EXPLANATION_LENGTH = 20_000;
+
+function requireLookupExplanation(text: string): string {
+  if (!text.trim() || text.length > MAX_LOOKUP_EXPLANATION_LENGTH) {
+    throw new LumoraApiError("protocol", "Invalid explanation text.");
+  }
+  return text.trim();
+}
+
+async function readLookupExplanationStream(
+  response: Response,
+  signal: AbortSignal,
+  onProgress?: (text: string) => void
+): Promise<string> {
+  if (!response.body || response.headers.get("content-type")?.split(";")[0] !== "text/event-stream") {
+    throw new LumoraApiError("protocol", "Expected an explanation event stream.");
+  }
+  const reader = response.body.getReader();
+  const cancelReader = () => { void reader.cancel().catch(() => undefined); };
+  signal.addEventListener("abort", cancelReader, { once: true });
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  try {
+    while (true) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) {
+        throw new LumoraApiError("protocol", "Explanation stream ended before completion.");
+      }
+      buffer += decoder.decode(value, { stream: true });
+      let boundary;
+      while ((boundary = /\r?\n\r?\n/u.exec(buffer))) {
+        const frame = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
+        const data = frame.split(/\r?\n/u)
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).trimStart())
+          .join("\n");
+        if (!data) continue;
+        let event: { type?: unknown; code?: unknown; content?: unknown } | null;
+        try {
+          event = JSON.parse(data);
+        } catch {
+          throw new LumoraApiError("protocol", "Invalid explanation stream event.");
+        }
+        if (event?.type === "error") {
+          throw new LumoraApiError("protocol", "The explanation could not be generated.", undefined,
+            typeof event.code === "string" ? event.code : undefined);
+        }
+        if (event?.type === "done") return requireLookupExplanation(text);
+        if (event?.type === "chunk" && typeof event.content === "string") {
+          text += event.content;
+          if (text.length > MAX_LOOKUP_EXPLANATION_LENGTH) {
+            throw new LumoraApiError("protocol", "Explanation exceeds the text limit.");
+          }
+          onProgress?.(text);
+        }
+      }
+      if (buffer.length > MAX_LOOKUP_EXPLANATION_LENGTH * 6) {
+        throw new LumoraApiError("protocol", "Explanation event exceeds the text limit.");
+      }
+    }
+  } finally {
+    signal.removeEventListener("abort", cancelReader);
+    cancelReader();
+    reader.releaseLock();
   }
 }
 
@@ -1561,20 +1696,20 @@ function parseWordbookSummary(value: unknown): WordbookSummary {
   };
 }
 
-function mapHttpError(status: number, detail: string): LumoraApiError {
+function mapHttpError(status: number, detail: string, code?: string): LumoraApiError {
   if (status === 401) {
-    return new LumoraApiError("auth_failed", detail || "Invalid email or password.", status);
+    return new LumoraApiError("auth_failed", detail || "Invalid email or password.", status, code);
   }
   if (status === 403) {
-    return new LumoraApiError("account_unavailable", detail || "Account is unavailable.", status);
+    return new LumoraApiError("account_unavailable", detail || "Account is unavailable.", status, code);
   }
   if (status === 404 || status === 405) {
-    return new LumoraApiError("protocol", detail || "Backend does not support this auth endpoint.", status);
+    return new LumoraApiError("protocol", detail || "Backend does not support this auth endpoint.", status, code);
   }
   if (status >= 500) {
-    return new LumoraApiError("network", detail || "Backend is unavailable.", status);
+    return new LumoraApiError("network", detail || "Backend is unavailable.", status, code);
   }
-  return new LumoraApiError("protocol", detail || `Unexpected auth response (${status}).`, status);
+  return new LumoraApiError("protocol", detail || `Unexpected auth response (${status}).`, status, code);
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -1585,35 +1720,21 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-async function safeErrorMessage(response: Response): Promise<string> {
+async function readHttpError(response: Response): Promise<LumoraApiError> {
+  let body: Record<string, unknown> = {};
   try {
-    const body = await response.json();
-    if (body && typeof body === "object") {
-      const detail = (body as Record<string, unknown>).detail;
-      if (typeof detail === "string" && detail.trim()) {
-        return detail;
-      }
-      if (Array.isArray(detail) && detail.length > 0) {
-        return detail
-          .map((item) => {
-            if (typeof item === "string") {
-              return item;
-            }
-            if (item && typeof item === "object" && "msg" in item) {
-              return String((item as { msg: unknown }).msg);
-            }
-            return "";
-          })
-          .filter(Boolean)
-          .join("; ");
-      }
-      const message = (body as Record<string, unknown>).message;
-      if (typeof message === "string" && message.trim()) {
-        return message;
-      }
-    }
+    const value = await response.json();
+    if (value && typeof value === "object") body = value;
   } catch {
-    // Ignore body parse failures and fall back to status text.
+    // Ignore malformed error bodies and fall back to status text.
   }
-  return response.statusText || "";
+  const detail = stringField(body, "detail") ?? (Array.isArray(body.detail)
+    ? body.detail.map((item) => typeof item === "string" ? item : String(item?.msg ?? ""))
+        .filter(Boolean).join("; ")
+    : "");
+  return mapHttpError(
+    response.status,
+    detail || stringField(body, "message") || response.statusText,
+    stringField(body, "error")
+  );
 }

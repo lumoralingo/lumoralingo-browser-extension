@@ -129,7 +129,9 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Playwright용 페이지 내 픽스처 진단 게시",
   "options.llm.title": "AI 맥락 설명",
-  "options.llm.explain": "선택한 의미를 맥락에 맞게 설명",
+  "options.llm.accountTitle": "LumoraLingo AI 설명",
+  "options.llm.accountHint": "로그인한 뒤 LumoraLingo의 AI 권한 설정에서 구문 설명을 허용하세요. API 키는 필요하지 않습니다. 문장 맥락 전송을 끄면 조회한 텍스트만 공유됩니다.",
+  "options.llm.explain": "대신 맞춤 제공업체 사용",
   "options.llm.enabledHint":
     "문장에 맥락이 있고 활성 프로필이 준비된 경우에만 AI가 실행됩니다.",
   "options.llm.enableTitle": "AI 맥락 설명 활성화",
@@ -444,6 +446,7 @@ const messages = {
     "응답이 불완전합니다. 제한 시간 전에 새 스트림 데이터가 도착하지 않았습니다.",
   "lookup.context.incompleteGeneric": "응답이 불완전합니다.",
   "lookup.context.failed": "맥락 설명에 실패했습니다.",
+  "lookup.context.consentRequired": "LumoraLingo → 설정 → AI 권한에서 ‘표현 설명’을 켜세요",
   "lookup.context.didNotFinish": "맥락 설명이 완료되지 않았습니다.",
   "lookup.dictionary": "사전",
   "lookup.translation": "번역",

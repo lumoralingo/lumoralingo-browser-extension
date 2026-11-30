@@ -394,11 +394,22 @@
             <div data-section-body>
               <div class="llm-enable-card">
                 <div class="llm-enable-copy">
-                  <h3 data-i18n="options.llm.explain">Explain the selected meaning in context</h3>
+                  <h3 id="account-explanations-title" data-i18n="options.llm.accountTitle">LumoraLingo AI explanations</h3>
+                  <p id="account-explanations-description" data-i18n="options.llm.accountHint">Sign in and allow phrase explanations in your LumoraLingo AI settings. No API key needed. Turn off sentence context to share only the text you look up.</p>
+                </div>
+                <label class="switch">
+                  <input id="accountExplanationsEnabled" name="accountExplanationsEnabled" type="checkbox" aria-labelledby="account-explanations-title" aria-describedby="account-explanations-description" />
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+              </div>
+
+              <div class="llm-enable-card">
+                <div class="llm-enable-copy">
+                  <h3 id="custom-explanations-title" data-i18n="options.llm.explain">Use a custom provider instead</h3>
                   <p id="llm-enabled-description" data-i18n="options.llm.enabledHint">AI runs only when a sentence has context and the active profile is ready.</p>
                 </div>
-                <label class="switch" title="Enable AI context explanations" data-i18n-title="options.llm.enableTitle">
-                  <input id="llmEnabled" name="llmEnabled" type="checkbox" aria-describedby="llm-enabled-description" />
+                <label class="switch">
+                  <input id="llmEnabled" name="llmEnabled" type="checkbox" aria-labelledby="custom-explanations-title" aria-describedby="llm-enabled-description" />
                   <span class="switch-track" aria-hidden="true"></span>
                 </label>
               </div>

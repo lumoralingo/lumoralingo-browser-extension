@@ -205,6 +205,8 @@ export function startContentApplication() {
     "youtubeCaptionHistoryCount",
     "youtubePlaybackTrackingEnabled",
     "sendContext",
+    "accountExplanationsEnabled",
+    "llmEnabled",
     "inlineGlossEnabled",
     "llmProfiles",
     "activeLlmProfileId",
@@ -234,6 +236,8 @@ export function startContentApplication() {
     lumoraSignedIn: false,
     lumoraSessionVersion: "",
     sendContext: true,
+    accountExplanationsEnabled: true,
+    llmEnabled: false,
     inlineGlossEnabled: false,
     activeLlmProfileId: "",
     activeLlmProfileRevision: "",
@@ -278,6 +282,9 @@ export function startContentApplication() {
   let selectedCaptionHandles = [];
   let currentCaptionPortal = null;
   let currentCaptionFrame = null;
+  const accountContextForCaption = (handle) => String(
+    handle?.captionHistoryEntryText ?? currentCaptionFrame?.contextText ?? ""
+  ).slice(0, 280);
   let currentCaptionHandles = [];
   let captionActualHighlights = [];
   let lastInputModality = "pointer";
@@ -546,6 +553,8 @@ export function startContentApplication() {
         lookupToolbar?.closeLookupTrigger?.();
         captionHistory.refreshLocale();
         runtimeDiagnosticPanel.refreshLocale();
+      } else if (transition.lookupPolicyChanged) {
+        lookupPopup?.closePopup?.("lookup-policy-changed");
       }
       runtimeDiagnosticClient.setEnabled(next.runtimeDiagnosticsEnabled);
       runtimeDiagnosticClient.recordConfiguration({
@@ -594,6 +603,7 @@ export function startContentApplication() {
   const recordLookupTimeline = lookupTimeline.record;
   const freezeLookupIncident = lookupTimeline.freezeIncident;
   const captionLookup = createCaptionLookupController({
+    accountContextForCaption,
     allCaptionHoldReasons: ALL_CAPTION_HOLD_REASONS,
     captionHistory,
     captionLookupGestureDeadmanMs: CAPTION_LOOKUP_GESTURE_DEADMAN_MS,
@@ -814,6 +824,7 @@ export function startContentApplication() {
     get activeIdentity() { return lookupTransport?.activeIdentity ?? null; }
   });
   lookupPopup = createLookupPopupController({
+    accountContextForCaption,
     actions: {
       arrayOfStrings,
       closeLookupTrigger: (...args) => lookupToolbar.closeLookupTrigger(...args),

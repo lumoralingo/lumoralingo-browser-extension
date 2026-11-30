@@ -137,7 +137,9 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Публиковать диагностику тестовых данных на странице для Playwright",
   "options.llm.title": "Контекстные объяснения ИИ",
-  "options.llm.explain": "Объяснять выбранное значение в контексте",
+  "options.llm.accountTitle": "Объяснения от ИИ LumoraLingo",
+  "options.llm.accountHint": "Войдите в аккаунт и разрешите объяснение фраз в настройках ИИ LumoraLingo. Ключ API не нужен. Отключите отправку контекста, чтобы передавать только текст, который ищете.",
+  "options.llm.explain": "Использовать своего поставщика",
   "options.llm.enabledHint":
     "ИИ запускается только при наличии контекста предложения и готового активного профиля.",
   "options.llm.enableTitle": "Включить контекстные объяснения ИИ",
@@ -468,6 +470,7 @@ const messages = {
     "Неполный ответ: до тайм-аута не поступили новые потоковые данные.",
   "lookup.context.incompleteGeneric": "Неполный ответ.",
   "lookup.context.failed": "Не удалось получить контекстное объяснение.",
+  "lookup.context.consentRequired": "Откройте LumoraLingo → Настройки → Разрешения ИИ и включите «Объяснение выражений»",
   "lookup.context.didNotFinish": "Контекстное объяснение не завершилось.",
   "lookup.dictionary": "Словарь",
   "lookup.translation": "Перевод",

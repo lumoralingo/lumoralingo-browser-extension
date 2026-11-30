@@ -138,7 +138,9 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Publicar diagnósticos de fixtures en la página para Playwright",
   "options.llm.title": "Explicaciones contextuales con IA",
-  "options.llm.explain": "Explicar el significado elegido en contexto",
+  "options.llm.accountTitle": "Explicaciones con IA de LumoraLingo",
+  "options.llm.accountHint": "Inicia sesión y permite las explicaciones de frases en la configuración de IA de LumoraLingo. No necesitas una clave de API. Desactiva el envío de contexto para compartir solo el texto consultado.",
+  "options.llm.explain": "Usar un proveedor personalizado en su lugar",
   "options.llm.enabledHint":
     "La IA solo se ejecuta cuando hay contexto de oración y el perfil activo está listo.",
   "options.llm.enableTitle": "Habilitar explicaciones contextuales con IA",
@@ -478,6 +480,7 @@ const messages = {
     "Respuesta incompleta: no llegaron datos nuevos antes del tiempo límite.",
   "lookup.context.incompleteGeneric": "Respuesta incompleta.",
   "lookup.context.failed": "Falló la explicación contextual.",
+  "lookup.context.consentRequired": "Ve a LumoraLingo → Ajustes → Permisos de IA y activa «Explicar una frase»",
   "lookup.context.didNotFinish": "La explicación contextual no terminó.",
   "lookup.dictionary": "Diccionario",
   "lookup.translation": "Traducción",

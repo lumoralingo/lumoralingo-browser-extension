@@ -148,7 +148,8 @@ export function createCaptionLookupController(options) {
         canonical: normalize(handle.canonical),
         matchedText: String(handle.matchedText ?? ""),
         matchKind: handle.matchKind ?? "word",
-        contextText: String(handle.contextText ?? "").slice(0, 280)
+        contextText: String(handle.contextText ?? "").slice(0, 280),
+        accountContext: String(options.accountContextForCaption?.(handle) ?? "").slice(0, 280)
       }),
       anchorRect,
       visualHandle: handle

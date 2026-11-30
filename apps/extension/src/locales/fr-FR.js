@@ -139,7 +139,9 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Publier les diagnostics des données de test dans la page pour Playwright",
   "options.llm.title": "Explications contextuelles par IA",
-  "options.llm.explain": "Expliquer le sens sélectionné dans son contexte",
+  "options.llm.accountTitle": "Explications par l’IA de LumoraLingo",
+  "options.llm.accountHint": "Connectez-vous et autorisez l’explication d’expressions dans les réglages IA de LumoraLingo. Aucune clé API n’est nécessaire. Désactivez l’envoi du contexte pour ne partager que le texte recherché.",
+  "options.llm.explain": "Utiliser un fournisseur personnalisé à la place",
   "options.llm.enabledHint":
     "L’IA ne s’exécute que si la phrase a un contexte et si le profil actif est prêt.",
   "options.llm.enableTitle": "Activer les explications contextuelles par IA",
@@ -482,6 +484,7 @@ const messages = {
     "Réponse incomplète : aucune nouvelle donnée de flux n’est arrivée avant le délai.",
   "lookup.context.incompleteGeneric": "Réponse incomplète.",
   "lookup.context.failed": "Échec de l’explication contextuelle.",
+  "lookup.context.consentRequired": "Allez dans LumoraLingo → Paramètres → Autorisations IA et activez « Expliquer une expression »",
   "lookup.context.didNotFinish":
     "L’explication contextuelle ne s’est pas terminée.",
   "lookup.dictionary": "Dictionnaire",

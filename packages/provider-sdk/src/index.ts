@@ -632,10 +632,9 @@ export function createAiSdkContextProvider(
         };
       }
 
-      let rawText = "";
       let finishReason: string | undefined;
       let reasoningSeen = false;
-      const sectionStream = createContextExplanationSectionStream(explanationLang);
+      const explanationStream = createContextExplanationTextStream(explanationLang);
       const result = streamText({
         ...callOptions,
         timeout: normalizedAiSdkStreamTimeout(options.timeoutMs),
@@ -664,31 +663,17 @@ export function createAiSdkContextProvider(
           continue;
         }
 
-        rawText += part.text;
-        const sectionProgress = appendContextExplanationSectionChunk(sectionStream, part.text);
-        const progress = sectionStream.markerFound
-          ? sectionProgress
-          : sectionStream.buffer
-            ? null
-            : normalizePartialContextExplanation(rawText, explanationLang);
+        const progress = explanationStream.push(part.text);
         if (progress) {
-          onProgress?.({
-            ...progress,
-            source,
-            model
-          });
+          onProgress?.({ ...progress, source, model });
         }
       }
 
-      if (!rawText.trim()) {
+      const explanation = explanationStream.finish();
+      if (!explanation) {
         throw noAiSdkTextError(source, true, finishReason, reasoningSeen);
       }
-      const sectionResult = appendContextExplanationSectionChunk(sectionStream, "", true);
-      return {
-        ...(sectionResult ?? normalizeContextExplanation(rawText, explanationLang)),
-        source,
-        model
-      };
+      return { ...explanation, source, model };
     } catch (error) {
       throw normalizeAiSdkError(error, {
         source,
@@ -1893,6 +1878,25 @@ function normalizePartialContextExplanation(
     return null;
   }
   return contextExplanationFromFields(plainText, undefined, undefined, explanationLang);
+}
+
+// Both account SSE and custom providers use the same stage markers and plain-text fallback.
+export function createContextExplanationTextStream(explanationLang: string) {
+  const sections = createContextExplanationSectionStream(explanationLang);
+  let text = "";
+  return {
+    push(delta: string) {
+      text += delta;
+      const progress = appendContextExplanationSectionChunk(sections, delta);
+      if (sections.markerFound) return progress;
+      return sections.buffer ? null : normalizePartialContextExplanation(text, explanationLang);
+    },
+    finish() {
+      if (!text.trim()) return null;
+      const result = appendContextExplanationSectionChunk(sections, "", true);
+      return result ?? normalizeContextExplanation(text, explanationLang);
+    }
+  };
 }
 
 function createContextExplanationSectionStream(explanationLang: string): ContextExplanationSectionStream {

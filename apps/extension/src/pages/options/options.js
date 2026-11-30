@@ -45,6 +45,7 @@ const DEFAULTS = {
   deepLApiBaseUrl: "https://api-free.deepl.com/v2/translate",
   deepLXBaseUrl: "http://127.0.0.1:1188",
   deepLXApiKey: "",
+  accountExplanationsEnabled: true,
   llmEnabled: false,
   llmProviderType: "openai-compatible",
   llmBaseUrl: "https://api.openai.com/v1",
@@ -403,6 +404,7 @@ async function loadOptions() {
   setValue("youtubeCaptionHistoryCount", normalizeYouTubeCaptionHistoryCount(values.youtubeCaptionHistoryCount));
   setChecked("youtubePlaybackTrackingEnabled", values.youtubePlaybackTrackingEnabled);
   setChecked("sendContext", values.sendContext);
+  setChecked("accountExplanationsEnabled", values.accountExplanationsEnabled !== false);
   setChecked("llmEnabled", values.llmEnabled);
   setChecked("inlineGlossEnabled", values.inlineGlossEnabled);
   renderGlobalAccessReconfirmation();
@@ -475,6 +477,7 @@ function readForm() {
     deepLApiBaseUrl: byId("deepLApiBaseUrl").value.trim(),
     deepLXBaseUrl: byId("deepLXBaseUrl").value.trim(),
     deepLXApiKey: byId("deepLXApiKey").value,
+    accountExplanationsEnabled: byId("accountExplanationsEnabled").checked,
     llmEnabled: byId("llmEnabled").checked && llmProfiles.length > 0,
     inlineGlossEnabled: byId("inlineGlossEnabled").checked && llmProfiles.length > 0,
     llmProfiles,

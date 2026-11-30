@@ -14,6 +14,7 @@ import {
   toPublicSession
 } from "../../lumoralingo-api.js";
 import { normalizeWord } from "../../local-wordbook.js";
+import { createContextExplanationTextStream } from "../../provider-sdk.js";
 import { LOCAL_OPAQUE_WORDBOOK_KEY } from "../wordbook/local-wordbook.js";
 import { arrayOfStrings, hashString, uniqueStrings } from "../values.js";
 import { launchExtensionWebAuthFlow } from "./authorization-window.js";
@@ -24,6 +25,7 @@ const LUMORA_BACKEND_ORIGIN_KEY = "lumoraBackendOrigin";
 const LUMORA_HIGHLIGHT_CACHE_KEY = "lumoraHighlightCacheV2";
 const LEGACY_LUMORA_HIGHLIGHT_CACHE_KEY = "lumoraHighlightCache";
 const LUMORA_DICTIONARY_SELECTION_TTL_MS = 60_000;
+const LUMORA_EXPLANATION_TIMEOUT_MS = 30_000;
 
 export function createLumoraSessionService(options) {
   const {
@@ -47,6 +49,85 @@ export function createLumoraSessionService(options) {
   let lumoraLoginAttemptGeneration = 0;
   let lumoraSessionCommitQueue = Promise.resolve();
   let lumoraHighlightCacheCommitQueue = Promise.resolve();
+
+  async function lookupLumoraExplanation(config, input, onProgress) {
+    const requestSession = input.lumoraSession;
+    const generation = lumoraSessionGeneration;
+    const controller = new AbortController();
+    const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal;
+    const sameSession = (session) => session?.backendOrigin === requestSession.backendOrigin &&
+      String(session?.userId ?? "") === requestSession.userId &&
+      String(session?.sessionVersion ?? "") === requestSession.sessionVersion;
+    const onStorageChange = (changes, area) => {
+      if (area === "local" && (
+        (changes[LUMORA_SESSION_STORAGE_KEY] && !sameSession(changes[LUMORA_SESSION_STORAGE_KEY].newValue)) ||
+        changes.accountExplanationsEnabled?.newValue === false ||
+        changes.llmEnabled?.newValue === true ||
+        changes.sendContext?.newValue === false
+      )) {
+        controller.abort();
+      }
+    };
+    const requireCurrentSession = async (activeSession) => {
+      if (!sameSession(activeSession) || generation !== lumoraSessionGeneration ||
+        !(await storedLumoraSessionMatches(requestSession, { matchSessionVersion: true }))) {
+        throw new LumoraApiError("signed_out", "LumoraLingo session changed.");
+      }
+      signal.throwIfAborted();
+    };
+    chrome.storage.onChanged.addListener(onStorageChange);
+    try {
+      await requireCurrentSession(requestSession);
+      const validSession = await ensureValidLumoraAccessToken(requestSession);
+      if (!validSession?.accessToken) {
+        throw new LumoraApiError("signed_out", "LumoraLingo session is unavailable.");
+      }
+      const { value: explanation } = await runLumoraAuthenticated(validSession, async (activeSession) => {
+        await requireCurrentSession(activeSession);
+        const client = new LumoraAuthClient({
+          backendOrigin: activeSession.backendOrigin,
+          timeoutMs: LUMORA_EXPLANATION_TIMEOUT_MS
+        });
+        // Check the current account permission without sending any of the page text.
+        if (!(await client.hasPhraseAiConsent(activeSession.accessToken, signal))) {
+          throw new LumoraApiError("account_unavailable", "AI permission is required.", 403, "ai.consent.required");
+        }
+        const sharing = await getConfig();
+        if (sharing.accountExplanationsEnabled === false || sharing.llmEnabled ||
+          (input.accountSentence && sharing.sendContext === false)) {
+          controller.abort();
+        }
+        await requireCurrentSession(activeSession);
+        const stream = createContextExplanationTextStream(config.explanationLocale);
+        let receivedLength = 0;
+        await client.explainLookup(activeSession.accessToken, {
+          text: input.surface,
+          sentence: input.accountSentence,
+          explanationLocale: config.explanationLocale,
+          signal,
+          onProgress(text) {
+            if (signal.aborted || generation !== lumoraSessionGeneration) return;
+            // The client reports cumulative text; the stage parser consumes deltas.
+            const progress = stream.push(text.slice(receivedLength));
+            receivedLength = text.length;
+            if (progress) onProgress?.({ ...progress, source: "LumoraLingo" });
+          }
+        });
+        return stream.finish();
+      });
+      await requireCurrentSession(requestSession);
+      if (!explanation) throw new LumoraApiError("protocol", "Invalid explanation text.");
+      return { ok: true, result: { ...explanation, source: "LumoraLingo" } };
+    } catch (error) {
+      // Do not forward backend error detail, which could contain request text.
+      const status = signal.aborted ? "cancelled"
+        : error instanceof LumoraApiError && error.code === "ai.consent.required" ? "ai-consent-required"
+          : lumoraProviderErrorResponse(error).status;
+      return { ok: false, status, error: "LumoraLingo explanation unavailable." };
+    } finally {
+      chrome.storage.onChanged.removeListener(onStorageChange);
+    }
+  }
 
   async function lookupLumoraDictionaryProvider(config, input) {
     if (input.lumoraDictionarySelection?.ok === false) {
@@ -1411,11 +1492,13 @@ export function createLumoraSessionService(options) {
     loginLumoraAccount,
     logoutLumoraAccount,
     lookupLumoraDictionaryProvider,
+    lookupLumoraExplanation,
     lumoraOpaqueWordbookKey,
     readLumoraSession,
     refreshLumoraHighlightStatePublic,
     resolveLumoraDictionarySelection,
     runLumoraAuthenticated,
+    storedLumoraSessionMatches,
     withValidLumoraClient
   });
 }

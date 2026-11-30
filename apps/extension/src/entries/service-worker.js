@@ -100,6 +100,7 @@ const DIAGNOSTIC_CONFIG_CHANGE_KEYS = new Map([
   ["targetLanguage", "target-language"],
   ["uiLocale", "ui-locale"],
   ["explanationLocale", "explanation-locale"],
+  ["accountExplanationsEnabled", "account-explanations-enabled"],
   ["llmEnabled", "llm-enabled"],
   ["inlineGlossEnabled", "inline-gloss-enabled"],
   ["llmProfiles", "llm-profiles"],
@@ -265,10 +266,12 @@ const {
   loginLumoraAccount,
   logoutLumoraAccount,
   lookupLumoraDictionaryProvider,
+  lookupLumoraExplanation,
   lumoraOpaqueWordbookKey,
   readLumoraSession,
   refreshLumoraHighlightStatePublic,
-  resolveLumoraDictionarySelection
+  resolveLumoraDictionarySelection,
+  storedLumoraSessionMatches
 } = lumoraSessionService;
 const clearLookupCache = async () => {
   await Promise.all([lookupCacheService.clearAll(), inlineGlossCacheService.clearAll()]);
@@ -280,8 +283,10 @@ providerLookupService = createProviderLookupService({
   inlineGlossCacheService,
   lookupCacheService,
   lookupLumoraDictionaryProvider,
+  lookupLumoraExplanation,
   readLumoraSession,
-  resolveLumoraDictionarySelection
+  resolveLumoraDictionarySelection,
+  storedLumoraSessionMatches
 });
 const {
   authHeaders,

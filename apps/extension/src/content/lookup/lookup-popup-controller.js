@@ -460,6 +460,7 @@ export function createLookupPopupController(options) {
           word: operation.payload.matchedText,
           canonical: operation.payload.canonical,
           context: runtimeConfigState.sendContext ? operation.payload.contextText : "",
+          accountContext: runtimeConfigState.sendContext ? operation.payload.accountContext : "",
           lookupKind: operation.payload.matchKind ?? "word"
         }, identity, () => captionLookupOperationRequestIsCurrent(operation, identity), (update) => {
           handleCaptionLookupOperationProgress(operation, identity, update);
@@ -655,6 +656,9 @@ export function createLookupPopupController(options) {
       word: handle.matchedText,
       canonical,
       context: lookupContextForHandle(handle),
+      ...(isCaptionHandle(handle) ? {
+        accountContext: runtimeConfigState.sendContext ? options.accountContextForCaption?.(handle) : ""
+      } : {}),
       lookupKind: handle.matchKind ?? "word"
     }, identity, handle, (update) => {
       handleLookupProgress({
@@ -1031,13 +1035,12 @@ export function createLookupPopupController(options) {
       slot.dataset.state = "partial";
       popup.dataset.contextState = "partial";
     } else {
-      const issue = providerErrorsNode([
-        {
-          source: t("lookup.context.ai"),
-          status: response.status,
-          message: t("lookup.context.failed")
-        }
-      ]);
+      const issue = response.status === "ai-consent-required"
+        ? document.createElement("p")
+        : providerErrorsNode([{ source: t("lookup.context.ai"), status: response.status }]);
+      if (response.status === "ai-consent-required") {
+        issue.textContent = t("lookup.context.consentRequired");
+      }
       issue.setAttribute("data-owh-progress-error", "");
       body.replaceChildren(issue);
       slot.dataset.state = "error";

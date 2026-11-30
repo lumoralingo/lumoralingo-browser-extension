@@ -385,6 +385,7 @@ export function createInteractionTargetController(options) {
       contextText,
       lookupOrigin: "youtube-caption",
       captionHistory: true,
+      captionHistoryEntryText: entry.text,
       captionHistoryHighlighted: highlighted === true,
       captionHistoryEntryId: entry.id,
       anchor,

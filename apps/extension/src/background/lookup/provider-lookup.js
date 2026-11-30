@@ -30,6 +30,7 @@ import {
 import { arrayOfStrings, trimTrailingSlash, safeJson, uniqueStrings } from "../values.js";
 
 const LUMORA_DICTIONARY_PROVIDER_ID = "lumoralingo";
+const LOOKUP_SENTENCE_SEGMENTER = new Intl.Segmenter("en", { granularity: "sentence" });
 const MOCK_BACKEND_AVAILABLE = typeof __OWH_TEST_BUILD__ !== "undefined" && __OWH_TEST_BUILD__;
 const BUILTIN_TRANSLATION_PROVIDER_IDS = new Set([
   "mymemory-translate",
@@ -45,8 +46,10 @@ export function createProviderLookupService(options) {
     inlineGlossCacheService,
     lookupCacheService,
     lookupLumoraDictionaryProvider,
+    lookupLumoraExplanation,
     readLumoraSession,
-    resolveLumoraDictionarySelection
+    resolveLumoraDictionarySelection,
+    storedLumoraSessionMatches
   } = options;
   const cachedLookupResult = (...args) => lookupCacheService.cachedLookupResult(...args);
   const writeLookupCache = (...args) => lookupCacheService.writeLookupCache(...args);
@@ -74,11 +77,14 @@ export function createProviderLookupService(options) {
           ...resolveEnabledDictionaryProviderIds(config)
         ]);
     const translationProviderIds = resolveEnabledTranslationProviderIds(config);
-    const includeContextExplanation = shouldIncludeContextExplanation(config, context);
+    // A previously enabled custom provider remains the explicit choice. Its failures do not
+    // cause cross-provider retries, and account permission failures never fall back to custom.
+    const explainWithAccount = Boolean(lumoraSession && surface &&
+      config.accountExplanationsEnabled !== false && !config.llmEnabled);
     options.onLookupStart?.({
       dictionaryProviderIds,
       translationProviderIds,
-      includeContextExplanation
+      includeContextExplanation: explainWithAccount || shouldIncludeContextExplanation(config, context)
     });
     const cacheKey = lookupCacheKey({
       canonical,
@@ -95,44 +101,97 @@ export function createProviderLookupService(options) {
         : []
     });
 
+    const input = {
+      word: canonical,
+      lang: "en",
+      context,
+      lookupKind,
+      surface,
+      lumoraSession: lumoraDictionarySelection?.session ?? lumoraSession,
+      lumoraDictionarySelection,
+      signal: options.signal
+    };
+    const providerLookup = lookupWithCache({
+      config, input, dictionaryProviderIds, translationProviderIds, cacheKey, cacheGeneration, explainWithAccount
+    }, options);
+    if (!explainWithAccount) return providerLookup;
+
+    // Keep ordinary results cacheable, but require a fresh consent check for every account explanation.
+    const startedAt = performance.now();
+    const [providers, explanation] = await Promise.all([
+      providerLookup,
+      lookupLumoraExplanation(config, {
+        ...input,
+        lumoraSession,
+        accountSentence: config.sendContext === false ? "" : lookupSentence(message.accountContext ?? context, surface)
+      }, options.onContextProgress).then((response) => {
+        options.onContextResult?.(response);
+        return response;
+      })
+    ]);
+    if (options.signal?.aborted || !(await storedLumoraSessionMatches(lumoraSession, { matchSessionVersion: true }))) {
+      // Account lookups from a prior connection must not be displayed or reused.
+      return { ok: false, status: "cancelled", error: "Lookup cancelled." };
+    }
+    const elapsedMs = performance.now() - startedAt;
+    const errors = [...((providers.ok ? providers.result.errors : providers.errors) ?? [])];
+    if (!explanation.ok) {
+      errors.unshift({ source: "LumoraLingo AI", status: explanation.status, message: explanation.error });
+    }
+    if (!providers.ok && !explanation.ok) {
+      return { ok: false, cacheHit: false, elapsedMs, status: explanation.status,
+        error: summarizeProviderErrors(errors), errors };
+    }
+    return {
+      ok: true,
+      cacheHit: false,
+      elapsedMs,
+      result: {
+        ...(providers.ok ? providers.result : aggregateLookupResults(canonical, [], { contextExplanation: explanation.result })),
+        contextExplanation: explanation.ok ? explanation.result : undefined,
+        errors: errors.filter((error) => !isExpectedProviderMiss(error))
+      }
+    };
+  }
+
+  async function lookupWithCache(params, options) {
+    const {
+      config, input, dictionaryProviderIds, translationProviderIds, cacheKey, cacheGeneration, explainWithAccount
+    } = params;
+    const canonical = input.word;
+    const cacheHit = (result) => {
+      if (explainWithAccount) {
+        for (const cached of result.providerResults ?? []) {
+          options.onProviderResult?.({
+            category: translationProviderIds.includes(cached.providerId) ? "translation" : "dictionary",
+            providerId: cached.providerId,
+            response: { ok: true, cacheHit: true, result: cached }
+          });
+        }
+      }
+      return { ok: true, cacheHit: true, result };
+    };
     const memoryCacheHit = lookupCacheService.getMemory(cacheKey);
     if (
       isLookupCacheEntryFresh(memoryCacheHit, { ttlMs: LOOKUP_CACHE_TTL_MS }) &&
       !lookupCacheService.hasProviderIssues(memoryCacheHit.result)
     ) {
-      return {
-        ok: true,
-        cacheHit: true,
-        result: memoryCacheHit.result
-      };
+      return cacheHit(memoryCacheHit.result);
     }
     lookupCacheService.deleteMemory(cacheKey);
 
     const storedCacheHit = await lookupCacheService.getStoredLookupCacheHit(canonical, cacheKey, {
-      allowUnknownFallback: !isSelectionLookup && !shouldIncludeContextExplanation(config, context)
+      allowUnknownFallback: !explainWithAccount && input.lookupKind !== "selection" &&
+        !shouldIncludeContextExplanation(config, input.context)
     });
     if (storedCacheHit) {
       lookupCacheService.setMemoryLookupCacheEntry(cacheKey, storedCacheHit);
-      return {
-        ok: true,
-        cacheHit: true,
-        result: storedCacheHit.result
-      };
+      return cacheHit(storedCacheHit.result);
     }
 
     const startedAt = performance.now();
 
     try {
-      const input = {
-        word: canonical,
-        lang: "en",
-        context,
-        lookupKind,
-        surface,
-        lumoraSession: lumoraDictionarySelection?.session ?? lumoraSession,
-        lumoraDictionarySelection,
-        signal: options.signal
-      };
       const lookupResponse = await lookupConfiguredProviders(
         config,
         input,
@@ -919,6 +978,20 @@ export function createProviderLookupService(options) {
       return `inline-gloss-v1:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
     }
     return `inline-gloss-v1:${hashString(identity)}:${identity.length}`;
+  }
+
+  function lookupSentence(context, surface) {
+    const window = String(context ?? "").slice(0, 280).replace(/\s+/gu, " ").trim();
+    const target = surface.toLowerCase();
+    let match = "";
+    for (const { segment } of LOOKUP_SENTENCE_SEGMENTER.segment(window)) {
+      const sentence = segment.trim();
+      if (!sentence.toLowerCase().includes(target)) continue;
+      // If multiple sentences contain the term, don't guess which one was selected.
+      if (match) return "";
+      match = sentence;
+    }
+    return match.length > surface.length ? match : "";
   }
 
   function shouldIncludeContextExplanation(config, context) {

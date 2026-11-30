@@ -38,7 +38,9 @@ Reasoning defaults to **Off**. AI SDK maps this portable setting to `thinking.ty
 
 The AI SDK and provider adapters are bundled into the MV3 extension. Requests still go directly from the service worker to the configured provider; this integration does not route traffic through Vercel AI Gateway, load remote scripts, or enable AI SDK telemetry.
 
-Context explanations use three fixed Markdown headings: `## EN`, `## SE`, and `## LOCAL`. Streaming adapters retain only the longest possible marker prefix when a heading crosses response chunks. The `LOCAL` stage uses the independently stored explanation locale. Valid JSON and unstructured text responses remain supported as compatibility fallbacks.
+Context explanations use three fixed Markdown headings: `## EN`, `## SE`, and `## LOCAL`. Streaming adapters retain only the longest possible marker prefix when a heading crosses response chunks. The English stage is shown directly; **Simple English** and **Detailed explanation** expand their stages, with the latter using the saved explanation locale. Valid JSON and unstructured text responses remain supported as custom-provider fallbacks.
+
+LumoraLingo account lookups request a staged event stream from the connected backend for both contextual and selection-only explanations. All three stages arrive in a single request after checking **Explain a phrase** consent. Older backends that support streaming but not the staged response show just the main explanation.
 
 Visible-highlight short meanings use a separate non-streaming JSON contract. The service worker rejects unknown IDs, markup, punctuation-heavy output, meanings longer than 48 characters, and meanings longer than six words before anything reaches the page.
 

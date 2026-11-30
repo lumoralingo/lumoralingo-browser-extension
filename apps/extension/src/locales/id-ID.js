@@ -135,7 +135,9 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Publikasikan diagnostik fixture dalam halaman untuk Playwright",
   "options.llm.title": "Penjelasan konteks AI",
-  "options.llm.explain": "Jelaskan arti yang dipilih dalam konteks",
+  "options.llm.accountTitle": "Penjelasan AI LumoraLingo",
+  "options.llm.accountHint": "Masuk dan izinkan penjelasan frasa di pengaturan AI LumoraLingo. Tidak perlu kunci API. Matikan pengiriman konteks kalimat agar hanya teks yang dicari yang dibagikan.",
+  "options.llm.explain": "Gunakan penyedia kustom sebagai gantinya",
   "options.llm.enabledHint":
     "AI hanya berjalan jika ada konteks kalimat dan profil aktif siap.",
   "options.llm.enableTitle": "Aktifkan penjelasan konteks AI",
@@ -458,6 +460,7 @@ const messages = {
     "Respons belum lengkap: tidak ada data stream baru sebelum batas waktu.",
   "lookup.context.incompleteGeneric": "Respons belum lengkap.",
   "lookup.context.failed": "Penjelasan konteks gagal.",
+  "lookup.context.consentRequired": "Buka LumoraLingo → Pengaturan → Izin AI dan aktifkan “Jelaskan frasa”",
   "lookup.context.didNotFinish": "Penjelasan konteks tidak selesai.",
   "lookup.dictionary": "Kamus",
   "lookup.translation": "Terjemahan",

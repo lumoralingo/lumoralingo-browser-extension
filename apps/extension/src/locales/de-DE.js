@@ -138,7 +138,9 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "In-Page-Fixture-Diagnose für Playwright veröffentlichen",
   "options.llm.title": "KI-Kontexterklärungen",
-  "options.llm.explain": "Ausgewählte Bedeutung im Kontext erklären",
+  "options.llm.accountTitle": "KI-Erklärungen von LumoraLingo",
+  "options.llm.accountHint": "Melde dich an und erlaube Erklärungen von Ausdrücken in den KI-Einstellungen von LumoraLingo. Du brauchst keinen API-Schlüssel. Wenn du den Satzkontext deaktivierst, wird nur der nachgeschlagene Text geteilt.",
+  "options.llm.explain": "Stattdessen eigenen Anbieter nutzen",
   "options.llm.enabledHint":
     "Die KI wird nur ausgeführt, wenn Satzkontext vorhanden und das aktive Profil bereit ist.",
   "options.llm.enableTitle": "KI-Kontexterklärungen aktivieren",
@@ -480,6 +482,7 @@ const messages = {
     "Unvollständige Antwort: Vor Ablauf des Zeitlimits kamen keine neuen Streamdaten an.",
   "lookup.context.incompleteGeneric": "Unvollständige Antwort.",
   "lookup.context.failed": "Kontexterklärung fehlgeschlagen.",
+  "lookup.context.consentRequired": "Öffne LumoraLingo → Einstellungen → KI-Berechtigungen und aktiviere „Ausdruck erklären“",
   "lookup.context.didNotFinish": "Kontexterklärung wurde nicht abgeschlossen.",
   "lookup.dictionary": "Wörterbuch",
   "lookup.translation": "Übersetzung",

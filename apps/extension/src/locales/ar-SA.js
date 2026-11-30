@@ -133,7 +133,9 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "نشر تشخيص بيانات الاختبار داخل الصفحة لـ Playwright",
   "options.llm.title": "شروحات السياق بالذكاء الاصطناعي",
-  "options.llm.explain": "شرح المعنى المحدد ضمن السياق",
+  "options.llm.accountTitle": "شروح LumoraLingo بالذكاء الاصطناعي",
+  "options.llm.accountHint": "سجّل الدخول واسمح بشرح العبارات في إعدادات الذكاء الاصطناعي في LumoraLingo. لا حاجة إلى مفتاح API. أوقف إرسال سياق الجملة لمشاركة النص الذي تبحث عنه فقط.",
+  "options.llm.explain": "استخدام مزوّد مخصص بدلاً من ذلك",
   "options.llm.enabledHint":
     "لا يعمل الذكاء الاصطناعي إلا عند توفر سياق للجملة وجاهزية الملف النشط.",
   "options.llm.enableTitle": "تفعيل شروحات السياق بالذكاء الاصطناعي",
@@ -445,6 +447,7 @@ const messages = {
     "الاستجابة غير مكتملة: لم تصل بيانات بث جديدة قبل انتهاء المهلة.",
   "lookup.context.incompleteGeneric": "الاستجابة غير مكتملة.",
   "lookup.context.failed": "فشل شرح السياق.",
+  "lookup.context.consentRequired": "انتقل إلى LumoraLingo ← الإعدادات ← أذونات الذكاء الاصطناعي وفعّل «شرح عبارة»",
   "lookup.context.didNotFinish": "لم يكتمل شرح السياق.",
   "lookup.dictionary": "القاموس",
   "lookup.translation": "الترجمة",
