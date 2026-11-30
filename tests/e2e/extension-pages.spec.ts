@@ -30,6 +30,7 @@ test("History opens Settings without an intermediate toolbar menu", async () => 
   const historyPage = await openExtensionPage("history.html");
   await expect(historyPage).toHaveURL(`chrome-extension://${extensionId}/history.html`);
   await expect(historyPage.getByRole("heading", { name: "Learning history" })).toBeVisible();
+  await expect(historyPage.locator(".brand-mark img")).not.toHaveJSProperty("naturalWidth", 0);
 
   const settingsPagePromise = context.waitForEvent("page");
   await historyPage.getByRole("button", { name: "Settings", exact: true }).click();
@@ -37,6 +38,7 @@ test("History opens Settings without an intermediate toolbar menu", async () => 
   await settingsPage.waitForLoadState("domcontentloaded");
   await expect(settingsPage).toHaveURL(`chrome-extension://${extensionId}/options.html`);
   await expect(settingsPage.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await expect(settingsPage.locator(".brand-mark img")).not.toHaveJSProperty("naturalWidth", 0);
 
   await settingsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
   await settingsPage.locator("#lumora-login").click();
