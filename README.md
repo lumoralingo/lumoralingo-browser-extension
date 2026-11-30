@@ -109,7 +109,7 @@ The MV3 manifest uses static `content_scripts.matches` entries for `http://*/*` 
 
 Site allowlist/blocklist controls, `enableAllSites`, `youtubeCaptionsEnabled`, and `youtubePlaybackTrackingEnabled` are behavior switches after static injection. Turning them off stops or disposes the associated behavior, but these switches do not revoke or remove the manifest's page access. A future truly optional-injection model would require a separate migration to optional origins plus `chrome.scripting`; this beta does not present a YouTube switch as a permission grant or revocation.
 
-Production defaults `enableAllSites` and `youtubeCaptionsEnabled` to off, while `youtubePlaybackTrackingEnabled` defaults to on for new installs. Existing stored tracking choices remain unchanged during migration. YouTube Live starts only when the current site and caption feature are enabled on a top-frame HTTPS `www.youtube.com/watch` route. Study-time tracking is independent from site highlighting and Caption Live, can be disabled at any time, and submits only while a LumoraLingo account is connected on the same supported route. Caption Live reads visible caption DOM only; playback tracking submits aggregate active seconds and local date only. Neither feature calls YouTube timed-text endpoints or private player APIs.
+New production installs enable all-sites highlighting and YouTube caption highlighting by default. These defaults do not override saved settings or blocked hosts on upgrade. YouTube Live starts only when the current site and caption feature are enabled on a top-frame HTTPS `www.youtube.com/watch` route. Study-time tracking is independent: it still defaults to on for new installs, can be disabled at any time, and submits only while a LumoraLingo account is connected on the same supported route. Caption Live reads visible caption DOM only; playback tracking submits aggregate active seconds and local date only. Neither feature calls YouTube timed-text endpoints or private player APIs.
 
 ## Build Modes
 
@@ -118,7 +118,7 @@ pnpm build:extension
 pnpm build:extension -- --mode=prod
 ```
 
-The default `test` build enables diagnostics for explicitly configured fixtures. The `prod` build defaults diagnostics, all-sites behavior, localhost auto-enable, and YouTube captions off. YouTube playback tracking defaults on for new installs and remains inactive while signed out.
+The default `test` build enables diagnostics for explicitly configured fixtures. Both `test` and `dev` builds keep all-sites and YouTube caption highlighting off by default. The `prod` build keeps diagnostics and the separate localhost auto-enable setting off.
 
 Extension source is organized by runtime and feature under `apps/extension/src`: manifest bootstraps live in `entries/`, content modules in `content/`, service-worker modules in `background/`, and extension UI in `pages/`. The build keeps the manifest-facing files at their established `dist` paths.
 
@@ -163,8 +163,7 @@ The package check asserts:
 - prod build mode is used
 - diagnostics default off
 - localhost auto-enable default off
-- `enableAllSites` default off
-- YouTube captions default off
+- all-sites and YouTube caption highlighting default on for new installs
 - YouTube playback tracking default on for new installs
 - no default access token is packaged
 - `text-source-runtime.js` exists, publishes `globalThis.__OWH_TEXT_SOURCE_RUNTIME__`, and appears in the exact production manifest order
@@ -188,9 +187,9 @@ Study-time automation uses only the deterministic synthetic fixture. Before rele
 
 ## YouTube Live Beta Manual Checklist
 
-Live YouTube is not exercised by CI and remains default off. Before a beta handoff, run this checklist in both current Chrome and Edge:
+Live YouTube is not exercised by CI. Before a beta handoff, run this checklist in both current Chrome and Edge:
 
-- Confirm the feature activates only on a top-frame `https://www.youtube.com/watch` page after both the site and YouTube switches are enabled.
+- In a fresh browser profile, load the production build and confirm both highlighting switches are on. Confirm captions activate only on a top-frame `https://www.youtube.com/watch` page where site and caption highlighting are both enabled.
 - Confirm unsupported hosts, paths, HTTP pages, and frames do not start a caption source, while the primary player remains protected from legacy wrapping.
 - Exercise normal, theater, and fullscreen modes with manual English captions and stable visible frames from automatic English captions.
 - Toggle captions off/on, switch videos through SPA navigation, seek, cross ad boundaries, and allow autoplay/continuation to replace the media session.

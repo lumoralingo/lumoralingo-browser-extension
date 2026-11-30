@@ -136,8 +136,10 @@ export function createConfigMigrationPlan(
   const migrationValues: Partial<ExtensionConfig> = {};
 
   if (currentSchemaVersion < 2 && mode === "prod") {
-    migrationValues.enableAllSites = false;
-    migrationValues.youtubeCaptionsEnabled = false;
+    // Empty storage marks a fresh install. Keep the v2 reset for populated legacy storage.
+    const freshInstall = Object.keys(stored).length === 0;
+    migrationValues.enableAllSites = freshInstall;
+    migrationValues.youtubeCaptionsEnabled = freshInstall;
     migrationValues.globalAccessNeedsReconfirmation = stored.enableAllSites === true;
   }
   if (currentSchemaVersion < 3) {

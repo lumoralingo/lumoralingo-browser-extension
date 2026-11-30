@@ -63,8 +63,8 @@ export interface ProductionPackageValidation {
   fixtureMarkerAbsent: boolean;
   testBridgeGlobalAbsent: boolean;
   syntheticActivationBranchAbsent: boolean;
-  enableAllSitesDefaultOff: boolean;
-  youtubeFeatureDefaultOff: boolean;
+  enableAllSitesDefaultOn: boolean;
+  youtubeCaptionsDefaultOn: boolean;
   youtubePlaybackTrackingDefaultOn: boolean;
   broadStaticContentScriptAccess: boolean;
   broadRequiredProviderHostPermissions: boolean;
@@ -168,8 +168,8 @@ export function inspectProductionPackage(input: ProductionPackageInput): Product
     testBridgeGlobalAbsent:
       !allPackageText.includes(TEST_BRIDGE_GLOBAL) && testResidue.bridgeGlobalFiles.length === 0,
     syntheticActivationBranchAbsent: testResidue.syntheticActivationFiles.length === 0,
-    enableAllSitesDefaultOff: prodDefaults?.enableAllSites === false,
-    youtubeFeatureDefaultOff: prodDefaults?.youtubeCaptionsEnabled === false,
+    enableAllSitesDefaultOn: prodDefaults?.enableAllSites === true,
+    youtubeCaptionsDefaultOn: prodDefaults?.youtubeCaptionsEnabled === true,
     youtubePlaybackTrackingDefaultOn:
       prodDefaults?.youtubePlaybackTrackingEnabled === true,
     broadStaticContentScriptAccess,
@@ -245,11 +245,11 @@ export function inspectProductionPackage(input: ProductionPackageInput): Product
       `production JavaScript contains synthetic activation code in: ${testResidue.syntheticActivationFiles.join(", ")}.`
     );
   }
-  if (!validation.enableAllSitesDefaultOff) {
-    errors.push("production extension config must default enableAllSites off.");
+  if (!validation.enableAllSitesDefaultOn) {
+    errors.push("production extension config must enable all-sites highlighting on new installs.");
   }
-  if (!validation.youtubeFeatureDefaultOff) {
-    errors.push("production extension config must default YouTube captions off.");
+  if (!validation.youtubeCaptionsDefaultOn) {
+    errors.push("production extension config must enable YouTube caption highlighting on new installs.");
   }
   if (!validation.youtubePlaybackTrackingDefaultOn) {
     errors.push("production extension config must default YouTube playback tracking on.");
@@ -381,9 +381,9 @@ export async function readPackagedProdDefaults(path: string): Promise<PackagedPr
     const moduleUrl = pathToFileURL(path);
     moduleUrl.searchParams.set("package-audit", `${process.pid}-${Date.now()}`);
     const configModule = (await import(moduleUrl.href)) as {
-      extensionConfigDefaultsForMode?: (mode: "prod") => Partial<PackagedProdDefaults>;
+      normalizeExtensionConfig?: (stored: Record<string, unknown>, mode: "prod") => Partial<PackagedProdDefaults>;
     };
-    const defaults = configModule.extensionConfigDefaultsForMode?.("prod");
+    const defaults = configModule.normalizeExtensionConfig?.({}, "prod");
     if (
       typeof defaults?.enableAllSites !== "boolean" ||
       typeof defaults.youtubeCaptionsEnabled !== "boolean" ||

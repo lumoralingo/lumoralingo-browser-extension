@@ -65,6 +65,41 @@ describe("extension config schema v5", () => {
     });
   });
 
+  test("enables site and YouTube caption highlighting on a fresh production install", () => {
+    const stored = {};
+    const initialized = applyConfigMigrationPlan(stored, createConfigMigrationPlan(stored, "prod"));
+    const expected = {
+      configSchemaVersion: CONFIG_SCHEMA_VERSION,
+      enableAllSites: true,
+      youtubeCaptionsEnabled: true,
+      enableLocalhostByDefault: false,
+      globalAccessNeedsReconfirmation: false
+    };
+
+    expect(initialized).toMatchObject(expected);
+    expect(initialized).not.toHaveProperty("userConfirmedEnableAllSitesAt");
+    expect(normalizeExtensionConfig(stored, "prod")).toMatchObject(expected);
+    expect(createConfigMigrationPlan(initialized, "prod").steps).toEqual([]);
+  });
+
+  test.each([{}, { enableAllSites: false, youtubeCaptionsEnabled: false }])(
+    "does not enable highlighting for an existing production install with settings %j",
+    (settings) => {
+      const stored = {
+        configSchemaVersion: CONFIG_SCHEMA_VERSION,
+        siteBlocklist: ["blocked.example"],
+        youtubePlaybackTrackingEnabled: false,
+        ...settings
+      };
+      expect(normalizeExtensionConfig(stored, "prod")).toMatchObject({
+        enableAllSites: false,
+        youtubeCaptionsEnabled: false,
+        siteBlocklist: ["blocked.example"],
+        youtubePlaybackTrackingEnabled: false
+      });
+    }
+  );
+
   test("normalizes missing and invalid schema versions to zero", () => {
     expect(normalizeSchemaVersion(undefined)).toBe(0);
     expect(normalizeSchemaVersion(null)).toBe(0);

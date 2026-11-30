@@ -37,8 +37,8 @@ function validInput(): ProductionPackageInput {
       { path: "core-highlighter.js", text: "production highlighter" }
     ],
     prodDefaults: {
-      enableAllSites: false,
-      youtubeCaptionsEnabled: false,
+      enableAllSites: true,
+      youtubeCaptionsEnabled: true,
       youtubePlaybackTrackingEnabled: true
     },
     workspaceVersion: "0.3.0",
@@ -63,8 +63,8 @@ describe("production extension package validation", () => {
       runtimeBundlePresent: true,
       runtimeGlobalPresent: true,
       manifestContentScriptOrderExact: true,
-      enableAllSitesDefaultOff: true,
-      youtubeFeatureDefaultOff: true,
+      enableAllSitesDefaultOn: true,
+      youtubeCaptionsDefaultOn: true,
       youtubePlaybackTrackingDefaultOn: true,
       manifestVersionCurrent: true,
       runtimeVersionMatchesManifest: true,
@@ -105,8 +105,8 @@ describe("production extension package validation", () => {
   test("rejects invalid production defaults, broad required hosts, and missing disclosure", () => {
     const input = validInput();
     input.prodDefaults = {
-      enableAllSites: true,
-      youtubeCaptionsEnabled: true,
+      enableAllSites: false,
+      youtubeCaptionsEnabled: false,
       youtubePlaybackTrackingEnabled: false
     };
     input.manifest.host_permissions = ["https://*/*"];
@@ -115,16 +115,16 @@ describe("production extension package validation", () => {
     const inspection = inspectProductionPackage(input);
 
     expect(inspection.validation).toMatchObject({
-      enableAllSitesDefaultOff: false,
-      youtubeFeatureDefaultOff: false,
+      enableAllSitesDefaultOn: false,
+      youtubeCaptionsDefaultOn: false,
       youtubePlaybackTrackingDefaultOn: false,
       broadRequiredProviderHostPermissions: true,
       broadAccessDisclosed: false
     });
     expect(inspection.errors).toEqual(
       expect.arrayContaining([
-        "production extension config must default enableAllSites off.",
-        "production extension config must default YouTube captions off.",
+        "production extension config must enable all-sites highlighting on new installs.",
+        "production extension config must enable YouTube caption highlighting on new installs.",
         "production extension config must default YouTube playback tracking on.",
         "broad HTTP(S) provider host permissions must not be required."
       ])
