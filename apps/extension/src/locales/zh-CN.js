@@ -95,7 +95,7 @@ const messages = {
   "options.sites.all": "在所有网站启用高亮",
   "options.sites.reconfirmation":
     "网站权限设置已升级，因此此前的全站启用已关闭。请设置允许的主机，或重新主动启用全站权限。",
-  "options.sites.localhost": "自动启用本机网站",
+  "options.sites.localhost": "在本机网站上自动高亮（localhost）",
   "options.sites.youtubeCaptions": "在 YouTube 字幕中启用高亮",
   "options.sites.youtubeCaptionHistoryCount": "悬停时显示的前文句数",
   "options.sites.youtubeCaptionHistoryHint": "默认 2 句，填 0 隐藏前文。",

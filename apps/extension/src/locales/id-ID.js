@@ -99,7 +99,7 @@ const messages = {
   "options.sites.all": "Aktifkan penyorotan di semua situs",
   "options.sites.reconfirmation":
     "Pengaturan akses situs telah ditingkatkan sehingga pengaturan semua situs sebelumnya dimatikan. Pilih host yang diizinkan atau aktifkan kembali akses semua situs secara langsung.",
-  "options.sites.localhost": "Aktifkan localhost otomatis",
+  "options.sites.localhost": "Aktifkan penyorotan secara otomatis di situs lokal (localhost)",
   "options.sites.youtubeCaptions": "Aktifkan penyorotan pada takarir YouTube",
   "options.sites.youtubeCaptionHistoryCount": "Jumlah takarir sebelumnya saat kursor diarahkan",
   "options.sites.youtubeCaptionHistoryHint":

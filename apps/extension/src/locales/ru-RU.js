@@ -99,7 +99,7 @@ const messages = {
   "options.sites.all": "Включить выделение на всех сайтах",
   "options.sites.reconfirmation":
     "Настройки доступа к сайтам обновлены, поэтому прежний доступ ко всем сайтам отключён. Выберите разрешённые хосты или явно включите доступ ко всем сайтам снова.",
-  "options.sites.localhost": "Автоматически включать localhost",
+  "options.sites.localhost": "Автоматически включать выделение на локальных сайтах (localhost)",
   "options.sites.youtubeCaptions": "Включить выделение в субтитрах YouTube",
   "options.sites.youtubeCaptionHistoryCount": "Число предыдущих субтитров при наведении",
   "options.sites.youtubeCaptionHistoryHint":

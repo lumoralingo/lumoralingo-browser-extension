@@ -99,7 +99,7 @@ const messages = {
   "options.sites.all": "تفعيل التمييز في جميع المواقع",
   "options.sites.reconfirmation":
     "تمت ترقية إعدادات الوصول إلى المواقع، لذا أُوقف الإعداد السابق لجميع المواقع. اختر المضيفين المسموحين أو فعّل الوصول إلى جميع المواقع مجددًا بنفسك.",
-  "options.sites.localhost": "تفعيل localhost تلقائيًا",
+  "options.sites.localhost": "تفعيل التمييز تلقائيًا على المواقع المحلية (localhost)",
   "options.sites.youtubeCaptions": "تفعيل التمييز في ترجمات YouTube النصية",
   "options.sites.youtubeCaptionHistoryCount": "عدد الترجمات النصية السابقة عند تمرير المؤشر",
   "options.sites.youtubeCaptionHistoryHint":

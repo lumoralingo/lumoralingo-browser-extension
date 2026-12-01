@@ -99,7 +99,7 @@ const messages = {
   "options.sites.all": "Enable highlighting on all sites",
   "options.sites.reconfirmation":
     "Site access settings were upgraded, so the previous all-sites setting was turned off. Choose allowed hosts or actively enable all-sites access again.",
-  "options.sites.localhost": "Enable localhost automatically",
+  "options.sites.localhost": "Automatically highlight on local sites (localhost)",
   "options.sites.youtubeCaptions": "Enable highlighting in YouTube captions",
   "options.sites.youtubeCaptionHistoryCount": "Previous captions shown on hover",
   "options.sites.youtubeCaptionHistoryHint": "Default is 2. Set to 0 to hide previous captions.",

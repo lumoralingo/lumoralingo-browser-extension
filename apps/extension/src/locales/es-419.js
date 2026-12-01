@@ -99,7 +99,7 @@ const messages = {
   "options.sites.all": "Habilitar el resaltado en todos los sitios",
   "options.sites.reconfirmation":
     "La configuración de acceso a sitios se actualizó, por lo que se desactivó la opción anterior para todos los sitios. Elige hosts permitidos o vuelve a habilitar activamente el acceso a todos los sitios.",
-  "options.sites.localhost": "Habilitar localhost automáticamente",
+  "options.sites.localhost": "Activar automáticamente el resaltado en sitios locales (localhost)",
   "options.sites.youtubeCaptions":
     "Habilitar el resaltado en subtítulos de YouTube",
   "options.sites.youtubeCaptionHistoryCount": "Subtítulos anteriores al pasar el cursor",

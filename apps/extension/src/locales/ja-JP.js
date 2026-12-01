@@ -97,7 +97,7 @@ const messages = {
   "options.sites.all": "すべてのサイトで強調表示を有効にする",
   "options.sites.reconfirmation":
     "サイトアクセス設定が更新されたため、以前の全サイト設定はオフになりました。許可するホストを選ぶか、全サイトアクセスをもう一度明示的に有効にしてください。",
-  "options.sites.localhost": "localhost を自動的に有効にする",
+  "options.sites.localhost": "ローカルサイトで自動的に強調表示する（localhost）",
   "options.sites.youtubeCaptions": "YouTube 字幕で強調表示を有効にする",
   "options.sites.youtubeCaptionHistoryCount": "ホバー時に表示する過去の字幕数",
   "options.sites.youtubeCaptionHistoryHint": "初期値は 2 です。0 にすると前の字幕を非表示にします。",

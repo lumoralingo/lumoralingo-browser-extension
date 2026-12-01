@@ -96,7 +96,7 @@ const messages = {
   "options.sites.all": "모든 사이트에서 강조 표시 활성화",
   "options.sites.reconfirmation":
     "사이트 접근 설정이 업그레이드되어 이전의 모든 사이트 설정이 꺼졌습니다. 허용할 호스트를 선택하거나 모든 사이트 접근을 다시 직접 활성화하세요.",
-  "options.sites.localhost": "localhost 자동 활성화",
+  "options.sites.localhost": "로컬 사이트에서 자동으로 강조 표시 (localhost)",
   "options.sites.youtubeCaptions": "YouTube 자막에서 강조 표시 활성화",
   "options.sites.youtubeCaptionHistoryCount": "마우스를 올릴 때 표시할 이전 자막 수",
   "options.sites.youtubeCaptionHistoryHint": "기본값은 2줄입니다. 0으로 설정하면 이전 자막을 숨깁니다.",

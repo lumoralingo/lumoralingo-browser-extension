@@ -99,7 +99,7 @@ const messages = {
   "options.sites.all": "Activer le surlignage sur tous les sites",
   "options.sites.reconfirmation":
     "Les paramètres d’accès aux sites ont été mis à niveau, l’ancien réglage pour tous les sites a donc été désactivé. Choisissez des hôtes autorisés ou réactivez explicitement l’accès à tous les sites.",
-  "options.sites.localhost": "Activer localhost automatiquement",
+  "options.sites.localhost": "Activer automatiquement le surlignage sur les sites locaux (localhost)",
   "options.sites.youtubeCaptions":
     "Activer le surlignage dans les sous-titres YouTube",
   "options.sites.youtubeCaptionHistoryCount": "Sous-titres précédents affichés au survol",

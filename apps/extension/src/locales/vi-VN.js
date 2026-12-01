@@ -99,7 +99,7 @@ const messages = {
   "options.sites.all": "Bật tô sáng trên mọi trang web",
   "options.sites.reconfirmation":
     "Cài đặt quyền truy cập trang web đã được nâng cấp nên tùy chọn cho mọi trang trước đây đã bị tắt. Hãy chọn máy chủ được phép hoặc chủ động bật lại quyền truy cập mọi trang.",
-  "options.sites.localhost": "Tự động bật localhost",
+  "options.sites.localhost": "Tự động bật tô sáng trên các trang web cục bộ (localhost)",
   "options.sites.youtubeCaptions": "Bật tô sáng trong phụ đề YouTube",
   "options.sites.youtubeCaptionHistoryCount": "Số phụ đề trước hiển thị khi di chuột",
   "options.sites.youtubeCaptionHistoryHint": "Mặc định là 2. Nhập 0 để ẩn phụ đề trước đó.",

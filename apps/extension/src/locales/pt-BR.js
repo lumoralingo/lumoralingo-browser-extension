@@ -99,7 +99,7 @@ const messages = {
   "options.sites.all": "Ativar destaques em todos os sites",
   "options.sites.reconfirmation":
     "As configurações de acesso a sites foram atualizadas, então a opção anterior para todos os sites foi desativada. Escolha hosts permitidos ou ative novamente o acesso a todos os sites.",
-  "options.sites.localhost": "Ativar localhost automaticamente",
+  "options.sites.localhost": "Ativar destaques automaticamente em sites locais (localhost)",
   "options.sites.youtubeCaptions": "Ativar destaques em legendas do YouTube",
   "options.sites.youtubeCaptionHistoryCount": "Legendas anteriores ao passar o cursor",
   "options.sites.youtubeCaptionHistoryHint":

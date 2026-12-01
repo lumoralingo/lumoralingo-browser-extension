@@ -99,7 +99,7 @@ const messages = {
   "options.sites.all": "เปิดการไฮไลต์ในทุกเว็บไซต์",
   "options.sites.reconfirmation":
     "มีการอัปเกรดการตั้งค่าการเข้าถึงเว็บไซต์ จึงปิดการตั้งค่าทุกเว็บไซต์เดิม โปรดเลือกโฮสต์ที่อนุญาตหรือเปิดสิทธิ์ทุกเว็บไซต์อีกครั้งด้วยตนเอง",
-  "options.sites.localhost": "เปิด localhost อัตโนมัติ",
+  "options.sites.localhost": "เปิดการไฮไลต์บนเว็บไซต์ในเครื่องโดยอัตโนมัติ (localhost)",
   "options.sites.youtubeCaptions": "เปิดการไฮไลต์ในคำบรรยาย YouTube",
   "options.sites.youtubeCaptionHistoryCount": "จำนวนคำบรรยายก่อนหน้าที่แสดงเมื่อวางเมาส์",
   "options.sites.youtubeCaptionHistoryHint": "ค่าเริ่มต้นคือ 2 ใส่ 0 เพื่อซ่อนคำบรรยายก่อนหน้า",

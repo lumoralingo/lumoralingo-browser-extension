@@ -95,7 +95,7 @@ const messages = {
   "options.sites.all": "在所有網站啟用醒目提示",
   "options.sites.reconfirmation":
     "網站存取設定已升級，因此先前的全站設定已關閉。請選擇允許的主機，或再次主動啟用所有網站。",
-  "options.sites.localhost": "自動啟用 localhost",
+  "options.sites.localhost": "在本機網站上自動顯示醒目提示（localhost）",
   "options.sites.youtubeCaptions": "在 YouTube 字幕中啟用醒目提示",
   "options.sites.youtubeCaptionHistoryCount": "懸停時顯示的前文句數",
   "options.sites.youtubeCaptionHistoryHint": "預設 2 句，填 0 可隱藏前文。",

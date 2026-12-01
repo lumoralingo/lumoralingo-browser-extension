@@ -99,7 +99,7 @@ const messages = {
   "options.sites.all": "सभी साइटों पर हाइलाइटिंग चालू करें",
   "options.sites.reconfirmation":
     "साइट पहुँच सेटिंग अपग्रेड हुई, इसलिए पिछली सभी-साइट सेटिंग बंद कर दी गई। अनुमत होस्ट चुनें या सभी साइटों की पहुँच फिर से सक्रिय करें।",
-  "options.sites.localhost": "localhost अपने-आप चालू करें",
+  "options.sites.localhost": "स्थानीय वेबसाइटों पर हाइलाइटिंग अपने-आप चालू करें (localhost)",
   "options.sites.youtubeCaptions": "YouTube कैप्शन में हाइलाइटिंग चालू करें",
   "options.sites.youtubeCaptionHistoryCount": "होवर करने पर दिखने वाले पिछले कैप्शन की संख्या",
   "options.sites.youtubeCaptionHistoryHint": "डिफ़ॉल्ट मान 2 है। पिछले कैप्शन छिपाने के लिए 0 भरें।",

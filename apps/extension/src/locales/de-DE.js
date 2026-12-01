@@ -99,7 +99,7 @@ const messages = {
   "options.sites.all": "Markierung auf allen Websites aktivieren",
   "options.sites.reconfirmation":
     "Die Websitezugriffseinstellungen wurden aktualisiert; daher wurde die frühere Einstellung für alle Websites deaktiviert. Wählen Sie zulässige Hosts oder aktivieren Sie den Zugriff auf alle Websites erneut.",
-  "options.sites.localhost": "Localhost automatisch aktivieren",
+  "options.sites.localhost": "Markierungen auf lokalen Websites automatisch aktivieren (localhost)",
   "options.sites.youtubeCaptions":
     "Markierung in YouTube-Untertiteln aktivieren",
   "options.sites.youtubeCaptionHistoryCount": "Vorherige Untertitel beim Darüberfahren",
