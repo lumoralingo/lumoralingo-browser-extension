@@ -1,5 +1,5 @@
 import { extensionI18n } from "../i18n.js";
-import { DEFAULT_YOUTUBE_CAPTION_HISTORY_COUNT } from "../../../../packages/extension-config/src/index.js";
+import { DEFAULT_INLINE_GLOSS_SOURCE, DEFAULT_YOUTUBE_CAPTION_HISTORY_COUNT } from "../../../../packages/extension-config/src/index.js";
 import { onboardingPracticeScenario } from "../../runtime-src/onboarding-document.js";
 import { createCaptionHistoryWindow } from "./captions/caption-history.js";
 import { createCaptionInteractionController } from "./captions/caption-interaction-controller.js";
@@ -174,7 +174,6 @@ export function startContentApplication(practice = null) {
   const DIAGNOSTICS_ID = "__owh_diagnostics__";
   const EXPECTED_ID = "owh-expected";
   const SHADOW_STYLE_ID = "__owh_shadow_style__";
-  const QUICK_MARK_KNOWN_USED_KEY = "quickMarkKnownUsed";
   const TOKEN_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
   const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION", "CODE"]);
   const MUTATION_DEBOUNCE_MS = 40;
@@ -250,7 +249,7 @@ export function startContentApplication(practice = null) {
     accountExplanationsEnabled: true,
     llmEnabled: false,
     inlineGlossEnabled: false,
-    inlineGlossSource: "custom",
+    inlineGlossSource: DEFAULT_INLINE_GLOSS_SOURCE,
     activeLlmProfileId: "",
     activeLlmProfileRevision: "",
     llmProviderType: "",
@@ -269,7 +268,6 @@ export function startContentApplication(practice = null) {
   let activeLookupTriggerSignature = "";
   let activeLookupHandle = null;
   let activeLookupPointerPress = null;
-  let quickMarkKnownUsed = false;
   let highlightingDisabled = true;
   let selectionLookupTimer = 0;
   let contextProgressFrame = 0;
@@ -371,8 +369,6 @@ export function startContentApplication(practice = null) {
     set pointerCaptionHandle(value) { pointerCaptionHandle = value; },
     get pointerCaptionBlock() { return pointerCaptionBlock; },
     set pointerCaptionBlock(value) { pointerCaptionBlock = value; },
-    get quickMarkKnownUsed() { return quickMarkKnownUsed; },
-    set quickMarkKnownUsed(value) { quickMarkKnownUsed = value; },
     get selectedCaptionHandles() { return selectedCaptionHandles; },
     set selectedCaptionHandles(value) { selectedCaptionHandles = value; },
     get selectionLookupTimer() { return selectionLookupTimer; },
@@ -429,8 +425,6 @@ export function startContentApplication(practice = null) {
     applyPopupWordbookChoiceMenuStyle,
     applyPopupWordbookToggleIconStyle,
     applyPopupWordbookToggleStyle,
-    applyQuickActionLabelStyle,
-    applyQuickMarkKnownStyle,
     contextExplanationNode,
     ensureShadowStyle,
     errorNode,
@@ -945,7 +939,6 @@ export function startContentApplication(practice = null) {
     lookupPopup,
     setHighlightingDisabled: (value) => { highlightingDisabled = value; },
     trustedOperationAuthority,
-    view: { applyQuickActionLabelStyle, applyQuickMarkKnownStyle },
     wordbook
   });
   const { highlightCountForCanonical, runLearningAction } = learning;
@@ -955,7 +948,6 @@ export function startContentApplication(practice = null) {
       openAccountSettings: () => { void sendMessage({ type: "OWH_OPEN_ACCOUNT_SETTINGS" }).catch(() => {}); },
       positionLookupTrigger: (...args) => interactionGeometry.positionLookupTrigger(...args),
       positionPopup: (...args) => interactionGeometry.positionPopup(...args),
-      rememberQuickMarkKnownUse,
       scheduleCaptionHistoryWindowHide
     },
     captionHoverHighlightName: CAPTION_HOVER_HIGHLIGHT_NAME,
@@ -980,12 +972,7 @@ export function startContentApplication(practice = null) {
     },
     textSourceRuntime,
     trustedOperationAuthority,
-    view: {
-      applyLookupActionsStyle,
-      applyLookupTriggerStyle,
-      applyQuickActionLabelStyle,
-      applyQuickMarkKnownStyle
-    },
+    view: { applyLookupActionsStyle, applyLookupTriggerStyle },
     wordbook
   });
   const {
@@ -1308,9 +1295,6 @@ export function startContentApplication(practice = null) {
       if (areaName !== "local") {
         return;
       }
-      if (changes[QUICK_MARK_KNOWN_USED_KEY]) {
-        quickMarkKnownUsed = changes[QUICK_MARK_KNOWN_USED_KEY].newValue === true;
-      }
       if (changes.unknownWordList || changes.pendingWordbookSyncQueueV1 || changes.lumoraSession) {
         void lookupPopup.refreshPopupLocalWordbookActions();
       }
@@ -1376,7 +1360,6 @@ export function startContentApplication(practice = null) {
   async function initialize() {
     const totalStartedAt = performance.now();
     try {
-      await loadQuickMarkKnownPreference();
       installMutationObserver();
       installOpenShadowRootObservers(document.body);
       installHighlightLookupHandlers();
@@ -1398,33 +1381,6 @@ export function startContentApplication(practice = null) {
       refreshDiagnostics();
       writeDiagnostics();
     }
-  }
-
-  async function loadQuickMarkKnownPreference() {
-    if (practice) {
-      return;
-    }
-    try {
-      const stored = await chrome.storage.local.get([QUICK_MARK_KNOWN_USED_KEY]);
-      quickMarkKnownUsed = stored[QUICK_MARK_KNOWN_USED_KEY] === true;
-    } catch (error) {
-      console.warn("[LumoraLingo] Unable to read the quick Mark Known preference.", error);
-    }
-  }
-
-  function rememberQuickMarkKnownUse() {
-    if (quickMarkKnownUsed) {
-      return;
-    }
-    quickMarkKnownUsed = true;
-    if (practice) {
-      return;
-    }
-    void Promise.resolve(
-      chrome.storage.local.set({ [QUICK_MARK_KNOWN_USED_KEY]: true })
-    ).catch((error) => {
-      console.warn("[LumoraLingo] Unable to save the quick Mark Known preference.", error);
-    });
   }
 
   function enqueueRuntimeUiEvent(type, ...args) {

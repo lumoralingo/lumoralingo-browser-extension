@@ -15,7 +15,6 @@ export function createLookupSurface(options) {
       handle.matchKind ?? "word",
       handle.matchedText,
       options.showMarkKnown ? "mark-known" : "lookup-only",
-      options.showMarkKnownLabel ? "expanded" : "compact",
       Math.round(rect.left ?? 0),
       Math.round(rect.top ?? 0),
       Math.round(rect.width ?? 0),

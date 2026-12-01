@@ -151,6 +151,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "LumoraLingo-Konto",
   "options.llm.inlineGlossCustom": "Aktiver eigener Anbieter",
   "options.llm.inlineGlossSourceHint": "Dein LumoraLingo-Konto benötigt keinen API-Schlüssel. Melde dich an und aktiviere in den KI-Berechtigungen „Ausdruck erklären“, damit der Text an LumoraLingo und die dort genannten Anbieter gesendet werden kann.",
+  "options.llm.inlineGlossSignInHint": "Du bist abgemeldet. Melde dich im Abschnitt „Konto“ an, um Kurzbedeutungen beim Darüberfahren oder per Tastenkürzel zu sehen.",
   "options.llm.inlineGlossTitle": "Kurzbedeutungen beim Darüberfahren aktivieren",
   "options.llm.profilesAria": "LLM-Profile",
   "options.llm.addPreset": "Aus Vorlage hinzufügen",
@@ -601,7 +602,7 @@ const messages = {
   "onboarding.practice": "Nur zum Üben",
   "onboarding.practiceWelcome": "Fahre mit der Maus über „curiosity“ oder klicke darauf, um die verfügbaren Aktionen zu sehen.",
   "onboarding.practiceLookup": "Klicke auf „detour“ oder „change of plans“, um den Text zu markieren, und dann auf das Symbol zum Nachschlagen.",
-  "onboarding.practiceWordbook": "Speichere „improvise“ mit dem Tastenkürzel. Verwende es erneut auf dem markierten Wort, um es als bekannt zu markieren.",
+  "onboarding.practiceWordbook": "Halte die Taste gedrückt und doppelklicke auf „improvise“, um das Wort zu speichern. Wiederhole dies auf der Markierung, um es als bekannt zu markieren. Halte für „little garden“ die Taste gedrückt und ziehe stattdessen über beide Wörter.",
   "onboarding.practiceCaptions": "Bewege den Mauszeiger über ein hervorgehobenes Wort im Untertitel und klicke dann auf das Suchsymbol.",
   "onboarding.saveTitle": "Erstelle deine eigene Wortliste",
   "onboarding.saveBody": "Wähle beim Nachschlagen „Zur Wortliste hinzufügen“. Gespeicherte oder importierte Wörter können auf aktivierten Websites hervorgehoben werden. Gespeicherte Wörter findest du im Lernverlauf.",
@@ -613,6 +614,9 @@ const messages = {
   "onboarding.captionsTitle": "Mit YouTube-Untertiteln lernen",
   "onboarding.captionsBody": "Aktiviere englische Untertitel auf einer YouTube-Videoseite und fahre über ein Wort im Untertitel, um es nachzuschlagen. Klicke mehrere Wörter im Untertitel an, um einen Ausdruck auszuwählen.",
   "onboarding.captionsTip": "Wenn keine Untertitel-Aktionen erscheinen, prüfe unter Einstellungen → Websitezugriff, ob die Website und die Hervorhebung in YouTube-Untertiteln aktiviert sind.",
+  "onboarding.accountTitle": "Bei LumoraLingo anmelden",
+  "onboarding.accountBody": "Melde dich an, um deine Wortliste zu synchronisieren und Word Wise mit deinem Konto zu nutzen. Du kannst die Anleitung auch ohne Anmeldung abschließen.",
+  "onboarding.openAccountSettings": "Kontoeinstellungen öffnen",
 };
 
 export default Object.freeze(messages);

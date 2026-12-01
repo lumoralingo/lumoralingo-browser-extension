@@ -9,6 +9,7 @@ import {
   validateLlmProfile
 } from "./llm-provider-config.js";
 import {
+  DEFAULT_INLINE_GLOSS_SOURCE,
   EXTENSION_CONFIG_STORAGE_KEYS,
   extensionConfigDefaultsForMode,
   normalizeInlineGlossSource,
@@ -56,7 +57,7 @@ const DEFAULTS = {
   llmTimeoutMs: 5_000,
   llmProfiles: [],
   activeLlmProfileId: "",
-  inlineGlossSource: null,
+  inlineGlossSource: DEFAULT_INLINE_GLOSS_SOURCE,
   lookupTimeoutMs: 5000,
   sendContext: true,
   lookupPopupTheme: "light",
@@ -103,6 +104,7 @@ let enabledDictionaryProviderIds = [];
 let llmProfiles = [];
 let activeLlmProfileId = "";
 let optionsReady = false;
+let lumoraSignedOut = false;
 let wordbooksAccountKey;
 let latestSessionStatusRequestId = 0;
 let latestWordbookListRequestId = 0;
@@ -152,6 +154,9 @@ function registerEventHandlers() {
     }
     if (event.target.id === "llmEnabled" || event.target.id === "inlineGlossEnabled") {
       updateLlmEditorHeadings();
+    }
+    if (event.target.id === "inlineGlossSource") {
+      updateInlineGlossSignInHint();
     }
     if (uiLocaleChanged) {
       extensionI18n.setLocale(resolveSupportedLocale(event.target.value));
@@ -408,11 +413,8 @@ async function loadOptions() {
   setChecked("sendContext", values.sendContext);
   setChecked("accountExplanationsEnabled", values.accountExplanationsEnabled !== false);
   setChecked("llmEnabled", values.llmEnabled);
-  setChecked("inlineGlossEnabled", values.inlineGlossEnabled);
-  // Opted-in legacy hover keeps its custom recipient; otherwise suggest the no-key source.
-  setValue("inlineGlossSource", normalizeInlineGlossSource(
-    values.inlineGlossSource, values.inlineGlossEnabled === true ? "custom" : "account"
-  ));
+  setChecked("inlineGlossEnabled", values.inlineGlossEnabled === true);
+  setValue("inlineGlossSource", normalizeInlineGlossSource(values.inlineGlossSource));
   renderGlobalAccessReconfirmation();
 
   const migration = migrateLlmStorage(values);
@@ -1323,6 +1325,10 @@ async function syncPendingWords() {
   }
 }
 
+function updateInlineGlossSignInHint() {
+  byId("inline-gloss-sign-in-hint").hidden = !(lumoraSignedOut && byId("inlineGlossSource").value === "account");
+}
+
 async function refreshLumoraSessionStatus() {
   const requestId = ++latestSessionStatusRequestId;
   const response = await chrome.runtime.sendMessage({ type: "OWH_GET_LUMORA_SESSION" });
@@ -1330,6 +1336,8 @@ async function refreshLumoraSessionStatus() {
     return;
   }
   const session = response?.session;
+  lumoraSignedOut = response?.ok === true && !session?.signedIn;
+  updateInlineGlossSignInHint();
   if (!response?.ok || !session?.signedIn) {
     byId("lumora-signed-in-status").textContent = t(response?.ok ? "common.signedOut" : "common.unavailable");
     byId("lumora-backend-status").textContent = response?.ok

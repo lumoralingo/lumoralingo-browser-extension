@@ -1,12 +1,13 @@
 import {
   CONFIG_SCHEMA_VERSION,
+  DEFAULT_INLINE_GLOSS_SOURCE,
   EXTENSION_CONFIG_STORAGE_KEYS,
   createConfigMigrationPlan,
   extensionConfigDefaultsForMode,
   normalizeExtensionConfig,
   normalizeInlineGlossSource
 } from "../extension-config.js";
-import { resolveActiveLlmProfile } from "../llm-provider-config.js";
+import { isLlmProfileReady, resolveActiveLlmProfile } from "../llm-provider-config.js";
 import { extensionLocaleDefaults } from "../i18n.js";
 
 const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
@@ -47,8 +48,7 @@ const DEFAULT_CONFIG = {
   llmTimeoutMs: 5_000,
   llmProfiles: [],
   activeLlmProfileId: "",
-  // No choice is stored on upgrade. Legacy hover continues to use the custom profile.
-  inlineGlossSource: null,
+  inlineGlossSource: DEFAULT_INLINE_GLOSS_SOURCE,
   sendContext: true,
   lookupPopupTheme: "light",
   ...SHARED_CONFIG_DEFAULTS,
@@ -77,6 +77,14 @@ async function migrateThenFillConfigDefaults() {
   const projected = { ...rawStored };
 
   for (const phase of ["migration", "defaults"]) {
+    if (phase === "defaults" && rawStored.inlineGlossSource == null) {
+      // Preserve a working legacy custom opt-in. Save the source before defaulting the flag,
+      // so a worker restart can't mistake a newly enabled preference for a legacy custom opt-in.
+      const legacyCustom = rawStored.inlineGlossEnabled === true && isLlmProfileReady(resolveActiveLlmProfile(rawStored));
+      const inlineGlossSource = legacyCustom ? "custom" : DEFAULT_INLINE_GLOSS_SOURCE;
+      await chrome.storage.local.set({ inlineGlossSource });
+      projected.inlineGlossSource = inlineGlossSource;
+    }
     for (const step of migrationPlan.steps) {
       if (step.phase !== phase || Object.keys(step.values).length === 0) {
         continue;

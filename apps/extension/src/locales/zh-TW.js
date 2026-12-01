@@ -140,6 +140,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "LumoraLingo 帳戶",
   "options.llm.inlineGlossCustom": "目前的自訂服務供應商",
   "options.llm.inlineGlossSourceHint": "使用 LumoraLingo 帳戶不需要 API 金鑰。請登入並在 AI 權限中開啟「解釋片語」，即可將文字分享給 LumoraLingo 和其中列出的服務供應商。",
+  "options.llm.inlineGlossSignInHint": "你尚未登入。請在「帳戶」中登入，之後才能透過滑鼠移入或快捷鍵查看短釋義。",
   "options.llm.inlineGlossTitle": "啟用滑鼠移入短釋義",
   "options.llm.profilesAria": "LLM 設定檔",
   "options.llm.addPreset": "從預設新增",
@@ -531,7 +532,7 @@ const messages = {
   "onboarding.practice": "僅供練習",
   "onboarding.practiceWelcome": "將滑鼠移到「curiosity」上或按一下，就能看到可用的操作。",
   "onboarding.practiceLookup": "按一下「detour」或「change of plans」即可選取文字，再按一下查詢圖示。",
-  "onboarding.practiceWordbook": "試著用快捷鍵儲存「improvise」。標示後再用一次快捷鍵，即可標記為已掌握。",
+  "onboarding.practiceWordbook": "按住快速鍵並按兩下「improvise」即可儲存。在標示的單字上重複操作可標記為已掌握。若要儲存「little garden」，請按住快速鍵並拖曳選取兩個單字，不必按兩下。",
   "onboarding.practiceCaptions": "將滑鼠游標移到字幕中醒目標示的單字上，再點選查詢圖示。",
   "onboarding.saveTitle": "建立你的單字本",
   "onboarding.saveBody": "查詢時選擇「加入單字本」。已儲存或匯入的單字可在已啟用的網站上醒目顯示，也可以在「學習記錄」中複習儲存的單字。",
@@ -543,6 +544,9 @@ const messages = {
   "onboarding.captionsTitle": "跟著 YouTube 字幕學習",
   "onboarding.captionsBody": "在 YouTube 影片播放頁開啟英文字幕，將滑鼠移到字幕單字上，即可看到「查詢」。點選多個字幕單字可以選取片語。",
   "onboarding.captionsTip": "如果看不到字幕操作，請到「設定 → 網站存取權」確認已啟用該網站和 YouTube 字幕醒目提示。",
+  "onboarding.accountTitle": "登入 LumoraLingo",
+  "onboarding.accountBody": "登入後即可同步單字本，並使用 LumoraLingo 帳戶取得 Word Wise 短釋義。不登入也能完成引導。",
+  "onboarding.openAccountSettings": "開啟帳戶設定",
 };
 
 export default Object.freeze(messages);

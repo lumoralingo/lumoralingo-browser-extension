@@ -220,6 +220,17 @@ describe("extension build modes", () => {
       expect(wordWiseTemplate).not.toContain("<button");
       const guideHtml = await readFile(resolve(extensionDistDir, "onboarding.html"), "utf8");
       expect(guideHtml).toContain('<kbd id="practice-wordwise-modifier" class="practice-key"');
+      expect([...guideHtml.matchAll(/data-tour-step="([^"]+)"/gu)].map((match) => match[1]))
+        .toEqual(["welcome", "lookup", "wordbook", "wordwise", "captions", "account"]);
+      const accountStep = guideHtml.match(/<section[^>]+data-tour-step="account"[^>]*>([\s\S]*?)<\/section>/u)?.[1];
+      expect(accountStep).toBeDefined();
+      expect(accountStep).not.toContain("practice-frame");
+      const accountActions = guideHtml.match(/<div[^>]+id="tour-account-actions" hidden>([\s\S]*?)<\/div>/u)?.[1];
+      expect(accountActions).toContain('href="options.html#section-account"');
+      expect(accountActions).toContain('id="tour-finish" href="history.html"');
+      expect(guideHtml).not.toContain('data-practice-step="account"');
+      const optionsHtml = await readFile(resolve(extensionDistDir, "options.html"), "utf8");
+      expect(optionsHtml).toContain('<section class="panel" id="section-account"');
       expect(prodPaths.filter((path) => /^onboarding-.*\.(?:webm|mp4|ogv|ogg|mp3|wav|m4a)$/i.test(path))).toEqual([]);
       const practice = prodJavaScriptFiles.find(({ path }) => path === "onboarding-practice.js");
       expect(practice?.text).toContain('from "./i18n.js"');

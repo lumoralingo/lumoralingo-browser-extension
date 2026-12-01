@@ -28,7 +28,6 @@ export function createLearningController(options) {
     setPopupWordbookToggleState
   } = options.lookupPopup;
   const { closeInvalidInteractionTargets } = options.captionInteraction;
-  const { applyQuickActionLabelStyle, applyQuickMarkKnownStyle } = options.view;
   const { collectMatchingElements, rescanForCanonical } = options.highlighter;
   const {
     applyHighlightStateUpdate,
@@ -352,7 +351,7 @@ export function createLearningController(options) {
     const operationId = nextLearningOperationId();
     const popupToggle = isPopupWordbookToggle(button);
     const previousAction = button.dataset.owhLearningAction ?? "mark-known";
-    const previousLabel = button.querySelector("[data-owh-quick-action-label]")?.textContent ?? button.textContent;
+    const previousLabel = button.textContent;
     if (options.quickAction) {
       button.disabled = true;
       setQuickMarkKnownButtonState(button, t("learning.saving"), "saving");
@@ -514,16 +513,9 @@ export function createLearningController(options) {
   }
 
   function setQuickMarkKnownButtonState(button, label, state) {
-    const labelNode = button.querySelector("[data-owh-quick-action-label]");
-    const expanded = button.parentElement?.dataset.owhMarkKnownLabel === "expanded";
-    if (labelNode) {
-      labelNode.textContent = label;
-      applyQuickActionLabelStyle(labelNode, expanded);
-    }
     button.dataset.owhState = state;
     button.setAttribute("aria-label", label);
     button.title = label;
-    applyQuickMarkKnownStyle(button, expanded);
   }
 
   function isPopupWordbookToggle(button) {

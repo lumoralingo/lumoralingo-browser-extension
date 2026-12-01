@@ -34,32 +34,14 @@ describe("extension config schema v5", () => {
     }
   );
 
-  test("defaults YouTube playback tracking on and uses explicit fallback locales in every mode", () => {
-    expect(extensionConfigDefaultsForMode("prod")).toMatchObject({
+  test.each(["prod", "dev", "test"] as const)("uses safe defaults in %s mode", (mode) => {
+    expect(extensionConfigDefaultsForMode(mode)).toMatchObject({
       configSchemaVersion: CONFIG_SCHEMA_VERSION,
       uiLocale: "en-US",
       explanationLocale: "en-US",
-      inlineGlossEnabled: false,
+      inlineGlossEnabled: true,
       enableAllSites: false,
-      enableLocalhostByDefault: false,
-      youtubeCaptionsEnabled: false,
-      youtubePlaybackTrackingEnabled: true
-    });
-    expect(extensionConfigDefaultsForMode("dev")).toMatchObject({
-      uiLocale: "en-US",
-      explanationLocale: "en-US",
-      inlineGlossEnabled: false,
-      enableAllSites: false,
-      enableLocalhostByDefault: true,
-      youtubeCaptionsEnabled: false,
-      youtubePlaybackTrackingEnabled: true
-    });
-    expect(extensionConfigDefaultsForMode("test")).toMatchObject({
-      uiLocale: "en-US",
-      explanationLocale: "en-US",
-      inlineGlossEnabled: false,
-      enableAllSites: false,
-      enableLocalhostByDefault: false,
+      enableLocalhostByDefault: mode === "dev",
       youtubeCaptionsEnabled: false,
       youtubePlaybackTrackingEnabled: true
     });
@@ -142,7 +124,7 @@ describe("extension config schema v5", () => {
           values: {
             uiLocale: "en-US",
             explanationLocale: "en-US",
-            inlineGlossEnabled: false,
+            inlineGlossEnabled: true,
             enableLocalhostByDefault: false
           }
         }
@@ -154,7 +136,7 @@ describe("extension config schema v5", () => {
       configSchemaVersion: CONFIG_SCHEMA_VERSION,
       uiLocale: "en-US",
       explanationLocale: "en-US",
-      inlineGlossEnabled: false,
+      inlineGlossEnabled: true,
       enableAllSites: false,
       youtubeCaptionsEnabled: false,
       youtubePlaybackTrackingEnabled: true,
@@ -175,7 +157,7 @@ describe("extension config schema v5", () => {
       configSchemaVersion: CONFIG_SCHEMA_VERSION,
       uiLocale: "en-US",
       explanationLocale: "en-US",
-      inlineGlossEnabled: false,
+      inlineGlossEnabled: true,
       enableAllSites: true,
       enableLocalhostByDefault: true,
       youtubeCaptionsEnabled: false,
@@ -187,7 +169,7 @@ describe("extension config schema v5", () => {
       configSchemaVersion: CONFIG_SCHEMA_VERSION,
       uiLocale: "en-US",
       explanationLocale: "en-US",
-      inlineGlossEnabled: false,
+      inlineGlossEnabled: true,
       youtubeCaptionHistoryCount: 2,
       enableAllSites: false,
       enableLocalhostByDefault: false,
@@ -217,7 +199,7 @@ describe("extension config schema v5", () => {
       youtubePlaybackTrackingEnabled: true,
       uiLocale: "en-US",
       explanationLocale: "en-US",
-      inlineGlossEnabled: false,
+      inlineGlossEnabled: true,
       youtubeCaptionHistoryCount: 2
     });
 
@@ -233,7 +215,7 @@ describe("extension config schema v5", () => {
         configSchemaVersion: CONFIG_SCHEMA_VERSION,
         uiLocale: "en-US",
         explanationLocale: "en-US",
-        inlineGlossEnabled: false,
+        inlineGlossEnabled: true,
         youtubeCaptionHistoryCount: 2
       });
     }
@@ -256,7 +238,7 @@ describe("extension config schema v5", () => {
     expect(normalizeExtensionConfig(stored, "prod").youtubePlaybackTrackingEnabled).toBe(false);
   });
 
-  test("adds a disabled inline gloss default when upgrading v4", () => {
+  test("enables the missing inline gloss preference when upgrading v4", () => {
     const stored = {
       configSchemaVersion: 4,
       uiLocale: "en-US",
@@ -273,23 +255,23 @@ describe("extension config schema v5", () => {
     const migrated = applyConfigMigrationPlan(stored, createConfigMigrationPlan(stored, "prod"));
     expect(migrated).toMatchObject({
       configSchemaVersion: CONFIG_SCHEMA_VERSION,
-      inlineGlossEnabled: false,
+      inlineGlossEnabled: true,
       youtubePlaybackTrackingEnabled: false
     });
   });
 
-  test("preserves an existing v5 inline gloss opt-in", () => {
-    const stored = {
-      ...extensionConfigDefaultsForMode("prod"),
-      inlineGlossEnabled: true,
-      youtubePlaybackTrackingEnabled: false
-    };
+  test.each([false, true])("preserves a saved inline gloss choice of %s", (inlineGlossEnabled) => {
+    const stored = { ...extensionConfigDefaultsForMode("prod"), inlineGlossEnabled };
 
     expect(createConfigMigrationPlan(stored, "prod").steps).toEqual([]);
-    expect(normalizeExtensionConfig(stored, "prod")).toMatchObject({
-      inlineGlossEnabled: true,
-      youtubePlaybackTrackingEnabled: false
-    });
+    expect(normalizeExtensionConfig(stored, "prod").inlineGlossEnabled).toBe(inlineGlossEnabled);
+  });
+
+  test("does not default on a custom source without a saved hover preference", () => {
+    const stored = { inlineGlossSource: "custom" };
+    const migrated = applyConfigMigrationPlan(stored, createConfigMigrationPlan(stored, "prod"));
+    expect(migrated).toMatchObject({ inlineGlossSource: "custom", inlineGlossEnabled: false });
+    expect(normalizeExtensionConfig(stored, "prod").inlineGlossEnabled).toBe(false);
   });
 
   test("persists system-derived locales once and keeps the two preferences independent", () => {

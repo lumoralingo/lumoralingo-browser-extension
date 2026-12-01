@@ -144,6 +144,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "LumoraLingo アカウント",
   "options.llm.inlineGlossCustom": "使用中のカスタムプロバイダー",
   "options.llm.inlineGlossSourceHint": "LumoraLingo アカウントを使う場合、API キーは不要です。ログインし、「AI の利用許可」で「フレーズを解説」をオンにすると、LumoraLingo とそこに記載されたプロバイダーにテキストが送信されます。",
+  "options.llm.inlineGlossSignInHint": "ログインしていません。「アカウント」からログインすると、ホバーやショートカットで短い語義を表示できます。",
   "options.llm.inlineGlossTitle": "ホバー時の短い意味を有効化",
   "options.llm.profilesAria": "LLM プロファイル",
   "options.llm.addPreset": "プリセットから追加",
@@ -572,7 +573,7 @@ const messages = {
   "onboarding.practice": "練習用",
   "onboarding.practiceWelcome": "「curiosity」にカーソルを合わせるかクリックして、使える操作を確認してみましょう。",
   "onboarding.practiceLookup": "「detour」または「change of plans」をクリックして選択し、検索アイコンを押します。",
-  "onboarding.practiceWordbook": "ショートカットで「improvise」を保存してみましょう。ハイライトされた単語にもう一度使うと、習得済みにできます。",
+  "onboarding.practiceWordbook": "キーを押したまま「improvise」をダブルクリックして保存します。ハイライトされた単語で同じ操作をすると習得済みになります。「little garden」は、キーを押したままドラッグして2語を選択します。",
   "onboarding.practiceCaptions": "字幕のハイライトされた単語にマウスカーソルを合わせ、検索アイコンをクリックしてください。",
   "onboarding.saveTitle": "自分の単語帳を作る",
   "onboarding.saveBody": "検索結果で「単語帳に追加」を選びます。保存またはインポートした単語は有効なサイトで強調表示できます。「学習履歴」で保存した単語を復習できます。",
@@ -584,6 +585,9 @@ const messages = {
   "onboarding.captionsTitle": "YouTube の字幕で学ぶ",
   "onboarding.captionsBody": "YouTube の動画ページで英語字幕をオンにし、字幕の単語にポインターを重ねると、検索操作が表示されます。字幕の単語を複数クリックすると、フレーズを選択できます。",
   "onboarding.captionsTip": "字幕の操作が見つからない場合は、「設定 → サイトアクセス」で対象サイトと YouTube 字幕の強調表示が両方有効か確認してください。",
+  "onboarding.accountTitle": "LumoraLingo にログイン",
+  "onboarding.accountBody": "ログインすると、単語帳を同期し、アカウントで Word Wise を利用できます。ログインしなくてもガイドは完了できます。",
+  "onboarding.openAccountSettings": "アカウント設定を開く",
 };
 
 export default Object.freeze(messages);

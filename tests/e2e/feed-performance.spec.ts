@@ -27,6 +27,7 @@ test.beforeAll(async () => {
     siteAllowlist: ["127.0.0.1"],
     diagnosticsEnabled: true,
     inlineGlossEnabled: true,
+    inlineGlossSource: "custom",
     sendContext: true
   });
 });

@@ -20,6 +20,8 @@ const consent = (enabled: boolean) => response({ choices: [{ feature: "phrase", 
 
 // The worker's generated ESM imports are resolved to the same source packages the build uses.
 let workerServices: Record<string, (...args: any[]) => any>;
+let workerBundleUrl: string;
+let configFixtureId = 0;
 beforeAll(async () => {
   const { outputFiles } = await build({
     stdin: {
@@ -27,6 +29,7 @@ beforeAll(async () => {
         export { createProviderLookupService } from "./background/lookup/provider-lookup.js";
         export { createLumoraSessionService } from "./background/session/lumora-session.js";
         export { createInlineGlossCacheService } from "./background/lookup/inline-gloss-cache.js";
+        export { getConfig, publicConfig } from "./background/config.js";
       `,
       resolveDir: fileURLToPath(new URL("apps/extension/src/", workspace))
     },
@@ -43,16 +46,24 @@ beforeAll(async () => {
       }
     }]
   });
-  workerServices = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString("base64")}`);
+  workerBundleUrl = `data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString("base64")}`;
+  workerServices = await import(workerBundleUrl);
 }, 15_000);
 
 afterEach(() => vi.unstubAllGlobals());
 
-function setup() {
+async function setupStoredConfig(stored: Record<string, unknown>) {
+  // Config initialization is cached for the worker's lifetime. Give each fixture its own instance.
+  const { getConfig } = await import(`${workerBundleUrl}#config-${++configFixtureId}`);
+  return setup(stored, getConfig);
+}
+
+function setup(stored: Record<string, unknown> = {}, readConfig?: () => Promise<Record<string, unknown>>) {
   const store: Record<string, any> = {
     inlineGlossEnabled: true, inlineGlossSource: "account", sendContext: true,
     siteEnabled: true, lumoraBackendOrigin: backend, lumoraSession: { ...session },
-    accountExplanationsEnabled: false, llmEnabled: false, llmProfiles: []
+    accountExplanationsEnabled: false, llmEnabled: false, llmProfiles: [],
+    ...stored
   };
   type StorageListener = (changes: Record<string, unknown>, area: string) => void;
   const listeners = new Set<StorageListener>();
@@ -66,7 +77,7 @@ function setup() {
   const contains = vi.fn(async () => true);
   vi.stubGlobal("chrome", { permissions: { contains }, storage: {
     local: {
-      get: async (keys: string | string[]) => Object.fromEntries(
+      get: async (keys: string | string[] | null) => keys === null ? { ...store } : Object.fromEntries(
         [keys].flat().map((key) => [key, store[key]])
       ),
       set
@@ -78,7 +89,7 @@ function setup() {
   } });
   const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
   vi.stubGlobal("fetch", fetch);
-  const getConfig = async () => ({ ...store });
+  const getConfig = readConfig ?? (async () => ({ ...store }));
   const sessionService = workerServices.createLumoraSessionService({ getConfig, localWordbookService: {} });
   const provider = workerServices.createProviderLookupService({
     getConfig, inlineGlossCacheService: workerServices.createInlineGlossCacheService(), lookupCacheService: {},
@@ -86,14 +97,26 @@ function setup() {
   });
   return {
     set, contains, fetch, listeners,
+    publicConfig: async () => workerServices.publicConfig(await getConfig()),
     generate: (input: { source?: string; lumoraSessionVersion?: string; items: typeof message.items } = message) =>
-      provider.generateInlineGlosses(input, { siteAllowed: (config: typeof store) => config.siteEnabled })
+      provider.generateInlineGlosses(input, { siteAllowed: () => store.siteEnabled })
   };
 }
 
 describe("Word Wise provider routing", () => {
-  test("uses the signed-in account with no custom profile or popup AI switch", async () => {
-    const app = setup();
+  test.each([
+    ["missing settings", { inlineGlossEnabled: undefined, inlineGlossSource: undefined }],
+    ["legacy unset source with no ready custom profile", { inlineGlossEnabled: true, inlineGlossSource: null }],
+    ["custom lookup configured but no saved Word Wise preference", {
+      inlineGlossEnabled: undefined, inlineGlossSource: null,
+      llmEnabled: true, llmBaseUrl: customBackend, llmModel: "custom-model", llmApiKey: "custom-key"
+    }]
+  ])("defaults to the signed-in account with %s", async (_label, stored) => {
+    const app = await setupStoredConfig(stored);
+    expect(await app.publicConfig()).toMatchObject({ inlineGlossEnabled: true, inlineGlossSource: "account" });
+    await expect(app.generate({ items: [item] })).resolves.toEqual({ ok: false, status: "cancelled" });
+    expect(app.fetch).not.toHaveBeenCalled();
+
     app.fetch.mockResolvedValueOnce(consent(true)).mockResolvedValueOnce(response({ items: [ready] }));
     await expect(app.generate()).resolves.toEqual({ ok: true, results: [ready] });
     expect(app.fetch.mock.calls.map(([url]) => url)).toEqual([backend + consentPath, backend + wordWisePath]);
@@ -103,6 +126,13 @@ describe("Word Wise provider routing", () => {
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer access");
     expect(JSON.parse(String(init?.body))).toEqual({ items: [{ id: item.id, term: item.term, context: item.context }] });
     expect(app.listeners.size).toBe(0);
+  });
+
+  test("preserves saved off and custom source choices on initialization", async () => {
+    const app = await setupStoredConfig({ inlineGlossEnabled: false, inlineGlossSource: "custom" });
+    expect(await app.publicConfig()).toMatchObject({ inlineGlossEnabled: false, inlineGlossSource: "custom" });
+    await expect(app.generate({ source: "custom", items: [item] })).resolves.toMatchObject({ ok: false, status: "disabled" });
+    expect(app.fetch).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -177,9 +207,9 @@ describe("Word Wise provider routing", () => {
     expect(app.listeners.size).toBe(0);
   });
 
-  test("legacy enabled hover uses only the custom profile, not the signed-in account", async () => {
-    const app = setup();
-    await app.set({ inlineGlossSource: null, llmBaseUrl: customBackend, llmModel: "custom-model", llmApiKey: "custom-key" });
+  test("legacy enabled hover uses only the ready custom profile, not the signed-in account", async () => {
+    const app = await setupStoredConfig({ inlineGlossSource: null, llmBaseUrl: customBackend, llmModel: "custom-model", llmApiKey: "custom-key" });
+    expect(await app.publicConfig()).toMatchObject({ inlineGlossEnabled: true, inlineGlossSource: "custom" });
     app.fetch.mockResolvedValueOnce(response({
       id: "chatcmpl-wordwise", object: "chat.completion", created: 1, model: "custom-model",
       choices: [{ index: 0, finish_reason: "stop", message: {

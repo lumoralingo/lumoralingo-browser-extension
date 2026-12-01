@@ -148,6 +148,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "Tài khoản LumoraLingo",
   "options.llm.inlineGlossCustom": "Nhà cung cấp tùy chỉnh đang dùng",
   "options.llm.inlineGlossSourceHint": "Tài khoản LumoraLingo không cần khóa API. Hãy đăng nhập và bật ‘Giải thích cụm từ’ trong Quyền sử dụng AI để chia sẻ văn bản với LumoraLingo và các nhà cung cấp được liệt kê ở đó.",
+  "options.llm.inlineGlossSignInHint": "Bạn chưa đăng nhập. Hãy đăng nhập trong mục Tài khoản để xem nghĩa ngắn khi di chuột hoặc dùng phím tắt.",
   "options.llm.inlineGlossTitle": "Bật nghĩa ngắn khi di chuột",
   "options.llm.profilesAria": "Hồ sơ LLM",
   "options.llm.addPreset": "Thêm từ cài đặt sẵn",
@@ -573,7 +574,7 @@ const messages = {
   "onboarding.practice": "Chỉ để luyện tập",
   "onboarding.practiceWelcome": "Di chuột qua hoặc nhấp vào ‘curiosity’ để xem các thao tác có thể dùng.",
   "onboarding.practiceLookup": "Nhấp vào ‘detour’ hoặc ‘change of plans’ để chọn văn bản, rồi nhấp vào biểu tượng tra nghĩa.",
-  "onboarding.practiceWordbook": "Dùng phím tắt trên ‘improvise’ để lưu từ này. Dùng lại phím tắt trên từ được tô sáng để đánh dấu là đã biết.",
+  "onboarding.practiceWordbook": "Giữ phím và nhấp đúp vào ‘improvise’ để lưu. Lặp lại trên từ được tô sáng để đánh dấu là đã biết. Để lưu ‘little garden’, hãy giữ phím và kéo chuột để chọn cả hai từ.",
   "onboarding.practiceCaptions": "Di chuột lên một từ được tô sáng trong phụ đề rồi nhấp vào biểu tượng tra từ.",
   "onboarding.saveTitle": "Tạo sổ từ của bạn",
   "onboarding.saveBody": "Chọn Thêm vào sổ từ trong kết quả tra cứu. Các từ đã lưu hoặc nhập có thể được tô sáng trên trang web đã bật. Xem lại các từ đã lưu trong Lịch sử học tập.",
@@ -585,6 +586,9 @@ const messages = {
   "onboarding.captionsTitle": "Học với phụ đề YouTube",
   "onboarding.captionsBody": "Bật phụ đề tiếng Anh trên trang video YouTube rồi di chuột qua một từ trong phụ đề để thấy thao tác Tra. Nhấp vào nhiều từ trong phụ đề để chọn một cụm từ.",
   "onboarding.captionsTip": "Nếu không thấy thao tác trên phụ đề, hãy vào Cài đặt → Quyền truy cập trang web và kiểm tra xem trang web và tính năng tô sáng phụ đề YouTube đều đã được bật chưa.",
+  "onboarding.accountTitle": "Đăng nhập vào LumoraLingo",
+  "onboarding.accountBody": "Đăng nhập để đồng bộ sổ từ và dùng Word Wise với tài khoản của bạn. Bạn vẫn có thể hoàn tất hướng dẫn mà không cần đăng nhập.",
+  "onboarding.openAccountSettings": "Mở cài đặt tài khoản",
 };
 
 export default Object.freeze(messages);

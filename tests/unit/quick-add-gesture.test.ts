@@ -19,6 +19,48 @@ function mouseEvent(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function installGesture({ canonical, selected, wordState }: { canonical: string; selected: string; wordState: string }) {
+  let selectedText = selected;
+  const removeAllRanges = vi.fn(() => { selectedText = ""; });
+  const range = { collapsed: false, commonAncestorContainer: {}, toString: () => selected };
+  const cloneRange = vi.fn(() => ({ ...range }));
+  type MouseListener = (event: ReturnType<typeof mouseEvent>) => void;
+  const listeners = new Map<string, MouseListener>();
+  vi.stubGlobal("document", {
+    addEventListener: (type: string, listener: MouseListener) => listeners.set(type, listener)
+  });
+  class FakeElement {}
+  vi.stubGlobal("Element", FakeElement);
+  vi.stubGlobal("HTMLElement", FakeElement);
+  vi.stubGlobal("window", {
+    clearTimeout: vi.fn(),
+    getSelection: () => ({
+      rangeCount: selectedText ? 1 : 0,
+      toString: () => selectedText,
+      getRangeAt: () => ({ ...range, cloneRange }),
+      removeAllRanges
+    })
+  });
+  const quickAddLearning = vi.fn();
+  const actionPolicy = () => ({ allowMarkLearning: wordState === "mastered" });
+  const highlighted = wordState === "learning" ? { canonical, getActionPolicy: actionPolicy } : null;
+  createInteractionTargetController({
+    state: { interactionIndex: 0 },
+    captionLookup: {}, captionInteraction: {}, trustedOperationAuthority: {},
+    highlighter: { shouldSkipNode: () => false, legacyScanDecision: () => ({}) },
+    textSourceRuntime: { targets: { resolvePath: () => highlighted } },
+    wordbook: { containsCanonical: () => wordState === "learning", actionPolicy },
+    actions: {
+      closeLookupTrigger: vi.fn(), showLookupTrigger: vi.fn(), quickAddLearning,
+      isFinitePoint: () => true, isLookupSelectionText: Boolean,
+      isSingleToken: (value: string) => !value.includes(" "),
+      normalize: (value: string) => value, normalizeSelectedText: (value: string) => value,
+      rectForSelectionRange: () => ({}), textContextForSelection: () => ""
+    }
+  }).installDoubleClickLookup();
+  return { listeners, quickAddLearning, cloneRange, removeAllRanges };
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe("quick-add gesture", () => {
@@ -55,42 +97,7 @@ describe("quick-add gesture", () => {
     { canonical: "take care", selected: "care", modifier: "metaKey", wordState: "learning", action: "mark-known" },
     { canonical: "improvise", selected: "improvise", modifier: "ctrlKey", wordState: "mastered", action: "mark-learning" }
   ])("clears native selection and uses $action for a $wordState term", ({ canonical, selected, modifier, wordState, action }) => {
-    let selectedText = selected;
-    const removeAllRanges = vi.fn(() => { selectedText = ""; });
-    const range = { collapsed: false, commonAncestorContainer: {}, cloneRange: () => ({ commonAncestorContainer: {} }) };
-    type MouseListener = (event: ReturnType<typeof mouseEvent>) => void;
-    const listeners = new Map<string, MouseListener>();
-    vi.stubGlobal("document", {
-      addEventListener: (type: string, listener: MouseListener) => listeners.set(type, listener)
-    });
-    class FakeElement {}
-    vi.stubGlobal("Element", FakeElement);
-    vi.stubGlobal("HTMLElement", FakeElement);
-    vi.stubGlobal("window", {
-      clearTimeout: vi.fn(),
-      getSelection: () => ({
-        rangeCount: selectedText ? 1 : 0,
-        toString: () => selectedText,
-        getRangeAt: () => range,
-        removeAllRanges
-      })
-    });
-    const quickAddLearning = vi.fn();
-    const actionPolicy = () => ({ allowMarkLearning: wordState === "mastered" });
-    const highlighted = wordState === "learning" ? { canonical, getActionPolicy: actionPolicy } : null;
-    createInteractionTargetController({
-      state: { interactionIndex: 0 },
-      captionLookup: {}, captionInteraction: {}, trustedOperationAuthority: {},
-      highlighter: { shouldSkipNode: () => false, legacyScanDecision: () => ({}) },
-      textSourceRuntime: { targets: { resolvePath: () => highlighted } },
-      wordbook: { containsCanonical: () => wordState === "learning", actionPolicy },
-      actions: {
-        closeLookupTrigger: vi.fn(), showLookupTrigger: vi.fn(), quickAddLearning,
-        isFinitePoint: () => true, isLookupSelectionText: Boolean, isSingleToken: () => true,
-        normalize: (value: string) => value, normalizeSelectedText: (value: string) => value,
-        rectForSelectionRange: () => ({}), textContextForSelection: () => ""
-      }
-    }).installDoubleClickLookup();
+    const { listeners, quickAddLearning, removeAllRanges } = installGesture({ canonical, selected, wordState });
     const dblclick = listeners.get("dblclick")!;
     const preventDefault = vi.fn();
     dblclick(mouseEvent({ preventDefault }));
@@ -106,6 +113,36 @@ describe("quick-add gesture", () => {
     expect(removeAllRanges).toHaveBeenCalledBefore(quickAddLearning);
     expect(quickAddLearning).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ canonical }), shortcut, { x: 10, y: 20 }, action
+    );
+  });
+
+  test("saves the dragged phrase without also marking the word under the pointer known", () => {
+    const { listeners, quickAddLearning, cloneRange, removeAllRanges } = installGesture({
+      canonical: "improvise", selected: "had to improvise", wordState: "learning"
+    });
+    const press = mouseEvent({ ctrlKey: true });
+    const release = mouseEvent({ ctrlKey: true, clientX: 95 });
+    const doubleClick = mouseEvent({ ...release, preventDefault: vi.fn() });
+    listeners.get("mousedown")!(press);
+    listeners.get("mouseup")!(release);
+    // A double-click event from the same press must not replace the drag action.
+    listeners.get("dblclick")!(doubleClick);
+
+    expect(quickAddLearning).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ canonical: "had to improvise", matchKind: "selection" }),
+      release, { x: 95, y: 20 }
+    );
+    expect(removeAllRanges).toHaveBeenCalledOnce();
+    expect(cloneRange).toHaveBeenCalledBefore(removeAllRanges);
+
+    // A genuine later double-click still acts on the existing highlight.
+    listeners.get("mousedown")!(release);
+    listeners.get("mouseup")!(release);
+    listeners.get("dblclick")!(doubleClick);
+    expect(quickAddLearning).toHaveBeenCalledTimes(2);
+    expect(quickAddLearning).toHaveBeenLastCalledWith(
+      expect.objectContaining({ canonical: "improvise" }),
+      doubleClick, { x: 95, y: 20 }, "mark-known"
     );
   });
 });

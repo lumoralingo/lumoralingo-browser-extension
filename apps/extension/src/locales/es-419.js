@@ -151,6 +151,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "Cuenta de LumoraLingo",
   "options.llm.inlineGlossCustom": "Proveedor personalizado activo",
   "options.llm.inlineGlossSourceHint": "Tu cuenta de LumoraLingo no requiere una clave de API. Inicia sesión y activa «Explicar una frase» en Permisos de IA para compartir el texto con LumoraLingo y los proveedores que aparecen ahí.",
+  "options.llm.inlineGlossSignInHint": "No has iniciado sesión. Entra en Cuenta para ver los significados breves al pasar el cursor o al usar el atajo.",
   "options.llm.inlineGlossTitle": "Activar significados breves al pasar el cursor",
   "options.llm.profilesAria": "Perfiles de LLM",
   "options.llm.addPreset": "Agregar desde un ajuste predefinido",
@@ -597,7 +598,7 @@ const messages = {
   "onboarding.practice": "Solo para practicar",
   "onboarding.practiceWelcome": "Pasa el cursor sobre «curiosity» o haz clic en la palabra para ver sus acciones.",
   "onboarding.practiceLookup": "Haz clic en «detour» o «change of plans» para seleccionar el texto y luego pulsa el ícono de búsqueda.",
-  "onboarding.practiceWordbook": "Usa el atajo en «improvise» para guardarla. Úsalo de nuevo sobre la palabra resaltada para marcarla como conocida.",
+  "onboarding.practiceWordbook": "Mantén presionada la tecla y haz doble clic en «improvise» para guardarla. Repite sobre la palabra resaltada para marcarla como conocida. Para «little garden», mantén presionada la tecla y arrastra el cursor para seleccionar las dos palabras.",
   "onboarding.practiceCaptions": "Coloca el cursor sobre una palabra resaltada en los subtítulos y haz clic en el ícono de búsqueda.",
   "onboarding.saveTitle": "Crea tu cuaderno de palabras",
   "onboarding.saveBody": "Elige Agregar al cuaderno en una consulta. En los sitios habilitados se pueden resaltar las palabras que guardes o importes. Repasa las palabras guardadas en tu Historial de aprendizaje.",
@@ -609,6 +610,9 @@ const messages = {
   "onboarding.captionsTitle": "Aprende con los subtítulos de YouTube",
   "onboarding.captionsBody": "Activa los subtítulos en inglés en un video de YouTube y pasa el cursor sobre una palabra del subtítulo para ver la opción Buscar. Haz clic en varias palabras del subtítulo para seleccionar una frase.",
   "onboarding.captionsTip": "Si no ves las acciones de los subtítulos, comprueba en Configuración → Acceso a sitios que estén habilitados tanto el sitio como el resaltado de subtítulos de YouTube.",
+  "onboarding.accountTitle": "Inicia sesión en LumoraLingo",
+  "onboarding.accountBody": "Inicia sesión para sincronizar tu cuaderno de palabras y usar Word Wise con tu cuenta. Puedes terminar la guía sin iniciar sesión.",
+  "onboarding.openAccountSettings": "Abrir la configuración de la cuenta",
 };
 
 export default Object.freeze(messages);

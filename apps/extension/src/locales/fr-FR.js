@@ -152,6 +152,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "Compte LumoraLingo",
   "options.llm.inlineGlossCustom": "Fournisseur personnalisé actif",
   "options.llm.inlineGlossSourceHint": "Votre compte LumoraLingo ne nécessite pas de clé API. Connectez-vous et activez « Expliquer une expression » dans les autorisations IA pour partager le texte avec LumoraLingo et les fournisseurs qui y sont indiqués.",
+  "options.llm.inlineGlossSignInHint": "Vous n’êtes pas connecté. Connectez-vous dans la section Compte pour voir les définitions brèves au survol ou avec le raccourci.",
   "options.llm.inlineGlossTitle": "Activer les définitions brèves au survol",
   "options.llm.profilesAria": "Profils LLM",
   "options.llm.addPreset": "Ajouter depuis un préréglage",
@@ -602,7 +603,7 @@ const messages = {
   "onboarding.practice": "Pour s’entraîner",
   "onboarding.practiceWelcome": "Survolez « curiosity » ou cliquez dessus pour voir les actions disponibles.",
   "onboarding.practiceLookup": "Cliquez sur « detour » ou « change of plans » pour sélectionner le texte, puis cliquez sur l’icône de recherche.",
-  "onboarding.practiceWordbook": "Utilisez le raccourci sur « improvise » pour l’enregistrer. Réutilisez-le sur le mot surligné pour le marquer comme connu.",
+  "onboarding.practiceWordbook": "Maintenez la touche enfoncée et double-cliquez sur « improvise » pour l’enregistrer. Répétez sur le mot surligné pour le marquer comme connu. Pour « little garden », maintenez la touche enfoncée et faites plutôt glisser la souris pour sélectionner les deux mots.",
   "onboarding.practiceCaptions": "Survolez un mot surligné dans les sous-titres, puis cliquez sur l’icône de recherche.",
   "onboarding.saveTitle": "Créez votre carnet de mots",
   "onboarding.saveBody": "Dans un résultat de recherche, choisissez « Ajouter au carnet ». Les mots enregistrés ou importés peuvent être surlignés sur les sites activés. Retrouvez les mots enregistrés dans l’Historique d’apprentissage.",
@@ -614,6 +615,9 @@ const messages = {
   "onboarding.captionsTitle": "Apprendre avec les sous-titres YouTube",
   "onboarding.captionsBody": "Activez les sous-titres anglais sur une vidéo YouTube, puis survolez un mot du sous-titre pour voir l’action Rechercher. Cliquez sur plusieurs mots du sous-titre pour sélectionner une expression.",
   "onboarding.captionsTip": "Si aucune action n’apparaît dans les sous-titres, vérifiez dans Paramètres → Accès aux sites que le site et le surlignage des sous-titres YouTube sont activés.",
+  "onboarding.accountTitle": "Connectez-vous à LumoraLingo",
+  "onboarding.accountBody": "Connectez-vous pour synchroniser votre carnet de mots et utiliser Word Wise avec votre compte. Vous pouvez terminer le guide sans vous connecter.",
+  "onboarding.openAccountSettings": "Ouvrir les paramètres du compte",
 };
 
 export default Object.freeze(messages);

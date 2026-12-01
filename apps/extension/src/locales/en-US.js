@@ -148,6 +148,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "LumoraLingo account",
   "options.llm.inlineGlossCustom": "Active custom provider",
   "options.llm.inlineGlossSourceHint": "Use your LumoraLingo account without an API key. Sign in and turn on Explain a phrase in AI permissions to share text with LumoraLingo and the providers listed there.",
+  "options.llm.inlineGlossSignInHint": "You’re signed out. Sign in under Account to see short meanings on hover or with the shortcut.",
   "options.llm.inlineGlossTitle": "Enable hover short meanings",
   "options.llm.profilesAria": "LLM profiles",
   "options.llm.addPreset": "Add from preset",
@@ -568,7 +569,7 @@ const messages = {
   "onboarding.practice": "Practice only",
   "onboarding.practiceWelcome": "Hover over or click “curiosity” to see its actions.",
   "onboarding.practiceLookup": "Click “detour” or “change of plans” to select it, then click the lookup icon.",
-  "onboarding.practiceWordbook": "Try the shortcut on “improvise” to save it. Use it again on the highlight to mark it known.",
+  "onboarding.practiceWordbook": "Hold the key and double-click “improvise” to save it. Repeat on the highlight to mark it known. For “little garden,” hold the key and drag to select both words instead.",
   "onboarding.practiceCaptions": "Hover over a highlighted word in the captions, then click the lookup icon.",
   "onboarding.saveTitle": "Build your wordbook",
   "onboarding.saveBody": "Choose Add to wordbook in a lookup. Words you save or import can be highlighted on enabled sites. Review saved words in Learning history.",
@@ -580,6 +581,9 @@ const messages = {
   "onboarding.captionsTitle": "Learn from YouTube captions",
   "onboarding.captionsBody": "On a YouTube watch page with English captions turned on, hover over a caption word to see Look up. Click several caption words to select a phrase.",
   "onboarding.captionsTip": "If you don’t see caption actions, check that both the site and YouTube caption highlighting are enabled in Settings → Site access.",
+  "onboarding.accountTitle": "Sign in to LumoraLingo",
+  "onboarding.accountBody": "Sign in to sync your wordbook and use Word Wise with your account. You can finish the guide without signing in.",
+  "onboarding.openAccountSettings": "Open account settings",
 };
 
 export default Object.freeze(messages);

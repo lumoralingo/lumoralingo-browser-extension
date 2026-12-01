@@ -142,6 +142,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "LumoraLingo 계정",
   "options.llm.inlineGlossCustom": "현재 맞춤 제공업체",
   "options.llm.inlineGlossSourceHint": "LumoraLingo 계정에는 API 키가 필요하지 않습니다. 로그인한 후 AI 권한에서 ‘표현 설명’을 켜면 LumoraLingo와 해당 항목에 표시된 제공업체에 텍스트가 전송됩니다.",
+  "options.llm.inlineGlossSignInHint": "로그아웃 상태입니다. 마우스를 올리거나 단축키를 눌러 짧은 뜻을 보려면 계정 섹션에서 로그인하세요.",
   "options.llm.inlineGlossTitle": "마우스 올리기 짧은 뜻 활성화",
   "options.llm.profilesAria": "LLM 프로필",
   "options.llm.addPreset": "프리셋에서 추가",
@@ -561,7 +562,7 @@ const messages = {
   "onboarding.practice": "연습 전용",
   "onboarding.practiceWelcome": "‘curiosity’에 마우스를 올리거나 클릭해 사용할 수 있는 동작을 확인해 보세요.",
   "onboarding.practiceLookup": "‘detour’ 또는 ‘change of plans’를 클릭해 선택한 다음 조회 아이콘을 누르세요.",
-  "onboarding.practiceWordbook": "단축키로 ‘improvise’를 저장해 보세요. 강조된 단어에서 단축키를 다시 사용하면 아는 단어로 표시할 수 있습니다.",
+  "onboarding.practiceWordbook": "키를 누른 채 ‘improvise’를 두 번 클릭해 저장하세요. 강조된 단어에서 같은 동작을 반복하면 아는 단어로 표시할 수 있습니다. ‘little garden’은 키를 누른 채 드래그해서 두 단어를 선택하세요.",
   "onboarding.practiceCaptions": "자막에서 강조 표시된 단어에 마우스 포인터를 올린 뒤 조회 아이콘을 클릭하세요.",
   "onboarding.saveTitle": "나만의 단어장 만들기",
   "onboarding.saveBody": "조회 창에서 ‘단어장에 추가’를 선택하세요. 저장하거나 가져온 단어는 활성화된 사이트에서 강조 표시할 수 있습니다. 학습 기록에서 저장한 단어를 확인할 수 있습니다.",
@@ -573,6 +574,9 @@ const messages = {
   "onboarding.captionsTitle": "YouTube 자막으로 학습하기",
   "onboarding.captionsBody": "YouTube 동영상 페이지에서 영어 자막을 켜고 자막 단어에 마우스를 올리면 조회 기능이 표시됩니다. 여러 자막 단어를 클릭하면 구절을 선택할 수 있습니다.",
   "onboarding.captionsTip": "자막에서 조회 기능이 보이지 않으면 ‘설정 → 사이트 접근’에서 해당 사이트와 YouTube 자막 강조 표시가 모두 활성화되어 있는지 확인하세요.",
+  "onboarding.accountTitle": "LumoraLingo에 로그인",
+  "onboarding.accountBody": "로그인하면 단어장을 동기화하고 계정으로 Word Wise를 이용할 수 있습니다. 로그인하지 않아도 안내를 마칠 수 있습니다.",
+  "onboarding.openAccountSettings": "계정 설정 열기",
 };
 
 export default Object.freeze(messages);

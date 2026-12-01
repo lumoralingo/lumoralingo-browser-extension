@@ -7,12 +7,14 @@ localizeDocument(document);
 const t = (key, values) => extensionI18n.t(key, values);
 const steps = Array.from(document.querySelectorAll("[data-tour-step]"));
 const practiceHints = Array.from(document.querySelectorAll("[data-practice-step]"));
+const practiceStage = document.getElementById("tour-practice-stage");
+const accountStep = document.getElementById("tour-account-step");
 const progress = document.getElementById("tour-progress");
 const meter = document.getElementById("tour-meter");
 const back = document.getElementById("tour-back");
 const start = document.getElementById("tour-start");
 const next = document.getElementById("tour-next");
-const finish = document.getElementById("tour-finish");
+const accountActions = document.getElementById("tour-account-actions");
 const modifierKeycaps = document.querySelectorAll(".practice-key");
 const useCommand = /^mac/i.test(navigator.userAgentData?.platform || navigator.platform);
 for (const keycap of modifierKeycaps) keycap.textContent = useCommand ? "⌘" : "Ctrl";
@@ -48,8 +50,12 @@ function showStep(index, focusHeading = false) {
   const isLast = index === steps.length - 1;
   const scenario = steps[index].dataset.tourStep;
   const heading = steps[index].querySelector("h2");
+  const practiceHint = practiceHints.find((hint) => hint.dataset.practiceStep === scenario);
   steps.forEach((step, position) => { step.inert = position !== index; });
-  practiceHints.forEach((hint) => { hint.inert = hint.dataset.practiceStep !== scenario; });
+  practiceHints.forEach((hint) => { hint.inert = hint !== practiceHint; });
+  practiceStage.hidden = !practiceHint;
+  accountStep.hidden = !isLast;
+  accountActions.hidden = !isLast;
   progress.textContent = t("onboarding.progress", {
     current: extensionI18n.number(index + 1),
     total: extensionI18n.number(steps.length)
@@ -59,21 +65,24 @@ function showStep(index, focusHeading = false) {
   back.inert = isFirst;
   start.inert = !isFirst;
   next.inert = isFirst || isLast;
-  finish.inert = !isLast;
 
   clearModifierKeycap();
-  modifierKeycap = document.querySelector("[data-practice-step]:not([inert]) > .practice-key");
-  // Replacing the frame drops the content listeners, popups, and practice state.
-  const frame = document.createElement("iframe");
-  frame.title = `${t("onboarding.practice")}: ${heading.textContent}`;
-  if (modifierKeycap) {
-    frame.addEventListener("load", () => {
-      const view = frame.contentDocument?.defaultView;
-      if (frame.isConnected && view) watchModifierInput(view);
-    }, { once: true });
+  modifierKeycap = practiceHint?.querySelector(".practice-key") ?? null;
+  // Replacing or removing the frame drops its listeners, popups, and practice state.
+  if (practiceHint) {
+    const frame = document.createElement("iframe");
+    frame.title = `${t("onboarding.practice")}: ${heading.textContent}`;
+    if (modifierKeycap) {
+      frame.addEventListener("load", () => {
+        const view = frame.contentDocument?.defaultView;
+        if (frame.isConnected && view) watchModifierInput(view);
+      }, { once: true });
+    }
+    frame.src = `onboarding-practice.html#${scenario}`;
+    frameSlot.replaceChildren(frame);
+  } else {
+    frameSlot.replaceChildren();
   }
-  frame.src = `onboarding-practice.html#${scenario}`;
-  frameSlot.replaceChildren(frame);
   if (focusHeading) {
     heading.focus({ preventScroll: true });
   }

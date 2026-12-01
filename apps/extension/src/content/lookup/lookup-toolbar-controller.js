@@ -57,18 +57,12 @@ export function createLookupToolbarController(options) {
     lookupTriggerSignature,
     markKnownTriggerIcon
   } = options.surface;
-  const {
-    applyLookupActionsStyle,
-    applyLookupTriggerStyle,
-    applyQuickActionLabelStyle,
-    applyQuickMarkKnownStyle
-  } = options.view;
+  const { applyLookupActionsStyle, applyLookupTriggerStyle } = options.view;
   const {
     normalize,
     openAccountSettings,
     positionLookupTrigger,
     positionPopup,
-    rememberQuickMarkKnownUse,
     scheduleCaptionHistoryWindowHide
   } = options.actions;
   let activeToolbarUnmount = null;
@@ -339,8 +333,7 @@ export function createLookupToolbarController(options) {
     }
     const showMarkKnown = handle.targetKind === "element" &&
       learningActionsFor(handle).some((action) => action.action === "mark-known");
-    const showMarkKnownLabel = showMarkKnown && !state.quickMarkKnownUsed;
-    const signature = lookupTriggerSignature(handle, rect, { showMarkKnown, showMarkKnownLabel });
+    const signature = lookupTriggerSignature(handle, rect, { showMarkKnown });
     if (
       state.activeLookupTrigger?.isConnected &&
       state.activeLookupTriggerSignature === signature &&
@@ -376,7 +369,7 @@ export function createLookupToolbarController(options) {
     if (isCaptionHandle(handle) && handle.targetKind === "range") {
       holdCaptionInteraction(handle, "toolbar-focus", true);
     }
-    const glassWidth = showMarkKnown ? showMarkKnownLabel ? 149 : 69 : 36;
+    const glassWidth = showMarkKnown ? 69 : 36;
     const glassFilterId = ensureLiquidGlassFilter(glassWidth);
     const actions = document.createElement("div");
     actions.setAttribute("data-owh-quick-actions", "");
@@ -385,9 +378,6 @@ export function createLookupToolbarController(options) {
     actions.setAttribute("aria-label", t("lookup.actions"));
     const glassTone = lookupSurfaceTone(handle, rect);
     actions.dataset.owhGlassTone = glassTone;
-    actions.dataset.owhMarkKnownLabel = showMarkKnown
-      ? showMarkKnownLabel ? "expanded" : "compact"
-      : "none";
     if (captionSelectionSnapshot) {
       actions.dataset.owhSelectionId = captionSelectionSnapshot.id;
     }
@@ -490,15 +480,11 @@ export function createLookupToolbarController(options) {
       markKnownButton.type = "button";
       markKnownButton.setAttribute("data-owh-mark-known-trigger", "");
       markKnownButton.dataset.owhState = "ready";
-      const markKnownLabel = document.createElement("span");
-      markKnownLabel.setAttribute("data-owh-quick-action-label", "");
-      markKnownLabel.textContent = t("lookup.markKnown");
-      applyQuickActionLabelStyle(markKnownLabel, showMarkKnownLabel);
-      markKnownButton.replaceChildren(markKnownTriggerIcon(), markKnownLabel);
+      markKnownButton.replaceChildren(markKnownTriggerIcon());
       const markKnownAriaLabel = t("lookup.markKnownTerm", { term: handle.matchedText });
       markKnownButton.setAttribute("aria-label", markKnownAriaLabel);
       markKnownButton.title = markKnownAriaLabel;
-      applyQuickMarkKnownStyle(markKnownButton, showMarkKnownLabel);
+      applyLookupTriggerStyle(markKnownButton);
       markKnownButton.addEventListener("click", async (event) => {
         const capability = issueTrustedOperationCapability(event, "learning");
         if (!capability) {
@@ -506,7 +492,6 @@ export function createLookupToolbarController(options) {
         }
         event.preventDefault();
         event.stopPropagation();
-        rememberQuickMarkKnownUse();
         const actionHandle = resolveToolbarHandle();
         const succeeded = await runLearningAction("mark-known", {
           surface: actionHandle.matchedText,

@@ -1,9 +1,14 @@
-:root { color-scheme: light; }
+:root {
+  color-scheme: light;
+  --practice-ink: #0c0c0f;
+  --practice-action: #171717;
+  --practice-selection: #d4d4d4;
+}
 
 body {
   margin: 0;
-  background: #fbfcf7;
-  color: #202f28;
+  background: #fff;
+  color: var(--practice-ink);
 }
 
 #practice-surface {
@@ -18,7 +23,7 @@ body {
 .practice-article p { margin: 0; }
 .practice-article .practice-kicker {
   margin: 0 0 12px;
-  color: #467465;
+  color: #737373;
   font: 700 11px/1.4 system-ui, sans-serif;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -26,7 +31,7 @@ body {
 .practice-article h1 { margin: 0 0 12px; font-size: clamp(27px, 6vw, 39px); line-height: 1.12; }
 
 [data-practice-select][role="button"] {
-  color: #126451;
+  color: var(--practice-action);
   cursor: pointer;
   text-decoration: underline dotted;
   text-underline-offset: 0.18em;
@@ -37,23 +42,23 @@ body {
 }
 [data-practice-select][role="button"]:hover { text-decoration-style: solid; }
 [data-practice-select][role="button"]:focus-visible {
-  outline: 2px solid #126451;
+  outline: 2px solid var(--practice-action);
   outline-offset: 2px;
 }
-[data-practice-select]::selection { background-color: #bfe6d5; color: #20342a; }
+[data-practice-select]::selection { background-color: var(--practice-selection); color: var(--practice-ink); }
 
 @media (prefers-reduced-motion: no-preference) {
   [data-practice-select][role="button"].is-cued {
     animation: practice-target-pulse 560ms ease-in-out 140ms 2;
   }
   [data-practice-select][role="button"].is-selecting {
-    background: linear-gradient(#bfe6d5, #bfe6d5) left / 0% 100% no-repeat;
+    background: linear-gradient(var(--practice-selection), var(--practice-selection)) left / 0% 100% no-repeat;
     animation: practice-selection-sweep 280ms ease-out both;
   }
   [data-practice-select][role="button"].is-selecting::selection { background-color: transparent; }
   @keyframes practice-target-pulse {
     0%, 100% { background-color: transparent; }
-    50% { background-color: #bcdfcf; }
+    50% { background-color: #e5e5e5; }
   }
   @keyframes practice-selection-sweep {
     from { background-size: 0% 100%; }
@@ -61,7 +66,7 @@ body {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-practice-select][role="button"] { background-color: #e2f2e9; }
+  [data-practice-select][role="button"] { background-color: #f5f5f5; }
 }
 
 #movie_player {

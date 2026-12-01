@@ -23,11 +23,11 @@
 
       <main class="tour-card">
         <div class="tour-progress">
-          <p id="tour-progress">Step 1 of 5</p>
-          <progress id="tour-meter" value="1" max="5" aria-hidden="true"></progress>
+          <p id="tour-progress">Step 1 of 6</p>
+          <progress id="tour-meter" value="1" max="6" aria-hidden="true"></progress>
         </div>
 
-        <div class="tour-step">
+        <div class="tour-step" id="tour-practice-stage">
           <div class="tour-stack">
             <section class="tour-copy" data-tour-step="welcome">
               <h2 tabindex="-1" aria-describedby="tour-progress" data-i18n="onboarding.welcomeTitle">Welcome to LumoraLingo</h2>
@@ -70,7 +70,7 @@
               </div>
               <div class="practice-instruction" data-practice-step="wordbook" inert>
                 <kbd id="practice-modifier" class="practice-key" dir="ltr" aria-hidden="true">Ctrl</kbd>
-                <p data-i18n="onboarding.practiceWordbook">Try the shortcut on “improvise” to save it. Use it again on the highlight to mark it known.</p>
+                <p data-i18n="onboarding.practiceWordbook">Hold the key and double-click “improvise” to save it. Repeat on the highlight to mark it known. For “little garden,” hold the key and drag to select both words instead.</p>
               </div>
               <div class="practice-instruction" data-practice-step="wordwise" inert>
                 <kbd id="practice-wordwise-modifier" class="practice-key" dir="ltr" aria-hidden="true">Ctrl</kbd>
@@ -84,11 +84,19 @@
           </div>
         </div>
 
+        <section class="tour-copy tour-account-step" id="tour-account-step" data-tour-step="account" hidden inert>
+          <h2 tabindex="-1" aria-describedby="tour-progress" data-i18n="onboarding.accountTitle">Sign in to LumoraLingo</h2>
+          <p data-i18n="onboarding.accountBody">Sign in to sync your wordbook and use Word Wise with your account. You can finish the guide without signing in.</p>
+        </section>
+
         <div class="tour-actions">
+          <div class="tour-account-actions" id="tour-account-actions" hidden>
+            <a class="button primary" href="options.html#section-account" data-i18n="onboarding.openAccountSettings">Open account settings</a>
+            <a class="button" id="tour-finish" href="history.html" data-i18n="onboarding.finish">Finish guide</a>
+          </div>
           <button class="button" type="button" id="tour-back" data-i18n="onboarding.back" inert>Back</button>
           <button class="button primary" type="button" id="tour-start" data-i18n="onboarding.start" disabled>Start guide</button>
           <button class="button primary" type="button" id="tour-next" data-i18n="onboarding.next" inert>Next</button>
-          <a class="button primary" id="tour-finish" href="history.html" data-i18n="onboarding.finish" inert>Finish guide</a>
         </div>
       </main>
     </div>

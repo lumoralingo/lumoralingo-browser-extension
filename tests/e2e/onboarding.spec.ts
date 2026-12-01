@@ -1,5 +1,24 @@
-import { expect, test, type BrowserContext } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator } from "@playwright/test";
 import { getExtensionId, launchExtensionContext, setExtensionStorage } from "../../packages/test-harness/src/extension.js";
+
+// Measure actual glyphs without adding a wrapper or setting the browser's selection.
+function sampleWordPosition(sample: Locator, word: string, edge: "start" | "middle" | "end" = "middle") {
+  return sample.evaluate((element, { word, edge }) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const offset = node.nodeValue?.indexOf(word) ?? -1;
+      if (offset < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, offset);
+      range.setEnd(node, offset + word.length);
+      const rect = range.getBoundingClientRect();
+      const origin = element.getBoundingClientRect();
+      const x = edge === "start" ? rect.left + 1 : edge === "end" ? rect.right - 1 : rect.left + rect.width / 2;
+      return { x: x - origin.left, y: rect.top - origin.top + rect.height / 2 };
+    }
+    throw new Error(`Missing practice word: ${word}`);
+  }, { word, edge });
+}
 
 async function findInstallGuide(context: BrowserContext) {
   const origin = `chrome-extension://${await getExtensionId(context)}`;
@@ -8,7 +27,7 @@ async function findInstallGuide(context: BrowserContext) {
   return { page: guideTabs()[0]!, origin };
 }
 
-test("five-step install guide uses real lookup, quick-save, Word Wise, and caption controls without changing History", async () => {
+test("six-step install guide uses real practice controls and finishes without changing History", async () => {
   const { context } = await launchExtensionContext();
   try {
     const { page, origin } = await findInstallGuide(context);
@@ -31,7 +50,9 @@ test("five-step install guide uses real lookup, quick-save, Word Wise, and capti
       await expect(english.locator("blockquote")).toContainText(sentence);
     };
 
-    await expect(progress).toHaveText("Step 1 of 5");
+    await expect(progress).toHaveText("Step 1 of 6");
+    await expect(page.locator(".tour-preview")).toHaveCSS("background-color", "rgb(245, 245, 245)");
+    await expect(practice.locator("body")).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await expect(modifierKeycap).toBeHidden();
     await practice.locator(".owh-highlight[data-owh-canonical='curiosity']").press("Enter");
     await expectContext("On this walk, curiosity led me away from the main road.");
@@ -54,7 +75,7 @@ test("five-step install guide uses real lookup, quick-save, Word Wise, and capti
 
     await page.getByRole("button", { name: "Start guide" }).click();
     await expect(page.getByRole("heading", { name: "Look up a word or phrase" })).toBeFocused();
-    await expect(progress).toHaveText("Step 2 of 5");
+    await expect(progress).toHaveText("Step 2 of 6");
 
     const phrase = practice.getByRole("button", { name: "change of plans", exact: true });
     await phrase.click();
@@ -77,21 +98,22 @@ test("five-step install guide uses real lookup, quick-save, Word Wise, and capti
     await expect(practice.locator(".owh-highlight[data-owh-canonical='detour']")).toBeVisible();
 
     await next.click();
-    await expect(progress).toHaveText("Step 3 of 5");
+    await expect(progress).toHaveText("Step 3 of 6");
     await expect(popup).toBeHidden();
     await practice.locator(".owh-highlight[data-owh-canonical='resilient']").press("Enter");
     await expectContext("A resilient little garden grew beside the path, even after the storm.");
     await expect(popup).toContainText("Able to recover after something difficult happens.");
     await page.keyboard.press("Escape");
     await expect(popup).toBeHidden();
-    const improvise = practice.locator("#practice-improvise");
-    const selectedText = () => improvise.evaluate(() => window.getSelection()?.toString() ?? "");
+    const sample = practice.locator("#practice-wordbook-sample");
+    const improvisePosition = () => sampleWordPosition(sample, "improvise");
+    const selectedText = () => sample.evaluate(() => window.getSelection()?.toString() ?? "");
     await expect(modifierKeycap).toBeVisible();
     const modifier = (await modifierKeycap.textContent()) === "⌘" ? "Meta" : "Control";
     await page.keyboard.down(modifier);
     try {
       await expect(modifierKeycap).toHaveAttribute("data-pressed", "");
-      await improvise.dblclick();
+      await sample.dblclick({ position: await improvisePosition() });
       await expect(modifierKeycap).toHaveAttribute("data-pressed", "");
     } finally {
       await page.keyboard.up(modifier);
@@ -110,15 +132,39 @@ test("five-step install guide uses real lookup, quick-save, Word Wise, and capti
     expect(await selectedText()).toBe("");
 
     // Reuse the same gesture on the same page to return the mastered word to Learning.
-    await improvise.dblclick({ modifiers: ["ControlOrMeta"] });
+    await sample.dblclick({ position: await improvisePosition(), modifiers: [modifier] });
     await expect(saved).toBeVisible();
     await expect(status).toHaveCount(0);
     await expect(popup).toBeHidden();
     expect(await selectedText()).toBe("");
 
+    // A real drag can save a phrase that includes the existing word highlight.
+    await sample.scrollIntoViewIfNeeded();
+    const box = await sample.boundingBox();
+    if (!box) throw new Error("Missing Step 3 practice sample bounds");
+    const start = await sampleWordPosition(sample, "had", "start");
+    const end = await sampleWordPosition(sample, "improvise", "end");
+    await page.keyboard.down(modifier);
+    try {
+      await page.mouse.move(box.x + start.x, box.y + start.y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + end.x, box.y + end.y, { steps: 8 });
+      await page.mouse.up();
+    } finally {
+      await page.keyboard.up(modifier);
+    }
+    const savedPhrase = practice.locator(".owh-highlight[data-owh-canonical='had to improvise'][data-owh-match-kind='phrase']");
+    await expect(savedPhrase).toBeVisible();
+    await expect(savedPhrase).toHaveText("had to improvise");
+    await expect(saved).toHaveCount(0);
+    await expect(status).toHaveCount(0);
+    await expect(lookup).toBeHidden();
+    await expect(popup).toBeHidden();
+    expect(await selectedText()).toBe("");
+
     await next.click();
     await expect(page.getByRole("heading", { name: "Read with Word Wise" })).toBeFocused();
-    await expect(progress).toHaveText("Step 4 of 5");
+    await expect(progress).toHaveText("Step 4 of 6");
     const wordWiseKeycap = page.locator("#practice-wordwise-modifier");
     const hoverGloss = practice.locator("[data-owh-inline-gloss-layer='document'][data-owh-inline-gloss-layout='hover']");
     const wordWiseHighlights = practice.locator(".owh-highlight");
@@ -158,9 +204,10 @@ test("five-step install guide uses real lookup, quick-save, Word Wise, and capti
     await page.emulateMedia({ reducedMotion: "reduce" });
     await next.click();
     await expect(page.getByRole("heading", { name: "Learn from YouTube captions" })).toBeFocused();
-    await expect(progress).toHaveText("Step 5 of 5");
+    await expect(progress).toHaveText("Step 5 of 6");
     await expect(wordWiseKeycap).toBeHidden();
-    await expect(next).toBeHidden();
+    await expect(next).toBeVisible();
+    await expect(page.locator("#tour-account-step")).toBeHidden();
     await expect(practice.getByText("YouTube", { exact: true })).toBeVisible();
     await expect(practice.locator("svg.practice-caption-scene")).toBeVisible();
     await expect(practice.locator("audio, video[src], video[controls], video[autoplay], video source")).toHaveCount(0);
@@ -190,11 +237,30 @@ test("five-step install guide uses real lookup, quick-save, Word Wise, and capti
     await expect(practice.locator("[data-owh-caption-visual='valley']")).toBeVisible();
 
     await page.getByRole("button", { name: "Back", exact: true }).click();
-    await expect(progress).toHaveText("Step 4 of 5");
+    await expect(progress).toHaveText("Step 4 of 6");
     await expect(wordWiseKeycap).not.toHaveAttribute("data-pressed", "");
     await expect(pageGlosses).toHaveCount(0);
     await next.click();
-    await page.getByRole("link", { name: "Finish guide" }).click();
+    const guideSize = () => page.locator(".tour-card").evaluate((card) => {
+      const { width, height } = card.getBoundingClientRect();
+      return { width, height };
+    });
+    const captionsSize = await guideSize();
+    await next.click();
+    await expect(page.getByRole("heading", { name: "Sign in to LumoraLingo" })).toBeFocused();
+    await expect(progress).toHaveText("Step 6 of 6");
+    await expect(page.locator("#tour-practice-stage")).toBeHidden();
+    await expect(page.locator("#practice-frame iframe")).toHaveCount(0);
+    const accountSize = await guideSize();
+    expect(accountSize.width).toBeLessThan(captionsSize.width);
+    expect(accountSize.width).toBeLessThanOrEqual(600);
+    expect(accountSize.height).toBeLessThan(captionsSize.height - 100);
+    await expect(next).toBeHidden();
+    await expect(page.getByRole("link", { name: "Skip guide" })).toBeHidden();
+    const accountActions = page.locator("#tour-account-actions");
+    await expect(accountActions.getByRole("link", { name: "Open account settings" }))
+      .toHaveAttribute("href", "options.html#section-account");
+    await accountActions.getByRole("link", { name: "Finish guide" }).click();
     await expect(page).toHaveURL(`${origin}/history.html`);
     await expect(page.getByRole("heading", { name: "No learning history yet" })).toBeVisible();
   } finally {
@@ -232,26 +298,41 @@ test("guide can be skipped and reopened from History and Settings in the user's 
     await expect(popup).toBeHidden();
 
     const start = page.getByRole("button", { name: "ابدأ الدليل" });
-    const primary = page.locator(".tour-actions .primary:not([inert])");
+    const primary = page.locator(".tour-actions > .primary:not([inert])");
+    const documentBounds = (element: Locator) => element.evaluate((node) => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return { x: x + window.scrollX, y: y + window.scrollY, width, height };
+    });
     await expect(start).toBeEnabled();
-    await start.scrollIntoViewIfNeeded();
-    const startBounds = await start.boundingBox();
-    expect(startBounds).not.toBeNull();
+    const startBounds = await documentBounds(start);
     await start.click();
     await expect(page.getByRole("heading", { name: "ابحث عن كلمة أو عبارة" })).toBeFocused();
-    await expect.poll(() => primary.boundingBox()).toEqual(startBounds);
+    await expect.poll(() => documentBounds(primary)).toEqual(startBounds);
     for (const scenario of ["wordbook", "wordwise", "captions"]) {
       await primary.click();
       await expect(page.locator(`[data-tour-step="${scenario}"] h2`)).toBeFocused();
-      await expect.poll(() => primary.boundingBox()).toEqual(startBounds);
+      await expect.poll(() => documentBounds(primary)).toEqual(startBounds);
     }
+    await primary.click();
+    await expect(page.locator("#tour-account-step h2")).toBeFocused();
     await expect(page.locator("#tour-finish")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+    await page.locator("#tour-back").click();
+    await expect(page.locator("#tour-account-actions")).toBeHidden();
+    await expect(practice.locator("svg.practice-caption-scene")).toBeVisible();
     await page.locator("#tour-back").click();
     await expect(page.locator('[data-tour-step="wordwise"] h2')).toBeFocused();
     await expect(page.locator("#practice-wordwise-modifier")).toBeVisible();
     await expect(page.locator('[data-practice-step="wordwise"] p')).toContainText("مرّر المؤشر فوق أي كلمة أو عبارة مميّزة");
-    await expect.poll(() => primary.boundingBox()).toEqual(startBounds);
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+    await expect.poll(() => documentBounds(primary)).toEqual(startBounds);
+
+    await primary.click(); // Captions
+    await primary.click(); // Sign in
+    await page.getByRole("link", { name: "فتح إعدادات الحساب" }).click();
+    await expect(page).toHaveURL(`${origin}/options.html#section-account`);
+    await expect(page.locator("#section-account [data-section-toggle]")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("#lumora-login")).toBeVisible();
+    await expect(page.locator("#lumora-signed-in-status")).toHaveText("تم تسجيل الخروج");
   } finally {
     await context.close();
   }

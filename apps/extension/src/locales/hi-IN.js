@@ -147,6 +147,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "LumoraLingo खाता",
   "options.llm.inlineGlossCustom": "सक्रिय कस्टम प्रदाता",
   "options.llm.inlineGlossSourceHint": "LumoraLingo खाते के लिए API कुंजी की ज़रूरत नहीं है। साइन इन करें और AI की अनुमतियाँ में ‘वाक्यांश का अर्थ समझें’ चालू करें, ताकि पाठ LumoraLingo और वहाँ बताए गए प्रदाताओं के साथ साझा हो सके।",
+  "options.llm.inlineGlossSignInHint": "आप साइन इन नहीं हैं। होवर करने या शॉर्टकट इस्तेमाल करने पर छोटे अर्थ देखने के लिए खाता सेक्शन में साइन इन करें।",
   "options.llm.inlineGlossTitle": "होवर पर छोटे अर्थ चालू करें",
   "options.llm.profilesAria": "LLM प्रोफ़ाइल",
   "options.llm.addPreset": "प्रीसेट से जोड़ें",
@@ -571,7 +572,7 @@ const messages = {
   "onboarding.practice": "सिर्फ़ अभ्यास के लिए",
   "onboarding.practiceWelcome": "उपलब्ध कार्रवाइयाँ देखने के लिए ‘curiosity’ पर माउस ले जाएँ या क्लिक करें।",
   "onboarding.practiceLookup": "टेक्स्ट चुनने के लिए ‘detour’ या ‘change of plans’ पर क्लिक करें, फिर खोज आइकन पर क्लिक करें।",
-  "onboarding.practiceWordbook": "शॉर्टकट से ‘improvise’ सहेजें। हाइलाइट किए गए शब्द पर इसे दोबारा इस्तेमाल करके शब्द को ज्ञात चिह्नित करें।",
+  "onboarding.practiceWordbook": "‘improvise’ सहेजने के लिए कुंजी दबाए रखें और शब्द पर डबल-क्लिक करें। शब्द को ज्ञात चिह्नित करने के लिए हाइलाइट पर इसे दोहराएँ। ‘little garden’ के लिए कुंजी दबाए रखें और माउस से खींचकर दोनों शब्द चुनें।",
   "onboarding.practiceCaptions": "कैप्शन के किसी हाइलाइट किए गए शब्द पर माउस का पॉइंटर ले जाएँ, फिर खोज आइकन पर क्लिक करें।",
   "onboarding.saveTitle": "अपनी शब्द-पुस्तिका बनाएँ",
   "onboarding.saveBody": "खोज के नतीजे में ‘शब्द-पुस्तिका में जोड़ें’ चुनें। सहेजे या आयात किए गए शब्द चालू साइटों पर हाइलाइट हो सकते हैं। सहेजे गए शब्द सीखने के इतिहास में देखें।",
@@ -583,6 +584,9 @@ const messages = {
   "onboarding.captionsTitle": "YouTube कैप्शन से सीखें",
   "onboarding.captionsBody": "YouTube के वीडियो पेज पर अंग्रेज़ी कैप्शन चालू करें। खोजने का विकल्प देखने के लिए कैप्शन के किसी शब्द पर पॉइंटर ले जाएँ। वाक्यांश चुनने के लिए कैप्शन के कई शब्दों पर क्लिक करें।",
   "onboarding.captionsTip": "अगर कैप्शन की कार्रवाइयाँ नहीं दिखती हैं, तो सेटिंग → साइट पहुँच में देखें कि साइट और YouTube कैप्शन की हाइलाइटिंग, दोनों चालू हैं।",
+  "onboarding.accountTitle": "LumoraLingo में साइन इन करें",
+  "onboarding.accountBody": "अपनी शब्द-पुस्तिका सिंक करने और अपने खाते से Word Wise इस्तेमाल करने के लिए साइन इन करें। आप बिना साइन इन किए भी गाइड पूरी कर सकते हैं।",
+  "onboarding.openAccountSettings": "खाता सेटिंग खोलें",
 };
 
 export default Object.freeze(messages);

@@ -150,6 +150,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "Аккаунт LumoraLingo",
   "options.llm.inlineGlossCustom": "Активный пользовательский поставщик",
   "options.llm.inlineGlossSourceHint": "Для аккаунта LumoraLingo ключ API не нужен. Войдите и включите «Объяснение выражений» в разрешениях ИИ, чтобы отправлять текст в LumoraLingo и указанным там поставщикам.",
+  "options.llm.inlineGlossSignInHint": "Вы не вошли в аккаунт. Войдите в разделе «Аккаунт», чтобы видеть краткие значения при наведении или по сочетанию клавиш.",
   "options.llm.inlineGlossTitle": "Включить краткие значения при наведении",
   "options.llm.profilesAria": "Профили LLM",
   "options.llm.addPreset": "Добавить из шаблона",
@@ -583,7 +584,7 @@ const messages = {
   "onboarding.practice": "Только для тренировки",
   "onboarding.practiceWelcome": "Наведите указатель на слово «curiosity» или нажмите на него, чтобы увидеть доступные действия.",
   "onboarding.practiceLookup": "Нажмите на «detour» или «change of plans», чтобы выделить текст, а затем нажмите на значок поиска.",
-  "onboarding.practiceWordbook": "Сохраните «improvise» с помощью сочетания клавиш. Повторите его на подсвеченном слове, чтобы отметить его как известное.",
+  "onboarding.practiceWordbook": "Удерживайте клавишу и дважды щёлкните по слову «improvise», чтобы его сохранить. Повторите действие на подсвеченном слове, чтобы отметить его как известное. Чтобы сохранить «little garden», удерживайте клавишу и выделите оба слова мышью.",
   "onboarding.practiceCaptions": "Наведите курсор на выделенное слово в субтитрах, затем нажмите значок поиска.",
   "onboarding.saveTitle": "Соберите свой словарь",
   "onboarding.saveBody": "В результатах поиска выберите «Добавить в словарь». Сохранённые и импортированные слова могут подсвечиваться на включённых сайтах. Сохранённые слова доступны в истории обучения.",
@@ -595,6 +596,9 @@ const messages = {
   "onboarding.captionsTitle": "Учитесь с субтитрами YouTube",
   "onboarding.captionsBody": "Включите английские субтитры на странице видео YouTube и наведите курсор на слово в субтитрах, чтобы увидеть действие поиска. Нажмите на несколько слов в субтитрах, чтобы выбрать выражение.",
   "onboarding.captionsTip": "Если действия в субтитрах не появляются, проверьте в разделе «Настройки → Доступ к сайтам», включены ли сайт и выделение субтитров YouTube.",
+  "onboarding.accountTitle": "Войдите в LumoraLingo",
+  "onboarding.accountBody": "Войдите, чтобы синхронизировать свой словарь и пользоваться Word Wise через свой аккаунт. Завершить руководство можно и без входа.",
+  "onboarding.openAccountSettings": "Открыть настройки аккаунта",
 };
 
 export default Object.freeze(messages);

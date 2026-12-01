@@ -32,7 +32,7 @@ describe("onboarding practice", () => {
       "https://example.com/onboarding-practice.html#wordwise",
       "chrome-extension://another/onboarding-practice.html#captions",
       "chrome-extension://test/onboarding-practice.html?other#captions",
-      "chrome-extension://test/onboarding-practice.html#settings",
+      "chrome-extension://test/onboarding-practice.html#account",
       "chrome-extension://test/onboarding.html#captions"
     ]) {
       expect(onboardingPracticeScenario(new URL(url), runtime)).toBeNull();

@@ -150,6 +150,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "Conta LumoraLingo",
   "options.llm.inlineGlossCustom": "Provedor personalizado ativo",
   "options.llm.inlineGlossSourceHint": "Sua conta LumoraLingo dispensa uma chave de API. Entre e ative «Explicar uma expressão» nas permissões de IA para compartilhar o texto com a LumoraLingo e os provedores listados ali.",
+  "options.llm.inlineGlossSignInHint": "Você não está conectado. Entre pela seção Conta para ver os significados curtos ao passar o cursor ou usar o atalho.",
   "options.llm.inlineGlossTitle": "Ativar significados curtos ao passar o cursor",
   "options.llm.profilesAria": "Perfis de LLM",
   "options.llm.addPreset": "Adicionar de uma predefinição",
@@ -596,7 +597,7 @@ const messages = {
   "onboarding.practice": "Só para praticar",
   "onboarding.practiceWelcome": "Passe o cursor sobre «curiosity» ou clique na palavra para ver as ações disponíveis.",
   "onboarding.practiceLookup": "Clique em «detour» ou «change of plans» para selecionar o texto e depois clique no ícone de consulta.",
-  "onboarding.practiceWordbook": "Use o atalho em «improvise» para salvar a palavra. Use-o de novo na palavra destacada para marcá-la como conhecida.",
+  "onboarding.practiceWordbook": "Mantenha a tecla pressionada e clique duas vezes em «improvise» para salvar a palavra. Repita na palavra destacada para marcá-la como conhecida. Para «little garden», mantenha a tecla pressionada e arraste o cursor para selecionar as duas palavras.",
   "onboarding.practiceCaptions": "Passe o cursor sobre uma palavra destacada na legenda e clique no ícone de consulta.",
   "onboarding.saveTitle": "Monte seu caderno de palavras",
   "onboarding.saveBody": "Em uma consulta, escolha Adicionar ao caderno. As palavras que você salva ou importa podem ser destacadas em sites habilitados. Revise as palavras salvas no Histórico de aprendizado.",
@@ -608,6 +609,9 @@ const messages = {
   "onboarding.captionsTitle": "Aprenda com as legendas do YouTube",
   "onboarding.captionsBody": "Ative as legendas em inglês em um vídeo do YouTube e passe o cursor sobre uma palavra da legenda para ver a opção Consultar. Clique em várias palavras da legenda para selecionar uma expressão.",
   "onboarding.captionsTip": "Se as ações de legenda não aparecerem, verifique em Configurações → Acesso a sites se o site e o destaque nas legendas do YouTube estão habilitados.",
+  "onboarding.accountTitle": "Entre na sua conta LumoraLingo",
+  "onboarding.accountBody": "Entre para sincronizar seu caderno de palavras e usar o Word Wise com a sua conta. Você pode concluir o guia sem entrar.",
+  "onboarding.openAccountSettings": "Abrir configurações da conta",
 };
 
 export default Object.freeze(messages);

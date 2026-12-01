@@ -58,6 +58,7 @@ export function createInteractionTargetController(options) {
   let popupDismissInstalled = false;
   let nativeCaptionHoverHandle = null;
   let quickAddPress = null;
+  let quickAddDragReleased = false;
   let quickAddLookupSuppressedUntil = 0;
   function registerLegacyHighlightTarget(element) {
     if (!(element instanceof HTMLElement) || legacyHandleByElement.has(element)) {
@@ -652,6 +653,7 @@ export function createInteractionTargetController(options) {
           return;
         }
         quickAddPress = null;
+        quickAddDragReleased = false;
         if (isLookupUiEvent(event) || eventTargetsNativeQuickAddControl(event)) {
           return;
         }
@@ -673,7 +675,8 @@ export function createInteractionTargetController(options) {
         }
         if (hasQuickAddModifier(event)) {
           quickAddLookupSuppressedUntil = performance.now() + 500;
-          if (eventTargetsNativeQuickAddControl(event)) {
+          // The release can already have handled a drag, even if a dblclick follows it.
+          if (quickAddDragReleased || eventTargetsNativeQuickAddControl(event)) {
             return;
           }
           // Resolve the rendered target before the browser's word selection:
@@ -714,17 +717,19 @@ export function createInteractionTargetController(options) {
         if (!event.isTrusted) {
           return;
         }
-        const quickAddDrag = isQuickAddDrag(quickAddPress, event);
+        quickAddDragReleased = isQuickAddDrag(quickAddPress, event);
         quickAddPress = null;
         if (isLookupUiEvent(event)) {
           window.clearTimeout(state.selectionLookupTimer);
           return;
         }
-        if (quickAddDrag) {
+        if (quickAddDragReleased) {
           const target = lookupTargetFromSelection({ x: event.clientX, y: event.clientY });
           if (target) {
             window.clearTimeout(state.selectionLookupTimer);
             quickAddLookupSuppressedUntil = performance.now() + 500;
+            // The cloned range stays available while the wordbook rewrites the text.
+            window.getSelection()?.removeAllRanges();
             closeLookupTrigger({ reason: "quick-add-drag-selection" });
             void quickAddLearning(target, event, { x: event.clientX, y: event.clientY });
             return;

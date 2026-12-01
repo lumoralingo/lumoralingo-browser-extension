@@ -44,6 +44,38 @@ test("Datamuse is off by default and can be enabled in Settings", async () => {
   }
 });
 
+test("Word Wise defaults to the account source and explains when sign-in is needed", async () => {
+  const { context: freshContext } = await launchExtensionContext();
+  try {
+    const page = await freshContext.newPage();
+    await page.goto(`chrome-extension://${await getExtensionId(freshContext)}/options.html#section-llm`);
+    const hover = page.locator("#inlineGlossEnabled");
+    const source = page.locator("#inlineGlossSource");
+    const hint = page.locator("#inline-gloss-sign-in-hint");
+    await expect(hover).toBeChecked();
+    await expect(source).toHaveValue("account");
+    await expect(hint).toBeVisible();
+    await expect(hint).toContainText("Sign in under Account");
+
+    await hover.uncheck();
+    await source.selectOption("custom");
+    await expect(hint).toBeHidden();
+    await source.selectOption("account");
+    await expect(hint).toBeVisible();
+
+    await page.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+    await page.locator("#lumora-login").click();
+    await expect(page.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+    await expect(hint).toBeHidden();
+    await expect(source).toHaveValue("account");
+    await expect(hover).not.toBeChecked();
+    await page.locator("#lumora-logout").click();
+    await expect(hint).toBeVisible();
+  } finally {
+    await freshContext.close();
+  }
+});
+
 test("History opens Settings without an intermediate toolbar menu", async () => {
   const historyPage = await openExtensionPage("history.html");
   await expect(historyPage).toHaveURL(`chrome-extension://${extensionId}/history.html`);

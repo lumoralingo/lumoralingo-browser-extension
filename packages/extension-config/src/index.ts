@@ -3,9 +3,10 @@ export const DEFAULT_YOUTUBE_CAPTION_HISTORY_COUNT = 2;
 
 export type ExtensionConfigMode = "test" | "dev" | "prod";
 export type InlineGlossSource = "account" | "custom";
+export const DEFAULT_INLINE_GLOSS_SOURCE = "account";
 
-export function normalizeInlineGlossSource(value: unknown, fallback: InlineGlossSource = "custom"): InlineGlossSource {
-  return value === "account" || value === "custom" ? value : fallback;
+export function normalizeInlineGlossSource(value: unknown): InlineGlossSource {
+  return value === "custom" ? "custom" : DEFAULT_INLINE_GLOSS_SOURCE;
 }
 
 export const SUPPORTED_EXTENSION_LOCALES = [
@@ -124,7 +125,7 @@ export function extensionConfigDefaultsForMode(
     configSchemaVersion: CONFIG_SCHEMA_VERSION,
     uiLocale: normalizeExtensionLocale(localeDefaults.uiLocale, "en-US"),
     explanationLocale: normalizeExtensionLocale(localeDefaults.explanationLocale, "en-US"),
-    inlineGlossEnabled: false,
+    inlineGlossEnabled: true,
     youtubeCaptionHistoryCount: DEFAULT_YOUTUBE_CAPTION_HISTORY_COUNT,
     ...modeDefaults,
     siteAllowlist: [],
@@ -162,7 +163,10 @@ export function createConfigMigrationPlan(
   const projected: Record<string, unknown> = { ...stored, ...migrationValues };
   const defaultValues: Partial<ExtensionConfig> = {};
   const writableDefaultValues = defaultValues as Record<string, unknown>;
-  for (const [key, value] of Object.entries(extensionConfigDefaultsForMode(mode, localeDefaults))) {
+  const defaults = extensionConfigDefaultsForMode(mode, localeDefaults);
+  // Choosing a custom source doesn't turn it on if the hover preference is missing.
+  if (projected.inlineGlossSource === "custom") defaults.inlineGlossEnabled = false;
+  for (const [key, value] of Object.entries(defaults)) {
     if (projected[key] === undefined) {
       writableDefaultValues[key] = cloneConfigValue(value);
     }
@@ -206,7 +210,7 @@ export function normalizeExtensionConfig(
     configSchemaVersion: Math.max(CONFIG_SCHEMA_VERSION, normalizeSchemaVersion(migrated.configSchemaVersion)),
     uiLocale: normalizeExtensionLocale(migrated.uiLocale, defaults.uiLocale),
     explanationLocale: normalizeExtensionLocale(migrated.explanationLocale, defaults.explanationLocale),
-    inlineGlossEnabled: booleanOrDefault(migrated.inlineGlossEnabled, defaults.inlineGlossEnabled),
+    inlineGlossEnabled: migrated.inlineGlossEnabled === true,
     enableAllSites: booleanOrDefault(migrated.enableAllSites, defaults.enableAllSites),
     enableLocalhostByDefault: booleanOrDefault(migrated.enableLocalhostByDefault, defaults.enableLocalhostByDefault),
     siteAllowlist: normalizeStringList(migrated.siteAllowlist),

@@ -146,6 +146,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "บัญชี LumoraLingo",
   "options.llm.inlineGlossCustom": "ผู้ให้บริการแบบกำหนดเองที่ใช้อยู่",
   "options.llm.inlineGlossSourceHint": "บัญชี LumoraLingo ไม่ต้องใช้คีย์ API ลงชื่อเข้าใช้และเปิด ‘อธิบายวลี’ ในสิทธิ์การใช้ AI เพื่อแชร์ข้อความกับ LumoraLingo และผู้ให้บริการที่ระบุไว้ที่นั่น",
+  "options.llm.inlineGlossSignInHint": "คุณยังไม่ได้ลงชื่อเข้าใช้ ลงชื่อเข้าใช้ในส่วนบัญชีเพื่อดูความหมายสั้น ๆ เมื่อวางเมาส์หรือใช้ปุ่มลัด",
   "options.llm.inlineGlossTitle": "เปิดความหมายสั้น ๆ เมื่อวางเมาส์",
   "options.llm.profilesAria": "โปรไฟล์ LLM",
   "options.llm.addPreset": "เพิ่มจากค่าที่ตั้งไว้",
@@ -560,7 +561,7 @@ const messages = {
   "onboarding.practice": "สำหรับฝึกเท่านั้น",
   "onboarding.practiceWelcome": "วางเมาส์เหนือคำว่า ‘curiosity’ หรือคลิกที่คำเพื่อดูสิ่งที่ทำได้",
   "onboarding.practiceLookup": "คลิก ‘detour’ หรือ ‘change of plans’ เพื่อเลือกข้อความ แล้วคลิกไอคอนค้นหา",
-  "onboarding.practiceWordbook": "ลองใช้ทางลัดเพื่อบันทึก ‘improvise’ แล้วใช้ทางลัดซ้ำบนคำที่ไฮไลต์เพื่อทำเครื่องหมายว่ารู้คำนี้แล้ว",
+  "onboarding.practiceWordbook": "กดแป้นค้างไว้แล้วดับเบิลคลิก ‘improvise’ เพื่อบันทึก ทำซ้ำบนคำที่ไฮไลต์เพื่อทำเครื่องหมายว่ารู้คำนี้แล้ว สำหรับ ‘little garden’ ให้กดแป้นค้างไว้แล้วลากเมาส์เพื่อเลือกทั้งสองคำแทน",
   "onboarding.practiceCaptions": "วางเมาส์เหนือคำที่ไฮไลต์ในคำบรรยาย แล้วคลิกไอคอนค้นหา",
   "onboarding.saveTitle": "สร้างสมุดคำศัพท์ของคุณ",
   "onboarding.saveBody": "เลือกเพิ่มในสมุดคำศัพท์จากผลการค้นหา คำที่บันทึกหรือนำเข้าสามารถไฮไลต์ได้ในเว็บไซต์ที่เปิดใช้งาน ดูคำที่บันทึกไว้ได้ในประวัติการเรียนรู้",
@@ -572,6 +573,9 @@ const messages = {
   "onboarding.captionsTitle": "เรียนรู้จากคำบรรยาย YouTube",
   "onboarding.captionsBody": "เปิดคำบรรยายภาษาอังกฤษบนหน้าวิดีโอ YouTube แล้ววางเมาส์เหนือคำในคำบรรยายเพื่อดูตัวเลือกค้นหา คลิกหลายคำในคำบรรยายเพื่อเลือกเป็นวลี",
   "onboarding.captionsTip": "หากไม่เห็นตัวเลือกในคำบรรยาย ให้ไปที่การตั้งค่า → การเข้าถึงเว็บไซต์ และตรวจสอบว่าเปิดใช้งานทั้งเว็บไซต์และการไฮไลต์ในคำบรรยาย YouTube แล้ว",
+  "onboarding.accountTitle": "ลงชื่อเข้าใช้ LumoraLingo",
+  "onboarding.accountBody": "ลงชื่อเข้าใช้เพื่อซิงค์สมุดคำศัพท์และใช้ Word Wise ด้วยบัญชีของคุณ คุณสามารถดูคำแนะนำจนจบได้โดยไม่ต้องลงชื่อเข้าใช้",
+  "onboarding.openAccountSettings": "เปิดการตั้งค่าบัญชี",
 };
 
 export default Object.freeze(messages);

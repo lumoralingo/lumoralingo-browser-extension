@@ -146,6 +146,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "حساب LumoraLingo",
   "options.llm.inlineGlossCustom": "المزوّد المخصّص النشط",
   "options.llm.inlineGlossSourceHint": "لا يحتاج حساب LumoraLingo إلى مفتاح API. سجّل الدخول وفعّل «شرح عبارة» في أذونات الذكاء الاصطناعي لمشاركة النص مع LumoraLingo والمزوّدين المذكورين هناك.",
+  "options.llm.inlineGlossSignInHint": "لم تسجّل الدخول. سجّل الدخول من قسم الحساب لرؤية المعاني القصيرة عند تمرير المؤشر أو استخدام الاختصار.",
   "options.llm.inlineGlossTitle": "تفعيل المعاني القصيرة عند تمرير المؤشر",
   "options.llm.profilesAria": "ملفات LLM",
   "options.llm.addPreset": "إضافة من إعداد مسبق",
@@ -560,7 +561,7 @@ const messages = {
   "onboarding.practice": "للتدريب فقط",
   "onboarding.practiceWelcome": "مرّر المؤشر فوق كلمة «curiosity» أو انقر عليها لعرض الإجراءات المتاحة.",
   "onboarding.practiceLookup": "انقر على «detour» أو «change of plans» لتحديد النص، ثم انقر على أيقونة البحث.",
-  "onboarding.practiceWordbook": "جرّب الاختصار لحفظ «improvise». استخدمه مرة أخرى على الكلمة المميّزة لتحديدها ككلمة معروفة.",
+  "onboarding.practiceWordbook": "اضغط مطولًا على المفتاح وانقر نقرًا مزدوجًا على «improvise» لحفظها. كرّر ذلك على الكلمة المميّزة لتحديدها ككلمة معروفة. ولحفظ «little garden»، اضغط مطولًا على المفتاح واسحب لتحديد الكلمتين بدلًا من النقر المزدوج.",
   "onboarding.practiceCaptions": "حرّك مؤشر الفأرة فوق كلمة مميّزة في الترجمة النصية، ثم انقر على أيقونة البحث.",
   "onboarding.saveTitle": "أنشئ دفتر كلماتك",
   "onboarding.saveBody": "اختر «إضافة إلى دفتر الكلمات» في نافذة البحث. يمكن تمييز الكلمات التي تحفظها أو تستوردها في المواقع المفعّلة. راجع الكلمات المحفوظة في سجل التعلّم.",
@@ -572,6 +573,9 @@ const messages = {
   "onboarding.captionsTitle": "تعلّم من تسميات YouTube التوضيحية",
   "onboarding.captionsBody": "شغّل التسميات التوضيحية بالإنجليزية في صفحة فيديو على YouTube، ثم مرّر المؤشر فوق كلمة فيها ليظهر خيار البحث. انقر على عدة كلمات في التسميات التوضيحية لتحديد عبارة.",
   "onboarding.captionsTip": "إذا لم تظهر إجراءات التسميات التوضيحية، فتأكّد من تفعيل الموقع وتمييز تسميات YouTube التوضيحية في الإعدادات ← الوصول إلى المواقع.",
+  "onboarding.accountTitle": "سجّل الدخول إلى LumoraLingo",
+  "onboarding.accountBody": "سجّل الدخول لمزامنة دفتر كلماتك واستخدام Word Wise عبر حسابك. يمكنك إنهاء الدليل دون تسجيل الدخول.",
+  "onboarding.openAccountSettings": "فتح إعدادات الحساب",
 };
 
 export default Object.freeze(messages);

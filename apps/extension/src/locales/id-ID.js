@@ -148,6 +148,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "Akun LumoraLingo",
   "options.llm.inlineGlossCustom": "Penyedia khusus yang aktif",
   "options.llm.inlineGlossSourceHint": "Akun LumoraLingo tidak memerlukan kunci API. Masuk dan aktifkan ‘Jelaskan frasa’ di Izin AI untuk membagikan teks kepada LumoraLingo dan penyedia yang tercantum di sana.",
+  "options.llm.inlineGlossSignInHint": "Anda belum masuk. Masuk melalui bagian Akun untuk melihat arti singkat saat mengarahkan kursor atau memakai pintasan.",
   "options.llm.inlineGlossTitle": "Aktifkan arti singkat saat diarahkan",
   "options.llm.profilesAria": "Profil LLM",
   "options.llm.addPreset": "Tambah dari preset",
@@ -575,7 +576,7 @@ const messages = {
   "onboarding.practice": "Khusus latihan",
   "onboarding.practiceWelcome": "Arahkan kursor ke ‘curiosity’ atau klik kata itu untuk melihat tindakan yang tersedia.",
   "onboarding.practiceLookup": "Klik ‘detour’ atau ‘change of plans’ untuk memilih teks, lalu klik ikon pencarian.",
-  "onboarding.practiceWordbook": "Gunakan pintasan pada ‘improvise’ untuk menyimpannya. Gunakan lagi pada kata yang disorot untuk menandainya sudah dikuasai.",
+  "onboarding.practiceWordbook": "Tahan tombol pintasan dan klik dua kali pada ‘improvise’ untuk menyimpannya. Ulangi pada kata yang disorot untuk menandainya sudah dikuasai. Untuk ‘little garden’, tahan tombol dan seret kursor untuk memilih kedua kata.",
   "onboarding.practiceCaptions": "Arahkan kursor ke kata yang disorot di takarir, lalu klik ikon pencarian.",
   "onboarding.saveTitle": "Buat buku kata Anda",
   "onboarding.saveBody": "Pilih Tambahkan ke buku kata di hasil pencarian. Kata yang disimpan atau diimpor dapat disorot di situs yang diaktifkan. Lihat kata yang disimpan di Riwayat belajar.",
@@ -587,6 +588,9 @@ const messages = {
   "onboarding.captionsTitle": "Belajar dari subtitle YouTube",
   "onboarding.captionsBody": "Aktifkan subtitle bahasa Inggris di halaman video YouTube, lalu arahkan kursor ke kata dalam subtitle untuk melihat opsi Cari. Klik beberapa kata dalam subtitle untuk memilih frasa.",
   "onboarding.captionsTip": "Jika tindakan subtitle tidak muncul, periksa di Pengaturan → Akses situs bahwa situs dan penyorotan subtitle YouTube sama-sama diaktifkan.",
+  "onboarding.accountTitle": "Masuk ke LumoraLingo",
+  "onboarding.accountBody": "Masuk untuk menyinkronkan buku kata dan menggunakan Word Wise dengan akun Anda. Anda tetap dapat menyelesaikan panduan tanpa masuk.",
+  "onboarding.openAccountSettings": "Buka pengaturan akun",
 };
 
 export default Object.freeze(messages);

@@ -401,30 +401,6 @@ export function createLookupViewStyles(options) {
     style.setProperty("font", "inherit", "important");
   }
 
-  function applyQuickMarkKnownStyle(button, expanded) {
-    applyLookupTriggerStyle(button);
-    const style = button.style;
-    style.setProperty("justify-content", expanded ? "flex-start" : "center", "important");
-    style.setProperty("gap", expanded ? "6px" : "0", "important");
-    style.setProperty("flex-basis", expanded ? "112px" : "32px", "important");
-    style.setProperty("width", expanded ? "112px" : "32px", "important");
-    style.setProperty("padding-block", "0", "important");
-    style.setProperty("padding-inline", expanded ? "9px 10px" : "0", "important");
-  }
-
-  function applyQuickActionLabelStyle(label, visible) {
-    const style = label.style;
-    style.setProperty("display", visible ? "block" : "none", "important");
-    style.setProperty("position", "relative", "important");
-    style.setProperty("z-index", "1", "important");
-    style.setProperty("margin", "0", "important");
-    style.setProperty("padding", "0", "important");
-    style.setProperty("border", "0", "important");
-    style.setProperty("white-space", "nowrap", "important");
-    style.setProperty("color", "inherit", "important");
-    style.setProperty("font", "inherit", "important");
-  }
-
   function applyLookupTriggerIconStyle(svg) {
     const style = svg.style;
     style.setProperty("position", "relative", "important");
@@ -606,8 +582,6 @@ export function createLookupViewStyles(options) {
     applyPopupWordbookChoiceMenuStyle,
     applyPopupWordbookToggleIconStyle,
     applyPopupWordbookToggleStyle,
-    applyQuickActionLabelStyle,
-    applyQuickMarkKnownStyle,
     ensureShadowStyle
   });
 }

@@ -188,6 +188,31 @@ describe("Word Wise interaction lifecycle", () => {
     expect(app.highlight.hasAttribute("data-owh-inline-gloss-layout")).toBe(false);
   });
 
+  test("keeps account hover and the show-all gesture inactive until sign-in", async () => {
+    const app = setup(2);
+    const accountConfig = { ...app.config, inlineGlossSource: "account" };
+    const hover = () => app.window.emit("pointerover", { composedPath: () => [app.highlight] });
+    app.controller.applyConfiguration({ ...accountConfig, lumoraSignedIn: false, lumoraSessionVersion: "" });
+    hover();
+    app.doubleTap();
+    await app.settle();
+    expect(app.sendMessage).not.toHaveBeenCalled();
+    expect(app.isShown()).toBe(false);
+
+    app.controller.applyConfiguration({ ...accountConfig, lumoraSignedIn: true, lumoraSessionVersion: "s1" });
+    await app.settle();
+    expect(app.sendMessage).not.toHaveBeenCalled();
+    hover();
+    await app.settle();
+    expect(app.tooltip()?.textContent).toBe("able to recover");
+    app.doubleTap();
+    await app.settle();
+    expect(app.highlights.every((highlight) => highlight.hasAttribute("data-owh-inline-gloss"))).toBe(true);
+    expect(app.sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+      source: "account", lumoraSessionVersion: "s1"
+    }));
+  });
+
   test("clears cached hints and requires a new gesture when the source changes", async () => {
     const app = setup();
     app.doubleTap();

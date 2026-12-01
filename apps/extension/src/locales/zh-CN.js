@@ -137,6 +137,7 @@ const messages = {
   "options.llm.inlineGlossAccount": "LumoraLingo 账户",
   "options.llm.inlineGlossCustom": "当前自定义服务商",
   "options.llm.inlineGlossSourceHint": "使用 LumoraLingo 账户无需 API 密钥。登录后，请在 AI 权限中开启「解释短语」，以便向 LumoraLingo 和其中列出的服务商发送文本。",
+  "options.llm.inlineGlossSignInHint": "你尚未登录。请在「账户」中登录，之后才能通过悬停或快捷键查看短释义。",
   "options.llm.inlineGlossTitle": "启用悬停短释义",
   "options.llm.profilesAria": "LLM 配置",
   "options.llm.addPreset": "从预设添加",
@@ -528,7 +529,7 @@ const messages = {
   "onboarding.practice": "仅供练习",
   "onboarding.practiceWelcome": "将鼠标悬停在「curiosity」上或点击它，即可查看可用操作。",
   "onboarding.practiceLookup": "点击「detour」或「change of plans」选中文字，再点击查询图标。",
-  "onboarding.practiceWordbook": "试用快捷键保存「improvise」。高亮后，再用一次快捷键即可标为已掌握。",
+  "onboarding.practiceWordbook": "按住快捷键并双击「improvise」即可保存。在高亮词上重复操作可标为已掌握。保存「little garden」时，按住快捷键拖动鼠标选中两个单词，不用双击。",
   "onboarding.practiceCaptions": "将鼠标悬停在字幕中高亮的单词上，然后点击查询图标。",
   "onboarding.saveTitle": "建立你的生词本",
   "onboarding.saveBody": "查询时选择“加入生词本”。保存或导入的词可在启用的网站上显示高亮，已保存的词可在“学习记录”中查看。",
@@ -540,6 +541,9 @@ const messages = {
   "onboarding.captionsTitle": "用 YouTube 字幕学习",
   "onboarding.captionsBody": "在 YouTube 视频播放页开启英文字幕，将鼠标停在字幕单词上即可看到“查询”。点击多个字幕单词可选中短语。",
   "onboarding.captionsTip": "如果没有看到字幕操作，请到“设置 → 网站权限”确认已启用该网站及 YouTube 字幕高亮。",
+  "onboarding.accountTitle": "登录 LumoraLingo",
+  "onboarding.accountBody": "登录后可同步生词本，并使用 LumoraLingo 账户获取 Word Wise 短释义。无需登录也可以完成引导。",
+  "onboarding.openAccountSettings": "打开账户设置",
 };
 
 export default Object.freeze(messages);

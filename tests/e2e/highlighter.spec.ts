@@ -16,7 +16,6 @@ import { getExtensionId, launchExtensionContext, setExtensionStorage } from "../
 let benchSite: StartedBenchSite;
 let mockBackend: StartedMockBackend;
 let context: BrowserContext;
-const QUICK_MARK_KNOWN_USED_KEY = "quickMarkKnownUsed";
 const TEST_SITE_ALLOWLIST = ["127.0.0.1"];
 const HOVER_GLOSS_SELECTOR = "[data-owh-inline-gloss-layer='document'][data-owh-inline-gloss-layout='hover']";
 
@@ -3054,7 +3053,6 @@ test("signed-out modifier double-click keeps the highlight and offers account si
 
 test("Lumora learning actions update page highlights and subsequent lookup state", async () => {
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
-  await setExtensionStorage(context, { [QUICK_MARK_KNOWN_USED_KEY]: false });
   await saveOptions({ providerId: "backend", sendContext: true });
   const extensionId = await getExtensionId(context);
   const optionsPage = await context.newPage();
@@ -3087,18 +3085,22 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     const stablePhraseBeforeMarkHandle = await phraseBeforeMarkKnown.elementHandle();
     expect(stablePhraseBeforeMarkHandle).not.toBeNull();
     await resilient.hover();
-    let quickActions = contentPage.locator("[data-owh-quick-actions]");
-    await expect(quickActions).toHaveAttribute("data-owh-mark-known-label", "expanded");
+    const quickActions = contentPage.locator("[data-owh-quick-actions]");
     await expect(quickActions.locator("button")).toHaveCount(2);
     const quickMarkKnown = quickActions.locator("[data-owh-mark-known-trigger]");
-    await expect(quickMarkKnown.locator("[data-owh-quick-action-label]")).toBeVisible();
-    await expect(quickMarkKnown.locator("[data-owh-quick-action-label]")).toHaveText("Mark Known");
-    const expandedPendingLayout = await clickQuickMarkKnownAndReadPendingLayout(contentPage);
-    expect(expandedPendingLayout).toMatchObject({ state: "saving", labelDisplay: "block" });
-    expect(Math.abs(expandedPendingLayout.iconShift)).toBeLessThan(0.5);
+    await expect(quickMarkKnown).toHaveAccessibleName("Mark resilient as known");
+    await expect(quickMarkKnown).toHaveText("");
+    await expect(quickMarkKnown.locator("svg")).toBeVisible();
+    const pendingLayout = await clickQuickMarkKnownAndReadPendingLayout(contentPage);
+    expect(pendingLayout).toMatchObject({
+      state: "saving",
+      buttonText: "",
+      buttonWidthBefore: 32,
+      buttonWidthAfter: 32
+    });
+    expect(Math.abs(pendingLayout.iconShift)).toBeLessThan(0.5);
     await expect(contentPage.locator("[data-owh-canonical='resilient']")).toHaveCount(0);
     expect(await stablePhraseBeforeMarkHandle!.evaluate((node) => node.isConnected)).toBe(true);
-    await expect.poll(() => readStoredBoolean(optionsPage, QUICK_MARK_KNOWN_USED_KEY)).toBe(true);
     expect(mockBackend.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(0);
     expect(
       mockBackend.requests.find((request) => request.path === "/api/vocabulary/mastery")?.body
@@ -3108,20 +3110,8 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     const study = contentPage.locator("[data-owh-canonical='study']").first();
     await expect(study).toBeVisible();
     await study.hover();
-    quickActions = contentPage.locator("[data-owh-quick-actions]");
-    await expect(quickActions).toHaveAttribute("data-owh-mark-known-label", "compact");
-    await expect(quickActions.locator("[data-owh-mark-known-trigger]")).toBeVisible();
-    await expect(
-      quickActions.locator("[data-owh-mark-known-trigger] [data-owh-quick-action-label]")
-    ).toBeHidden();
-    const compactPendingLayout = await clickQuickMarkKnownAndReadPendingLayout(contentPage);
-    expect(compactPendingLayout).toMatchObject({
-      state: "saving",
-      labelDisplay: "none",
-      buttonWidthBefore: 32,
-      buttonWidthAfter: 32
-    });
-    expect(Math.abs(compactPendingLayout.iconShift)).toBeLessThan(0.5);
+    await expect(quickMarkKnown).toHaveText("");
+    await quickMarkKnown.click();
     await expect(contentPage.locator("[data-owh-canonical='study']")).toHaveCount(0);
     await expect(quickActions).toHaveCount(0);
 
@@ -3241,7 +3231,6 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     if (signedIn) {
       await optionsPage.locator("#lumora-logout").click().catch(() => undefined);
     }
-    await setExtensionStorage(context, { [QUICK_MARK_KNOWN_USED_KEY]: false });
     await optionsPage.close();
   }
 });
@@ -4721,6 +4710,7 @@ async function saveOptions(overrides: {
     deepLXApiKey: "",
     llmEnabled: overrides.llmEnabled ?? false,
     inlineGlossEnabled: overrides.inlineGlossEnabled ?? false,
+    inlineGlossSource: "custom",
     llmProviderType: "openai-compatible",
     llmBaseUrl: "https://api.openai.com/v1",
     llmApiKey: "",
@@ -4854,7 +4844,7 @@ async function revealHighlightLookupTrigger(page: Page, highlight: Locator): Pro
 
 async function clickQuickMarkKnownAndReadPendingLayout(page: Page): Promise<{
   state: string | undefined;
-  labelDisplay: string;
+  buttonText: string;
   buttonWidthBefore: number;
   buttonWidthAfter: number;
   iconShift: number;
@@ -4863,8 +4853,7 @@ async function clickQuickMarkKnownAndReadPendingLayout(page: Page): Promise<{
   await page.evaluate(() => {
     const button = document.querySelector<HTMLButtonElement>("[data-owh-mark-known-trigger]");
     const icon = button?.querySelector<SVGElement>("svg");
-    const label = button?.querySelector<HTMLElement>("[data-owh-quick-action-label]");
-    if (!button || !icon || !label) {
+    if (!button || !icon) {
       throw new Error("Quick Mark Known controls were not found.");
     }
     const buttonWidthBefore = button.getBoundingClientRect().width;
@@ -4872,7 +4861,7 @@ async function clickQuickMarkKnownAndReadPendingLayout(page: Page): Promise<{
     const state = globalThis as typeof globalThis & {
       __owhQuickMarkPendingLayout?: {
         state: string | undefined;
-        labelDisplay: string;
+        buttonText: string;
         buttonWidthBefore: number;
         buttonWidthAfter: number;
         iconShift: number;
@@ -4885,7 +4874,7 @@ async function clickQuickMarkKnownAndReadPendingLayout(page: Page): Promise<{
       }
       state.__owhQuickMarkPendingLayout = {
         state: button.dataset.owhState,
-        labelDisplay: getComputedStyle(label).display,
+        buttonText: button.textContent ?? "",
         buttonWidthBefore,
         buttonWidthAfter: button.getBoundingClientRect().width,
         iconShift: icon.getBoundingClientRect().left - iconLeftBefore
@@ -4903,7 +4892,7 @@ async function clickQuickMarkKnownAndReadPendingLayout(page: Page): Promise<{
     const result = (globalThis as typeof globalThis & {
       __owhQuickMarkPendingLayout?: {
         state: string | undefined;
-        labelDisplay: string;
+        buttonText: string;
         buttonWidthBefore: number;
         buttonWidthAfter: number;
         iconShift: number;
