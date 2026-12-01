@@ -787,6 +787,10 @@ input[type="file"]::file-selector-button {
   font-size: 12px;
 }
 
+.field.inline-gloss-source {
+  margin: 12px 0 0;
+}
+
 .switch {
   position: relative;
   display: inline-flex;

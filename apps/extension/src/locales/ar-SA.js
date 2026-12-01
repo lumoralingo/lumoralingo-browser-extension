@@ -129,7 +129,7 @@ const messages = {
   "options.providers.deepLXUrl": "عنوان URL لـ DeepLX",
   "options.providers.deepLXKey": "مفتاح DeepLX API",
   "options.providers.timeout": "مهلة البحث (مللي ثانية)",
-  "options.providers.sendContext": "إرسال سياق الجملة عند البحث",
+  "options.providers.sendContext": "إرسال سياق الجملة",
   "options.providers.fixtureDiagnostics":
     "نشر تشخيص بيانات الاختبار داخل الصفحة لـ Playwright",
   "options.llm.title": "شروحات السياق بالذكاء الاصطناعي",
@@ -141,7 +141,11 @@ const messages = {
   "options.llm.enableTitle": "تفعيل شروحات السياق بالذكاء الاصطناعي",
   "options.llm.inlineGloss": "مرّر المؤشر لعرض المعاني القصيرة",
   "options.llm.inlineGlossHint":
-    "اضغط Ctrl مرتين (Command على macOS) لإظهار جميع المعاني في هذه الصفحة أو إخفائها. لتوليدها، يتلقى مزوّد الذكاء الاصطناعي الحالي المصطلحات وسياق جملها.",
+    "اضغط Ctrl مرتين (Command على macOS) لإظهار جميع المعاني في هذه الصفحة أو إخفائها. ترسل هذه الميزة الكلمات المميّزة والنص المحيط بها إلى المصدر الذي تختاره. أبقِ إرسال سياق الجملة مفعّلًا.",
+  "options.llm.inlineGlossSource": "مصدر المعاني القصيرة",
+  "options.llm.inlineGlossAccount": "حساب LumoraLingo",
+  "options.llm.inlineGlossCustom": "المزوّد المخصّص النشط",
+  "options.llm.inlineGlossSourceHint": "لا يحتاج حساب LumoraLingo إلى مفتاح API. سجّل الدخول وفعّل «شرح عبارة» في أذونات الذكاء الاصطناعي لمشاركة النص مع LumoraLingo والمزوّدين المذكورين هناك.",
   "options.llm.inlineGlossTitle": "تفعيل المعاني القصيرة عند تمرير المؤشر",
   "options.llm.profilesAria": "ملفات LLM",
   "options.llm.addPreset": "إضافة من إعداد مسبق",

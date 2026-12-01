@@ -134,7 +134,7 @@ const messages = {
   "options.providers.deepLXUrl": "URL de DeepLX",
   "options.providers.deepLXKey": "Clave de API de DeepLX",
   "options.providers.timeout": "Tiempo límite de consulta (ms)",
-  "options.providers.sendContext": "Enviar contexto de la oración al consultar",
+  "options.providers.sendContext": "Enviar contexto de la oración",
   "options.providers.fixtureDiagnostics":
     "Publicar diagnósticos de fixtures en la página para Playwright",
   "options.llm.title": "Explicaciones contextuales con IA",
@@ -146,7 +146,11 @@ const messages = {
   "options.llm.enableTitle": "Habilitar explicaciones contextuales con IA",
   "options.llm.inlineGloss": "Pasa el cursor para ver significados breves",
   "options.llm.inlineGlossHint":
-    "Presiona Ctrl dos veces (Command en macOS) para mostrar u ocultar todos los significados de esta página. Para generarlos, el proveedor de IA activo recibe los términos y el contexto de sus oraciones.",
+    "Presiona Ctrl dos veces (Command en macOS) para mostrar u ocultar todos los significados de esta página. Esta función envía los términos resaltados y el texto cercano a la fuente que elijas. Mantén activado el envío del contexto de la oración.",
+  "options.llm.inlineGlossSource": "Fuente de los significados breves",
+  "options.llm.inlineGlossAccount": "Cuenta de LumoraLingo",
+  "options.llm.inlineGlossCustom": "Proveedor personalizado activo",
+  "options.llm.inlineGlossSourceHint": "Tu cuenta de LumoraLingo no requiere una clave de API. Inicia sesión y activa «Explicar una frase» en Permisos de IA para compartir el texto con LumoraLingo y los proveedores que aparecen ahí.",
   "options.llm.inlineGlossTitle": "Activar significados breves al pasar el cursor",
   "options.llm.profilesAria": "Perfiles de LLM",
   "options.llm.addPreset": "Agregar desde un ajuste predefinido",

@@ -123,7 +123,7 @@ const messages = {
   "options.providers.deepLXUrl": "DeepLX URL",
   "options.providers.deepLXKey": "DeepLX API 金鑰",
   "options.providers.timeout": "查詢逾時（毫秒）",
-  "options.providers.sendContext": "查詢時傳送句子語境",
+  "options.providers.sendContext": "傳送句子語境",
   "options.providers.fixtureDiagnostics":
     "為 Playwright 發布頁面內測試資料診斷",
   "options.llm.title": "AI 語境講解",
@@ -135,7 +135,11 @@ const messages = {
   "options.llm.enableTitle": "啟用 AI 語境講解",
   "options.llm.inlineGloss": "將滑鼠移到高亮上查看短釋義",
   "options.llm.inlineGlossHint":
-    "連按兩次 Ctrl（macOS 使用 Command）可切換本頁的所有釋義。產生釋義時，詞語和句子語境會傳送給目前的 AI 服務供應商。",
+    "連按兩次 Ctrl（macOS 使用 Command）可顯示或隱藏本頁所有釋義。反白詞語和附近的文字會傳送至你選取的釋義來源。請保持「傳送句子語境」開啟。",
+  "options.llm.inlineGlossSource": "短釋義來源",
+  "options.llm.inlineGlossAccount": "LumoraLingo 帳戶",
+  "options.llm.inlineGlossCustom": "目前的自訂服務供應商",
+  "options.llm.inlineGlossSourceHint": "使用 LumoraLingo 帳戶不需要 API 金鑰。請登入並在 AI 權限中開啟「解釋片語」，即可將文字分享給 LumoraLingo 和其中列出的服務供應商。",
   "options.llm.inlineGlossTitle": "啟用滑鼠移入短釋義",
   "options.llm.profilesAria": "LLM 設定檔",
   "options.llm.addPreset": "從預設新增",

@@ -373,7 +373,7 @@
                   </div>
                   <label class="inline-check">
                     <input id="sendContext" name="sendContext" type="checkbox" />
-                    <span data-i18n="options.providers.sendContext">Send sentence context on lookup</span>
+                    <span data-i18n="options.providers.sendContext">Send sentence context</span>
                   </label>
                   <label class="inline-check">
                     <input id="diagnosticsEnabled" name="diagnosticsEnabled" type="checkbox" />
@@ -416,13 +416,23 @@
 
               <div class="llm-enable-card">
                 <div class="llm-enable-copy">
-                  <h3 data-i18n="options.llm.inlineGloss">Hover for short meanings</h3>
+                  <h3 id="inline-gloss-title" data-i18n="options.llm.inlineGloss">Hover for short meanings</h3>
                   <p id="inline-gloss-description" data-i18n="options.llm.inlineGlossHint">
-                    Press Ctrl twice (Command twice on macOS) to toggle all meanings on this page. To generate meanings, the active AI provider receives the terms and their sentence context.
+                    Press Ctrl twice (Command twice on macOS) to toggle all meanings on this page. This feature sends highlighted terms and nearby text to the source you choose. Keep Send sentence context on.
                   </p>
+                  <div class="field inline-gloss-source">
+                    <label class="field-label" for="inlineGlossSource" data-i18n="options.llm.inlineGlossSource">Word Wise source</label>
+                    <select id="inlineGlossSource" aria-describedby="inline-gloss-source-description">
+                      <option value="account" data-i18n="options.llm.inlineGlossAccount">LumoraLingo account</option>
+                      <option value="custom" data-i18n="options.llm.inlineGlossCustom">Active custom provider</option>
+                    </select>
+                    <p id="inline-gloss-source-description" data-i18n="options.llm.inlineGlossSourceHint">
+                      Use your LumoraLingo account without an API key. Sign in and turn on Explain a phrase in AI permissions to share text with LumoraLingo and the providers listed there.
+                    </p>
+                  </div>
                 </div>
                 <label class="switch" title="Enable hover short meanings" data-i18n-title="options.llm.inlineGlossTitle">
-                  <input id="inlineGlossEnabled" name="inlineGlossEnabled" type="checkbox" aria-describedby="inline-gloss-description" />
+                  <input id="inlineGlossEnabled" name="inlineGlossEnabled" type="checkbox" aria-labelledby="inline-gloss-title" aria-describedby="inline-gloss-description inline-gloss-source-description" />
                   <span class="switch-track" aria-hidden="true"></span>
                 </label>
               </div>

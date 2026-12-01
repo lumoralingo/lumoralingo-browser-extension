@@ -916,6 +916,16 @@ export function buildWordbookFromHighlightSnapshot(
   };
 }
 
+export interface WordWiseTarget {
+  id: string;
+  term: string;
+  context: string;
+}
+
+export type WordWiseHint =
+  | { id: string; status: "ready"; gloss: string }
+  | { id: string; status: "unavailable" | "error" };
+
 export class LumoraAuthClient {
   readonly backendOrigin: string;
   private readonly fetchImpl: FetchLike;
@@ -1048,6 +1058,30 @@ export class LumoraAuthClient {
       throw new LumoraApiError("protocol", "Invalid AI permissions response.");
     }
     return body.choices.some((choice) => choice?.feature === "phrase" && choice.enabled === true);
+  }
+
+  async generateWordWise(
+    accessToken: string,
+    items: readonly WordWiseTarget[],
+    signal?: AbortSignal
+  ): Promise<WordWiseHint[]> {
+    if (items.length < 1 || items.length > 8 || items.some(({ id, term, context }) =>
+        !id.trim() || id.length > 80 || !term.trim() || term.length > 160 ||
+        !context.trim() || context.length > 280
+    )) {
+      throw new LumoraApiError("protocol", "Invalid Word Wise targets.");
+    }
+    const ids = new Set(items.map(({ id }) => id));
+    if (ids.size !== items.length) throw new LumoraApiError("protocol", "Duplicate Word Wise target IDs.");
+    return this.requestAndConsume("/api/reading/wordwise/extension", {
+      method: "POST",
+      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ items: items.map(({ id, term, context }) => ({ id, term, context })) }),
+      cache: "no-store",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal
+    }, async (response) => parseWordWiseHints(await readJson(response), ids));
   }
 
   async explainLookup(accessToken: string, input: {
@@ -1486,6 +1520,24 @@ export class LumoraAuthClient {
       parentSignal?.removeEventListener("abort", abortFromParent);
     }
   }
+}
+
+function parseWordWiseHints(value: unknown, expectedIds: ReadonlySet<string>): WordWiseHint[] {
+  const items = (value as { items?: unknown } | null)?.items;
+  const invalid = () => new LumoraApiError("protocol", "Invalid Word Wise response.");
+  if (!Array.isArray(items) || items.length !== expectedIds.size) throw invalid();
+  const seen = new Set<string>();
+  return items.map((item): WordWiseHint => {
+    const { id, status, gloss } = item ?? {};
+    if (typeof id !== "string" || !expectedIds.has(id) || seen.has(id)) throw invalid();
+    seen.add(id);
+    if (status === "ready" && typeof gloss === "string" && gloss.length <= 80 && gloss === gloss.trim() &&
+      /^[A-Za-z]+(?:['’\-][A-Za-z]+)*(?: [A-Za-z]+(?:['’\-][A-Za-z]+)*)*$/u.test(gloss)) {
+      return { id, status, gloss };
+    }
+    if ((status === "unavailable" || status === "error") && gloss == null) return { id, status };
+    throw invalid();
+  });
 }
 
 const MAX_LOOKUP_EXPLANATION_LENGTH = 20_000;

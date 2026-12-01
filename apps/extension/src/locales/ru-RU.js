@@ -133,7 +133,7 @@ const messages = {
   "options.providers.deepLXUrl": "URL DeepLX",
   "options.providers.deepLXKey": "Ключ API DeepLX",
   "options.providers.timeout": "Тайм-аут поиска (мс)",
-  "options.providers.sendContext": "Отправлять контекст предложения при поиске",
+  "options.providers.sendContext": "Отправлять контекст предложения",
   "options.providers.fixtureDiagnostics":
     "Публиковать диагностику тестовых данных на странице для Playwright",
   "options.llm.title": "Контекстные объяснения ИИ",
@@ -145,7 +145,11 @@ const messages = {
   "options.llm.enableTitle": "Включить контекстные объяснения ИИ",
   "options.llm.inlineGloss": "Наводите указатель для просмотра кратких значений",
   "options.llm.inlineGlossHint":
-    "Дважды нажмите Ctrl (Command в macOS), чтобы показать или скрыть все значения на этой странице. Для их создания текущий поставщик ИИ получает термины и контекст предложений.",
+    "Дважды нажмите Ctrl (Command в macOS), чтобы показать или скрыть все значения на этой странице. Выделенные слова и окружающий текст отправляются выбранному источнику. Оставьте отправку контекста предложения включённой.",
+  "options.llm.inlineGlossSource": "Источник кратких значений",
+  "options.llm.inlineGlossAccount": "Аккаунт LumoraLingo",
+  "options.llm.inlineGlossCustom": "Активный пользовательский поставщик",
+  "options.llm.inlineGlossSourceHint": "Для аккаунта LumoraLingo ключ API не нужен. Войдите и включите «Объяснение выражений» в разрешениях ИИ, чтобы отправлять текст в LumoraLingo и указанным там поставщикам.",
   "options.llm.inlineGlossTitle": "Включить краткие значения при наведении",
   "options.llm.profilesAria": "Профили LLM",
   "options.llm.addPreset": "Добавить из шаблона",

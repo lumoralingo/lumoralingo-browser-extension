@@ -3,7 +3,8 @@ import {
   EXTENSION_CONFIG_STORAGE_KEYS,
   createConfigMigrationPlan,
   extensionConfigDefaultsForMode,
-  normalizeExtensionConfig
+  normalizeExtensionConfig,
+  normalizeInlineGlossSource
 } from "../extension-config.js";
 import { resolveActiveLlmProfile } from "../llm-provider-config.js";
 import { extensionLocaleDefaults } from "../i18n.js";
@@ -46,6 +47,8 @@ const DEFAULT_CONFIG = {
   llmTimeoutMs: 5_000,
   llmProfiles: [],
   activeLlmProfileId: "",
+  // No choice is stored on upgrade. Legacy hover continues to use the custom profile.
+  inlineGlossSource: null,
   sendContext: true,
   lookupPopupTheme: "light",
   ...SHARED_CONFIG_DEFAULTS,
@@ -125,6 +128,7 @@ export function publicConfig(config) {
     accountExplanationsEnabled: config.accountExplanationsEnabled !== false,
     llmEnabled: Boolean(config.llmEnabled),
     inlineGlossEnabled: Boolean(config.inlineGlossEnabled),
+    inlineGlossSource: normalizeInlineGlossSource(config.inlineGlossSource),
     activeLlmProfileId: activeLlmProfile.id,
     activeLlmProfileRevision: llmProfileRevision(activeLlmProfile),
     activeLlmProfileName: activeLlmProfile.name,

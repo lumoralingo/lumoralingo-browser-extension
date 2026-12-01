@@ -131,7 +131,7 @@ const messages = {
   "options.providers.deepLXUrl": "DeepLX URL",
   "options.providers.deepLXKey": "DeepLX API key",
   "options.providers.timeout": "Lookup timeout (ms)",
-  "options.providers.sendContext": "Send sentence context on lookup",
+  "options.providers.sendContext": "Send sentence context",
   "options.providers.fixtureDiagnostics":
     "Publish in-page fixture diagnostics for Playwright",
   "options.llm.title": "AI context explanations",
@@ -143,7 +143,11 @@ const messages = {
   "options.llm.enableTitle": "Enable AI context explanations",
   "options.llm.inlineGloss": "Hover for short meanings",
   "options.llm.inlineGlossHint":
-    "Press Ctrl twice (Command twice on macOS) to toggle all meanings on this page. To generate meanings, the active AI provider receives the terms and their sentence context.",
+    "Press Ctrl twice (Command twice on macOS) to toggle all meanings on this page. This feature sends highlighted terms and nearby text to the source you choose. Keep Send sentence context on.",
+  "options.llm.inlineGlossSource": "Word Wise source",
+  "options.llm.inlineGlossAccount": "LumoraLingo account",
+  "options.llm.inlineGlossCustom": "Active custom provider",
+  "options.llm.inlineGlossSourceHint": "Use your LumoraLingo account without an API key. Sign in and turn on Explain a phrase in AI permissions to share text with LumoraLingo and the providers listed there.",
   "options.llm.inlineGlossTitle": "Enable hover short meanings",
   "options.llm.profilesAria": "LLM profiles",
   "options.llm.addPreset": "Add from preset",

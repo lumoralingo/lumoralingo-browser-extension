@@ -26,6 +26,10 @@ const LUMORA_HIGHLIGHT_CACHE_KEY = "lumoraHighlightCacheV2";
 const LEGACY_LUMORA_HIGHLIGHT_CACHE_KEY = "lumoraHighlightCache";
 const LUMORA_DICTIONARY_SELECTION_TTL_MS = 60_000;
 const LUMORA_EXPLANATION_TIMEOUT_MS = 30_000;
+const WORD_WISE_POLICY_KEYS = [
+  "inlineGlossEnabled", "inlineGlossSource", "sendContext", LUMORA_BACKEND_ORIGIN_KEY,
+  "enableAllSites", "enableLocalhostByDefault", "siteAllowlist", "siteBlocklist"
+];
 
 export function createLumoraSessionService(options) {
   const {
@@ -124,6 +128,68 @@ export function createLumoraSessionService(options) {
         : error instanceof LumoraApiError && error.code === "ai.consent.required" ? "ai-consent-required"
           : lumoraProviderErrorResponse(error).status;
       return { ok: false, status, error: "LumoraLingo explanation unavailable." };
+    } finally {
+      chrome.storage.onChanged.removeListener(onStorageChange);
+    }
+  }
+
+  async function generateLumoraInlineGlosses(items, { sessionVersion, isAllowed, signal: parentSignal }) {
+    const requestSession = await readLumoraSession();
+    if (!requestSession?.sessionVersion || sessionVersion !== requestSession.sessionVersion) {
+      return { ok: false, status: "not-signed-in" };
+    }
+    const generation = lumoraSessionGeneration;
+    const controller = new AbortController();
+    const signal = parentSignal ? AbortSignal.any([parentSignal, controller.signal]) : controller.signal;
+    const sameSession = (session) => session?.backendOrigin === requestSession.backendOrigin &&
+      String(session?.userId ?? "") === requestSession.userId && session?.sessionVersion === sessionVersion;
+    const onStorageChange = (changes, area) => {
+      if (area === "local" && (
+        (changes[LUMORA_SESSION_STORAGE_KEY] && !sameSession(changes[LUMORA_SESSION_STORAGE_KEY].newValue)) ||
+        WORD_WISE_POLICY_KEYS.some((key) => Object.hasOwn(changes, key))
+      )) {
+        controller.abort();
+      }
+    };
+    const requireCurrent = async (activeSession) => {
+      const current = await getConfig();
+      if (!sameSession(activeSession) || !sameSession(current.lumoraSession) || generation !== lumoraSessionGeneration ||
+        !isAllowed(current) || normalizeBackendOrigin(current.lumoraBackendOrigin) !== requestSession.backendOrigin) {
+        controller.abort();
+      }
+      signal.throwIfAborted();
+    };
+    chrome.storage.onChanged.addListener(onStorageChange);
+    try {
+      await requireCurrent(requestSession);
+      if (!(await ensureLumoraHostPermission(requestSession.backendOrigin)).granted) {
+        return { ok: false, status: "account-unavailable" };
+      }
+      const validSession = await ensureValidLumoraAccessToken(requestSession);
+      if (!validSession?.accessToken) return { ok: false, status: "not-signed-in" };
+      const { value: results, session } = await runLumoraAuthenticated(validSession, async (activeSession) => {
+        await requireCurrent(activeSession);
+        const client = new LumoraAuthClient({
+          backendOrigin: activeSession.backendOrigin,
+          timeoutMs: LUMORA_EXPLANATION_TIMEOUT_MS
+        });
+        // The preflight contains no page text; the backend rechecks the grant before its AI call.
+        if (!(await client.hasPhraseAiConsent(activeSession.accessToken, signal))) {
+          throw new LumoraApiError("account_unavailable", "AI permission is required.", 403, "ai.consent.required");
+        }
+        await requireCurrent(activeSession);
+        return client.generateWordWise(activeSession.accessToken, items, signal);
+      });
+      await requireCurrent(session);
+      return { ok: true, results };
+    } catch (error) {
+      const status = signal.aborted ? "cancelled"
+        : error?.code === "ai.consent.required" ? "ai-consent-required"
+          : error?.status === 403 ? "account-unavailable"
+            : [404, 405].includes(error?.status) ? "unsupported-provider"
+              : lumoraProviderErrorResponse(error).status;
+      // Never echo backend details, which may include submitted text.
+      return { ok: false, status };
     } finally {
       chrome.storage.onChanged.removeListener(onStorageChange);
     }
@@ -1485,6 +1551,7 @@ export function createLumoraSessionService(options) {
     afterWordbookMutation,
     broadcastEffectiveHighlightStateUpdate,
     ensureValidLumoraAccessToken,
+    generateLumoraInlineGlosses,
     getLumoraDictionarySourcesPublic,
     getLumoraHighlightState,
     getLumoraHighlightStatePublic,

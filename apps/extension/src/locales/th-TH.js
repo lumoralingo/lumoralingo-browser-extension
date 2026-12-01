@@ -129,7 +129,7 @@ const messages = {
   "options.providers.deepLXUrl": "URL ของ DeepLX",
   "options.providers.deepLXKey": "คีย์ API ของ DeepLX",
   "options.providers.timeout": "หมดเวลาการค้นหา (มิลลิวินาที)",
-  "options.providers.sendContext": "ส่งบริบทของประโยคเมื่อค้นหา",
+  "options.providers.sendContext": "ส่งบริบทของประโยค",
   "options.providers.fixtureDiagnostics":
     "เผยแพร่การวินิจฉัยฟิกซ์เจอร์ในหน้าสำหรับ Playwright",
   "options.llm.title": "คำอธิบายบริบทด้วย AI",
@@ -141,7 +141,11 @@ const messages = {
   "options.llm.enableTitle": "เปิดคำอธิบายบริบทด้วย AI",
   "options.llm.inlineGloss": "วางเมาส์เพื่อดูความหมายสั้น ๆ",
   "options.llm.inlineGlossHint":
-    "กด Ctrl สองครั้ง (ใช้ Command บน macOS) เพื่อแสดงหรือซ่อนคำอธิบายความหมายทั้งหมดในหน้านี้ ระบบจะส่งคำและบริบทของประโยคไปยังผู้ให้บริการ AI ที่ใช้อยู่เพื่อสร้างคำอธิบาย",
+    "กด Ctrl สองครั้ง (ใช้ Command บน macOS) เพื่อแสดงหรือซ่อนความหมายทั้งหมดในหน้านี้ ระบบจะส่งคำที่ไฮไลต์และข้อความรอบ ๆ ไปยังแหล่งที่คุณเลือก โปรดเปิดการส่งบริบทประโยคไว้",
+  "options.llm.inlineGlossSource": "แหล่งความหมายสั้น ๆ",
+  "options.llm.inlineGlossAccount": "บัญชี LumoraLingo",
+  "options.llm.inlineGlossCustom": "ผู้ให้บริการแบบกำหนดเองที่ใช้อยู่",
+  "options.llm.inlineGlossSourceHint": "บัญชี LumoraLingo ไม่ต้องใช้คีย์ API ลงชื่อเข้าใช้และเปิด ‘อธิบายวลี’ ในสิทธิ์การใช้ AI เพื่อแชร์ข้อความกับ LumoraLingo และผู้ให้บริการที่ระบุไว้ที่นั่น",
   "options.llm.inlineGlossTitle": "เปิดความหมายสั้น ๆ เมื่อวางเมาส์",
   "options.llm.profilesAria": "โปรไฟล์ LLM",
   "options.llm.addPreset": "เพิ่มจากค่าที่ตั้งไว้",

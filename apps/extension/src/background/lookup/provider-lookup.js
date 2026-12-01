@@ -18,6 +18,7 @@ import {
   resolveActiveLlmProfile,
   validateLlmProfile
 } from "../../llm-provider-config.js";
+import { normalizeInlineGlossSource } from "../../extension-config.js";
 import {
   LumoraApiError,
   sessionIdentity
@@ -43,6 +44,7 @@ const BUILTIN_TRANSLATION_PROVIDER_IDS = new Set([
 export function createProviderLookupService(options) {
   const {
     getConfig,
+    generateLumoraInlineGlosses,
     inlineGlossCacheService,
     lookupCacheService,
     lookupLumoraDictionaryProvider,
@@ -237,12 +239,31 @@ export function createProviderLookupService(options) {
 
   async function generateInlineGlosses(message, options = {}) {
     const config = await getConfig();
-    if (!config.inlineGlossEnabled) {
+    if (config.inlineGlossEnabled !== true || !options.siteAllowed(config)) {
       return { ok: false, status: "disabled", error: "Inline short meanings are disabled." };
     }
-    if (config.sendContext === false) {
+    if (config.sendContext !== true) {
       return { ok: false, status: "context-disabled", error: "Sentence context sharing is disabled." };
     }
+    const source = normalizeInlineGlossSource(config.inlineGlossSource);
+    // Reject stale content requests instead of routing them to a different recipient.
+    if ((message?.source ?? "custom") !== source) {
+      return { ok: false, status: "cancelled" };
+    }
+    const isAllowed = (current) => current.inlineGlossEnabled === true && current.sendContext === true &&
+      normalizeInlineGlossSource(current.inlineGlossSource) === source && options.siteAllowed(current);
+    const items = normalizeInlineGlossRequestItems(message?.items);
+    if (items.length === 0) {
+      return { ok: false, status: "invalid-request", error: "No valid highlighted terms were provided." };
+    }
+    if (source === "account") {
+      return generateLumoraInlineGlosses(items, {
+        sessionVersion: message.lumoraSessionVersion,
+        isAllowed,
+        signal: options.signal
+      });
+    }
+
     const profile = resolveActiveLlmProfile(config);
     const validation = validateLlmProfile(profile);
     if (!isLlmProfileReady(profile) || validation.errors.length > 0) {
@@ -252,12 +273,8 @@ export function createProviderLookupService(options) {
         error: validation.errors.join(" ") || "The active AI provider is not ready."
       };
     }
-    const items = normalizeInlineGlossRequestItems(message?.items);
-    if (items.length === 0) {
-      return { ok: false, status: "invalid-request", error: "No valid highlighted terms were provided." };
-    }
-
     const generation = inlineGlossCacheService.generation;
+    const stillAllowed = async () => isAllowed(await getConfig()) && generation === inlineGlossCacheService.generation;
     const keyedItems = await Promise.all(items.map(async (item) => ({
       ...item,
       cacheKey: await inlineGlossCacheKey(item, profile)
@@ -272,6 +289,9 @@ export function createProviderLookupService(options) {
       } else {
         misses.push(item);
       }
+    }
+    if (!(await stillAllowed())) {
+      return { ok: false, status: "cancelled" };
     }
     if (misses.length === 0) {
       return { ok: true, cacheHit: true, results };
@@ -310,6 +330,7 @@ export function createProviderLookupService(options) {
         writes.push({ cacheKey: item.cacheKey, cachedAt, result });
       }
       await inlineGlossCacheService.writeMany(writes, generation);
+      if (!(await stillAllowed())) return { ok: false, status: "cancelled" };
       return {
         ok: results.length > 0,
         cacheHit: false,
@@ -317,6 +338,7 @@ export function createProviderLookupService(options) {
         results
       };
     } catch (error) {
+      if (!(await stillAllowed())) return { ok: false, status: "cancelled" };
       const failure = providerErrorResponse(error);
       return {
         ok: results.length > 0,

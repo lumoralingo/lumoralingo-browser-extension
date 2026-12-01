@@ -135,7 +135,7 @@ const messages = {
   "options.providers.deepLXKey": "Clé API DeepLX",
   "options.providers.timeout": "Délai de recherche (ms)",
   "options.providers.sendContext":
-    "Envoyer le contexte de la phrase lors de la recherche",
+    "Envoyer le contexte de la phrase",
   "options.providers.fixtureDiagnostics":
     "Publier les diagnostics des données de test dans la page pour Playwright",
   "options.llm.title": "Explications contextuelles par IA",
@@ -147,7 +147,11 @@ const messages = {
   "options.llm.enableTitle": "Activer les explications contextuelles par IA",
   "options.llm.inlineGloss": "Survoler pour afficher les définitions brèves",
   "options.llm.inlineGlossHint":
-    "Appuyez deux fois sur Ctrl (Commande sur macOS) pour afficher ou masquer tous les sens sur cette page. Le fournisseur d’IA actif reçoit les termes et le contexte des phrases pour générer ces sens.",
+    "Appuyez deux fois sur Ctrl (Commande sur macOS) pour afficher ou masquer toutes les définitions de cette page. Cette fonction envoie les termes surlignés et le texte autour à la source choisie. Laissez l’envoi du contexte de la phrase activé.",
+  "options.llm.inlineGlossSource": "Source des définitions brèves",
+  "options.llm.inlineGlossAccount": "Compte LumoraLingo",
+  "options.llm.inlineGlossCustom": "Fournisseur personnalisé actif",
+  "options.llm.inlineGlossSourceHint": "Votre compte LumoraLingo ne nécessite pas de clé API. Connectez-vous et activez « Expliquer une expression » dans les autorisations IA pour partager le texte avec LumoraLingo et les fournisseurs qui y sont indiqués.",
   "options.llm.inlineGlossTitle": "Activer les définitions brèves au survol",
   "options.llm.profilesAria": "Profils LLM",
   "options.llm.addPreset": "Ajouter depuis un préréglage",

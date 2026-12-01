@@ -131,7 +131,7 @@ const messages = {
   "options.providers.deepLXUrl": "URL DeepLX",
   "options.providers.deepLXKey": "Khóa API DeepLX",
   "options.providers.timeout": "Thời gian chờ tra cứu (ms)",
-  "options.providers.sendContext": "Gửi ngữ cảnh câu khi tra cứu",
+  "options.providers.sendContext": "Gửi ngữ cảnh câu",
   "options.providers.fixtureDiagnostics":
     "Công bố chẩn đoán dữ liệu kiểm thử trong trang cho Playwright",
   "options.llm.title": "Giải thích ngữ cảnh bằng AI",
@@ -143,7 +143,11 @@ const messages = {
   "options.llm.enableTitle": "Bật giải thích ngữ cảnh bằng AI",
   "options.llm.inlineGloss": "Di chuột để xem nghĩa ngắn",
   "options.llm.inlineGlossHint":
-    "Nhấn Ctrl hai lần (Command trên macOS) để hiện hoặc ẩn tất cả nghĩa trên trang này. Khi tạo nghĩa, nhà cung cấp AI đang dùng nhận các từ hoặc cụm từ và ngữ cảnh câu.",
+    "Nhấn Ctrl hai lần (Command trên macOS) để hiện hoặc ẩn tất cả nghĩa trên trang này. Từ và cụm từ được tô sáng cùng văn bản xung quanh sẽ được gửi đến nguồn bạn chọn. Hãy giữ tùy chọn gửi ngữ cảnh câu ở trạng thái bật.",
+  "options.llm.inlineGlossSource": "Nguồn nghĩa ngắn",
+  "options.llm.inlineGlossAccount": "Tài khoản LumoraLingo",
+  "options.llm.inlineGlossCustom": "Nhà cung cấp tùy chỉnh đang dùng",
+  "options.llm.inlineGlossSourceHint": "Tài khoản LumoraLingo không cần khóa API. Hãy đăng nhập và bật ‘Giải thích cụm từ’ trong Quyền sử dụng AI để chia sẻ văn bản với LumoraLingo và các nhà cung cấp được liệt kê ở đó.",
   "options.llm.inlineGlossTitle": "Bật nghĩa ngắn khi di chuột",
   "options.llm.profilesAria": "Hồ sơ LLM",
   "options.llm.addPreset": "Thêm từ cài đặt sẵn",

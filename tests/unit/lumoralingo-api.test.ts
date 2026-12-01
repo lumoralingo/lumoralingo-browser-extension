@@ -939,6 +939,42 @@ describe("dictionary lookup helpers", () => {
   });
 });
 
+describe("account Word Wise requests", () => {
+  const item = { id: "hint", term: "fragile", context: "This box is fragile." };
+
+  test("rejects empty, repeated, or oversized input before making a request", async () => {
+    const fetchImpl = vi.fn();
+    const client = new LumoraAuthClient({ backendOrigin: "https://app.example.com", fetchImpl });
+    for (const items of [[], [item, item], [{ ...item, context: "a".repeat(281) }],
+      Array.from({ length: 9 }, (_, id) => ({ ...item, id: String(id) }))]) {
+      await expect(client.generateWordWise("test-access", items)).rejects.toMatchObject({ category: "protocol" });
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { id: "wrong", status: "ready", gloss: "easily broken" },
+    { id: item.id, status: "ready", gloss: "<b>easily broken</b>" },
+    { id: item.id, status: "ready", gloss: "meaning\n" },
+    { id: item.id, status: "ready", gloss: "x".repeat(81) },
+    { id: item.id, status: "unavailable", gloss: "looks valid" }
+  ])("rejects malformed or unexpected hints: %o", async (hint) => {
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl: async () => jsonResponse({ items: [hint] })
+    });
+    await expect(client.generateWordWise("test-access", [item])).rejects.toMatchObject({ category: "protocol" });
+  });
+
+  test("accepts an explicit unavailable hint without displaying text", async () => {
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com",
+      fetchImpl: async () => jsonResponse({ items: [{ id: item.id, status: "unavailable", gloss: null }] })
+    });
+    await expect(client.generateWordWise("test-access", [item])).resolves.toEqual([{ id: item.id, status: "unavailable" }]);
+  });
+});
+
 describe("account lookup explanations", () => {
   function makeClient(fetchImpl: (url: string, init?: RequestInit) => Promise<Response>, timeoutMs?: number) {
     return new LumoraAuthClient({ backendOrigin: "https://app.example.com", fetchImpl, timeoutMs });

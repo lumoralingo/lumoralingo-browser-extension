@@ -188,6 +188,51 @@ describe("Word Wise interaction lifecycle", () => {
     expect(app.highlight.hasAttribute("data-owh-inline-gloss-layout")).toBe(false);
   });
 
+  test("clears cached hints and requires a new gesture when the source changes", async () => {
+    const app = setup();
+    app.doubleTap();
+    await app.settle();
+    expect(app.isShown()).toBe(true);
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+
+    app.controller.applyConfiguration({
+      ...app.config, inlineGlossSource: "account", lumoraSignedIn: true, lumoraSessionVersion: "s1"
+    });
+    await app.settle();
+    expect(app.isShown()).toBe(false);
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+    app.window.emit("pointerover", { composedPath: () => [app.highlight] });
+    await app.settle();
+    expect(app.isShown()).toBe(true);
+    expect(app.sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+      source: "account", lumoraSessionVersion: "s1"
+    }));
+  });
+
+  test("discards an in-flight hint when the account session changes", async () => {
+    const app = setup();
+    const accountConfig = { ...app.config, inlineGlossSource: "account", lumoraSignedIn: true, lumoraSessionVersion: "s1" };
+    app.controller.applyConfiguration(accountConfig);
+    let finish!: () => void;
+    app.sendMessage.mockImplementationOnce(({ items }) => new Promise((resolve) => {
+      finish = () => resolve({ results: [{ id: items[0].id, gloss: "previous account hint" }] });
+    }));
+    app.doubleTap();
+    await app.settle();
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+    app.controller.applyConfiguration({ ...accountConfig, lumoraSessionVersion: "s2" });
+    finish();
+    await app.settle();
+    expect(app.isShown()).toBe(false);
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+    app.window.emit("pointerover", { composedPath: () => [app.highlight] });
+    await app.settle();
+    expect(app.tooltip()?.textContent).toBe("able to recover");
+    expect(app.sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+      source: "account", lumoraSessionVersion: "s2"
+    }));
+  });
+
   test("positions the tooltip near trusted pointer input and clears it on Escape and disable", async () => {
     const app = setup();
     const path = { composedPath: () => [app.highlight] };

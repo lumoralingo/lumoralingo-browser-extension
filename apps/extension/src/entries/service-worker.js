@@ -103,6 +103,7 @@ const DIAGNOSTIC_CONFIG_CHANGE_KEYS = new Map([
   ["accountExplanationsEnabled", "account-explanations-enabled"],
   ["llmEnabled", "llm-enabled"],
   ["inlineGlossEnabled", "inline-gloss-enabled"],
+  ["inlineGlossSource", "inline-gloss-source"],
   ["llmProfiles", "llm-profiles"],
   ["activeLlmProfileId", "active-llm-profile"],
   ["lookupTimeoutMs", "lookup-timeout"],
@@ -210,6 +211,7 @@ const LOOKUP_CACHE_INVALIDATION_KEYS = new Set([
   "deepLXApiKey",
   "llmEnabled",
   "inlineGlossEnabled",
+  "inlineGlossSource",
   "llmProviderType",
   "llmBaseUrl",
   "llmApiKey",
@@ -259,6 +261,7 @@ const youtubeActivityService = createYoutubeActivityService({
   isSyntheticSenderUrl: TEST_YOUTUBE_ACTIVITY_SENDER_URL
 });
 const {
+  generateLumoraInlineGlosses,
   getLumoraDictionarySourcesPublic,
   getLumoraHighlightState,
   getLumoraHighlightStatePublic,
@@ -280,6 +283,7 @@ const clearLookupCache = async () => {
 const maintainStoredLookupCache = () => lookupCacheService.maintainStoredLookupCache();
 providerLookupService = createProviderLookupService({
   getConfig,
+  generateLumoraInlineGlosses,
   inlineGlossCacheService,
   lookupCacheService,
   lookupLumoraDictionaryProvider,
@@ -649,8 +653,13 @@ async function dispatchMessage(message, sender) {
       return toggleHighlightingForSite(httpPageUrlForSender(sender), sender?.tab?.id);
     case "OWH_LOOKUP":
       return lookupWord(message);
-    case "OWH_GENERATE_INLINE_GLOSSES":
-      return generateInlineGlosses(message);
+    case "OWH_GENERATE_INLINE_GLOSSES": {
+      if (!isAllowedDiagnosticContentSender(sender, chrome.runtime.id)) {
+        return { ok: false, status: "sender-not-allowed" };
+      }
+      const site = httpPageUrlForSender(sender);
+      return generateInlineGlosses(message, { siteAllowed: (config) => isSiteEnabled(site, config) });
+    }
     case "OWH_FETCH_DICTIONARY_AUDIO":
       return fetchDictionaryAudio(message);
     case "OWH_ADD_UNKNOWN_WORD":

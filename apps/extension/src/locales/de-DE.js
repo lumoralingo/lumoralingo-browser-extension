@@ -134,7 +134,7 @@ const messages = {
   "options.providers.deepLXUrl": "DeepLX-URL",
   "options.providers.deepLXKey": "DeepLX-API-Schlüssel",
   "options.providers.timeout": "Nachschlage-Zeitlimit (ms)",
-  "options.providers.sendContext": "Satzkontext beim Nachschlagen senden",
+  "options.providers.sendContext": "Satzkontext senden",
   "options.providers.fixtureDiagnostics":
     "In-Page-Fixture-Diagnose für Playwright veröffentlichen",
   "options.llm.title": "KI-Kontexterklärungen",
@@ -146,7 +146,11 @@ const messages = {
   "options.llm.enableTitle": "KI-Kontexterklärungen aktivieren",
   "options.llm.inlineGloss": "Kurzbedeutungen beim Darüberfahren anzeigen",
   "options.llm.inlineGlossHint":
-    "Drücke zweimal Strg (auf macOS die Befehlstaste), um alle Bedeutungen auf dieser Seite ein- oder auszublenden. Zum Erstellen erhält der aktive KI-Anbieter die Begriffe und ihren Satzkontext.",
+    "Drücke zweimal Strg (auf macOS die Befehlstaste), um alle Bedeutungen auf dieser Seite ein- oder auszublenden. Die markierten Begriffe und der Text um sie herum werden an die gewählte Quelle gesendet. Lass das Senden des Satzkontexts eingeschaltet.",
+  "options.llm.inlineGlossSource": "Quelle für Kurzbedeutungen",
+  "options.llm.inlineGlossAccount": "LumoraLingo-Konto",
+  "options.llm.inlineGlossCustom": "Aktiver eigener Anbieter",
+  "options.llm.inlineGlossSourceHint": "Dein LumoraLingo-Konto benötigt keinen API-Schlüssel. Melde dich an und aktiviere in den KI-Berechtigungen „Ausdruck erklären“, damit der Text an LumoraLingo und die dort genannten Anbieter gesendet werden kann.",
   "options.llm.inlineGlossTitle": "Kurzbedeutungen beim Darüberfahren aktivieren",
   "options.llm.profilesAria": "LLM-Profile",
   "options.llm.addPreset": "Aus Vorlage hinzufügen",

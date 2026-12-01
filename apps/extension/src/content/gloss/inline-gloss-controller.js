@@ -32,7 +32,8 @@ export function createInlineGlossController(options) {
   let resizeObserver = null;
   let textMeasure = null;
   let enabled = false;
-  let profileSignature = "";
+  let providerSignature = "";
+  let providerScope = { source: "custom" };
   let generation = 0;
   let requestOrdinal = 0;
   let activeRequestToken = null;
@@ -63,18 +64,25 @@ export function createInlineGlossController(options) {
   }
 
   function applyConfiguration(config) {
+    const accountSource = config?.inlineGlossSource === "account";
+    const nextScope = accountSource
+      ? { source: "account", lumoraSessionVersion: config.lumoraSessionVersion }
+      : { source: "custom" };
+    if (nextScope.source !== providerScope.source || nextScope.lumoraSessionVersion !== providerScope.lumoraSessionVersion) {
+      // An old hover or show-all gesture cannot authorize sending to a new source or account.
+      resetPageMode();
+    }
+    providerScope = nextScope;
     const nextEnabled = Boolean(
-      config?.siteEnabled && config?.inlineGlossEnabled && config?.sendContext
+      config?.siteEnabled && config?.inlineGlossEnabled && config?.sendContext &&
+      (!accountSource || (config.lumoraSignedIn && config.lumoraSessionVersion))
     );
-    const nextSignature = [
-      config?.activeLlmProfileId,
-      config?.activeLlmProfileRevision,
-      config?.llmProviderType,
-      config?.llmBaseUrl,
-      config?.llmModel
-    ].map((value) => String(value ?? "")).join("|");
-    const providerChanged = nextSignature !== profileSignature;
-    profileSignature = nextSignature;
+    const nextSignature = JSON.stringify(accountSource
+      ? ["account", config.lumoraSignedIn, config.lumoraSessionVersion]
+      : ["custom", config?.activeLlmProfileId, config?.activeLlmProfileRevision,
+        config?.llmProviderType, config?.llmBaseUrl, config?.llmModel]);
+    const providerChanged = nextSignature !== providerSignature;
+    providerSignature = nextSignature;
 
     if (providerChanged) {
       invalidateProvider({ schedule: false });
@@ -101,6 +109,8 @@ export function createInlineGlossController(options) {
 
   function invalidateProvider(invalidateOptions = {}) {
     generation += 1;
+    window.clearTimeout(requestTimer);
+    requestTimer = 0;
     outcomesByKey.clear();
     requestedKeys.clear();
     attemptsByKey.clear();
@@ -628,18 +638,20 @@ export function createInlineGlossController(options) {
     try {
       const response = await options.sendMessage({
         type: "OWH_GENERATE_INLINE_GLOSSES",
+        ...providerScope,
         items
       });
       if (!enabled || generation !== requestGeneration || activeRequestToken !== token) {
         return;
       }
       const resolvedKeys = new Set();
+      const unavailableKeys = new Set();
       for (const result of Array.isArray(response?.results) ? response.results : []) {
         const request = requestById.get(String(result?.id ?? ""));
+        if (!request) continue;
+        if (result?.status === "unavailable") unavailableKeys.add(request.key);
         const gloss = normalizeGloss(result?.gloss);
-        if (!request || !gloss) {
-          continue;
-        }
+        if (!gloss) continue;
         resolvedKeys.add(request.key);
         retryAfterByKey.delete(request.key);
         outcomesByKey.set(request.key, { gloss });
@@ -647,7 +659,7 @@ export function createInlineGlossController(options) {
       }
       for (const request of candidates.values()) {
         if (!resolvedKeys.has(request.key)) {
-          markRequestFailure(request, response?.status);
+          markRequestFailure(request, unavailableKeys.has(request.key) ? "unavailable" : response?.status);
         }
       }
     } catch {
@@ -657,10 +669,10 @@ export function createInlineGlossController(options) {
         }
       }
     } finally {
-      for (const request of candidates.values()) {
-        inFlightKeys.delete(request.key);
-      }
       if (activeRequestToken === token) {
+        for (const request of candidates.values()) {
+          inFlightKeys.delete(request.key);
+        }
         activeRequestToken = null;
       }
       if (enabled && generation === requestGeneration) {
@@ -673,10 +685,14 @@ export function createInlineGlossController(options) {
   function markRequestFailure(request, status) {
     const attempts = attemptsByKey.get(request.key) ?? 0;
     const retryable = ![
+      "account-unavailable",
+      "ai-consent-required",
       "context-disabled",
       "disabled",
       "invalid-config",
       "invalid-request",
+      "not-signed-in",
+      "unavailable",
       "unsupported-provider"
     ].includes(String(status ?? ""));
     if (retryable && attempts < MAX_GLOSS_ATTEMPTS) {
@@ -687,6 +703,7 @@ export function createInlineGlossController(options) {
       });
       return;
     }
+    attemptsByKey.set(request.key, MAX_GLOSS_ATTEMPTS);
     retryAfterByKey.delete(request.key);
     forEachRecordWithKey(request.key, (record) => {
       hideRecord(record);

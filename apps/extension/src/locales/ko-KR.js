@@ -125,7 +125,7 @@ const messages = {
   "options.providers.deepLXUrl": "DeepLX URL",
   "options.providers.deepLXKey": "DeepLX API 키",
   "options.providers.timeout": "조회 제한 시간(ms)",
-  "options.providers.sendContext": "조회 시 문장 맥락 보내기",
+  "options.providers.sendContext": "문장 문맥 보내기",
   "options.providers.fixtureDiagnostics":
     "Playwright용 페이지 내 픽스처 진단 게시",
   "options.llm.title": "AI 맥락 설명",
@@ -137,7 +137,11 @@ const messages = {
   "options.llm.enableTitle": "AI 맥락 설명 활성화",
   "options.llm.inlineGloss": "마우스를 올려 짧은 뜻 보기",
   "options.llm.inlineGlossHint":
-    "Ctrl(macOS에서는 Command)을 두 번 눌러 이 페이지의 모든 뜻을 표시하거나 숨길 수 있습니다. 뜻을 생성할 때 현재 AI 공급자에게 용어와 문장 맥락을 보냅니다.",
+    "Ctrl(macOS에서는 Command)을 두 번 눌러 이 페이지의 모든 뜻을 표시하거나 숨길 수 있습니다. 강조된 단어와 주변 텍스트를 선택한 서비스에 보냅니다. 문장 문맥 전송을 켜 두세요.",
+  "options.llm.inlineGlossSource": "짧은 뜻을 제공하는 서비스",
+  "options.llm.inlineGlossAccount": "LumoraLingo 계정",
+  "options.llm.inlineGlossCustom": "현재 맞춤 제공업체",
+  "options.llm.inlineGlossSourceHint": "LumoraLingo 계정에는 API 키가 필요하지 않습니다. 로그인한 후 AI 권한에서 ‘표현 설명’을 켜면 LumoraLingo와 해당 항목에 표시된 제공업체에 텍스트가 전송됩니다.",
   "options.llm.inlineGlossTitle": "마우스 올리기 짧은 뜻 활성화",
   "options.llm.profilesAria": "LLM 프로필",
   "options.llm.addPreset": "프리셋에서 추가",

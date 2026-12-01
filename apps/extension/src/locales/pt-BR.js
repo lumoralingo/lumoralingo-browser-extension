@@ -133,7 +133,7 @@ const messages = {
   "options.providers.deepLXUrl": "URL do DeepLX",
   "options.providers.deepLXKey": "Chave de API do DeepLX",
   "options.providers.timeout": "Tempo limite da consulta (ms)",
-  "options.providers.sendContext": "Enviar o contexto da frase na consulta",
+  "options.providers.sendContext": "Enviar o contexto da frase",
   "options.providers.fixtureDiagnostics":
     "Publicar diagnóstico de fixture na página para o Playwright",
   "options.llm.title": "Explicações de contexto por IA",
@@ -145,7 +145,11 @@ const messages = {
   "options.llm.enableTitle": "Ativar explicações de contexto por IA",
   "options.llm.inlineGloss": "Passe o cursor para ver significados curtos",
   "options.llm.inlineGlossHint":
-    "Pressione Ctrl duas vezes (Command no macOS) para exibir ou ocultar todos os significados desta página. Para gerá-los, o provedor de IA ativo recebe os termos e o contexto das frases.",
+    "Pressione Ctrl duas vezes (Command no macOS) para exibir ou ocultar todos os significados desta página. Este recurso envia os termos destacados e o texto ao redor para a fonte escolhida. Mantenha ativado o envio do contexto da frase.",
+  "options.llm.inlineGlossSource": "Fonte dos significados curtos",
+  "options.llm.inlineGlossAccount": "Conta LumoraLingo",
+  "options.llm.inlineGlossCustom": "Provedor personalizado ativo",
+  "options.llm.inlineGlossSourceHint": "Sua conta LumoraLingo dispensa uma chave de API. Entre e ative «Explicar uma expressão» nas permissões de IA para compartilhar o texto com a LumoraLingo e os provedores listados ali.",
   "options.llm.inlineGlossTitle": "Ativar significados curtos ao passar o cursor",
   "options.llm.profilesAria": "Perfis de LLM",
   "options.llm.addPreset": "Adicionar de uma predefinição",

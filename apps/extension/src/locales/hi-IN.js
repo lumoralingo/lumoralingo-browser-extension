@@ -130,7 +130,7 @@ const messages = {
   "options.providers.deepLXUrl": "DeepLX URL",
   "options.providers.deepLXKey": "DeepLX API कुंजी",
   "options.providers.timeout": "खोज टाइमआउट (मि.से.)",
-  "options.providers.sendContext": "खोज में वाक्य संदर्भ भेजें",
+  "options.providers.sendContext": "वाक्य संदर्भ भेजें",
   "options.providers.fixtureDiagnostics":
     "Playwright के लिए पेज में फ़िक्स्चर निदान प्रकाशित करें",
   "options.llm.title": "AI संदर्भ व्याख्याएँ",
@@ -142,7 +142,11 @@ const messages = {
   "options.llm.enableTitle": "AI संदर्भ व्याख्याएँ चालू करें",
   "options.llm.inlineGloss": "छोटा अर्थ देखने के लिए होवर करें",
   "options.llm.inlineGlossHint":
-    "इस पेज के सभी अर्थ दिखाने या छिपाने के लिए Ctrl (macOS पर Command) दो बार दबाएँ। अर्थ बनाने के लिए शब्द और उनका वाक्य संदर्भ मौजूदा AI प्रदाता को भेजा जाता है।",
+    "इस पेज के सभी अर्थ दिखाने या छिपाने के लिए Ctrl (macOS पर Command) दो बार दबाएँ। हाइलाइट किए गए शब्द और उनके आसपास का पाठ आपके चुने हुए स्रोत को भेजा जाता है। वाक्य का संदर्भ भेजना चालू रखें।",
+  "options.llm.inlineGlossSource": "छोटे अर्थों का स्रोत",
+  "options.llm.inlineGlossAccount": "LumoraLingo खाता",
+  "options.llm.inlineGlossCustom": "सक्रिय कस्टम प्रदाता",
+  "options.llm.inlineGlossSourceHint": "LumoraLingo खाते के लिए API कुंजी की ज़रूरत नहीं है। साइन इन करें और AI की अनुमतियाँ में ‘वाक्यांश का अर्थ समझें’ चालू करें, ताकि पाठ LumoraLingo और वहाँ बताए गए प्रदाताओं के साथ साझा हो सके।",
   "options.llm.inlineGlossTitle": "होवर पर छोटे अर्थ चालू करें",
   "options.llm.profilesAria": "LLM प्रोफ़ाइल",
   "options.llm.addPreset": "प्रीसेट से जोड़ें",

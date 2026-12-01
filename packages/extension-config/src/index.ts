@@ -2,6 +2,12 @@ export const CONFIG_SCHEMA_VERSION = 5 as const;
 export const DEFAULT_YOUTUBE_CAPTION_HISTORY_COUNT = 2;
 
 export type ExtensionConfigMode = "test" | "dev" | "prod";
+export type InlineGlossSource = "account" | "custom";
+
+export function normalizeInlineGlossSource(value: unknown, fallback: InlineGlossSource = "custom"): InlineGlossSource {
+  return value === "account" || value === "custom" ? value : fallback;
+}
+
 export const SUPPORTED_EXTENSION_LOCALES = [
   "en-US",
   "zh-CN",

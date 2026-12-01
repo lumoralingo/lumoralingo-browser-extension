@@ -1,5 +1,8 @@
 import { extensionI18n, resolveSupportedLocale } from "../../i18n.js";
-import { normalizeYouTubeCaptionHistoryCount } from "../../../../../packages/extension-config/src/index.js";
+import {
+  normalizeInlineGlossSource,
+  normalizeYouTubeCaptionHistoryCount
+} from "../../../../../packages/extension-config/src/index.js";
 
 export function createConfigurationController(options) {
   const state = options.state;
@@ -152,6 +155,9 @@ export function createConfigurationController(options) {
         config.inlineGlossEnabled,
         state.inlineGlossEnabled
       ) ?? false,
+      inlineGlossSource: normalizeInlineGlossSource(
+        payload?.inlineGlossSource ?? config.inlineGlossSource ?? state.inlineGlossSource
+      ),
       activeLlmProfileId: String(
         payload?.activeLlmProfileId ?? config.activeLlmProfileId ?? state.activeLlmProfileId ?? ""
       ),
@@ -230,6 +236,7 @@ export function createConfigurationController(options) {
       next.youtubePlaybackTrackingEnabled !== previous.youtubePlaybackTrackingEnabled ||
       lookupPolicyChanged ||
       next.inlineGlossEnabled !== previous.inlineGlossEnabled ||
+      next.inlineGlossSource !== previous.inlineGlossSource ||
       next.activeLlmProfileId !== previous.activeLlmProfileId ||
       next.activeLlmProfileRevision !== previous.activeLlmProfileRevision ||
       next.llmProviderType !== previous.llmProviderType ||
@@ -248,6 +255,8 @@ export function createConfigurationController(options) {
     const popupThemeChanged = next.lookupPopupTheme !== previous.lookupPopupTheme;
     const localeChanged = next.uiLocale !== previous.uiLocale;
     const inlineGlossChanged =
+      next.inlineGlossSource !== previous.inlineGlossSource ||
+      (next.inlineGlossSource === "account" && accountSessionChanged) ||
       next.inlineGlossEnabled !== previous.inlineGlossEnabled ||
       next.sendContext !== previous.sendContext ||
       next.activeLlmProfileId !== previous.activeLlmProfileId ||

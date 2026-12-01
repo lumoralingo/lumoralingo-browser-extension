@@ -127,7 +127,7 @@ const messages = {
   "options.providers.deepLXUrl": "DeepLX URL",
   "options.providers.deepLXKey": "DeepLX API キー",
   "options.providers.timeout": "検索タイムアウト（ミリ秒）",
-  "options.providers.sendContext": "検索時に文脈を送信",
+  "options.providers.sendContext": "文の文脈を送信",
   "options.providers.fixtureDiagnostics":
     "Playwright 用のページ内フィクスチャ診断を公開",
   "options.llm.title": "AI 文脈解説",
@@ -139,7 +139,11 @@ const messages = {
   "options.llm.enableTitle": "AI 文脈解説を有効にする",
   "options.llm.inlineGloss": "ホバーして短い意味を表示",
   "options.llm.inlineGlossHint":
-    "Ctrl（macOS では Command）を 2 回押すと、このページの語義の一括表示が切り替わります。語義の生成時に、語句とその文の文脈が現在の AI プロバイダーに送信されます。",
+    "Ctrl（macOS では Command）を 2 回押すと、このページの語義を一括で表示・非表示にできます。ハイライトした語句と前後のテキストが、選択した送信先に送られます。「文の文脈を送信」はオンにしておいてください。",
+  "options.llm.inlineGlossSource": "短い語義の取得先",
+  "options.llm.inlineGlossAccount": "LumoraLingo アカウント",
+  "options.llm.inlineGlossCustom": "使用中のカスタムプロバイダー",
+  "options.llm.inlineGlossSourceHint": "LumoraLingo アカウントを使う場合、API キーは不要です。ログインし、「AI の利用許可」で「フレーズを解説」をオンにすると、LumoraLingo とそこに記載されたプロバイダーにテキストが送信されます。",
   "options.llm.inlineGlossTitle": "ホバー時の短い意味を有効化",
   "options.llm.profilesAria": "LLM プロファイル",
   "options.llm.addPreset": "プリセットから追加",

@@ -11,6 +11,7 @@ import {
 import {
   EXTENSION_CONFIG_STORAGE_KEYS,
   extensionConfigDefaultsForMode,
+  normalizeInlineGlossSource,
   normalizeYouTubeCaptionHistoryCount
 } from "./extension-config.js";
 import { normalizeBackendOrigin } from "./lumoralingo-api.js";
@@ -55,6 +56,7 @@ const DEFAULTS = {
   llmTimeoutMs: 5_000,
   llmProfiles: [],
   activeLlmProfileId: "",
+  inlineGlossSource: null,
   lookupTimeoutMs: 5000,
   sendContext: true,
   lookupPopupTheme: "light",
@@ -237,7 +239,7 @@ function registerEventHandlers() {
     resetDeleteConfirmation();
     renderLlmWorkspace();
     await saveOptions({
-      requestPermissions: byId("llmEnabled").checked,
+      requestPermissions: byId("llmEnabled").checked || customInlineGlossRequested(),
       statusMessage: t("options.status.switchedProfile", {
         name: activeLlmProfile()?.name ?? t("options.status.untitledProvider")
       })
@@ -291,7 +293,7 @@ function registerEventHandlers() {
     activeLlmProfileId = llmProfiles[Math.min(index, llmProfiles.length - 1)]?.id ?? "";
     if (llmProfiles.length === 0) {
       byId("llmEnabled").checked = false;
-      byId("inlineGlossEnabled").checked = false;
+      if (byId("inlineGlossSource").value === "custom") byId("inlineGlossEnabled").checked = false;
     }
     resetDeleteConfirmation();
     renderLlmWorkspace();
@@ -407,6 +409,10 @@ async function loadOptions() {
   setChecked("accountExplanationsEnabled", values.accountExplanationsEnabled !== false);
   setChecked("llmEnabled", values.llmEnabled);
   setChecked("inlineGlossEnabled", values.inlineGlossEnabled);
+  // Opted-in legacy hover keeps its custom recipient; otherwise suggest the no-key source.
+  setValue("inlineGlossSource", normalizeInlineGlossSource(
+    values.inlineGlossSource, values.inlineGlossEnabled === true ? "custom" : "account"
+  ));
   renderGlobalAccessReconfirmation();
 
   const migration = migrateLlmStorage(values);
@@ -446,6 +452,7 @@ function readForm() {
   if (!llmProfiles.some((profile) => profile.id === activeLlmProfileId)) {
     activeLlmProfileId = llmProfiles[0]?.id ?? "";
   }
+  const inlineGlossSource = normalizeInlineGlossSource(byId("inlineGlossSource").value);
   const activeProfile = activeLlmProfile();
   const legacyFields = activeProfile
     ? legacyLlmFieldsForProfile(activeProfile)
@@ -479,7 +486,8 @@ function readForm() {
     deepLXApiKey: byId("deepLXApiKey").value,
     accountExplanationsEnabled: byId("accountExplanationsEnabled").checked,
     llmEnabled: byId("llmEnabled").checked && llmProfiles.length > 0,
-    inlineGlossEnabled: byId("inlineGlossEnabled").checked && llmProfiles.length > 0,
+    inlineGlossSource,
+    inlineGlossEnabled: byId("inlineGlossEnabled").checked && (inlineGlossSource === "account" || llmProfiles.length > 0),
     llmProfiles,
     activeLlmProfileId,
     ...legacyFields,
@@ -914,14 +922,19 @@ function shouldRequestPermissionsForChange(target) {
     "customHttpProviderConfig"
   ]);
   const llmPermissionFieldIds = new Set(["llmBaseUrl", "llmEndpointPath", "llmApiKey"]);
-  if (target.id === "llmEnabled" || target.id === "inlineGlossEnabled") {
-    return target.checked;
+  if (target.id === "llmEnabled") return target.checked;
+  if (target.id === "inlineGlossEnabled" || target.id === "inlineGlossSource") {
+    return customInlineGlossRequested();
   }
   if (llmPermissionFieldIds.has(target.id)) {
-    return byId("llmEnabled").checked || byId("inlineGlossEnabled").checked;
+    return byId("llmEnabled").checked || customInlineGlossRequested();
   }
   const providerNames = new Set(["dictionaryProvider", "translationProvider"]);
   return permissionFieldIds.has(target.id) || providerNames.has(target.getAttribute("name") ?? "");
+}
+
+function customInlineGlossRequested() {
+  return byId("inlineGlossEnabled").checked && byId("inlineGlossSource").value === "custom";
 }
 
 async function requestConfiguredHostPermissions(values) {

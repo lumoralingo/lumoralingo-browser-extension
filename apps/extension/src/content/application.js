@@ -208,6 +208,8 @@ export function startContentApplication() {
     "accountExplanationsEnabled",
     "llmEnabled",
     "inlineGlossEnabled",
+    "inlineGlossSource",
+    "lumoraBackendOrigin",
     "llmProfiles",
     "activeLlmProfileId",
     "uiLocale",
@@ -239,6 +241,7 @@ export function startContentApplication() {
     accountExplanationsEnabled: true,
     llmEnabled: false,
     inlineGlossEnabled: false,
+    inlineGlossSource: "custom",
     activeLlmProfileId: "",
     activeLlmProfileRevision: "",
     llmProviderType: "",
@@ -1296,7 +1299,13 @@ export function startContentApplication() {
       void lookupPopup.refreshPopupLocalWordbookActions();
     }
     const changedConfigKeys = Object.keys(changes).filter((key) => CONFIG_STORAGE_KEYS.has(key));
-    if (changes.llmProfiles || changes.activeLlmProfileId) {
+    const accountChanged = runtimeConfigState.inlineGlossSource === "account" && (
+      changes.lumoraBackendOrigin || ["backendOrigin", "userId", "sessionVersion"].some((key) =>
+        changes.lumoraSession?.oldValue?.[key] !== changes.lumoraSession?.newValue?.[key]
+      )
+    );
+    if (accountChanged || changes.inlineGlossSource || changes.inlineGlossEnabled || changes.sendContext ||
+      changes.llmProfiles || changes.activeLlmProfileId) {
       inlineGloss?.invalidateProvider({ schedule: false });
     }
     if (changedConfigKeys.length > 0) {

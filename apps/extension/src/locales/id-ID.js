@@ -131,7 +131,7 @@ const messages = {
   "options.providers.deepLXUrl": "URL DeepLX",
   "options.providers.deepLXKey": "Kunci API DeepLX",
   "options.providers.timeout": "Batas waktu pencarian (md)",
-  "options.providers.sendContext": "Kirim konteks kalimat saat mencari",
+  "options.providers.sendContext": "Kirim konteks kalimat",
   "options.providers.fixtureDiagnostics":
     "Publikasikan diagnostik fixture dalam halaman untuk Playwright",
   "options.llm.title": "Penjelasan konteks AI",
@@ -143,7 +143,11 @@ const messages = {
   "options.llm.enableTitle": "Aktifkan penjelasan konteks AI",
   "options.llm.inlineGloss": "Arahkan kursor untuk melihat arti singkat",
   "options.llm.inlineGlossHint":
-    "Tekan Ctrl dua kali (Command di macOS) untuk menampilkan atau menyembunyikan semua arti di halaman ini. Untuk membuat arti, penyedia AI aktif menerima istilah dan konteks kalimatnya.",
+    "Tekan Ctrl dua kali (Command di macOS) untuk menampilkan atau menyembunyikan semua arti di halaman ini. Kata atau frasa yang disorot dan teks di sekitarnya dikirim ke sumber yang Anda pilih. Biarkan pengiriman konteks kalimat tetap aktif.",
+  "options.llm.inlineGlossSource": "Sumber arti singkat",
+  "options.llm.inlineGlossAccount": "Akun LumoraLingo",
+  "options.llm.inlineGlossCustom": "Penyedia khusus yang aktif",
+  "options.llm.inlineGlossSourceHint": "Akun LumoraLingo tidak memerlukan kunci API. Masuk dan aktifkan ‘Jelaskan frasa’ di Izin AI untuk membagikan teks kepada LumoraLingo dan penyedia yang tercantum di sana.",
   "options.llm.inlineGlossTitle": "Aktifkan arti singkat saat diarahkan",
   "options.llm.profilesAria": "Profil LLM",
   "options.llm.addPreset": "Tambah dari preset",
