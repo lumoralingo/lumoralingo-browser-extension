@@ -101,8 +101,9 @@ test.afterEach(async () => {
 
 test("signed-in lookups stream account AI without a profile and check consent again on a warm dictionary lookup", async () => {
   await signIn();
-  await expect(settings.locator("#accountExplanationsEnabled")).toBeChecked();
-  await expect(settings.locator("#llmEnabled")).not.toBeChecked();
+  const source = settings.getByRole("combobox", { name: "Lookup explanation source" });
+  await expect(source).toBeEnabled();
+  await expect(source).toHaveValue("account");
   await setConsent(true, 1_000);
   const article = await openArticle();
   const popup = await lookupWord(article);
@@ -175,7 +176,7 @@ test("streaming selection-only stages send no sentence even after refreshing the
   });
 });
 
-test("ambiguous sentence context sends only the term, and the local AI switch turns off account requests", async () => {
+test("ambiguous context sends only the term, and Off stops lookup explanations without changing Word Wise", async () => {
   await signIn();
   await setConsent(true);
   const article = await openArticle("Another resilient team signed up.");
@@ -188,10 +189,13 @@ test("ambiguous sentence context sends only the term, and the local AI switch tu
 
   await article.keyboard.press("Escape");
   await expect(popup).toBeHidden();
-  const accountSwitch = settings.locator("#accountExplanationsEnabled");
-  await settings.locator("label.switch").filter({ has: accountSwitch }).click();
-  await expect(accountSwitch).not.toBeChecked();
+  const source = settings.getByRole("combobox", { name: "Lookup explanation source" });
+  await source.selectOption("off");
   await expect(settings.locator("#status")).toHaveText("Saved automatically.");
+  await settings.reload();
+  await expect(source).toHaveValue("off");
+  await expect(settings.locator("#inlineGlossEnabled")).toBeChecked();
+  await expect(settings.locator("#inlineGlossSource")).toHaveValue("account");
   await article.reload();
   await readDiagnostics(article);
   await lookupWord(article);
@@ -221,24 +225,45 @@ test("signing out cancels an open account stream and no more explanations are re
   expect(requestsFor(contextPath)).toHaveLength(1);
 });
 
-test("an explicitly enabled custom profile still handles explanations while signed in", async () => {
+test("the source picker preserves a legacy custom choice and uses only the selected provider", async () => {
   await signIn();
-  const profileId = "fixture-custom-profile";
+  const profile = {
+    id: "fixture-custom-profile", name: "Fixture Custom", presetId: "custom-openai", protocol: "openai-compatible",
+    baseUrl: backend.apiBaseUrl, endpointPath: "llm/chat/completions", apiKey: "llm-profile-key",
+    model: "mock-context-model", reasoning: "none", timeoutMs: 5_000, apiKeyRequired: true
+  };
   await setExtensionStorage(context, {
+    accountExplanationsEnabled: true,
     llmEnabled: true,
-    activeLlmProfileId: profileId,
-    llmProfiles: [{
-      id: profileId, name: "Fixture Custom", presetId: "custom-openai", protocol: "openai-compatible",
-      baseUrl: backend.apiBaseUrl, endpointPath: "llm/chat/completions", apiKey: "llm-profile-key",
-      model: "mock-context-model", reasoning: "none", timeoutMs: 5_000, apiKeyRequired: true
-    }]
+    activeLlmProfileId: profile.id,
+    llmProfiles: [profile]
   });
+  await settings.reload();
+  const source = settings.getByRole("combobox", { name: "Lookup explanation source" });
+  await expect(source).toHaveValue("custom"); // Both old switches were on; custom wins.
+  const storedFlags = () => settings.evaluate("chrome.storage.local.get(['accountExplanationsEnabled', 'llmEnabled'])");
+  await source.selectOption("account");
+  await expect.poll(storedFlags).toEqual({ accountExplanationsEnabled: true, llmEnabled: false });
+  await source.selectOption("custom");
+  await expect.poll(storedFlags).toEqual({ accountExplanationsEnabled: false, llmEnabled: true });
+  await expect(settings.locator("#inlineGlossSource")).toHaveValue("account");
   const article = await openArticle();
   const popup = await lookupWord(article);
   await expect(popup.locator("[data-owh-context-stage='english']")).toContainText("In this context");
   await expect(popup).toHaveAttribute("data-state", "success");
   expect(requestsFor(customPath)).toHaveLength(1);
   expect(requestsFor(customPath)[0].headers.authorization).toBe("Bearer llm-profile-key");
+
+  // An unconfigured custom provider stays selected and never sends a lookup to the account.
+  await setExtensionStorage(context, { llmProfiles: [{ ...profile, apiKey: "" }] });
+  await settings.reload();
+  await expect(source).toHaveValue("custom");
+  await article.reload();
+  await readDiagnostics(article);
+  await lookupWord(article);
+  await expect(popup).toHaveAttribute("data-state", "success");
+  await expect(popup.locator("[data-owh-context-explanation]")).toHaveCount(0);
+  expect(requestsFor(customPath)).toHaveLength(1);
   expect(requestsFor(consentPath)).toHaveLength(0);
   expect(requestsFor(contextPath)).toHaveLength(0);
 });

@@ -137,18 +137,17 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Публиковать диагностику тестовых данных на странице для Playwright",
   "options.llm.title": "Контекстные объяснения ИИ",
-  "options.llm.accountTitle": "Объяснения от ИИ LumoraLingo",
+  "options.llm.lookupSource": "Источник объяснений при поиске",
+  "options.llm.lookupOff": "Выкл.",
   "options.llm.accountHint": "Войдите в аккаунт и разрешите объяснение фраз в настройках ИИ LumoraLingo. Ключ API не нужен. Отключите отправку контекста, чтобы передавать только текст, который ищете.",
-  "options.llm.explain": "Использовать своего поставщика",
-  "options.llm.enabledHint":
-    "ИИ запускается только при наличии контекста предложения и готового активного профиля.",
-  "options.llm.enableTitle": "Включить контекстные объяснения ИИ",
+  "options.llm.customLookupHint":
+    "Активный профиль поставщика используется, только если он настроен и доступен контекст предложения.",
   "options.llm.inlineGloss": "Наводите указатель для просмотра кратких значений",
   "options.llm.inlineGlossHint":
     "Дважды нажмите Ctrl (Command в macOS), чтобы показать или скрыть все значения на этой странице. Выделенные слова и окружающий текст отправляются выбранному источнику. Оставьте отправку контекста предложения включённой.",
   "options.llm.inlineGlossSource": "Источник кратких значений",
-  "options.llm.inlineGlossAccount": "Аккаунт LumoraLingo",
-  "options.llm.inlineGlossCustom": "Активный пользовательский поставщик",
+  "options.llm.sourceAccount": "Аккаунт LumoraLingo",
+  "options.llm.sourceCustom": "Активный пользовательский поставщик",
   "options.llm.inlineGlossSourceHint": "Для аккаунта LumoraLingo ключ API не нужен. Войдите и включите «Объяснение выражений» в разрешениях ИИ, чтобы отправлять текст в LumoraLingo и указанным там поставщикам.",
   "options.llm.inlineGlossSignInHint": "Вы не вошли в аккаунт. Войдите в разделе «Аккаунт», чтобы видеть краткие значения при наведении или по сочетанию клавиш.",
   "options.llm.inlineGlossTitle": "Включить краткие значения при наведении",
@@ -251,10 +250,6 @@ const messages = {
   "options.status.readyWarning": "Готово с предупреждением · {details}",
   "options.status.ready":
     "Готово · Конечная точка, модель и аутентификация настроены.",
-  "options.status.activeExplains":
-    "{name} будет объяснять слова при наличии контекста предложения.",
-  "options.status.disabledExplains":
-    "Объяснения ИИ отключены. Активный профиль сохранён.",
   "options.status.providerBeforeTest":
     "Перед проверкой добавьте и выберите поставщика.",
   "options.status.testing": "Проверка…",

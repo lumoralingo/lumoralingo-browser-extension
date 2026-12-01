@@ -4,9 +4,34 @@ import {
   applyConfigMigrationPlan,
   createConfigMigrationPlan,
   extensionConfigDefaultsForMode,
+  lookupExplanationFlagsForSource,
   normalizeExtensionConfig,
-  normalizeSchemaVersion
+  normalizeSchemaVersion,
+  resolveLookupExplanationSource
 } from "../../packages/extension-config/src/index.js";
+
+describe("lookup explanation source", () => {
+  test.each([
+    [{}, "account"],
+    [{ accountExplanationsEnabled: true, llmEnabled: false }, "account"],
+    [{ accountExplanationsEnabled: false, llmEnabled: false }, "off"],
+    [{ accountExplanationsEnabled: false, llmEnabled: true }, "custom"],
+    [{ accountExplanationsEnabled: true, llmEnabled: true }, "custom"]
+  ] as const)("preserves the effective source for stored flags %j", (stored, source) => {
+    expect(resolveLookupExplanationSource(stored)).toBe(source);
+  });
+
+  test.each([
+    ["account", true, false],
+    ["custom", false, true],
+    ["off", false, false],
+    ["", false, false]
+  ] as const)("stores mutually exclusive flags for %j", (source, accountExplanationsEnabled, llmEnabled) => {
+    const flags = lookupExplanationFlagsForSource(source);
+    expect(flags).toEqual({ accountExplanationsEnabled, llmEnabled });
+    expect(resolveLookupExplanationSource(flags)).toBe(source || "off");
+  });
+});
 
 describe("extension config schema v5", () => {
   test("defaults caption history to two entries and fills the setting for existing installs", () => {

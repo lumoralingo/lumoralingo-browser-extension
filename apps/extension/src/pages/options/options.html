@@ -394,25 +394,15 @@
             </h2>
             <div data-section-body>
               <div class="llm-enable-card">
-                <div class="llm-enable-copy">
-                  <h3 id="account-explanations-title" data-i18n="options.llm.accountTitle">LumoraLingo AI explanations</h3>
-                  <p id="account-explanations-description" data-i18n="options.llm.accountHint">Sign in and allow phrase explanations in your LumoraLingo AI settings. No API key needed. Turn off sentence context to share only the text you look up.</p>
+                <div class="field lookup-explanation-source llm-enable-copy">
+                  <label class="field-label" for="lookupExplanationSource" data-i18n="options.llm.lookupSource">Lookup explanation source</label>
+                  <select id="lookupExplanationSource" aria-describedby="lookup-explanation-hint" disabled>
+                    <option value="account" data-i18n="options.llm.sourceAccount">LumoraLingo account</option>
+                    <option value="custom" data-i18n="options.llm.sourceCustom">Active custom provider</option>
+                    <option value="off" data-i18n="options.llm.lookupOff">Off</option>
+                  </select>
+                  <p id="lookup-explanation-hint" hidden></p>
                 </div>
-                <label class="switch">
-                  <input id="accountExplanationsEnabled" name="accountExplanationsEnabled" type="checkbox" aria-labelledby="account-explanations-title" aria-describedby="account-explanations-description" />
-                  <span class="switch-track" aria-hidden="true"></span>
-                </label>
-              </div>
-
-              <div class="llm-enable-card">
-                <div class="llm-enable-copy">
-                  <h3 id="custom-explanations-title" data-i18n="options.llm.explain">Use a custom provider instead</h3>
-                  <p id="llm-enabled-description" data-i18n="options.llm.enabledHint">AI runs only when a sentence has context and the active profile is ready.</p>
-                </div>
-                <label class="switch">
-                  <input id="llmEnabled" name="llmEnabled" type="checkbox" aria-labelledby="custom-explanations-title" aria-describedby="llm-enabled-description" />
-                  <span class="switch-track" aria-hidden="true"></span>
-                </label>
               </div>
 
               <div class="llm-enable-card">
@@ -424,8 +414,8 @@
                   <div class="field inline-gloss-source">
                     <label class="field-label" for="inlineGlossSource" data-i18n="options.llm.inlineGlossSource">Word Wise source</label>
                     <select id="inlineGlossSource" aria-describedby="inline-gloss-source-description">
-                      <option value="account" data-i18n="options.llm.inlineGlossAccount">LumoraLingo account</option>
-                      <option value="custom" data-i18n="options.llm.inlineGlossCustom">Active custom provider</option>
+                      <option value="account" data-i18n="options.llm.sourceAccount">LumoraLingo account</option>
+                      <option value="custom" data-i18n="options.llm.sourceCustom">Active custom provider</option>
                     </select>
                     <p id="inline-gloss-source-description">
                       <strong id="inline-gloss-sign-in-hint" data-i18n="options.llm.inlineGlossSignInHint" hidden>You’re signed out. Sign in under Account to see short meanings on hover or with the shortcut.</strong>

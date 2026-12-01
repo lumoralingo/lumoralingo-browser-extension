@@ -135,18 +135,17 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Publikasikan diagnostik fixture dalam halaman untuk Playwright",
   "options.llm.title": "Penjelasan konteks AI",
-  "options.llm.accountTitle": "Penjelasan AI LumoraLingo",
+  "options.llm.lookupSource": "Sumber penjelasan saat mencari kata",
+  "options.llm.lookupOff": "Nonaktif",
   "options.llm.accountHint": "Masuk dan izinkan penjelasan frasa di pengaturan AI LumoraLingo. Tidak perlu kunci API. Matikan pengiriman konteks kalimat agar hanya teks yang dicari yang dibagikan.",
-  "options.llm.explain": "Gunakan penyedia kustom sebagai gantinya",
-  "options.llm.enabledHint":
-    "AI hanya berjalan jika ada konteks kalimat dan profil aktif siap.",
-  "options.llm.enableTitle": "Aktifkan penjelasan konteks AI",
+  "options.llm.customLookupHint":
+    "Profil penyedia aktif digunakan jika sudah siap dan konteks kalimat tersedia.",
   "options.llm.inlineGloss": "Arahkan kursor untuk melihat arti singkat",
   "options.llm.inlineGlossHint":
     "Tekan Ctrl dua kali (Command di macOS) untuk menampilkan atau menyembunyikan semua arti di halaman ini. Kata atau frasa yang disorot dan teks di sekitarnya dikirim ke sumber yang Anda pilih. Biarkan pengiriman konteks kalimat tetap aktif.",
   "options.llm.inlineGlossSource": "Sumber arti singkat",
-  "options.llm.inlineGlossAccount": "Akun LumoraLingo",
-  "options.llm.inlineGlossCustom": "Penyedia khusus yang aktif",
+  "options.llm.sourceAccount": "Akun LumoraLingo",
+  "options.llm.sourceCustom": "Penyedia khusus yang aktif",
   "options.llm.inlineGlossSourceHint": "Akun LumoraLingo tidak memerlukan kunci API. Masuk dan aktifkan ‘Jelaskan frasa’ di Izin AI untuk membagikan teks kepada LumoraLingo dan penyedia yang tercantum di sana.",
   "options.llm.inlineGlossSignInHint": "Anda belum masuk. Masuk melalui bagian Akun untuk melihat arti singkat saat mengarahkan kursor atau memakai pintasan.",
   "options.llm.inlineGlossTitle": "Aktifkan arti singkat saat diarahkan",
@@ -249,10 +248,6 @@ const messages = {
   "options.status.readyWarning": "Siap dengan peringatan · {details}",
   "options.status.ready":
     "Siap · Endpoint, model, dan autentikasi tampak lengkap.",
-  "options.status.activeExplains":
-    "{name} akan menjelaskan kata saat konteks kalimat tersedia.",
-  "options.status.disabledExplains":
-    "Penjelasan AI dinonaktifkan. Profil aktif tetap disimpan.",
   "options.status.providerBeforeTest":
     "Tambahkan dan pilih penyedia sebelum menguji.",
   "options.status.testing": "Menguji…",

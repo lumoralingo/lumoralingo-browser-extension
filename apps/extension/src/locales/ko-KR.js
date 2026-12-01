@@ -129,18 +129,17 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Playwright용 페이지 내 픽스처 진단 게시",
   "options.llm.title": "AI 맥락 설명",
-  "options.llm.accountTitle": "LumoraLingo AI 설명",
+  "options.llm.lookupSource": "조회 시 설명을 제공하는 서비스",
+  "options.llm.lookupOff": "끄기",
   "options.llm.accountHint": "로그인한 뒤 LumoraLingo의 AI 권한 설정에서 구문 설명을 허용하세요. API 키는 필요하지 않습니다. 문장 맥락 전송을 끄면 조회한 텍스트만 공유됩니다.",
-  "options.llm.explain": "대신 맞춤 제공업체 사용",
-  "options.llm.enabledHint":
-    "문장에 맥락이 있고 활성 프로필이 준비된 경우에만 AI가 실행됩니다.",
-  "options.llm.enableTitle": "AI 맥락 설명 활성화",
+  "options.llm.customLookupHint":
+    "현재 제공업체 프로필이 준비되어 있고 문장 맥락이 있을 때만 해당 프로필을 사용합니다.",
   "options.llm.inlineGloss": "마우스를 올려 짧은 뜻 보기",
   "options.llm.inlineGlossHint":
     "Ctrl(macOS에서는 Command)을 두 번 눌러 이 페이지의 모든 뜻을 표시하거나 숨길 수 있습니다. 강조된 단어와 주변 텍스트를 선택한 서비스에 보냅니다. 문장 문맥 전송을 켜 두세요.",
   "options.llm.inlineGlossSource": "짧은 뜻을 제공하는 서비스",
-  "options.llm.inlineGlossAccount": "LumoraLingo 계정",
-  "options.llm.inlineGlossCustom": "현재 맞춤 제공업체",
+  "options.llm.sourceAccount": "LumoraLingo 계정",
+  "options.llm.sourceCustom": "현재 맞춤 제공업체",
   "options.llm.inlineGlossSourceHint": "LumoraLingo 계정에는 API 키가 필요하지 않습니다. 로그인한 후 AI 권한에서 ‘표현 설명’을 켜면 LumoraLingo와 해당 항목에 표시된 제공업체에 텍스트가 전송됩니다.",
   "options.llm.inlineGlossSignInHint": "로그아웃 상태입니다. 마우스를 올리거나 단축키를 눌러 짧은 뜻을 보려면 계정 섹션에서 로그인하세요.",
   "options.llm.inlineGlossTitle": "마우스 올리기 짧은 뜻 활성화",
@@ -240,10 +239,6 @@ const messages = {
   "options.status.needsSetup": "설정 필요 · {details}",
   "options.status.readyWarning": "경고와 함께 준비됨 · {details}",
   "options.status.ready": "준비됨 · 엔드포인트, 모델 및 인증이 완전합니다.",
-  "options.status.activeExplains":
-    "문장 맥락이 있으면 {name}이(가) 단어를 설명합니다.",
-  "options.status.disabledExplains":
-    "AI 설명이 비활성화되었습니다. 활성 프로필은 계속 저장됩니다.",
   "options.status.providerBeforeTest":
     "테스트하기 전에 공급자를 추가하고 선택하세요.",
   "options.status.testing": "테스트 중…",

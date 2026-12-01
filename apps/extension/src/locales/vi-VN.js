@@ -135,18 +135,17 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Công bố chẩn đoán dữ liệu kiểm thử trong trang cho Playwright",
   "options.llm.title": "Giải thích ngữ cảnh bằng AI",
-  "options.llm.accountTitle": "Giải thích bằng AI của LumoraLingo",
+  "options.llm.lookupSource": "Nguồn giải thích khi tra cứu",
+  "options.llm.lookupOff": "Tắt",
   "options.llm.accountHint": "Đăng nhập và cho phép giải thích cụm từ trong cài đặt AI của LumoraLingo. Không cần khóa API. Tắt gửi ngữ cảnh câu để chỉ chia sẻ văn bản bạn tra cứu.",
-  "options.llm.explain": "Dùng nhà cung cấp tùy chỉnh thay thế",
-  "options.llm.enabledHint":
-    "AI chỉ chạy khi câu có ngữ cảnh và hồ sơ đang dùng đã sẵn sàng.",
-  "options.llm.enableTitle": "Bật giải thích ngữ cảnh bằng AI",
+  "options.llm.customLookupHint":
+    "Sử dụng hồ sơ nhà cung cấp đang hoạt động khi hồ sơ đã sẵn sàng và có ngữ cảnh câu.",
   "options.llm.inlineGloss": "Di chuột để xem nghĩa ngắn",
   "options.llm.inlineGlossHint":
     "Nhấn Ctrl hai lần (Command trên macOS) để hiện hoặc ẩn tất cả nghĩa trên trang này. Từ và cụm từ được tô sáng cùng văn bản xung quanh sẽ được gửi đến nguồn bạn chọn. Hãy giữ tùy chọn gửi ngữ cảnh câu ở trạng thái bật.",
   "options.llm.inlineGlossSource": "Nguồn nghĩa ngắn",
-  "options.llm.inlineGlossAccount": "Tài khoản LumoraLingo",
-  "options.llm.inlineGlossCustom": "Nhà cung cấp tùy chỉnh đang dùng",
+  "options.llm.sourceAccount": "Tài khoản LumoraLingo",
+  "options.llm.sourceCustom": "Nhà cung cấp tùy chỉnh đang dùng",
   "options.llm.inlineGlossSourceHint": "Tài khoản LumoraLingo không cần khóa API. Hãy đăng nhập và bật ‘Giải thích cụm từ’ trong Quyền sử dụng AI để chia sẻ văn bản với LumoraLingo và các nhà cung cấp được liệt kê ở đó.",
   "options.llm.inlineGlossSignInHint": "Bạn chưa đăng nhập. Hãy đăng nhập trong mục Tài khoản để xem nghĩa ngắn khi di chuột hoặc dùng phím tắt.",
   "options.llm.inlineGlossTitle": "Bật nghĩa ngắn khi di chuột",
@@ -247,10 +246,6 @@ const messages = {
   "options.status.readyWarning": "Sẵn sàng kèm cảnh báo · {details}",
   "options.status.ready":
     "Sẵn sàng · Điểm cuối, mô hình và xác thực có vẻ đầy đủ.",
-  "options.status.activeExplains":
-    "{name} sẽ giải thích từ khi có ngữ cảnh câu.",
-  "options.status.disabledExplains":
-    "Giải thích bằng AI đã tắt. Hồ sơ đang dùng vẫn được lưu.",
   "options.status.providerBeforeTest":
     "Thêm và chọn nhà cung cấp trước khi kiểm tra.",
   "options.status.testing": "Đang kiểm tra…",

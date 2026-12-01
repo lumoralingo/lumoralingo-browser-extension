@@ -134,18 +134,17 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Playwright के लिए पेज में फ़िक्स्चर निदान प्रकाशित करें",
   "options.llm.title": "AI संदर्भ व्याख्याएँ",
-  "options.llm.accountTitle": "LumoraLingo की AI व्याख्याएँ",
+  "options.llm.lookupSource": "खोज के लिए व्याख्या का स्रोत",
+  "options.llm.lookupOff": "बंद",
   "options.llm.accountHint": "साइन इन करें और LumoraLingo की AI सेटिंग में वाक्यांशों की व्याख्या की अनुमति दें। API कुंजी की ज़रूरत नहीं है। केवल खोजा गया टेक्स्ट साझा करने के लिए वाक्य का संदर्भ भेजना बंद करें।",
-  "options.llm.explain": "इसके बजाय अपना प्रदाता इस्तेमाल करें",
-  "options.llm.enabledHint":
-    "AI तभी चलता है जब वाक्य का संदर्भ हो और सक्रिय प्रोफ़ाइल तैयार हो।",
-  "options.llm.enableTitle": "AI संदर्भ व्याख्याएँ चालू करें",
+  "options.llm.customLookupHint":
+    "सक्रिय प्रदाता की प्रोफ़ाइल तभी इस्तेमाल होती है जब वह तैयार हो और वाक्य का संदर्भ उपलब्ध हो।",
   "options.llm.inlineGloss": "छोटा अर्थ देखने के लिए होवर करें",
   "options.llm.inlineGlossHint":
     "इस पेज के सभी अर्थ दिखाने या छिपाने के लिए Ctrl (macOS पर Command) दो बार दबाएँ। हाइलाइट किए गए शब्द और उनके आसपास का पाठ आपके चुने हुए स्रोत को भेजा जाता है। वाक्य का संदर्भ भेजना चालू रखें।",
   "options.llm.inlineGlossSource": "छोटे अर्थों का स्रोत",
-  "options.llm.inlineGlossAccount": "LumoraLingo खाता",
-  "options.llm.inlineGlossCustom": "सक्रिय कस्टम प्रदाता",
+  "options.llm.sourceAccount": "LumoraLingo खाता",
+  "options.llm.sourceCustom": "सक्रिय कस्टम प्रदाता",
   "options.llm.inlineGlossSourceHint": "LumoraLingo खाते के लिए API कुंजी की ज़रूरत नहीं है। साइन इन करें और AI की अनुमतियाँ में ‘वाक्यांश का अर्थ समझें’ चालू करें, ताकि पाठ LumoraLingo और वहाँ बताए गए प्रदाताओं के साथ साझा हो सके।",
   "options.llm.inlineGlossSignInHint": "आप साइन इन नहीं हैं। होवर करने या शॉर्टकट इस्तेमाल करने पर छोटे अर्थ देखने के लिए खाता सेक्शन में साइन इन करें।",
   "options.llm.inlineGlossTitle": "होवर पर छोटे अर्थ चालू करें",
@@ -246,9 +245,6 @@ const messages = {
   "options.status.needsSetup": "सेटअप आवश्यक · {details}",
   "options.status.readyWarning": "चेतावनी के साथ तैयार · {details}",
   "options.status.ready": "तैयार · एंडपॉइंट, मॉडल और प्रमाणीकरण पूर्ण हैं।",
-  "options.status.activeExplains": "वाक्य संदर्भ मिलने पर {name} शब्द समझाएगा।",
-  "options.status.disabledExplains":
-    "AI व्याख्याएँ बंद हैं। सक्रिय प्रोफ़ाइल सहेजी रहती है।",
   "options.status.providerBeforeTest":
     "परीक्षण से पहले प्रदाता जोड़ें और चुनें।",
   "options.status.testing": "परीक्षण हो रहा है…",

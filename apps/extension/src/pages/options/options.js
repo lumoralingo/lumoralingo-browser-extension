@@ -12,8 +12,10 @@ import {
   DEFAULT_INLINE_GLOSS_SOURCE,
   EXTENSION_CONFIG_STORAGE_KEYS,
   extensionConfigDefaultsForMode,
+  lookupExplanationFlagsForSource,
   normalizeInlineGlossSource,
-  normalizeYouTubeCaptionHistoryCount
+  normalizeYouTubeCaptionHistoryCount,
+  resolveLookupExplanationSource
 } from "./extension-config.js";
 import { normalizeBackendOrigin } from "./lumoralingo-api.js";
 import {
@@ -152,9 +154,6 @@ function registerEventHandlers() {
       renderLlmProfileValidation();
       updateLlmConditionalFields();
     }
-    if (event.target.id === "llmEnabled" || event.target.id === "inlineGlossEnabled") {
-      updateLlmEditorHeadings();
-    }
     if (event.target.id === "inlineGlossSource") {
       updateInlineGlossSignInHint();
     }
@@ -163,6 +162,9 @@ function registerEventHandlers() {
       localizeDocument(document);
       populateLlmPresetSelect();
       renderLlmWorkspace();
+    }
+    if (event.target.id === "lookupExplanationSource" || uiLocaleChanged) {
+      renderLookupExplanationHint();
     }
     try {
       await saveOptions({ requestPermissions: shouldRequestPermissionsForChange(event.target) });
@@ -244,7 +246,7 @@ function registerEventHandlers() {
     resetDeleteConfirmation();
     renderLlmWorkspace();
     await saveOptions({
-      requestPermissions: byId("llmEnabled").checked || customInlineGlossRequested(),
+      requestPermissions: byId("lookupExplanationSource").value === "custom" || customInlineGlossRequested(),
       statusMessage: t("options.status.switchedProfile", {
         name: activeLlmProfile()?.name ?? t("options.status.untitledProvider")
       })
@@ -296,9 +298,8 @@ function registerEventHandlers() {
     }
     const [deleted] = llmProfiles.splice(index, 1);
     activeLlmProfileId = llmProfiles[Math.min(index, llmProfiles.length - 1)]?.id ?? "";
-    if (llmProfiles.length === 0) {
-      byId("llmEnabled").checked = false;
-      if (byId("inlineGlossSource").value === "custom") byId("inlineGlossEnabled").checked = false;
+    if (llmProfiles.length === 0 && byId("inlineGlossSource").value === "custom") {
+      byId("inlineGlossEnabled").checked = false;
     }
     resetDeleteConfirmation();
     renderLlmWorkspace();
@@ -411,8 +412,8 @@ async function loadOptions() {
   setValue("youtubeCaptionHistoryCount", normalizeYouTubeCaptionHistoryCount(values.youtubeCaptionHistoryCount));
   setChecked("youtubePlaybackTrackingEnabled", values.youtubePlaybackTrackingEnabled);
   setChecked("sendContext", values.sendContext);
-  setChecked("accountExplanationsEnabled", values.accountExplanationsEnabled !== false);
-  setChecked("llmEnabled", values.llmEnabled);
+  setValue("lookupExplanationSource", resolveLookupExplanationSource(values));
+  renderLookupExplanationHint();
   setChecked("inlineGlossEnabled", values.inlineGlossEnabled === true);
   setValue("inlineGlossSource", normalizeInlineGlossSource(values.inlineGlossSource));
   renderGlobalAccessReconfirmation();
@@ -422,6 +423,7 @@ async function loadOptions() {
   activeLlmProfileId = migration.activeProfileId;
   renderLlmWorkspace();
   optionsReady = true;
+  byId("lookupExplanationSource").disabled = false;
 
   if (migration.migrated) {
     const activeProfile = activeLlmProfile();
@@ -486,8 +488,7 @@ function readForm() {
     deepLApiBaseUrl: byId("deepLApiBaseUrl").value.trim(),
     deepLXBaseUrl: byId("deepLXBaseUrl").value.trim(),
     deepLXApiKey: byId("deepLXApiKey").value,
-    accountExplanationsEnabled: byId("accountExplanationsEnabled").checked,
-    llmEnabled: byId("llmEnabled").checked && llmProfiles.length > 0,
+    ...lookupExplanationFlagsForSource(byId("lookupExplanationSource").value),
     inlineGlossSource,
     inlineGlossEnabled: byId("inlineGlossEnabled").checked && (inlineGlossSource === "account" || llmProfiles.length > 0),
     llmProfiles,
@@ -698,12 +699,15 @@ function updateLlmEditorHeadings() {
     : `(${t("common.optional").toLocaleLowerCase(extensionI18n.locale)})`;
   const preset = getLlmProviderPreset(profile.presetId);
   byId("llm-preset-name").textContent = preset?.name ?? t("common.custom");
-  const enabledDescription = byId("llm-enabled-description");
-  enabledDescription.textContent = byId("llmEnabled").checked
-    ? t("options.status.activeExplains", {
-      name: profile.name || t("options.status.untitledProvider")
-    })
-    : t("options.status.disabledExplains");
+}
+
+function renderLookupExplanationHint() {
+  const hint = byId("lookup-explanation-hint");
+  const source = byId("lookupExplanationSource").value;
+  hint.textContent = source === "account"
+    ? t("options.llm.accountHint")
+    : source === "custom" ? t("options.llm.customLookupHint") : "";
+  hint.hidden = !hint.textContent;
 }
 
 function updateLlmConditionalFields() {
@@ -924,12 +928,12 @@ function shouldRequestPermissionsForChange(target) {
     "customHttpProviderConfig"
   ]);
   const llmPermissionFieldIds = new Set(["llmBaseUrl", "llmEndpointPath", "llmApiKey"]);
-  if (target.id === "llmEnabled") return target.checked;
+  if (target.id === "lookupExplanationSource") return target.value === "custom";
   if (target.id === "inlineGlossEnabled" || target.id === "inlineGlossSource") {
     return customInlineGlossRequested();
   }
   if (llmPermissionFieldIds.has(target.id)) {
-    return byId("llmEnabled").checked || customInlineGlossRequested();
+    return byId("lookupExplanationSource").value === "custom" || customInlineGlossRequested();
   }
   const providerNames = new Set(["dictionaryProvider", "translationProvider"]);
   return permissionFieldIds.has(target.id) || providerNames.has(target.getAttribute("name") ?? "");

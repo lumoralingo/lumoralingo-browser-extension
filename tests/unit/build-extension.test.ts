@@ -231,6 +231,12 @@ describe("extension build modes", () => {
       expect(guideHtml).not.toContain('data-practice-step="account"');
       const optionsHtml = await readFile(resolve(extensionDistDir, "options.html"), "utf8");
       expect(optionsHtml).toContain('<section class="panel" id="section-account"');
+      const lookupSource = optionsHtml.match(/<select id="lookupExplanationSource"[^>]*>([\s\S]*?)<\/select>/u)?.[1];
+      expect([...(lookupSource ?? "").matchAll(/<option value="([^"]+)"/gu)].map((match) => match[1]))
+        .toEqual(["account", "custom", "off"]);
+      expect(optionsHtml).not.toMatch(/id="(?:accountExplanationsEnabled|llmEnabled)"/u);
+      expect(optionsHtml).toContain('id="inlineGlossSource"');
+      expect(optionsHtml).toContain('id="inlineGlossEnabled"');
       expect(prodPaths.filter((path) => /^onboarding-.*\.(?:webm|mp4|ogv|ogg|mp3|wav|m4a)$/i.test(path))).toEqual([]);
       const practice = prodJavaScriptFiles.find(({ path }) => path === "onboarding-practice.js");
       expect(practice?.text).toContain('from "./i18n.js"');

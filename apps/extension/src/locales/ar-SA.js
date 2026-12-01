@@ -133,18 +133,17 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "نشر تشخيص بيانات الاختبار داخل الصفحة لـ Playwright",
   "options.llm.title": "شروحات السياق بالذكاء الاصطناعي",
-  "options.llm.accountTitle": "شروح LumoraLingo بالذكاء الاصطناعي",
+  "options.llm.lookupSource": "مصدر الشرح عند البحث",
+  "options.llm.lookupOff": "إيقاف",
   "options.llm.accountHint": "سجّل الدخول واسمح بشرح العبارات في إعدادات الذكاء الاصطناعي في LumoraLingo. لا حاجة إلى مفتاح API. أوقف إرسال سياق الجملة لمشاركة النص الذي تبحث عنه فقط.",
-  "options.llm.explain": "استخدام مزوّد مخصص بدلاً من ذلك",
-  "options.llm.enabledHint":
-    "لا يعمل الذكاء الاصطناعي إلا عند توفر سياق للجملة وجاهزية الملف النشط.",
-  "options.llm.enableTitle": "تفعيل شروحات السياق بالذكاء الاصطناعي",
+  "options.llm.customLookupHint":
+    "يُستخدم ملف المزوّد النشط عند جاهزيته وتوفّر سياق للجملة.",
   "options.llm.inlineGloss": "مرّر المؤشر لعرض المعاني القصيرة",
   "options.llm.inlineGlossHint":
     "اضغط Ctrl مرتين (Command على macOS) لإظهار جميع المعاني في هذه الصفحة أو إخفائها. ترسل هذه الميزة الكلمات المميّزة والنص المحيط بها إلى المصدر الذي تختاره. أبقِ إرسال سياق الجملة مفعّلًا.",
   "options.llm.inlineGlossSource": "مصدر المعاني القصيرة",
-  "options.llm.inlineGlossAccount": "حساب LumoraLingo",
-  "options.llm.inlineGlossCustom": "المزوّد المخصّص النشط",
+  "options.llm.sourceAccount": "حساب LumoraLingo",
+  "options.llm.sourceCustom": "المزوّد المخصّص النشط",
   "options.llm.inlineGlossSourceHint": "لا يحتاج حساب LumoraLingo إلى مفتاح API. سجّل الدخول وفعّل «شرح عبارة» في أذونات الذكاء الاصطناعي لمشاركة النص مع LumoraLingo والمزوّدين المذكورين هناك.",
   "options.llm.inlineGlossSignInHint": "لم تسجّل الدخول. سجّل الدخول من قسم الحساب لرؤية المعاني القصيرة عند تمرير المؤشر أو استخدام الاختصار.",
   "options.llm.inlineGlossTitle": "تفعيل المعاني القصيرة عند تمرير المؤشر",
@@ -244,9 +243,6 @@ const messages = {
   "options.status.needsSetup": "يحتاج إلى إعداد · {details}",
   "options.status.readyWarning": "جاهز مع تحذير · {details}",
   "options.status.ready": "جاهز · تبدو نقطة النهاية والنموذج والمصادقة مكتملة.",
-  "options.status.activeExplains": "سيشرح {name} الكلمات عند توفر سياق للجملة.",
-  "options.status.disabledExplains":
-    "شروحات الذكاء الاصطناعي معطلة. يبقى الملف النشط محفوظًا.",
   "options.status.providerBeforeTest": "أضف مزوّدًا وحدده قبل الاختبار.",
   "options.status.testing": "جارٍ الاختبار…",
   "options.status.testingProvider": "جارٍ إرسال طلب صغير إلى {name}…",

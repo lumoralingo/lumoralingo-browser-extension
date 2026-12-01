@@ -133,18 +133,17 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "เผยแพร่การวินิจฉัยฟิกซ์เจอร์ในหน้าสำหรับ Playwright",
   "options.llm.title": "คำอธิบายบริบทด้วย AI",
-  "options.llm.accountTitle": "คำอธิบายด้วย AI ของ LumoraLingo",
+  "options.llm.lookupSource": "แหล่งคำอธิบายเมื่อค้นหาคำ",
+  "options.llm.lookupOff": "ปิด",
   "options.llm.accountHint": "ลงชื่อเข้าใช้และอนุญาตให้อธิบายวลีในการตั้งค่า AI ของ LumoraLingo โดยไม่ต้องใช้คีย์ API ปิดการส่งบริบทประโยคเพื่อแชร์เฉพาะข้อความที่ค้นหา",
-  "options.llm.explain": "ใช้ผู้ให้บริการที่กำหนดเองแทน",
-  "options.llm.enabledHint":
-    "AI จะทำงานเมื่อประโยคมีบริบทและโปรไฟล์ที่ใช้งานพร้อมเท่านั้น",
-  "options.llm.enableTitle": "เปิดคำอธิบายบริบทด้วย AI",
+  "options.llm.customLookupHint":
+    "ใช้โปรไฟล์ผู้ให้บริการที่เลือกเมื่อโปรไฟล์พร้อมและมีบริบทประโยค",
   "options.llm.inlineGloss": "วางเมาส์เพื่อดูความหมายสั้น ๆ",
   "options.llm.inlineGlossHint":
     "กด Ctrl สองครั้ง (ใช้ Command บน macOS) เพื่อแสดงหรือซ่อนความหมายทั้งหมดในหน้านี้ ระบบจะส่งคำที่ไฮไลต์และข้อความรอบ ๆ ไปยังแหล่งที่คุณเลือก โปรดเปิดการส่งบริบทประโยคไว้",
   "options.llm.inlineGlossSource": "แหล่งความหมายสั้น ๆ",
-  "options.llm.inlineGlossAccount": "บัญชี LumoraLingo",
-  "options.llm.inlineGlossCustom": "ผู้ให้บริการแบบกำหนดเองที่ใช้อยู่",
+  "options.llm.sourceAccount": "บัญชี LumoraLingo",
+  "options.llm.sourceCustom": "ผู้ให้บริการแบบกำหนดเองที่ใช้อยู่",
   "options.llm.inlineGlossSourceHint": "บัญชี LumoraLingo ไม่ต้องใช้คีย์ API ลงชื่อเข้าใช้และเปิด ‘อธิบายวลี’ ในสิทธิ์การใช้ AI เพื่อแชร์ข้อความกับ LumoraLingo และผู้ให้บริการที่ระบุไว้ที่นั่น",
   "options.llm.inlineGlossSignInHint": "คุณยังไม่ได้ลงชื่อเข้าใช้ ลงชื่อเข้าใช้ในส่วนบัญชีเพื่อดูความหมายสั้น ๆ เมื่อวางเมาส์หรือใช้ปุ่มลัด",
   "options.llm.inlineGlossTitle": "เปิดความหมายสั้น ๆ เมื่อวางเมาส์",
@@ -244,9 +243,6 @@ const messages = {
   "options.status.needsSetup": "ต้องตั้งค่า · {details}",
   "options.status.readyWarning": "พร้อมพร้อมคำเตือน · {details}",
   "options.status.ready": "พร้อม · ปลายทาง โมเดล และการยืนยันตัวตนครบถ้วน",
-  "options.status.activeExplains": "{name} จะอธิบายคำเมื่อมีบริบทของประโยค",
-  "options.status.disabledExplains":
-    "ปิดคำอธิบายด้วย AI แล้ว โปรไฟล์ที่ใช้งานยังคงบันทึกไว้",
   "options.status.providerBeforeTest": "เพิ่มและเลือกผู้ให้บริการก่อนทดสอบ",
   "options.status.testing": "กำลังทดสอบ…",
   "options.status.testingProvider": "กำลังส่งคำขอขนาดเล็กไปยัง {name}…",

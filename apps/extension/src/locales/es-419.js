@@ -138,18 +138,17 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Publicar diagnósticos de fixtures en la página para Playwright",
   "options.llm.title": "Explicaciones contextuales con IA",
-  "options.llm.accountTitle": "Explicaciones con IA de LumoraLingo",
+  "options.llm.lookupSource": "Fuente de las explicaciones al consultar",
+  "options.llm.lookupOff": "Desactivado",
   "options.llm.accountHint": "Inicia sesión y permite las explicaciones de frases en la configuración de IA de LumoraLingo. No necesitas una clave de API. Desactiva el envío de contexto para compartir solo el texto consultado.",
-  "options.llm.explain": "Usar un proveedor personalizado en su lugar",
-  "options.llm.enabledHint":
-    "La IA solo se ejecuta cuando hay contexto de oración y el perfil activo está listo.",
-  "options.llm.enableTitle": "Habilitar explicaciones contextuales con IA",
+  "options.llm.customLookupHint":
+    "Usa el perfil del proveedor activo cuando esté listo y haya contexto de la oración.",
   "options.llm.inlineGloss": "Pasa el cursor para ver significados breves",
   "options.llm.inlineGlossHint":
     "Presiona Ctrl dos veces (Command en macOS) para mostrar u ocultar todos los significados de esta página. Esta función envía los términos resaltados y el texto cercano a la fuente que elijas. Mantén activado el envío del contexto de la oración.",
   "options.llm.inlineGlossSource": "Fuente de los significados breves",
-  "options.llm.inlineGlossAccount": "Cuenta de LumoraLingo",
-  "options.llm.inlineGlossCustom": "Proveedor personalizado activo",
+  "options.llm.sourceAccount": "Cuenta de LumoraLingo",
+  "options.llm.sourceCustom": "Proveedor personalizado activo",
   "options.llm.inlineGlossSourceHint": "Tu cuenta de LumoraLingo no requiere una clave de API. Inicia sesión y activa «Explicar una frase» en Permisos de IA para compartir el texto con LumoraLingo y los proveedores que aparecen ahí.",
   "options.llm.inlineGlossSignInHint": "No has iniciado sesión. Entra en Cuenta para ver los significados breves al pasar el cursor o al usar el atajo.",
   "options.llm.inlineGlossTitle": "Activar significados breves al pasar el cursor",
@@ -254,10 +253,6 @@ const messages = {
   "options.status.readyWarning": "Listo con advertencia · {details}",
   "options.status.ready":
     "Listo · El endpoint, el modelo y la autenticación parecen completos.",
-  "options.status.activeExplains":
-    "{name} explicará palabras cuando haya contexto de oración.",
-  "options.status.disabledExplains":
-    "Las explicaciones con IA están deshabilitadas. El perfil activo permanece guardado.",
   "options.status.providerBeforeTest":
     "Agrega y selecciona un proveedor antes de probar.",
   "options.status.testing": "Probando…",

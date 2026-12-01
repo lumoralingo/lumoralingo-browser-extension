@@ -138,18 +138,17 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "In-Page-Fixture-Diagnose für Playwright veröffentlichen",
   "options.llm.title": "KI-Kontexterklärungen",
-  "options.llm.accountTitle": "KI-Erklärungen von LumoraLingo",
+  "options.llm.lookupSource": "Quelle für Erklärungen beim Nachschlagen",
+  "options.llm.lookupOff": "Aus",
   "options.llm.accountHint": "Melde dich an und erlaube Erklärungen von Ausdrücken in den KI-Einstellungen von LumoraLingo. Du brauchst keinen API-Schlüssel. Wenn du den Satzkontext deaktivierst, wird nur der nachgeschlagene Text geteilt.",
-  "options.llm.explain": "Stattdessen eigenen Anbieter nutzen",
-  "options.llm.enabledHint":
-    "Die KI wird nur ausgeführt, wenn Satzkontext vorhanden und das aktive Profil bereit ist.",
-  "options.llm.enableTitle": "KI-Kontexterklärungen aktivieren",
+  "options.llm.customLookupHint":
+    "Das aktive Anbieterprofil wird verwendet, wenn es bereit ist und Satzkontext vorliegt.",
   "options.llm.inlineGloss": "Kurzbedeutungen beim Darüberfahren anzeigen",
   "options.llm.inlineGlossHint":
     "Drücke zweimal Strg (auf macOS die Befehlstaste), um alle Bedeutungen auf dieser Seite ein- oder auszublenden. Die markierten Begriffe und der Text um sie herum werden an die gewählte Quelle gesendet. Lass das Senden des Satzkontexts eingeschaltet.",
   "options.llm.inlineGlossSource": "Quelle für Kurzbedeutungen",
-  "options.llm.inlineGlossAccount": "LumoraLingo-Konto",
-  "options.llm.inlineGlossCustom": "Aktiver eigener Anbieter",
+  "options.llm.sourceAccount": "LumoraLingo-Konto",
+  "options.llm.sourceCustom": "Aktiver eigener Anbieter",
   "options.llm.inlineGlossSourceHint": "Dein LumoraLingo-Konto benötigt keinen API-Schlüssel. Melde dich an und aktiviere in den KI-Berechtigungen „Ausdruck erklären“, damit der Text an LumoraLingo und die dort genannten Anbieter gesendet werden kann.",
   "options.llm.inlineGlossSignInHint": "Du bist abgemeldet. Melde dich im Abschnitt „Konto“ an, um Kurzbedeutungen beim Darüberfahren oder per Tastenkürzel zu sehen.",
   "options.llm.inlineGlossTitle": "Kurzbedeutungen beim Darüberfahren aktivieren",
@@ -255,10 +254,6 @@ const messages = {
   "options.status.readyWarning": "Bereit mit Warnung · {details}",
   "options.status.ready":
     "Bereit · Endpunkt, Modell und Authentifizierung sind vollständig.",
-  "options.status.activeExplains":
-    "{name} erklärt Wörter, wenn Satzkontext verfügbar ist.",
-  "options.status.disabledExplains":
-    "KI-Erklärungen sind deaktiviert. Das aktive Profil bleibt gespeichert.",
   "options.status.providerBeforeTest":
     "Vor dem Test einen Anbieter hinzufügen und auswählen.",
   "options.status.testing": "Wird getestet…",

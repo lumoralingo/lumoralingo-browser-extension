@@ -787,6 +787,16 @@ input[type="file"]::file-selector-button {
   font-size: 12px;
 }
 
+.field.lookup-explanation-source {
+  inline-size: 100%;
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.lookup-explanation-source select {
+  max-inline-size: 24rem;
+}
+
 .field.inline-gloss-source {
   margin: 12px 0 0;
 }

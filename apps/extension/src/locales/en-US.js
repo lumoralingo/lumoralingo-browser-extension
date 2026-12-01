@@ -135,18 +135,17 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Publish in-page fixture diagnostics for Playwright",
   "options.llm.title": "AI context explanations",
-  "options.llm.accountTitle": "LumoraLingo AI explanations",
+  "options.llm.lookupSource": "Lookup explanation source",
+  "options.llm.lookupOff": "Off",
   "options.llm.accountHint": "Sign in and allow phrase explanations in your LumoraLingo AI settings. No API key needed. Turn off sentence context to share only the text you look up.",
-  "options.llm.explain": "Use a custom provider instead",
-  "options.llm.enabledHint":
-    "AI runs only when a sentence has context and the active profile is ready.",
-  "options.llm.enableTitle": "Enable AI context explanations",
+  "options.llm.customLookupHint":
+    "Uses the active provider profile when it’s ready and sentence context is available.",
   "options.llm.inlineGloss": "Hover for short meanings",
   "options.llm.inlineGlossHint":
     "Press Ctrl twice (Command twice on macOS) to toggle all meanings on this page. This feature sends highlighted terms and nearby text to the source you choose. Keep Send sentence context on.",
   "options.llm.inlineGlossSource": "Word Wise source",
-  "options.llm.inlineGlossAccount": "LumoraLingo account",
-  "options.llm.inlineGlossCustom": "Active custom provider",
+  "options.llm.sourceAccount": "LumoraLingo account",
+  "options.llm.sourceCustom": "Active custom provider",
   "options.llm.inlineGlossSourceHint": "Use your LumoraLingo account without an API key. Sign in and turn on Explain a phrase in AI permissions to share text with LumoraLingo and the providers listed there.",
   "options.llm.inlineGlossSignInHint": "You’re signed out. Sign in under Account to see short meanings on hover or with the shortcut.",
   "options.llm.inlineGlossTitle": "Enable hover short meanings",
@@ -248,10 +247,6 @@ const messages = {
   "options.status.readyWarning": "Ready with warning · {details}",
   "options.status.ready":
     "Ready · Endpoint, model, and authentication look complete.",
-  "options.status.activeExplains":
-    "{name} will explain words when sentence context is available.",
-  "options.status.disabledExplains":
-    "AI explanations are disabled. The active profile is still saved.",
   "options.status.providerBeforeTest":
     "Add and select a provider before testing.",
   "options.status.testing": "Testing…",

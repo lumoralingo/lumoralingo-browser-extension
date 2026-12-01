@@ -139,18 +139,17 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Publier les diagnostics des données de test dans la page pour Playwright",
   "options.llm.title": "Explications contextuelles par IA",
-  "options.llm.accountTitle": "Explications par l’IA de LumoraLingo",
+  "options.llm.lookupSource": "Source des explications lors d’une recherche",
+  "options.llm.lookupOff": "Désactivé",
   "options.llm.accountHint": "Connectez-vous et autorisez l’explication d’expressions dans les réglages IA de LumoraLingo. Aucune clé API n’est nécessaire. Désactivez l’envoi du contexte pour ne partager que le texte recherché.",
-  "options.llm.explain": "Utiliser un fournisseur personnalisé à la place",
-  "options.llm.enabledHint":
-    "L’IA ne s’exécute que si la phrase a un contexte et si le profil actif est prêt.",
-  "options.llm.enableTitle": "Activer les explications contextuelles par IA",
+  "options.llm.customLookupHint":
+    "Le profil actif est utilisé s’il est prêt et si le contexte de la phrase est disponible.",
   "options.llm.inlineGloss": "Survoler pour afficher les définitions brèves",
   "options.llm.inlineGlossHint":
     "Appuyez deux fois sur Ctrl (Commande sur macOS) pour afficher ou masquer toutes les définitions de cette page. Cette fonction envoie les termes surlignés et le texte autour à la source choisie. Laissez l’envoi du contexte de la phrase activé.",
   "options.llm.inlineGlossSource": "Source des définitions brèves",
-  "options.llm.inlineGlossAccount": "Compte LumoraLingo",
-  "options.llm.inlineGlossCustom": "Fournisseur personnalisé actif",
+  "options.llm.sourceAccount": "Compte LumoraLingo",
+  "options.llm.sourceCustom": "Fournisseur personnalisé actif",
   "options.llm.inlineGlossSourceHint": "Votre compte LumoraLingo ne nécessite pas de clé API. Connectez-vous et activez « Expliquer une expression » dans les autorisations IA pour partager le texte avec LumoraLingo et les fournisseurs qui y sont indiqués.",
   "options.llm.inlineGlossSignInHint": "Vous n’êtes pas connecté. Connectez-vous dans la section Compte pour voir les définitions brèves au survol ou avec le raccourci.",
   "options.llm.inlineGlossTitle": "Activer les définitions brèves au survol",
@@ -255,10 +254,6 @@ const messages = {
   "options.status.readyWarning": "Prêt avec avertissement · {details}",
   "options.status.ready":
     "Prêt · L’endpoint, le modèle et l’authentification semblent complets.",
-  "options.status.activeExplains":
-    "{name} expliquera les mots lorsqu’un contexte de phrase est disponible.",
-  "options.status.disabledExplains":
-    "Les explications par IA sont désactivées. Le profil actif reste enregistré.",
   "options.status.providerBeforeTest":
     "Ajoutez et sélectionnez un fournisseur avant le test.",
   "options.status.testing": "Test…",

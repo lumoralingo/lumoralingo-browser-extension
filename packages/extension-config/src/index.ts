@@ -9,6 +9,24 @@ export function normalizeInlineGlossSource(value: unknown): InlineGlossSource {
   return value === "custom" ? "custom" : DEFAULT_INLINE_GLOSS_SOURCE;
 }
 
+export type LookupExplanationSource = "account" | "custom" | "off";
+
+// Present the existing lookup flags as one choice without migrating stored settings.
+export function resolveLookupExplanationSource(config: {
+  accountExplanationsEnabled?: unknown;
+  llmEnabled?: unknown;
+}): LookupExplanationSource {
+  if (config.llmEnabled) return "custom";
+  return config.accountExplanationsEnabled === false ? "off" : "account";
+}
+
+export function lookupExplanationFlagsForSource(source: unknown) {
+  return {
+    accountExplanationsEnabled: source === "account",
+    llmEnabled: source === "custom"
+  };
+}
+
 export const SUPPORTED_EXTENSION_LOCALES = [
   "en-US",
   "zh-CN",

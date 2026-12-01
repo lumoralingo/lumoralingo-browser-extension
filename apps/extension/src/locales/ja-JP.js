@@ -131,18 +131,17 @@ const messages = {
   "options.providers.fixtureDiagnostics":
     "Playwright 用のページ内フィクスチャ診断を公開",
   "options.llm.title": "AI 文脈解説",
-  "options.llm.accountTitle": "LumoraLingo の AI 解説",
+  "options.llm.lookupSource": "検索時の解説元",
+  "options.llm.lookupOff": "オフ",
   "options.llm.accountHint": "ログインし、LumoraLingo の AI 権限設定でフレーズ解説を許可してください。API キーは不要です。文脈の送信をオフにすると、調べたテキストだけが共有されます。",
-  "options.llm.explain": "カスタムプロバイダーを使用",
-  "options.llm.enabledHint":
-    "文に文脈があり、アクティブなプロファイルの準備ができた場合にのみ AI が動作します。",
-  "options.llm.enableTitle": "AI 文脈解説を有効にする",
+  "options.llm.customLookupHint":
+    "使用中のプロファイルの設定が済んでいて、文脈を取得できる場合にのみ、そのプロファイルで解説を生成します。",
   "options.llm.inlineGloss": "ホバーして短い意味を表示",
   "options.llm.inlineGlossHint":
     "Ctrl（macOS では Command）を 2 回押すと、このページの語義を一括で表示・非表示にできます。ハイライトした語句と前後のテキストが、選択した送信先に送られます。「文の文脈を送信」はオンにしておいてください。",
   "options.llm.inlineGlossSource": "短い語義の取得先",
-  "options.llm.inlineGlossAccount": "LumoraLingo アカウント",
-  "options.llm.inlineGlossCustom": "使用中のカスタムプロバイダー",
+  "options.llm.sourceAccount": "LumoraLingo アカウント",
+  "options.llm.sourceCustom": "使用中のカスタムプロバイダー",
   "options.llm.inlineGlossSourceHint": "LumoraLingo アカウントを使う場合、API キーは不要です。ログインし、「AI の利用許可」で「フレーズを解説」をオンにすると、LumoraLingo とそこに記載されたプロバイダーにテキストが送信されます。",
   "options.llm.inlineGlossSignInHint": "ログインしていません。「アカウント」からログインすると、ホバーやショートカットで短い語義を表示できます。",
   "options.llm.inlineGlossTitle": "ホバー時の短い意味を有効化",
@@ -245,10 +244,6 @@ const messages = {
   "options.status.readyWarning": "警告ありで準備完了 · {details}",
   "options.status.ready":
     "準備完了 · エンドポイント、モデル、認証が揃っています。",
-  "options.status.activeExplains":
-    "文脈がある場合、{name} が単語を解説します。",
-  "options.status.disabledExplains":
-    "AI 解説は無効です。アクティブなプロファイルは保存されています。",
   "options.status.providerBeforeTest":
     "テスト前にプロバイダーを追加して選択してください。",
   "options.status.testing": "テスト中…",
