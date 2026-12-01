@@ -233,6 +233,27 @@ describe("Word Wise interaction lifecycle", () => {
     }));
   });
 
+  test("shows one gloss per hovered highlight and toggles all glosses with a modifier double-tap", async () => {
+    const app = setup(2);
+    const [one, two] = app.highlights;
+    const inlineGlosses = () => app.highlights.filter((highlight) => highlight.hasAttribute("data-owh-inline-gloss"));
+    for (const [target, term] of [[one, "resilient"], [two, "context"]] as const) {
+      const pointer = { composedPath: () => [target] };
+      app.window.emit("pointerover", pointer);
+      await app.settle();
+      expect(app.tooltip()?.getAttribute("data-owh-gloss-term")).toBe(term);
+      expect(inlineGlosses()).toHaveLength(0);
+      app.window.emit("pointerout", pointer);
+      expect(app.tooltip()).toBeUndefined();
+    }
+
+    app.doubleTap("Meta");
+    await app.settle();
+    expect(inlineGlosses()).toEqual([one, two]);
+    app.doubleTap("Meta");
+    expect(inlineGlosses()).toHaveLength(0);
+  });
+
   test("positions the tooltip near trusted pointer input and clears it on Escape and disable", async () => {
     const app = setup();
     const path = { composedPath: () => [app.highlight] };

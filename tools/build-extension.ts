@@ -30,6 +30,7 @@ const textSourceTestBridgeEntry = resolve(workspaceRoot, "tests/fixtures/extensi
 const extensionConfigEntry = resolve(workspaceRoot, "packages/extension-config/src/index.ts");
 const providerSdkEntry = resolve(workspaceRoot, "packages/provider-sdk/src/index.ts");
 const contentScriptEntry = resolve(extensionSourceDir, "entries/content-script.js");
+const onboardingPracticeEntry = resolve(extensionSourceDir, "pages/onboarding/onboarding-practice.js");
 const serviceWorkerEntry = resolve(extensionSourceDir, "entries/service-worker.js");
 const sourceOnlyDirectories = ["background", "content", "entries", "pages"]
   .map((directory) => resolve(extensionSourceDir, directory));
@@ -39,6 +40,11 @@ const flattenedStaticSources = [
   ["pages/history/history.css", "history.css"],
   ["pages/history/history.html", "history.html"],
   ["pages/history/history.js", "history.js"],
+  ["pages/onboarding/onboarding.css", "onboarding.css"],
+  ["pages/onboarding/onboarding.html", "onboarding.html"],
+  ["pages/onboarding/onboarding.js", "onboarding.js"],
+  ["pages/onboarding/onboarding-practice.html", "onboarding-practice.html"],
+  ["pages/onboarding/onboarding-practice.css", "onboarding-practice.css"],
   ["pages/options/options.css", "options.css"],
   ["pages/options/options.html", "options.html"],
   ["pages/options/options.js", "options.js"]
@@ -74,6 +80,9 @@ export async function buildExtension(mode = readBuildMode()): Promise<void> {
     await bundleTextSourceTestBridge(mode);
   }
   await bundleContentScript(mode);
+  await bundleBrowserEntry(onboardingPracticeEntry, "onboarding-practice.js", "esm", "prod", {
+    plugins: [externalGeneratedRuntimeModules(["i18n.js"])]
+  });
   await bundleServiceWorker(mode);
   const buildId = await computeDistBuildId(mode);
   await writeBuildConfig(mode, buildId);
@@ -251,13 +260,14 @@ async function bundleBrowserEntry(
   });
 }
 
-function externalGeneratedRuntimeModules(): Plugin {
+function externalGeneratedRuntimeModules(additionalModules: string[] = []): Plugin {
+  const externalModules = new Set([...generatedRuntimeModuleNames, ...additionalModules]);
   return {
     name: "external-generated-extension-runtime-modules",
     setup(build) {
       build.onResolve({ filter: /\.js$/ }, (args) => {
         const moduleName = basename(args.path);
-        if (!generatedRuntimeModuleNames.has(moduleName)) {
+        if (!externalModules.has(moduleName)) {
           return undefined;
         }
         const expectedSourcePath = resolve(extensionSourceDir, moduleName);
@@ -306,6 +316,7 @@ async function writeRuntimeModule(
 async function validateBuildEntryPoints(mode: ExtensionBuildMode): Promise<void> {
   const entries: ReadonlyArray<readonly [string, string]> = [
     [contentScriptEntry, "content script"],
+    [onboardingPracticeEntry, "onboarding practice"],
     [serviceWorkerEntry, "service worker"],
     [textSourceRuntimeEntry, "text source runtime"],
     [extensionConfigEntry, "extension config"],

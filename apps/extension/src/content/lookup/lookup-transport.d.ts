@@ -2,8 +2,16 @@ export function sendMessage(message: unknown): Promise<unknown>;
 export function lookupTokensEqual(left: unknown, right: unknown): boolean;
 export function targetTokensEqual(left: unknown, right: unknown): boolean;
 
+export interface LookupPort {
+  onMessage: { addListener(listener: (message: unknown) => void): void };
+  onDisconnect: { addListener(listener: () => void): void };
+  postMessage(message: unknown): void;
+  disconnect(): void;
+}
+
 export function createLookupTransport(options: {
   cancelScheduledContextProgress: (...args: unknown[]) => void;
+  connectLookup?: () => LookupPort;
   diagnostics: { youtubeCaptions: { counters: { staleLookupMessagesDropped: number } } };
   getLatestPopupRequestId: () => number;
   interactionHandleIsCurrent: (...args: unknown[]) => boolean;

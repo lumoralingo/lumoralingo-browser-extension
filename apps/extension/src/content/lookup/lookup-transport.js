@@ -47,6 +47,7 @@ export function targetTokensEqual(left, right) {
 export function createLookupTransport(options) {
   const {
     cancelScheduledContextProgress,
+    connectLookup = () => chrome.runtime.connect({ name: "owh-lookup-stream" }),
     diagnostics,
     getLatestPopupRequestId,
     interactionHandleIsCurrent,
@@ -107,7 +108,7 @@ export function createLookupTransport(options) {
       cancelRequest = cancel;
 
       try {
-        port = chrome.runtime.connect({ name: "owh-lookup-stream" });
+        port = connectLookup();
         activeLookupCancel = cancel;
         port.onMessage.addListener((streamMessage) => {
           const envelope = lookupEnvelopeFromMessage(streamMessage);

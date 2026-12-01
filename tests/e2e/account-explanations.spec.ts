@@ -79,8 +79,8 @@ async function setConsent(enabled: boolean, delayMs = 0) {
 const requestsFor = (path: string) => backend.requests.filter((request) => request.path === path);
 
 async function expandAccountStages(ai: Locator, text: string) {
-  const simple = ai.getByRole("button", { name: "Show Simple English" });
-  const detailed = ai.getByRole("button", { name: "Show Detailed explanation" });
+  const simple = ai.getByRole("button", { name: "Show Simple explanation" });
+  const detailed = ai.getByRole("button", { name: "Show Deep explanation" });
   const simpleStage = ai.locator("[data-owh-context-stage='simple-english']");
   const localizedStage = ai.locator("[data-owh-context-stage='localized']");
   await expect(ai.locator("[data-owh-context-stage-toggle]")).toHaveCount(2);

@@ -340,7 +340,12 @@ const {
   clearMemoryLookupCache: () => lookupCacheService.clearMemory()
 });
 
-chrome.runtime.onInstalled.addListener(async () => {
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason === "install") {
+    void chrome.tabs.create({ url: chrome.runtime.getURL("onboarding.html") }).catch(() => {
+      // The tour is still available from Learning history and Settings.
+    });
+  }
   await ensureConfigReady();
   registerContextMenus();
   void syncPendingLearningWords({ trigger: "extension-installed" });

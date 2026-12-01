@@ -154,7 +154,13 @@ describe("extension build modes", () => {
           "_locales/zh_CN/messages.json",
           "options.html",
           "options.css",
-          "options.js"
+          "options.js",
+          "onboarding.html",
+          "onboarding.css",
+          "onboarding.js",
+          "onboarding-practice.html",
+          "onboarding-practice.css",
+          "onboarding-practice.js"
         ].map(
           (fileName) => expect(access(resolve(extensionDistDir, fileName))).resolves.toBeUndefined()
         )
@@ -186,8 +192,8 @@ describe("extension build modes", () => {
         await readFile(resolve(extensionDistDir, "manifest.json"), "utf8")
       ) as { content_scripts: Array<{ js: string[] }> };
       const prodBuildConfig = await readFile(resolve(extensionDistDir, "build-config.js"), "utf8");
-      const prodJavaScriptPaths = (await readdir(extensionDistDir, { recursive: true }))
-        .filter((entry) => entry.endsWith(".js"));
+      const prodPaths = await readdir(extensionDistDir, { recursive: true });
+      const prodJavaScriptPaths = prodPaths.filter((entry) => entry.endsWith(".js"));
       const prodJavaScriptFiles = await Promise.all(
         prodJavaScriptPaths.map(async (path) => ({
           path,
@@ -205,6 +211,25 @@ describe("extension build modes", () => {
         syntheticActivationFiles: []
       });
       expect(prodManifest.content_scripts[0]?.js).toEqual(contentScriptFilesForMode("prod"));
+      const practiceHtml = await readFile(resolve(extensionDistDir, "onboarding-practice.html"), "utf8");
+      expect(practiceHtml).toContain("connect-src 'none'");
+      expect(practiceHtml).toContain("media-src 'none'");
+      expect(practiceHtml).toContain('<svg class="practice-caption-scene"');
+      const wordWiseTemplate = practiceHtml.match(/<template id="practice-wordwise">([\s\S]*?)<\/template>/u)?.[1];
+      expect(wordWiseTemplate).toContain("The scenic route");
+      expect(wordWiseTemplate).not.toContain("<button");
+      const guideHtml = await readFile(resolve(extensionDistDir, "onboarding.html"), "utf8");
+      expect(guideHtml).toContain('<kbd id="practice-wordwise-modifier" class="practice-key"');
+      expect(prodPaths.filter((path) => /^onboarding-.*\.(?:webm|mp4|ogv|ogg|mp3|wav|m4a)$/i.test(path))).toEqual([]);
+      const practice = prodJavaScriptFiles.find(({ path }) => path === "onboarding-practice.js");
+      expect(practice?.text).toContain('from "./i18n.js"');
+      expect(practice?.text).toContain("startContentApplication(createPracticeServices(scenario, uiLocale, stored.explanationLocale))");
+      expect(practice?.text).toContain("Look out the window.");
+      expect(practice?.text).toContain("caption-visual-line");
+      for (const marker of ["Le groupe quitte son trajet habituel", "find a way without a plan"]) {
+        expect(prodJavaScriptFiles.filter(({ text }) => text.includes(marker)).map(({ path }) => path))
+          .toEqual(["onboarding-practice.js"]);
+      }
       expect(prodBuildConfig).toMatch(/"buildId": "prod-[0-9a-f]{16}"/);
     },
     30_000

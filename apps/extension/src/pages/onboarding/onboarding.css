@@ -1,0 +1,127 @@
+@import url("./page-ui.css");
+
+.tour-shell {
+  --tour-accent: #0f675a;
+  --tour-wash: #edf5ef;
+  --tour-border: #d6e5db;
+  max-width: 1120px;
+  padding-block-start: clamp(24px, 6vh, 64px);
+}
+
+.tour-header {
+  align-items: center;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 22px;
+  border: 0;
+  padding: 0;
+}
+
+.tour-card {
+  --tour-inset: clamp(20px, 4.5vw, 44px);
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: var(--surface-strong);
+  box-shadow: 0 12px 36px #1b1f240a;
+}
+
+.tour-progress { padding: 25px var(--tour-inset) 0; }
+.tour-progress p { margin: 0 0 8px; color: var(--tour-accent); font-size: 12px; font-weight: 700; }
+.tour-progress progress { display: block; width: 100%; height: 5px; appearance: none; }
+.tour-progress progress::-webkit-progress-bar { border-radius: 5px; background: var(--tour-wash); }
+.tour-progress progress::-webkit-progress-value { border-radius: 5px; background: var(--tour-accent); }
+
+.tour-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 42px);
+  min-height: 332px;
+  padding: 30px var(--tour-inset);
+}
+
+/* Size the stage from every localized step without exposing the inactive copy. */
+.tour-stack { display: grid; grid-template-columns: minmax(0, 1fr); }
+.tour-stack > * { grid-area: 1 / 1; }
+.tour-card [inert] { visibility: hidden; }
+
+.tour-copy { overflow-wrap: anywhere; }
+.tour-copy h2 {
+  margin: 0 0 14px;
+  font: 600 clamp(27px, 4vw, 40px)/1.12 "DM Serif Display", "Iowan Old Style", Georgia, serif;
+}
+
+.tour-copy p { margin: 0; color: var(--ink-soft); font-size: 15px; }
+.tour-copy .tour-tip {
+  margin-top: 20px;
+  border-inline-start: 2px solid #aac7b5;
+  padding-inline-start: 13px;
+  font-size: 13px;
+}
+
+.tour-preview {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--tour-border);
+  border-radius: 14px;
+  background: var(--tour-wash);
+  padding: clamp(12px, 2.5vw, 20px);
+}
+
+.tour-preview p { margin: 0; }
+.tour-preview .eyebrow { color: var(--tour-accent); }
+.practice-instruction { display: flex; align-items: flex-start; gap: 8px; }
+.practice-instruction p { min-inline-size: 0; font-size: 14px; overflow-wrap: anywhere; }
+.practice-key {
+  min-inline-size: 2.6rem;
+  padding: 2px 7px;
+  border: 1px solid #aac7b5;
+  border-block-end-width: 3px;
+  border-radius: 6px;
+  background: var(--surface-strong);
+  color: var(--tour-accent);
+  font: 700 13px/1.35 system-ui, sans-serif;
+  text-align: center;
+}
+.practice-key[data-pressed] {
+  border-color: #0b5146;
+  background: var(--tour-accent);
+  color: #fff;
+  box-shadow: inset 0 2px 0 #0003;
+}
+#practice-frame {
+  overflow: hidden;
+  border: 1px solid var(--tour-border);
+  border-radius: 10px;
+  background: #fbfcf7;
+}
+#practice-frame iframe {
+  display: block;
+  width: 100%;
+  height: 365px;
+  border: 0;
+}
+
+.tour-actions {
+  display: grid;
+  grid-template-columns: max-content minmax(0, max-content);
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 17px var(--tour-inset);
+}
+#tour-back { grid-area: 1 / 1; }
+.tour-actions .primary {
+  grid-area: 1 / 2;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-decoration: none;
+}
+
+@media (max-width: 740px) {
+  .tour-step { grid-template-columns: minmax(0, 1fr); min-height: auto; padding-block: 24px; }
+  #practice-frame iframe { height: 350px; }
+}

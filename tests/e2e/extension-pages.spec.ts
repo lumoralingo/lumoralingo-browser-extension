@@ -47,7 +47,7 @@ test("Datamuse is off by default and can be enabled in Settings", async () => {
 test("History opens Settings without an intermediate toolbar menu", async () => {
   const historyPage = await openExtensionPage("history.html");
   await expect(historyPage).toHaveURL(`chrome-extension://${extensionId}/history.html`);
-  await expect(historyPage.getByRole("heading", { name: "Learning history" })).toBeVisible();
+  await expect(historyPage.getByRole("heading", { name: "Learning history", exact: true })).toBeVisible();
   await expect(historyPage.locator(".brand-mark img")).not.toHaveJSProperty("naturalWidth", 0);
 
   const settingsPagePromise = context.waitForEvent("page");

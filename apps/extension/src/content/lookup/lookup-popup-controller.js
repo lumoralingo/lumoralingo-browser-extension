@@ -8,6 +8,7 @@ const t = (key, values) => extensionI18n.t(key, values);
 export function createLookupPopupController(options) {
   const state = options.state;
   const {
+    contextTitleKey = "lookup.context.ai",
     diagnostics,
     recordLookupTimeline,
     runtimeConfigState,
@@ -818,7 +819,7 @@ export function createLookupPopupController(options) {
     wrapper.setAttribute("aria-live", "polite");
     applyPopupContentStyle(wrapper);
     wrapper.append(
-      lookupProgressSlot("context", t("lookup.context.ai"), t("lookup.context.loading")),
+      lookupProgressSlot("context", t(contextTitleKey), t("lookup.context.loading")),
       lookupProgressSlot("providers", t("lookup.dictionary"), t("lookup.dictionary.loading"))
     );
     return wrapper;

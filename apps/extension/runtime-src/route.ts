@@ -125,7 +125,7 @@ export interface YouTubeRouteBoundaryControllerOptions {
   readonly onChange?: (route: YouTubeRouteClassification) => void;
   readonly onBoundaryChange?: (previousState: BoundaryState, currentState: BoundaryState) => void;
   readonly onPlayerChange?: (previousPlayer: HTMLElement | null, currentPlayer: HTMLElement | null) => void;
-  readonly syntheticBoundaryEligible?: boolean;
+  readonly embeddedBoundaryEligible?: boolean;
 }
 
 export class YouTubeRouteBoundaryController implements LegacyScanGuard {
@@ -143,7 +143,7 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
   private readonly onChange?: YouTubeRouteBoundaryControllerOptions["onChange"];
   private readonly onBoundaryChange?: YouTubeRouteBoundaryControllerOptions["onBoundaryChange"];
   private readonly onPlayerChange?: YouTubeRouteBoundaryControllerOptions["onPlayerChange"];
-  private readonly syntheticBoundaryEligible: boolean;
+  private readonly embeddedBoundaryEligible: boolean;
   private readonly reservedPlayers = new Set<HTMLElement>();
   private currentPlayer: HTMLElement | null = null;
   private observer: MutationObserver | null = null;
@@ -178,7 +178,7 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
     this.onChange = options.onChange;
     this.onBoundaryChange = options.onBoundaryChange;
     this.onPlayerChange = options.onPlayerChange;
-    this.syntheticBoundaryEligible = options.syntheticBoundaryEligible === true;
+    this.embeddedBoundaryEligible = options.embeddedBoundaryEligible === true;
     this.refreshSynchronously();
   }
 
@@ -228,13 +228,13 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
 
   get boundaryState(): BoundaryState {
     const route = this.route;
-    if (!route.isWwwYouTube && !this.syntheticBoundaryEligible) {
+    if (!route.isWwwYouTube && !this.embeddedBoundaryEligible) {
       return "not-applicable";
     }
     if (this.currentPlayer || this.reservedPlayers.size > 0) {
       return "reserved";
     }
-    return (route.isTopFrame && route.isExactWatchRoute) || this.syntheticBoundaryEligible
+    return (route.isTopFrame && route.isExactWatchRoute) || this.embeddedBoundaryEligible
       ? "pending"
       : "not-applicable";
   }
@@ -276,7 +276,7 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
     }
 
     const route = this.route;
-    if (!route.isWwwYouTube && !this.syntheticBoundaryEligible) {
+    if (!route.isWwwYouTube && !this.embeddedBoundaryEligible) {
       return { skip: false };
     }
     // This guard runs once per scanned DOM node. Keep global player discovery in
@@ -294,7 +294,7 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
       }
     }
     const playerDiscoveryPending = !this.currentPlayer || this.currentPlayer.isConnected === false;
-    if ((isLiveYouTubeRoute(route) || this.syntheticBoundaryEligible) && playerDiscoveryPending) {
+    if ((isLiveYouTubeRoute(route) || this.embeddedBoundaryEligible) && playerDiscoveryPending) {
       return { skip: true, reason: "watch-boundary-pending" };
     }
     return { skip: false };
@@ -377,7 +377,7 @@ export class YouTubeRouteBoundaryController implements LegacyScanGuard {
     }
     // Non-watch routes protect any encountered mini/preloaded player subtree lazily
     // in shouldSkip(), but never need a document-wide primary-player search.
-    const discoveryEligible = this.syntheticBoundaryEligible || isLiveYouTubeRoute(route);
+    const discoveryEligible = this.embeddedBoundaryEligible || isLiveYouTubeRoute(route);
     if (this.disposed || !discoveryEligible) {
       this.setCurrentPlayer(null);
       this.publishBoundaryState();

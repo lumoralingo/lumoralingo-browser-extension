@@ -1,0 +1,148 @@
+:root { color-scheme: light; }
+
+body {
+  margin: 0;
+  background: #fbfcf7;
+  color: #202f28;
+}
+
+#practice-surface {
+  box-sizing: border-box;
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: clamp(12px, 3vw, 28px);
+}
+
+.practice-article { max-width: 38ch; font: 400 clamp(17px, 3.6vw, 22px)/1.6 Georgia, serif; }
+.practice-article p { margin: 0; }
+.practice-article .practice-kicker {
+  margin: 0 0 12px;
+  color: #467465;
+  font: 700 11px/1.4 system-ui, sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.practice-article h1 { margin: 0 0 12px; font-size: clamp(27px, 6vw, 39px); line-height: 1.12; }
+
+[data-practice-select][role="button"] {
+  color: #126451;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.18em;
+  user-select: text;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  border-radius: 3px;
+}
+[data-practice-select][role="button"]:hover { text-decoration-style: solid; }
+[data-practice-select][role="button"]:focus-visible {
+  outline: 2px solid #126451;
+  outline-offset: 2px;
+}
+[data-practice-select]::selection { background-color: #bfe6d5; color: #20342a; }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-practice-select][role="button"].is-cued {
+    animation: practice-target-pulse 560ms ease-in-out 140ms 2;
+  }
+  [data-practice-select][role="button"].is-selecting {
+    background: linear-gradient(#bfe6d5, #bfe6d5) left / 0% 100% no-repeat;
+    animation: practice-selection-sweep 280ms ease-out both;
+  }
+  [data-practice-select][role="button"].is-selecting::selection { background-color: transparent; }
+  @keyframes practice-target-pulse {
+    0%, 100% { background-color: transparent; }
+    50% { background-color: #bcdfcf; }
+  }
+  @keyframes practice-selection-sweep {
+    from { background-size: 0% 100%; }
+    to { background-size: 100% 100%; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-practice-select][role="button"] { background-color: #e2f2e9; }
+}
+
+#movie_player {
+  position: relative;
+  width: min(100%, 36rem);
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #263d48;
+  box-shadow: 0 8px 24px #192e3b30;
+}
+.practice-caption-binding,
+.practice-caption-scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* The caption and its measured hitboxes stay outside the moving layers. */
+@media (prefers-reduced-motion: no-preference) {
+  .practice-caption-scene { --practice-shot-duration: 8.4s; }
+  .practice-scene-train { animation: practice-train-pass var(--practice-shot-duration) linear infinite; }
+  .practice-scene-clouds { animation: practice-cloud-travel var(--practice-shot-duration) ease-in-out infinite alternate; }
+  .practice-scene-reflections { animation: practice-river-light var(--practice-shot-duration) ease-in-out infinite alternate; }
+  /* The actual caption hitboxes and lookup controls live outside the player. */
+  #movie_player:hover,
+  :root:has([data-owh-caption-portal] :hover) #movie_player {
+    --practice-shot-play-state: paused;
+  }
+  .practice-scene-train,
+  .practice-scene-clouds,
+  .practice-scene-reflections {
+    animation-play-state: var(--practice-shot-play-state, running);
+  }
+  @keyframes practice-train-pass {
+    from { transform: translateX(-400px); }
+    to { transform: translateX(432px); }
+  }
+  @keyframes practice-cloud-travel {
+    from { transform: translateX(-8px); }
+    to { transform: translateX(14px); }
+  }
+  @keyframes practice-river-light {
+    from { transform: translateX(-6px); opacity: .45; }
+    50% { opacity: .72; }
+    to { transform: translateX(9px); opacity: .57; }
+  }
+}
+.practice-youtube-signature {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-start: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #ffffff3d;
+  background: #172634e6;
+  color: #fff;
+  box-shadow: 0 1px 5px #101b2a4d;
+  font: 700 13px/1.2 system-ui, sans-serif;
+  letter-spacing: -0.02em;
+  pointer-events: none;
+}
+.caption-window {
+  position: absolute;
+  inset-inline: 8px;
+  bottom: min(8%, 24px);
+  width: max-content;
+  max-width: calc(100% - 16px);
+  margin-inline: auto;
+  color: #fff;
+  text-align: center;
+  font: 600 clamp(14px, 3.5vw, 21px)/1.4 system-ui, sans-serif;
+}
+.caption-visual-line + .caption-visual-line { margin-block-start: 2px; }
+.ytp-caption-segment {
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: #132432ed;
+  box-decoration-break: clone;
+}

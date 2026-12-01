@@ -1,4 +1,4 @@
-import { extensionI18n } from "../../i18n.js";
+import { extensionI18n, localeDirection } from "../../i18n.js";
 import {
   createDictionaryAudioPlayer,
   normalizeDictionaryEntryAudio,
@@ -71,6 +71,10 @@ export function createLookupResultView(options) {
         const stageTitle = document.createElement("b");
         stageTitle.textContent = contextStageDisplayName(stage);
         const stageText = popupMarkdownNode(stage.text);
+        if (typeof stage.lang === "string" && stage.lang) {
+          stageText.lang = stage.lang;
+          stageText.dir = localeDirection(stage.lang);
+        }
         stageNode.append(...(supplementalKind ? [stageText] : [stageTitle, stageText]));
         applyPopupStageStyle(stageNode);
         if (supplementalKind) {

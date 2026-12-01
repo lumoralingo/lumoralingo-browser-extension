@@ -28,6 +28,7 @@ import {
   createCaptionUiPortal
 } from "./caption.js";
 import { ImmutableMatcherController, InteractionTargetRegistryImpl } from "./interaction.js";
+import { onboardingPracticeScenario } from "./onboarding-document.js";
 import {
   PlaybackLeaseController,
   type HoldOwner,
@@ -187,7 +188,7 @@ export interface TextSourceRuntimeTestBridge {
 }
 
 export interface StableMediaKey {
-  readonly site: "youtube" | "synthetic-youtube";
+  readonly site: "youtube" | "synthetic-youtube" | "onboarding";
   readonly routeMediaKey: string;
   readonly contentEpoch: number;
   readonly key: string;
@@ -411,6 +412,7 @@ export class YouTubeRuntimeController {
   private readonly frames: AnimationFrameClock;
   private readonly ui: YouTubeRuntimeUiHooks;
   private readonly syntheticPage: PageContext | null;
+  private readonly onboardingCaptionPractice: boolean;
   private readonly playbackActivity: YoutubePlaybackActivityTracker | null;
   private config: YouTubeRuntimeConfig;
   private pageAbort = new AbortController();
@@ -441,7 +443,8 @@ export class YouTubeRuntimeController {
     this.frames = options.frames ?? defaultFrames(view);
     this.ui = options.ui ?? {};
     this.config = Object.freeze({ ...options.config });
-    this.playbackActivity = options.recordYoutubeActivity
+    this.onboardingCaptionPractice = onboardingPracticeScenario(this.document.location) === "captions";
+    this.playbackActivity = !this.onboardingCaptionPractice && options.recordYoutubeActivity
       ? new YoutubePlaybackActivityTracker({
           document: this.document,
           window: this.window,
@@ -461,7 +464,7 @@ export class YouTubeRuntimeController {
       locator: this.locator,
       claims: this.claims,
       isTopFrame: options.isTopFrame,
-      syntheticBoundaryEligible: this.syntheticPage !== null,
+      embeddedBoundaryEligible: this.syntheticPage !== null || this.onboardingCaptionPractice,
       onChange: () => queueMicrotask(() => this.refreshSession("route-change")),
       onBoundaryChange: (previousState, currentState) =>
         this.ui.onBoundaryChange?.(previousState, currentState),
@@ -804,7 +807,7 @@ export class YouTubeRuntimeController {
 
   private currentStableMediaKey(): StableMediaKey {
     const routeMediaKey = this.scanGuard.route.routeKey;
-    const site = this.syntheticPage ? "synthetic-youtube" : "youtube";
+    const site = this.onboardingCaptionPractice ? "onboarding" : this.syntheticPage ? "synthetic-youtube" : "youtube";
     return Object.freeze({
       site,
       routeMediaKey,
@@ -940,16 +943,17 @@ export class YouTubeRuntimeController {
   }
 
   private supportDecision(page: PageContext) {
-    if (typeof __OWH_TEST_BUILD__ !== "undefined") {
-      if (__OWH_TEST_BUILD__ && this.syntheticPage) {
-        if (!page.siteEnabled) {
-          return { supported: false as const, reason: "site-disabled" as const };
-        }
-        if (!page.features.youtubeCaptionsEnabled) {
-          return { supported: false as const, reason: "feature-disabled" as const };
-        }
-        return { supported: true as const, activation: "synthetic-test" as const };
+    // The bundled practice frame uses the same caption session without posing as a live watch page.
+    const embeddedActivation = this.onboardingCaptionPractice ? "onboarding" :
+      typeof __OWH_TEST_BUILD__ !== "undefined" && __OWH_TEST_BUILD__ && this.syntheticPage ? "synthetic-test" : null;
+    if (embeddedActivation) {
+      if (!page.siteEnabled) {
+        return { supported: false as const, reason: "site-disabled" as const };
       }
+      if (!page.features.youtubeCaptionsEnabled) {
+        return { supported: false as const, reason: "feature-disabled" as const };
+      }
+      return { supported: true as const, activation: embeddedActivation };
     }
     return decideYouTubeSupport(page);
   }

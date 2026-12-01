@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; img-src 'self' data:; media-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+    <title>LumoraLingo practice</title>
+    <link rel="stylesheet" href="onboarding-practice.css">
+    <link rel="stylesheet" href="content-style.css">
+  </head>
+  <body>
+    <main id="practice-surface"></main>
+
+    <template id="practice-welcome">
+      <article class="practice-article">
+        <p class="practice-kicker">Field notes</p>
+        <h1>The long way home</h1>
+        <p>On this walk, curiosity led me away from the main road. A quiet trail opened up beside the river.</p>
+      </article>
+    </template>
+
+    <template id="practice-lookup">
+      <article class="practice-article">
+        <p class="practice-kicker">Field notes</p>
+        <h1>Past the old station</h1>
+        <p>A <span data-practice-select class="is-cued" role="button" tabindex="0">detour</span> took us past the old station. With a <span data-practice-select class="is-cued" role="button" tabindex="0">change of plans</span>, we had time to walk beside the river.</p>
+      </article>
+    </template>
+
+    <template id="practice-wordbook">
+      <article class="practice-article">
+        <p class="practice-kicker">Field notes</p>
+        <h1>After the storm</h1>
+        <p>We had to <span id="practice-improvise">improvise</span> when the bridge closed. A resilient little garden grew beside the path, even after the storm.</p>
+      </article>
+    </template>
+
+    <template id="practice-wordwise">
+      <article class="practice-article" lang="en">
+        <p class="practice-kicker">Field notes</p>
+        <h1>The scenic route</h1>
+        <p>A detour took us past the old station. We had to improvise when the bridge closed. With a change of plans, we had time to walk beside the river.</p>
+      </article>
+    </template>
+
+    <template id="practice-captions">
+      <div id="movie_player">
+        <!-- Source-less binding for the real caption runtime; only the illustration is rendered. -->
+        <video class="practice-caption-binding" inert aria-hidden="true"></video>
+        <svg class="practice-caption-scene" viewBox="0 0 640 360" aria-hidden="true">
+          <defs>
+            <linearGradient id="practice-sky" x2="0%" y2="78%">
+              <stop stop-color="#293e5c"/>
+              <stop offset=".55" stop-color="#a57687"/>
+              <stop offset="1" stop-color="#f9bf96"/>
+            </linearGradient>
+            <radialGradient id="practice-sun-glow">
+              <stop stop-color="#ffd1a1" stop-opacity=".8"/>
+              <stop offset="1" stop-color="#ffd1a1" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="practice-river" x2="0%" y2="100%">
+              <stop stop-color="#d9aaa1"/>
+              <stop offset=".42" stop-color="#8d9aa7"/>
+              <stop offset="1" stop-color="#315263"/>
+            </linearGradient>
+            <path id="practice-river-shape" d="M352 196q55-14 96-5c-86 31-62 44-23 63 57 29 56 56 123 106H94c58-48 206-78 242-114 25-25-50-33 16-50Z"/>
+            <clipPath id="practice-river-clip"><use href="#practice-river-shape"/></clipPath>
+            <path id="practice-pine" d="M0 0 8 14H5l7 12H8l8 13H2v7h-4v-7h-14l8-13h-4l7-12h-3Z"/>
+          </defs>
+          <rect width="640" height="360" fill="url(#practice-sky)"/>
+          <circle cx="470" cy="117" r="109" fill="url(#practice-sun-glow)"/>
+          <circle cx="470" cy="117" r="35" fill="#ffdbac"/>
+          <g class="practice-scene-clouds" fill="#ffe5d7" opacity=".5">
+            <path d="M51 92c28-3 44-8 66-8s31 4 66 3c-43 7-79 7-132 5Z"/>
+            <path d="M170 64c32-1 48-8 75-8l38 5c-34-1-54 7-113 3Z"/>
+            <path d="M421 127c49-2 76-7 107-7s57 2 79 5c-55-1-98 8-186 2Z"/>
+          </g>
+          <path fill="#867689" d="M0 168 55 146 102 122 135 143 176 112 223 144 264 128 309 155 348 143 387 171 444 159 491 172 555 123 596 143 640 114V360H0Z"/>
+          <path fill="#626879" d="M0 190Q67 161 127 165L169 154l48 19 45-13 53 23q77 13 144-3l57-22 57 10 67-28V360H0Z"/>
+          <path fill="#445d67" d="M0 216q97-44 175-21t153 3q63-15 120-4t124-22l68-15v203H0Z"/>
+          <use href="#practice-river-shape" fill="url(#practice-river)"/>
+          <g clip-path="url(#practice-river-clip)">
+            <g class="practice-scene-reflections" fill="none" stroke="#ffdbc0" stroke-linecap="round" opacity=".57">
+              <path stroke-width="2" d="M337 205h35m12 0h37m-81 37h33m9 0h47m-105 28h44m13 0h30m-207 55h72m19 0h25m82 13h66"/>
+              <path stroke-width="3" d="M360 256h46m-132 40h74m14 0h73m-84 53h71"/>
+            </g>
+          </g>
+
+          <!-- The viaduct and camera stay still; the train crosses in one shot. -->
+          <path fill="#344b55" d="M0 213q61-7 110 4v49H0zm533 4q60-6 107-26v94H533Z"/>
+          <path fill="#2b3d4a" d="M101 216H544v51h-40v-16a36 24 0 0 0-72 0v34h-15v-34a36 24 0 0 0-72 0v40h-15v-40a36 24 0 0 0-72 0v34h-15v-34a36 24 0 0 0-72 0v18h-70Z"/>
+          <path d="M0 216h640" stroke="#8c9ba4" stroke-width="2"/>
+          <path d="M101 223h443" stroke="#607583" stroke-width="2"/>
+          <g class="practice-scene-train">
+            <g transform="translate(214 190)">
+              <path fill="#202c3a" d="M4 20h166v4H4zM11 23h14v3H11zm49 0h14v3H60zm39 0h14v3H99zm47 0h14v3h-14z"/>
+              <path fill="#ae6654" d="M0 7a5 5 0 0 1 5-5h68a5 5 0 0 1 5 5v15H0Zm84 0a5 5 0 0 1 5-5h56q14 0 20 7l12 13H84Z"/>
+              <path fill="#dd9a6b" d="M0 17h78v3H0zm84 0h88l3 3H84Z"/>
+              <path d="M11 9h8m11 0h8m11 0h8m11 0h2m26 0h8m11 0h8m11 0h8m11 0 6 2" fill="none" stroke="#fff0c3" stroke-width="5" stroke-linecap="round"/>
+            </g>
+          </g>
+
+          <path fill="#263d48" d="M0 248q55-9 113 19t104 20Q125 321 94 360H0Zm640-17q-56-1-114 42-24 19-45 27l67 60h92Z"/>
+          <g fill="#203641">
+            <use href="#practice-pine" transform="translate(32 218) scale(1.35)"/>
+            <use href="#practice-pine" transform="translate(70 230) scale(.95)"/>
+            <use href="#practice-pine" transform="translate(107 249) scale(.8)"/>
+            <use href="#practice-pine" transform="translate(575 195) scale(1.23)"/>
+            <use href="#practice-pine" transform="translate(607 182) scale(1.75)"/>
+          </g>
+          <g fill="#192e3b">
+            <use href="#practice-pine" transform="translate(19 267) scale(2.05)"/>
+            <use href="#practice-pine" transform="translate(56 292) scale(1.25)"/>
+            <use href="#practice-pine" transform="translate(614 246) scale(2.5)"/>
+            <use href="#practice-pine" transform="translate(570 291) scale(1.2)"/>
+          </g>
+        </svg>
+        <div class="practice-youtube-signature">
+          <svg width="20" height="14" viewBox="0 0 20 14" aria-hidden="true">
+            <rect width="20" height="14" rx="3.5" fill="#ff0033"/>
+            <path d="M8 4v6l5-3Z" fill="#fff"/>
+          </svg>
+          <span>YouTube</span>
+        </div>
+        <div class="caption-window"></div>
+      </div>
+    </template>
+
+    <script src="core-highlighter.js"></script>
+    <script src="text-source-runtime.js"></script>
+    <script type="module" src="onboarding-practice.js"></script>
+  </body>
+</html>

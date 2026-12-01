@@ -663,7 +663,7 @@ export function createInteractionTargetController(options) {
     document.addEventListener(
       "dblclick",
       (event) => {
-        if (!event.isTrusted) {
+        if (!event.isTrusted || event.button !== 0) {
           return;
         }
         window.clearTimeout(state.selectionLookupTimer);
@@ -683,10 +683,17 @@ export function createInteractionTargetController(options) {
           if (!target) {
             return;
           }
+          // Mastered words have no highlight, so use the wordbook policy to recognize them.
+          const action = target.getActionPolicy?.()?.allowMarkLearning
+            ? "mark-learning"
+            : highlighted && wordbook.containsCanonical(target.canonical)
+              ? "mark-known"
+              : "add-learning";
+          // The target now owns its range. Clear the native selection before the wordbook rewrites the text.
+          event.preventDefault();
+          window.getSelection()?.removeAllRanges();
           closeLookupTrigger({ reason: "quick-add-double-click" });
-          void quickAddLearning(target, event, { x: event.clientX, y: event.clientY },
-            highlighted && wordbook.containsCanonical(target.canonical)
-              ? "mark-known" : "add-learning");
+          void quickAddLearning(target, event, { x: event.clientX, y: event.clientY }, action);
           return;
         }
         if (highlightTargetFromEvent(event)) {
@@ -813,9 +820,10 @@ export function createInteractionTargetController(options) {
   function eventTargetsNativeQuickAddControl(event) {
     const path = event.composedPath?.() ?? [event.target].filter(Boolean);
     return path.some((node) => node instanceof Element &&
-      // Our lexical spans have role=button for keyboard lookup; they are not
-      // website controls. Still reject a real link/control anywhere above them.
+      // Highlights and the bundled guide's selectable spans are not website controls.
+      // Still reject a real link/control anywhere above them.
       !(node.classList.contains(HIGHLIGHT_CLASS) && node.hasAttribute("data-owh-canonical")) &&
+      !options.isGuidedSelectionTarget?.(node) &&
       node.matches(
         "a[href], button, input, textarea, select, option, [contenteditable]:not([contenteditable='false']), " +
         "[role='button'], [role='link'], [role='textbox']"

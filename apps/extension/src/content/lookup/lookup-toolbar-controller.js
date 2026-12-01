@@ -1,6 +1,11 @@
 import { extensionI18n } from "../../i18n.js";
 
 const t = (key, values) => extensionI18n.t(key, values);
+const QUICK_LEARNING_MESSAGES = {
+  "add-learning": { failure: "learning.addFailed", retry: "learning.retryAdd" },
+  "mark-known": { failure: "learning.markKnownFailed", retry: "learning.retryMarkKnown" },
+  "mark-learning": { failure: "learning.markLearningFailed", retry: "learning.retryMarkLearning" }
+};
 
 export function createLookupToolbarController(options) {
   const state = options.state;
@@ -60,6 +65,7 @@ export function createLookupToolbarController(options) {
   } = options.view;
   const {
     normalize,
+    openAccountSettings,
     positionLookupTrigger,
     positionPopup,
     rememberQuickMarkKnownUse,
@@ -121,7 +127,8 @@ export function createLookupToolbarController(options) {
   }
 
   function quickAddLearning(handle, event, pointer, action = "add-learning") {
-    const markingKnown = action === "mark-known";
+    const adding = action === "add-learning";
+    const messages = QUICK_LEARNING_MESSAGES[action];
     state.suppressHoverLookupUntil = Math.max(
       state.suppressHoverLookupUntil,
       performance.now() + 1000
@@ -139,11 +146,11 @@ export function createLookupToolbarController(options) {
       disposeEphemeralHandle(handle, "quick-add-invalid-target");
       return Promise.resolve(false);
     }
-    if (!markingKnown && wordbook.containsCanonical(canonical)) {
+    if (adding && wordbook.containsCanonical(canonical)) {
       disposeEphemeralHandle(handle, "quick-add-already-added");
       return Promise.resolve(true);
     }
-    if (markingKnown && !wordbook.isLumoraWordbook()) {
+    if (!adding && !wordbook.isLumoraWordbook()) {
       const status = showQuickAddStatus(handle, pointer, t("options.account.signIn"), "error", action);
       if (status) {
         status.button.dataset.signInRequired = "true";
@@ -152,7 +159,7 @@ export function createLookupToolbarController(options) {
       return Promise.resolve(false);
     }
     if (!validateTargetAction(handle, action)) {
-      const status = showQuickAddStatus(handle, pointer, t(markingKnown ? "learning.markKnownFailed" : "learning.addFailed"), "error", action);
+      const status = showQuickAddStatus(handle, pointer, t(messages.failure), "error", action);
       scheduleQuickAddStatusClose(status, 3200);
       return Promise.resolve(false);
     }
@@ -162,7 +169,7 @@ export function createLookupToolbarController(options) {
       return Promise.resolve(false);
     }
 
-    const status = showQuickAddStatus(handle, pointer, t(markingKnown ? "learning.saving" : "learning.adding"), "pending", action);
+    const status = showQuickAddStatus(handle, pointer, t(adding ? "learning.adding" : "learning.saving"), "pending", action);
     if (!status) {
       disposeEphemeralHandle(handle, "quick-add-status-unavailable");
       return Promise.resolve(false);
@@ -195,10 +202,10 @@ export function createLookupToolbarController(options) {
         status.button.tabIndex = 0;
         status.button.style.setProperty("cursor", "pointer", "important");
         if (status.button.dataset.signInRequired !== "true") {
-          status.button.textContent = t(markingKnown ? "learning.retryMarkKnown" : "learning.retryAdd");
-          status.button.title = t(markingKnown ? "learning.markKnownFailed" : "learning.addFailed");
+          status.button.textContent = t(messages.retry);
+          status.button.title = t(messages.failure);
         }
-        if (!markingKnown) scheduleQuickAddStatusClose(status, 6000);
+        if (adding) scheduleQuickAddStatusClose(status, 6000);
       } else {
         disposeEphemeralHandle(handle, "quick-add-status-detached");
       }
@@ -260,7 +267,7 @@ export function createLookupToolbarController(options) {
       retryEvent.preventDefault();
       retryEvent.stopPropagation();
       if (button.dataset.signInRequired === "true") {
-        void chrome.runtime.sendMessage({ type: "OWH_OPEN_ACCOUNT_SETTINGS" });
+        openAccountSettings();
         return;
       }
       removeQuickAddStatus(status, { disposeHandle: false });

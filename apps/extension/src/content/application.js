@@ -1,5 +1,6 @@
 import { extensionI18n } from "../i18n.js";
 import { DEFAULT_YOUTUBE_CAPTION_HISTORY_COUNT } from "../../../../packages/extension-config/src/index.js";
+import { onboardingPracticeScenario } from "../../runtime-src/onboarding-document.js";
 import { createCaptionHistoryWindow } from "./captions/caption-history.js";
 import { createCaptionInteractionController } from "./captions/caption-interaction-controller.js";
 import { createCaptionLookupController } from "./captions/caption-lookup-controller.js";
@@ -16,7 +17,7 @@ import { createInteractionEventRouter } from "./interaction/interaction-events.j
 import { createInteractionGeometry } from "./interaction/interaction-geometry.js";
 import { createInteractionTargetController } from "./interaction/interaction-target-controller.js";
 import { createLearningController, logLearningEvent } from "./wordbook/learning-controller.js";
-import { createLookupTransport, sendMessage } from "./lookup/lookup-transport.js";
+import { createLookupTransport, sendMessage as sendRuntimeMessage } from "./lookup/lookup-transport.js";
 import { createLookupTimeline, hashDiagnosticIdentity } from "./lookup/lookup-timeline.js";
 import {
   createEmptyYouTubeCaptionDiagnostics,
@@ -39,7 +40,13 @@ import {
   firstLookupPopupTheme
 } from "./wordbook/wordbook-values.js";
 
-export function startContentApplication() {
+export function startContentApplication(practice = null) {
+  const practiceScenario = onboardingPracticeScenario(document.location);
+  if (Boolean(practice) !== Boolean(practiceScenario) ||
+      (practice && (typeof practice.sendMessage !== "function" || typeof practice.connectLookup !== "function"))) {
+    throw new Error("Onboarding must use its bundled practice services.");
+  }
+  const sendMessage = practice ? practice.sendMessage : sendRuntimeMessage;
   const CORE = globalThis.__OWH_CORE_HIGHLIGHTER__ ?? null;
   const normalize = (value) => normalizeContentValue(CORE, value);
   const wordbookValues = createWordbookValueTools({ normalize });
@@ -64,7 +71,9 @@ export function startContentApplication() {
     sendMessage,
     topFrame: TOP_FRAME
   });
-  runtimeDiagnosticClient.installGlobalErrorBoundaries(window);
+  if (!practice) {
+    runtimeDiagnosticClient.installGlobalErrorBoundaries(window);
+  }
   const runtimeDiagnosticPanel = createRuntimeDiagnosticPanel({
     buildMode: BUILD_MODE,
     document,
@@ -83,8 +92,8 @@ export function startContentApplication() {
     typeof __OWH_TEST_BUILD__ !== "undefined" && __OWH_TEST_BUILD__
       ? globalThis.__OWH_TEXT_SOURCE_TEST_BRIDGE__
       : undefined;
-  const textSourceRuntimeShouldStart = location.hostname === "www.youtube.com" ||
-    isExactTextSourceTestFixture(textSourceTestBridge);
+  const textSourceRuntimeShouldStart = practice ? practiceScenario === "captions" :
+    location.hostname === "www.youtube.com" || isExactTextSourceTestFixture(textSourceTestBridge);
   const textSourceRuntimeApi = globalThis.__OWH_TEXT_SOURCE_RUNTIME__;
   const textSourceRuntime = textSourceRuntimeApi?.createTextSourceRuntime?.({
     document,
@@ -98,7 +107,7 @@ export function startContentApplication() {
       buildMode: BUILD_MODE
     },
     core: CORE ?? { findTextMatches: fallbackFindTextMatches },
-    recordYoutubeActivity: async (delta) => {
+    recordYoutubeActivity: practice ? undefined : async (delta) => {
       recordYoutubeActivityUploadDiagnostic("attempt", delta);
       let response;
       try {
@@ -767,6 +776,9 @@ export function startContentApplication() {
     },
     highlightClass: HIGHLIGHT_CLASS,
     isValidPhraseSurface,
+    isGuidedSelectionTarget: practiceScenario === "lookup"
+      ? (node) => node.matches("#practice-surface span[data-practice-select]")
+      : undefined,
     legacyHandleByElement,
     legacyHandleUnregister,
     onCaptionHistoryHandleRegistered: (handle) => inlineGloss?.registerCaptionHistoryTarget(handle),
@@ -828,6 +840,7 @@ export function startContentApplication() {
   });
   lookupPopup = createLookupPopupController({
     accountContextForCaption,
+    contextTitleKey: practice ? "lookup.context.title" : undefined,
     actions: {
       arrayOfStrings,
       closeLookupTrigger: (...args) => lookupToolbar.closeLookupTrigger(...args),
@@ -939,6 +952,7 @@ export function startContentApplication() {
   lookupToolbar = createLookupToolbarController({
     actions: {
       normalize,
+      openAccountSettings: () => { void sendMessage({ type: "OWH_OPEN_ACCOUNT_SETTINGS" }).catch(() => {}); },
       positionLookupTrigger: (...args) => interactionGeometry.positionLookupTrigger(...args),
       positionPopup: (...args) => interactionGeometry.positionPopup(...args),
       rememberQuickMarkKnownUse,
@@ -1215,6 +1229,7 @@ export function startContentApplication() {
   } = domHighlighter;
   lookupTransport = createLookupTransport({
     cancelScheduledContextProgress,
+    connectLookup: practice?.connectLookup,
     diagnostics,
     getLatestPopupRequestId: () => latestPopupRequestId,
     interactionHandleIsCurrent,
@@ -1264,61 +1279,63 @@ export function startContentApplication() {
     enqueueRuntimeUiEvent(event.type, ...event.args);
   }
 
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (message?.type === "OWH_SITE_HIGHLIGHTING_DISABLED") {
-      scheduleConfigReconcile("tab-site-disabled", { reloadWordbook: false });
-      sendResponse({ ok: true });
+  if (!practice) {
+    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message?.type === "OWH_SITE_HIGHLIGHTING_DISABLED") {
+        scheduleConfigReconcile("tab-site-disabled", { reloadWordbook: false });
+        sendResponse({ ok: true });
+        return false;
+      }
+      if (message?.type === "OWH_SITE_HIGHLIGHTING_ENABLED") {
+        scheduleConfigReconcile("tab-site-enabled", { reloadWordbook: true });
+        sendResponse({ ok: true });
+        return false;
+      }
+      if (message?.type === "OWH_HIGHLIGHT_STATE_UPDATED") {
+        void applyHighlightStateUpdate(message);
+        sendResponse({ ok: true });
+        return false;
+      }
+      if (message?.type === "OWH_GET_REDACTED_RUNTIME_DIAGNOSTICS") {
+        void runtimeDiagnosticClient.flush();
+        sendResponse({ ok: true, snapshot: createRedactedRuntimeDiagnosticSnapshot() });
+        return false;
+      }
       return false;
-    }
-    if (message?.type === "OWH_SITE_HIGHLIGHTING_ENABLED") {
-      scheduleConfigReconcile("tab-site-enabled", { reloadWordbook: true });
-      sendResponse({ ok: true });
-      return false;
-    }
-    if (message?.type === "OWH_HIGHLIGHT_STATE_UPDATED") {
-      void applyHighlightStateUpdate(message);
-      sendResponse({ ok: true });
-      return false;
-    }
-    if (message?.type === "OWH_GET_REDACTED_RUNTIME_DIAGNOSTICS") {
-      void runtimeDiagnosticClient.flush();
-      sendResponse({ ok: true, snapshot: createRedactedRuntimeDiagnosticSnapshot() });
-      return false;
-    }
-    return false;
-  });
+    });
 
-  chrome.storage?.onChanged?.addListener((changes, areaName) => {
-    if (areaName !== "local") {
-      return;
-    }
-    if (changes[QUICK_MARK_KNOWN_USED_KEY]) {
-      quickMarkKnownUsed = changes[QUICK_MARK_KNOWN_USED_KEY].newValue === true;
-    }
-    if (changes.unknownWordList || changes.pendingWordbookSyncQueueV1 || changes.lumoraSession) {
-      void lookupPopup.refreshPopupLocalWordbookActions();
-    }
-    const changedConfigKeys = Object.keys(changes).filter((key) => CONFIG_STORAGE_KEYS.has(key));
-    const accountChanged = runtimeConfigState.inlineGlossSource === "account" && (
-      changes.lumoraBackendOrigin || ["backendOrigin", "userId", "sessionVersion"].some((key) =>
-        changes.lumoraSession?.oldValue?.[key] !== changes.lumoraSession?.newValue?.[key]
-      )
-    );
-    if (accountChanged || changes.inlineGlossSource || changes.inlineGlossEnabled || changes.sendContext ||
-      changes.llmProfiles || changes.activeLlmProfileId) {
-      inlineGloss?.invalidateProvider({ schedule: false });
-    }
-    if (changedConfigKeys.length > 0) {
-      // A local save does not require tearing down lookup on an already-disabled page.
-      if (runtimeConfigState.initialized && !runtimeConfigState.siteEnabled &&
-          changedConfigKeys.every((key) => key === "unknownWordList" || key === "wordbookRevision")) {
+    chrome.storage?.onChanged?.addListener((changes, areaName) => {
+      if (areaName !== "local") {
         return;
       }
-      scheduleConfigReconcile("storage", {
-        reloadWordbook: changedConfigKeys.some((key) => WORDBOOK_STORAGE_KEYS.has(key))
-      });
-    }
-  });
+      if (changes[QUICK_MARK_KNOWN_USED_KEY]) {
+        quickMarkKnownUsed = changes[QUICK_MARK_KNOWN_USED_KEY].newValue === true;
+      }
+      if (changes.unknownWordList || changes.pendingWordbookSyncQueueV1 || changes.lumoraSession) {
+        void lookupPopup.refreshPopupLocalWordbookActions();
+      }
+      const changedConfigKeys = Object.keys(changes).filter((key) => CONFIG_STORAGE_KEYS.has(key));
+      const accountChanged = runtimeConfigState.inlineGlossSource === "account" && (
+        changes.lumoraBackendOrigin || ["backendOrigin", "userId", "sessionVersion"].some((key) =>
+          changes.lumoraSession?.oldValue?.[key] !== changes.lumoraSession?.newValue?.[key]
+        )
+      );
+      if (accountChanged || changes.inlineGlossSource || changes.inlineGlossEnabled || changes.sendContext ||
+        changes.llmProfiles || changes.activeLlmProfileId) {
+        inlineGloss?.invalidateProvider({ schedule: false });
+      }
+      if (changedConfigKeys.length > 0) {
+        // A local save does not require tearing down lookup on an already-disabled page.
+        if (runtimeConfigState.initialized && !runtimeConfigState.siteEnabled &&
+            changedConfigKeys.every((key) => key === "unknownWordList" || key === "wordbookRevision")) {
+          return;
+        }
+        scheduleConfigReconcile("storage", {
+          reloadWordbook: changedConfigKeys.some((key) => WORDBOOK_STORAGE_KEYS.has(key))
+        });
+      }
+    });
+  }
 
   for (const eventName of ["yt-navigate-start", "yt-navigate-finish", "popstate", "pagehide"]) {
     window.addEventListener(eventName, () => invalidateCaptionInteractions(eventName), true);
@@ -1352,6 +1369,9 @@ export function startContentApplication() {
   }, true);
 
   void initialize();
+  if (practiceScenario === "lookup") {
+    return Object.freeze({ scheduleSelectionLookupTrigger });
+  }
 
   async function initialize() {
     const totalStartedAt = performance.now();
@@ -1381,6 +1401,9 @@ export function startContentApplication() {
   }
 
   async function loadQuickMarkKnownPreference() {
+    if (practice) {
+      return;
+    }
     try {
       const stored = await chrome.storage.local.get([QUICK_MARK_KNOWN_USED_KEY]);
       quickMarkKnownUsed = stored[QUICK_MARK_KNOWN_USED_KEY] === true;
@@ -1394,6 +1417,9 @@ export function startContentApplication() {
       return;
     }
     quickMarkKnownUsed = true;
+    if (practice) {
+      return;
+    }
     void Promise.resolve(
       chrome.storage.local.set({ [QUICK_MARK_KNOWN_USED_KEY]: true })
     ).catch((error) => {
