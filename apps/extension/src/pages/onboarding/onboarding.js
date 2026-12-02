@@ -15,12 +15,18 @@ const back = document.getElementById("tour-back");
 const start = document.getElementById("tour-start");
 const next = document.getElementById("tour-next");
 const accountActions = document.getElementById("tour-account-actions");
-const modifierKeycaps = document.querySelectorAll(".practice-key");
 const useCommand = /^mac/i.test(navigator.userAgentData?.platform || navigator.platform);
-for (const keycap of modifierKeycaps) keycap.textContent = useCommand ? "⌘" : "Ctrl";
+for (const tip of document.querySelectorAll("[data-i18n-keycap]")) {
+  const keycap = tip.querySelector("kbd");
+  keycap.textContent = useCommand ? "⌘" : "Ctrl";
+  keycap.title = useCommand ? "Command" : "Control";
+  const [before, after] = t(tip.dataset.i18nKeycap).split("{modifier}");
+  tip.replaceChildren(before, keycap, after);
+}
 const frameSlot = document.getElementById("practice-frame");
 let stepIndex = 0;
 let modifierKeycap = null;
+let wordWiseInput = null;
 
 function clearModifierKeycap() {
   modifierKeycap?.removeAttribute("data-pressed");
@@ -67,11 +73,18 @@ function showStep(index, focusHeading = false) {
   next.inert = isFirst || isLast;
 
   clearModifierKeycap();
-  modifierKeycap = practiceHint?.querySelector(".practice-key") ?? null;
+  modifierKeycap = steps[index].querySelector(".practice-key");
+  wordWiseInput?.abort();
+  wordWiseInput = null;
   // Replacing or removing the frame drops its listeners, popups, and practice state.
   if (practiceHint) {
     const frame = document.createElement("iframe");
     frame.title = `${t("onboarding.practice")}: ${heading.textContent}`;
+    if (scenario === "wordwise") {
+      // The practice frame can listen for shortcuts on the guide while this step is active.
+      wordWiseInput = new AbortController();
+      frame.wordWiseInputSignal = wordWiseInput.signal;
+    }
     if (modifierKeycap) {
       frame.addEventListener("load", () => {
         const view = frame.contentDocument?.defaultView;

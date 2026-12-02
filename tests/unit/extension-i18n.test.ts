@@ -131,7 +131,7 @@ function literalMessageKeys(): Set<string> {
   const keys = new Set<string>();
   const patterns = [
     /(?:\bt|extensionI18n\.t)\(\s*["']([^"']+)["']/gu,
-    /data-i18n(?:-aria-label|-placeholder|-title)?=["']([^"']+)["']/gu
+    /data-i18n(?:-aria-label|-placeholder|-title|-keycap)?=["']([^"']+)["']/gu
   ];
   for (const file of sourceFiles(extensionSourceRoot)) {
     const source = readFileSync(file, "utf8");
@@ -221,6 +221,9 @@ describe("extension i18n runtime", () => {
     for (const locale of SUPPORTED_UI_LOCALES) {
       const catalog = MESSAGE_CATALOGS[locale];
       expect(Object.keys(catalog).sort(), locale).toEqual(englishKeys);
+      for (const key of ["onboarding.saveShortcut", "onboarding.wordWiseTip"]) {
+        expect(catalog[key].split("{modifier}"), `${locale}: ${key}`).toHaveLength(2);
+      }
       const catalogSource = readFileSync(join(extensionSourceRoot, "locales", `${locale}.js`), "utf8");
       const declaredKeys = [...catalogSource.matchAll(/^\s*"([^"]+)":/gmu)].map((match) => match[1]).sort();
       expect(declaredKeys, `${locale} must declare every message directly`).toEqual(englishKeys);

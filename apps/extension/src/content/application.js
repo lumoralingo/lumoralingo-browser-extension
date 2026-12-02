@@ -1356,6 +1356,9 @@ export function startContentApplication(practice = null) {
   if (practiceScenario === "lookup") {
     return Object.freeze({ scheduleSelectionLookupTrigger });
   }
+  if (practiceScenario === "wordwise") {
+    return Object.freeze({ listenForWordWiseShortcuts: inlineGloss.listenForShortcutInput });
+  }
 
   async function initialize() {
     const totalStartedAt = performance.now();

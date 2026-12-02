@@ -14,6 +14,9 @@ if (scenario) {
   const application = startContentApplication(createPracticeServices(scenario, uiLocale, stored.explanationLocale));
   if (scenario === "lookup") {
     installGuidedSelection(surface, application.scheduleSelectionLookupTrigger);
+  } else if (scenario === "wordwise") {
+    const signal = window.frameElement?.wordWiseInputSignal;
+    if (signal) application.listenForWordWiseShortcuts(window.parent, signal);
   }
 }
 

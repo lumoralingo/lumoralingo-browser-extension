@@ -268,6 +268,61 @@ test("six-step install guide uses real practice controls and finishes without ch
   }
 });
 
+test("Word Wise shortcut works with focus on the guide and inside the practice frame", async () => {
+  const { context } = await launchExtensionContext();
+  try {
+    const { page } = await findInstallGuide(context);
+    const next = page.getByRole("button", { name: "Next", exact: true });
+    const practice = page.frameLocator("#practice-frame iframe");
+    const glosses = practice.locator(".owh-highlight[data-owh-inline-gloss-layout='page']");
+    const saveKeycap = page.locator("#practice-modifier");
+    const wordWiseKeycap = page.locator("#practice-wordwise-modifier");
+
+    await page.getByRole("button", { name: "Start guide" }).click();
+    await next.click();
+    await expect(saveKeycap).toBeVisible();
+    const modifier = (await saveKeycap.textContent()) === "⌘" ? "Meta" : "Control";
+    const toggleMeanings = async () => {
+      await page.keyboard.press(modifier);
+      await page.keyboard.press(modifier);
+    };
+    const expectKeycapFeedback = async (keycap: Locator) => {
+      const idleColor = await keycap.evaluate((element) => getComputedStyle(element).backgroundColor);
+      await page.keyboard.down(modifier);
+      try {
+        await expect(keycap).toHaveAttribute("data-pressed", "");
+        await expect(keycap).not.toHaveCSS("background-color", idleColor);
+      } finally {
+        await page.keyboard.up(modifier);
+      }
+      await expect(keycap).toHaveCSS("background-color", idleColor);
+    };
+    await expectKeycapFeedback(saveKeycap);
+
+    await next.click();
+    const wordWiseHeading = page.getByRole("heading", { name: "Read with Word Wise" });
+    await expect(wordWiseHeading).toBeFocused();
+    await expect(practice.locator(".owh-highlight")).toHaveCount(3);
+    await toggleMeanings();
+    await expect(glosses).toHaveCount(3);
+    await toggleMeanings();
+    await expect(glosses).toHaveCount(0);
+
+    await expect(page.locator("[data-tour-step='wordbook'] .tour-tip #practice-modifier")).toHaveCount(1);
+    await expect(page.locator("[data-tour-step='wordwise'] .tour-tip #practice-wordwise-modifier")).toBeVisible();
+    await expect(wordWiseKeycap).toHaveText(modifier === "Meta" ? "⌘" : "Ctrl");
+    await practice.getByRole("heading", { name: "The scenic route" }).click();
+    await toggleMeanings();
+    await expect(glosses).toHaveCount(3);
+    await wordWiseHeading.focus();
+    await page.keyboard.press("Escape");
+    await expect(glosses).toHaveCount(0);
+    await expectKeycapFeedback(wordWiseKeycap);
+  } finally {
+    await context.close();
+  }
+});
+
 test("guide can be skipped and reopened from History and Settings in the user's interface language", async () => {
   const { context } = await launchExtensionContext();
   try {

@@ -1473,29 +1473,46 @@ export function createInlineGlossController(options) {
     schedulePosition();
     scheduleRequest(60);
   };
-  window.addEventListener("keydown", (event) => {
-    if (!event.isTrusted) {
-      return;
-    }
-    if (event.key === "Escape") {
-      clearModifierTapSequence();
-      setRevealAllActive(false);
-      for (const record of [...hoveredRecords]) {
-        setRecordHovered(record, false);
+  function listenForShortcutInput(target, signal) {
+    const listenerOptions = { capture: true, signal };
+    target.addEventListener("keydown", (event) => {
+      if (!event.isTrusted) {
+        return;
       }
-      return;
-    }
-    if (event.key === "Control" || event.key === "Meta") {
-      beginModifierPress(event.key);
-      return;
-    }
-    blockModifierGesture();
-  }, true);
-  window.addEventListener("keyup", (event) => {
-    if (event.isTrusted) {
-      finishModifierPress(event.key);
-    }
-  }, true);
+      if (event.key === "Escape") {
+        clearModifierTapSequence();
+        setRevealAllActive(false);
+        for (const record of [...hoveredRecords]) {
+          setRecordHovered(record, false);
+        }
+        return;
+      }
+      if (event.key === "Control" || event.key === "Meta") {
+        beginModifierPress(event.key);
+        return;
+      }
+      blockModifierGesture();
+    }, listenerOptions);
+    target.addEventListener("keyup", (event) => {
+      if (event.isTrusted) {
+        finishModifierPress(event.key);
+      }
+    }, listenerOptions);
+    target.addEventListener("pointerdown", (event) => {
+      if (event.isTrusted) {
+        blockModifierGesture();
+        promoteInlineGloss(recordFromPointerEvent(event));
+      }
+    }, listenerOptions);
+    target.addEventListener("blur", (event) => {
+      // Capture also sees element blur during pointerdown. Changing the gloss
+      // layout there can move a word before Ctrl/Command-double-click completes.
+      if (event.isTrusted && event.target === target) {
+        releaseTransientInteractions();
+      }
+    }, listenerOptions);
+  }
+
   function handlePointerOver(event) {
     if (!event.isTrusted) {
       return;
@@ -1541,26 +1558,14 @@ export function createInlineGlossController(options) {
     }
   }
 
+  listenForShortcutInput(window);
   window.addEventListener("pointerover", handlePointerOver, true);
   window.addEventListener("pointerout", handlePointerOut, true);
   window.addEventListener("pointermove", handlePointerMove, true);
-  window.addEventListener("pointerdown", (event) => {
-    if (event.isTrusted) {
-      blockModifierGesture();
-      promoteInlineGloss(recordFromPointerEvent(event));
-    }
-  }, true);
   window.addEventListener("click", (event) => {
     if (event.isTrusted) {
       // Also support trusted activation without a preceding pointerover/down.
       promoteInlineGloss(recordFromPointerEvent(event));
-    }
-  }, true);
-  window.addEventListener("blur", (event) => {
-    // Capture also sees element blur during pointerdown. Changing the gloss
-    // layout there can move a word before Ctrl/Command-double-click completes.
-    if (event.isTrusted && event.target === window) {
-      releaseTransientInteractions();
     }
   }, true);
   window.addEventListener("focus", (event) => {
@@ -1593,6 +1598,7 @@ export function createInlineGlossController(options) {
   return Object.freeze({
     applyConfiguration,
     invalidateProvider,
+    listenForShortcutInput,
     refreshLegacyTargets,
     registerLegacyTarget,
     registerCaptionHistoryTarget,
