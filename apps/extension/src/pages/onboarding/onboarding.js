@@ -26,7 +26,7 @@ for (const tip of document.querySelectorAll("[data-i18n-keycap]")) {
 const frameSlot = document.getElementById("practice-frame");
 let stepIndex = 0;
 let modifierKeycap = null;
-let wordWiseInput = null;
+let guideInput = null;
 
 function clearModifierKeycap() {
   modifierKeycap?.removeAttribute("data-pressed");
@@ -74,17 +74,14 @@ function showStep(index, focusHeading = false) {
 
   clearModifierKeycap();
   modifierKeycap = steps[index].querySelector(".practice-key");
-  wordWiseInput?.abort();
-  wordWiseInput = null;
+  guideInput?.abort();
+  guideInput = null;
   // Replacing or removing the frame drops its listeners, popups, and practice state.
   if (practiceHint) {
     const frame = document.createElement("iframe");
     frame.title = `${t("onboarding.practice")}: ${heading.textContent}`;
-    if (scenario === "wordwise") {
-      // The practice frame can listen for shortcuts on the guide while this step is active.
-      wordWiseInput = new AbortController();
-      frame.wordWiseInputSignal = wordWiseInput.signal;
-    }
+    guideInput = new AbortController();
+    frame.guideInputSignal = guideInput.signal;
     if (modifierKeycap) {
       frame.addEventListener("load", () => {
         const view = frame.contentDocument?.defaultView;

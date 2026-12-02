@@ -40,7 +40,7 @@ import {
   firstLookupPopupTheme
 } from "./wordbook/wordbook-values.js";
 
-export function startContentApplication(practice = null) {
+export function startContentApplication(practice = null, guideInputSignal) {
   const practiceScenario = onboardingPracticeScenario(document.location);
   if (Boolean(practice) !== Boolean(practiceScenario) ||
       (practice && (typeof practice.sendMessage !== "function" || typeof practice.connectLookup !== "function"))) {
@@ -1356,9 +1356,6 @@ export function startContentApplication(practice = null) {
   if (practiceScenario === "lookup") {
     return Object.freeze({ scheduleSelectionLookupTrigger });
   }
-  if (practiceScenario === "wordwise") {
-    return Object.freeze({ listenForWordWiseShortcuts: inlineGloss.listenForShortcutInput });
-  }
 
   async function initialize() {
     const totalStartedAt = performance.now();
@@ -1367,7 +1364,10 @@ export function startContentApplication(practice = null) {
       installOpenShadowRootObservers(document.body);
       installHighlightLookupHandlers();
       installDoubleClickLookup();
-      installPopupDismissHandlers();
+      installPopupDismissHandlers(guideInputSignal);
+      if (practiceScenario === "wordwise" && guideInputSignal) {
+        inlineGloss.listenForShortcutInput(window.parent, guideInputSignal);
+      }
       await reconcileConfig("initialize", { reloadWordbook: true, totalStartedAt });
       runtimeDiagnosticClient.record("highlighter", "initialize-complete", {
         durationMs: performance.now() - totalStartedAt,

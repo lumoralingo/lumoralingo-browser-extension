@@ -771,21 +771,7 @@ export function createInteractionTargetController(options) {
       true
     );
 
-    document.addEventListener(
-      "keydown",
-      (event) => {
-        if (!event.isTrusted) {
-          return;
-        }
-        if (event.key === "Escape") {
-          window.clearTimeout(state.selectionLookupTimer);
-          cancelArmedCaptionLookupOperation("user-escape");
-          closeLookupTrigger({ reason: "user-escape" });
-          closePopup({ reason: "user-escape", terminateOperation: true });
-        }
-      },
-      true
-    );
+    document.addEventListener("keydown", dismissLookupOnEscape, true);
 
     document.addEventListener(
       "keyup",
@@ -835,11 +821,41 @@ export function createInteractionTargetController(options) {
       ));
   }
 
-  function installPopupDismissHandlers() {
+  function dismissLookupOnEscape(event) {
+    if (!event.isTrusted || event.key !== "Escape") {
+      return;
+    }
+    window.clearTimeout(state.selectionLookupTimer);
+    cancelArmedCaptionLookupOperation("user-escape");
+    closeLookupTrigger({ reason: "user-escape" });
+    closePopup({ reason: "user-escape", terminateOperation: true });
+  }
+
+  function installPopupDismissHandlers(guideInputSignal) {
     if (popupDismissInstalled) {
       return;
     }
     popupDismissInstalled = true;
+    if (guideInputSignal) {
+      const listenerOptions = { capture: true, signal: guideInputSignal };
+      // Clicks in the guide outside the practice iframe do not reach this document.
+      window.parent.addEventListener("pointerdown", (event) => {
+        if (!event.isTrusted) {
+          return;
+        }
+        window.clearTimeout(state.selectionLookupTimer);
+        cancelArmedCaptionLookupOperation("user-outside-dismiss");
+        closeLookupTrigger({ reason: "outside-pointerdown" });
+        if (state.activePopupElement) {
+          closePopup({
+            resumePlaybackImmediately: true,
+            reason: "user-outside-dismiss",
+            terminateOperation: true
+          });
+        }
+      }, listenerOptions);
+      window.parent.addEventListener("keydown", dismissLookupOnEscape, listenerOptions);
+    }
     document.addEventListener(
       "pointerdown",
       (event) => {

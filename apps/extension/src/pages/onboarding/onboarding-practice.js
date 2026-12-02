@@ -11,12 +11,10 @@ if (scenario) {
   const surface = document.getElementById("practice-surface");
   surface.append(document.getElementById(`practice-${scenario}`).content.cloneNode(true));
   if (scenario === "captions") installPracticeCaptions(surface);
-  const application = startContentApplication(createPracticeServices(scenario, uiLocale, stored.explanationLocale));
+  const services = createPracticeServices(scenario, uiLocale, stored.explanationLocale);
+  const application = startContentApplication(services, window.frameElement?.guideInputSignal);
   if (scenario === "lookup") {
     installGuidedSelection(surface, application.scheduleSelectionLookupTrigger);
-  } else if (scenario === "wordwise") {
-    const signal = window.frameElement?.wordWiseInputSignal;
-    if (signal) application.listenForWordWiseShortcuts(window.parent, signal);
   }
 }
 
