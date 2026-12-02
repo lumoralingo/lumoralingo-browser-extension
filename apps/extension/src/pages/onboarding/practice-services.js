@@ -52,6 +52,8 @@ export function createPracticeServices(scenario, uiLocale, explanationLocale) {
     accountExplanationsEnabled: false,
     llmEnabled: false,
     inlineGlossEnabled: scenario === "wordwise",
+    // Practice serves glosses locally and does not have an account session.
+    inlineGlossSource: "custom",
     diagnosticsEnabled: false,
     runtimeDiagnosticsEnabled: false,
     opaqueWordbookKey: OPAQUE_KEY,
