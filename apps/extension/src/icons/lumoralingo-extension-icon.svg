@@ -1,14 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
-  <title id="title">LumoraLingo extension icon — Taller stagger, black background</title>
-  <desc id="desc">The original folded LumoraLingo L and staggered A and 文 in white on the original Pure Dark rounded square.</desc>
-  <rect id="background" width="1024" height="1024" rx="228" fill="#111318"/>
-  <g id="brand-mark" transform="translate(242 169) scale(4.7)" fill="#F7F7F5">
-    <path d="M0 0H52V67.7C52 79.9 47.2 90.8 38.2 99.2C31.8 105.1 23.9 112.2 12.2 123C4.7 113.1 0 100.7 0 87V0Z"/>
-    <path d="M20 127C26.7 117.1 34.6 107.5 44.7 99.4C51 94.3 58.5 91 66.8 91H115V146H57.5C43.5 146 30.2 140.2 20.4 131.1C18.5 129.3 18.5 128.6 20 127Z"/>
-  </g>
-  <g id="language-mark" transform="scale(0.8165869219)" fill="#F7F7F5" fill-rule="evenodd">
-    <path id="latin-a" d="M753 228H808L885 427.5H835L817 383H744L727 427.5H677L753 228ZM781.2 278L756.3 342.7H805.6L781.2 278Z"/>
-    <path id="chinese-wen" d="M908.8 470.5H944.7V501H1024.5V533H995.8C987.55 558.2 972.88 583.4 951 608.6C969.25 620.2 982.53 631.8 1029.2 643.4L1007.8 679.1C958.67 664.07 943.86 649.03 925.5 634C907.43 649.03 891.67 664.07 843.4 679.1L822.1 643.4C867.63 631.8 883.87 620.2 900.1 608.6C879.46 583.4 866.29 558.2 857.4 533H827V501H908.8V470.5ZM893.4 533H958.7C951.45 550.07 940.85 567.13 925.5 584.2C911.6 567.13 900.56 550.07 893.4 533Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="37 33.5 132 132" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="title desc">
+  <title id="title">LumoraLingo — Letterpress L, light theme</title>
+  <desc id="desc">A charcoal folded L, A and 文 on an App off-white letterpress block. The engraved L has a red offset; the block is upright (0°) with quarter-depth red sides.</desc>
+  <defs>
+    <path id="plate" d="m37 62 87-25 23 84-87 26Z"/>
+    <path id="brand-mark" d="M0 0H52V67.7C52 79.9 47.2 90.8 38.2 99.2C31.8 105.1 23.9 112.2 12.2 123C4.7 113.1 0 100.7 0 87V0Z M20 127C26.7 117.1 34.6 107.5 44.7 99.4C51 94.3 58.5 91 66.8 91H115V146H57.5C43.5 146 30.2 140.2 20.4 131.1C18.5 129.3 18.5 128.6 20 127Z"/>
+    <path id="press-mark-wen" fill-rule="evenodd" d="M908.8 470.5H944.7V501H1024.5V533H995.8C987.55 558.2 972.88 583.4 951 608.6C969.25 620.2 982.53 631.8 1029.2 643.4L1007.8 679.1C958.67 664.07 943.86 649.03 925.5 634C907.43 649.03 891.67 664.07 843.4 679.1L822.1 643.4C867.63 631.8 883.87 620.2 900.1 608.6C879.46 583.4 866.29 558.2 857.4 533H827V501H908.8V470.5ZM893.4 533H958.7C951.45 550.07 940.85 567.13 925.5 584.2C911.6 567.13 900.56 550.07 893.4 533Z"/>
+    <path id="press-mark-a" fill-rule="evenodd" d="M753 228H808L885 427.5H835L817 383H744L727 427.5H677L753 228ZM781.2 278L756.3 342.7H805.6L781.2 278Z"/>
+  </defs>
+  <g transform="matrix(1.33120430288 0.38252997209 -0.38252997209 1.33120430288 13.35964772467 -60.83074352814)">
+    <polygon fill="#c54235" points="124,37 128.95,41.875 151.375,123.775 66.55,149.125 60,147"/>
+    <polygon fill="#e74b3f" points="124,37 128.95,41.875 151.375,123.775 147,121"/>
+    <path fill="none" stroke="#622e26" stroke-width=".425" stroke-linecap="round" d="M128.02906,48.28198L145.39544,111.70702 M131.82976,59.25808L145.46416,109.05328 M135.374125,69.298L145.543,106.4365 M70.59975,145.057L132.76995,126.4774 M79.47827,143.71004L103.46069,136.54288 M107.743265,135.26303L131.725685,128.09587"/>
+    <use href="#plate" fill="#25251f"/>
+    <use href="#plate" fill="#f7f7f5" transform="translate(92.35 92.3) scale(.97) translate(-92 -92)"/>
+    <g transform="matrix(.49 -.142 .135 .48 53 67)" fill="#25251f">
+      <use href="#brand-mark" transform="translate(6.9 6.9)" fill="#e74b3f"/>
+      <use href="#brand-mark"/>
+      <path d="M8.1 7l-.3 30.2m0 5.8v9.3M89.2 137.2l17.4-.5" fill="none" stroke="#948772" stroke-width="8"/>
+      <use href="#press-mark-wen" transform="translate(93.9344 37.5336) scale(.221333333333333) translate(-821 -470)"/>
+      <use href="#press-mark-a" transform="translate(63.988 -6.958) scale(.2075) translate(-677 -224)"/>
+    </g>
+    <path fill="none" stroke="#806d52" stroke-width="1.4" d="m44 66 15-4m-14 9 5 17m67-43 5-1"/>
   </g>
 </svg>
-
