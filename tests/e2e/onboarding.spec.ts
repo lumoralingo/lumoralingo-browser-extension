@@ -259,7 +259,7 @@ test("six-step install guide uses real practice controls and finishes without ch
     await expect(page.getByRole("link", { name: "Skip guide" })).toBeHidden();
     const accountActions = page.locator("#tour-account-actions");
     await expect(accountActions.getByRole("link", { name: "Open account settings" }))
-      .toHaveAttribute("href", "options.html#section-account");
+      .toHaveAttribute("href", "options.html#account-heading");
     await accountActions.getByRole("link", { name: "Finish guide" }).click();
     await expect(page).toHaveURL(`${origin}/history.html`);
     await expect(page.getByRole("heading", { name: "No learning history yet" })).toBeVisible();
@@ -323,7 +323,7 @@ test("Word Wise shortcut works with focus on the guide and inside the practice f
   }
 });
 
-test("guide can be skipped and reopened from History and Settings in the user's interface language", async () => {
+test("reopened guide highlights the account in Settings in the user's interface language", async () => {
   const { context } = await launchExtensionContext();
   try {
     const { page, origin } = await findInstallGuide(context);
@@ -335,6 +335,14 @@ test("guide can be skipped and reopened from History and Settings in the user's 
     await setExtensionStorage(context, { uiLocale: "ar-SA", explanationLocale: "ar-SA" });
     await page.setViewportSize({ width: 375, height: 700 });
     await page.goto(`${origin}/options.html`);
+    const account = page.locator("#section-account");
+    const accountToggle = account.locator("[data-section-toggle]");
+    await page.locator('[data-section-nav="account"]').click();
+    await expect(page).toHaveURL(`${origin}/options.html#section-account`);
+    await expect(page.locator("#inline-gloss-sign-in-hint")).toBeVisible();
+    await expect(account).toHaveCSS("outline-style", "none");
+    await accountToggle.click();
+    await expect(accountToggle).toHaveAttribute("aria-expanded", "false");
     await page.getByRole("link", { name: "دليل البدء السريع" }).click();
     await expect(page).toHaveURL(`${origin}/onboarding.html`);
     await expect(page.locator("html")).toHaveAttribute("lang", "ar-SA");
@@ -383,11 +391,19 @@ test("guide can be skipped and reopened from History and Settings in the user's 
 
     await primary.click(); // Captions
     await primary.click(); // Sign in
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.getByRole("link", { name: "فتح إعدادات الحساب" }).click();
-    await expect(page).toHaveURL(`${origin}/options.html#section-account`);
-    await expect(page.locator("#section-account [data-section-toggle]")).toHaveAttribute("aria-expanded", "true");
-    await expect(page.locator("#lumora-login")).toBeVisible();
+    await expect(page).toHaveURL(`${origin}/options.html#account-heading`);
+    await expect(accountToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(account).toHaveCSS("animation-name", "account-highlight-pulse");
+    await expect(account).toHaveCSS("outline-style", "solid");
+    await expect(page.locator("#lumora-login")).toBeInViewport();
     await expect(page.locator("#lumora-signed-in-status")).toHaveText("تم تسجيل الخروج");
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(account).toHaveCSS("animation-name", "none");
+    await expect(account).toHaveCSS("outline-style", "solid");
+    await expect(account).toHaveCSS("outline-style", "none");
   } finally {
     await context.close();
   }

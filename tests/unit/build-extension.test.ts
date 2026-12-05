@@ -226,7 +226,7 @@ describe("extension build modes", () => {
       expect(accountStep).toBeDefined();
       expect(accountStep).not.toContain("practice-frame");
       const accountActions = guideHtml.match(/<div[^>]+id="tour-account-actions" hidden>([\s\S]*?)<\/div>/u)?.[1];
-      expect(accountActions).toContain('href="options.html#section-account"');
+      expect(accountActions).toContain('href="options.html#account-heading"');
       expect(accountActions).toContain('id="tour-finish" href="history.html"');
       expect(guideHtml).not.toContain('data-practice-step="account"');
       const optionsHtml = await readFile(resolve(extensionDistDir, "options.html"), "utf8");

@@ -95,9 +95,13 @@ form,
   gap: 20px;
 }
 
+.panel,
+#account-heading {
+  scroll-margin-top: 24px;
+}
+
 .panel {
   overflow: visible;
-  scroll-margin-top: 24px;
   border: 1px solid var(--line-strong);
   border-radius: 14px;
   background: var(--surface-strong);
@@ -108,6 +112,25 @@ form,
 .panel:focus-within {
   border-color: #c5cbd4;
   box-shadow: 0 4px 16px #1b1f2405;
+}
+
+#section-account.is-sign-in-highlighted:has(#account-heading:target) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+#section-account.is-sign-in-highlighted:has(#account-heading:target) #lumora-login {
+  box-shadow: 0 0 0 3px #2563eb40;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #section-account.is-sign-in-highlighted:has(#account-heading:target) {
+    animation: account-highlight-pulse 900ms ease-in-out 2;
+  }
+}
+
+@keyframes account-highlight-pulse {
+  50% { box-shadow: 0 0 0 8px #2563eb26; }
 }
 
 .section-heading {
@@ -1162,7 +1185,8 @@ html[dir="rtl"] .switch-track {
     white-space: nowrap;
   }
 
-  .panel {
+  .panel,
+  #account-heading {
     scroll-margin-top: 70px;
   }
 }

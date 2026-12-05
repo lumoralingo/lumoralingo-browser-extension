@@ -70,6 +70,7 @@ const DEFAULTS = {
 };
 
 const SECTION_STATE_KEY = "owh-options-collapsed-sections";
+const ACCOUNT_HIGHLIGHT_DURATION_MS = 3000;
 const AUTO_SAVE_DELAY_MS = 500;
 const STATUS_DISMISS_DELAY_MS = 3000;
 const AUTO_SAVE_STATUS_DISMISS_DELAY_MS = 1500;
@@ -433,7 +434,7 @@ async function loadOptions() {
       ...(activeProfile ? legacyLlmFieldsForProfile(activeProfile) : {})
     });
   }
-  await refreshLumoraSessionStatus();
+  await refreshLumoraSessionStatus({ highlightSignIn: location.hash === "#account-heading" });
   if (RUNTIME_DIAGNOSTICS_AVAILABLE) {
     await refreshRuntimeDiagnosticStatus();
   }
@@ -1021,6 +1022,7 @@ function isRequiredHost(url) {
 
 function initializeSectionToggles() {
   const collapsedSections = readCollapsedSections();
+  const fragmentTarget = document.getElementById(location.hash.slice(1));
   for (const [index, section] of [...document.querySelectorAll("[data-section-id]")].entries()) {
     const sectionId = section.dataset.sectionId;
     const toggle = section.querySelector("[data-section-toggle]");
@@ -1031,7 +1033,7 @@ function initializeSectionToggles() {
     body.id = `${section.id}-body`;
     toggle.setAttribute("aria-controls", body.id);
     toggle.dataset.sectionNumber = String(index + 1).padStart(2, "0");
-    const collapsed = collapsedSections.includes(sectionId) && location.hash !== `#${section.id}`;
+    const collapsed = collapsedSections.includes(sectionId) && !section.contains(fragmentTarget);
     setSectionCollapsed(section, collapsed);
     toggle.addEventListener("click", () => {
       const nextCollapsed = toggle.getAttribute("aria-expanded") === "true";
@@ -1333,7 +1335,7 @@ function updateInlineGlossSignInHint() {
   byId("inline-gloss-sign-in-hint").hidden = !(lumoraSignedOut && byId("inlineGlossSource").value === "account");
 }
 
-async function refreshLumoraSessionStatus() {
+async function refreshLumoraSessionStatus({ highlightSignIn = false } = {}) {
   const requestId = ++latestSessionStatusRequestId;
   const response = await chrome.runtime.sendMessage({ type: "OWH_GET_LUMORA_SESSION" });
   if (requestId !== latestSessionStatusRequestId) {
@@ -1351,6 +1353,11 @@ async function refreshLumoraSessionStatus() {
     byId("lumora-highlight-status").textContent = "—";
     renderWordbookMode(response?.ok ? null : undefined);
     renderLumoraDictionarySources([], { signedIn: false });
+    if (lumoraSignedOut && highlightSignIn) {
+      const accountSection = byId("section-account");
+      accountSection.classList.add("is-sign-in-highlighted");
+      window.setTimeout(() => accountSection.classList.remove("is-sign-in-highlighted"), ACCOUNT_HIGHLIGHT_DURATION_MS);
+    }
     await refreshWordListStatus();
     return;
   }
