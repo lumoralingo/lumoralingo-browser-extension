@@ -74,7 +74,7 @@ pnpm run bench -- "--case=large-static-1m"
 
 `pnpm security:audit` builds a production extension, scans `apps/extension/runtime-src` TypeScript and every JavaScript file in production `apps/extension/dist`, and writes `reports/security-audit.json`. It fails on remote-code-equivalent APIs, remote scripts, known production test tokens, unredacted request artifacts, any retained `trace.zip`, broad required provider hosts, missing access disclosure, or packaged test activation code. Dedicated bridge globals, fixture markers, and synthetic activation markers are detected even when adjacent string literals are split. Its report lists static content-script matches separately from required provider host permissions.
 
-`pnpm completion:audit` writes `reports/completion-audit.json` and `reports/completion-audit.txt`, mapping the V0.3.0 requirements to repository files and the latest benchmark, package, and security evidence. It does not run or claim a fresh unit/E2E result. YouTube is reported as `status: pass` with `maturity: beta` only when its deterministic feature metrics and hard gates pass; a missing or older benchmark report fails that item rather than hard-coding success. Benchmark case `extensionVersion` values must match the `0.3.0` workspace, manifest, and runtime versions. Use `pnpm completion:audit:strict` before public release; it independently fails when owner decisions such as license selection are still pending.
+`pnpm completion:audit` writes `reports/completion-audit.json` and `reports/completion-audit.txt`, mapping the V0.3.0 requirements to repository files and the latest benchmark, package, and security evidence. It does not run or claim a fresh unit/E2E result. YouTube is reported as `status: pass` with `maturity: beta` only when its deterministic feature metrics and hard gates pass; a missing or older benchmark report fails that item rather than hard-coding success. Benchmark case `extensionVersion` values must match the workspace, manifest, and runtime versions for the current release. Use `pnpm completion:audit:strict` before public release; it independently fails when owner decisions such as license selection are still pending.
 
 CI runs `pnpm release:check` and uploads `reports/`, `test-results/`, and `artifacts/` as workflow artifacts for failure triage and package inspection. Playwright tracing is disabled, so those uploads must not contain trace archives or captured authorization headers.
 
@@ -170,7 +170,7 @@ The package check asserts:
 - YouTube playback tracking default on for new installs
 - no default access token is packaged
 - `text-source-runtime.js` exists, publishes `globalThis.__OWH_TEXT_SOURCE_RUNTIME__`, and appears in the exact production manifest order
-- workspace, manifest, text-source runtime, and current benchmark case versions all equal `0.3.0`; stale benchmark evidence blocks packaging
+- workspace, manifest, text-source runtime, and benchmark case versions all match the current extension version; stale benchmark evidence blocks packaging
 - broad static HTTP(S) content-script access is recorded as present and disclosed
 - broad required provider host permissions are absent
 - every production JavaScript file is scanned and no test bridge file, manifest entry, fixture source, fixture marker, bridge global, or executable synthetic activation branch is packaged

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { extensionDistDir, extensionSourceDir, reportsDir, workspaceRoot } from "../packages/test-harness/src/paths.js";
 import { buildExtension } from "./build-extension.js";
 import {
+  EXTENSION_VERSION,
   findProductionTestResidue,
   inspectProductionPackage,
   readPackagedProdDefaults,
@@ -57,7 +58,7 @@ export interface ArtifactTextFile {
 }
 
 export interface SecurityAuditReport {
-  version: "0.3.0";
+  version: typeof EXTENSION_VERSION;
   status: "pass" | "fail";
   generatedAt: string;
   scannedRoots: string[];
@@ -282,7 +283,7 @@ export async function runSecurityAudit(): Promise<SecurityAuditReport> {
   }
 
   const report: SecurityAuditReport = {
-    version: "0.3.0",
+    version: EXTENSION_VERSION,
     status: failures.length === 0 ? "pass" : "fail",
     generatedAt: new Date().toISOString(),
     scannedRoots,

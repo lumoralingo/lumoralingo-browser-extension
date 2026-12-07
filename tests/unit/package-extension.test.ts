@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  EXTENSION_VERSION,
   inspectProductionPackage,
   type ProductionPackageInput
 } from "../../tools/package-extension.js";
@@ -11,7 +12,7 @@ function validInput(): ProductionPackageInput {
   return {
     manifest: {
       manifest_version: 3,
-      version: "0.3.0",
+      version: EXTENSION_VERSION,
       host_permissions: ["https://api.dictionaryapi.dev/*"],
       optional_host_permissions: ["http://*/*", "https://*/*"],
       content_scripts: [
@@ -30,7 +31,7 @@ function validInput(): ProductionPackageInput {
     files: [
       {
         path: "text-source-runtime.js",
-        text: 'var TEXT_SOURCE_RUNTIME_VERSION = "0.3.0"; globalThis.__OWH_TEXT_SOURCE_RUNTIME__ = { version: TEXT_SOURCE_RUNTIME_VERSION, createTextSourceRuntime() {} };'
+        text: `var TEXT_SOURCE_RUNTIME_VERSION = "${EXTENSION_VERSION}"; globalThis.__OWH_TEXT_SOURCE_RUNTIME__ = { version: TEXT_SOURCE_RUNTIME_VERSION, createTextSourceRuntime() {} };`
       },
       { path: "content-script.js", text: "(() => {})();" },
       { path: "build-config.js", text: "production config" },
@@ -41,8 +42,8 @@ function validInput(): ProductionPackageInput {
       youtubeCaptionsEnabled: true,
       youtubePlaybackTrackingEnabled: true
     },
-    workspaceVersion: "0.3.0",
-    benchmarkExtensionVersions: ["0.3.0"],
+    workspaceVersion: EXTENSION_VERSION,
+    benchmarkExtensionVersions: [EXTENSION_VERSION],
     requireBenchmarkVersionEvidence: true,
     readme: disclosure,
     privacy: disclosure
@@ -131,18 +132,18 @@ describe("production extension package validation", () => {
     );
   });
 
-  test("requires workspace, manifest, and runtime version 0.3.0 to agree", () => {
+  test("requires workspace and runtime versions to match the manifest", () => {
     const input = validInput();
     input.workspaceVersion = "0.1.0";
-    input.files[0]!.text = input.files[0]!.text.replace("0.3.0", "0.1.0");
+    input.files[0]!.text = input.files[0]!.text.replace(EXTENSION_VERSION, "0.1.0");
 
     const inspection = inspectProductionPackage(input);
 
     expect(inspection.versions).toEqual({
       workspace: "0.1.0",
-      manifest: "0.3.0",
+      manifest: EXTENSION_VERSION,
       runtime: "0.1.0",
-      benchmark: ["0.3.0"]
+      benchmark: [EXTENSION_VERSION]
     });
     expect(inspection.validation).toMatchObject({
       manifestVersionCurrent: true,
@@ -161,7 +162,7 @@ describe("production extension package validation", () => {
     expect(inspection.validation.benchmarkReportVersionMatchesManifest).toBe(false);
     expect(inspection.versions.benchmark).toEqual(["0.1.0"]);
     expect(inspection.errors).toContain(
-      "benchmark report extension version(s) 0.1.0 must match manifest version 0.3.0."
+      `benchmark report extension version(s) 0.1.0 must match manifest version ${EXTENSION_VERSION}.`
     );
   });
 });

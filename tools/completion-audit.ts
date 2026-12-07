@@ -720,7 +720,7 @@ function addVersionChecks(): void {
       benchmarkVersions.length > 0
         ? [...new Set(benchmarkVersions)].map((version) => `reported extensionVersion=${version}`)
         : ["reports/benchmark-current.json contains no case version evidence"],
-    hint: "Regenerate the benchmark with the 0.3.0 manifest; an older report is not valid release evidence."
+    hint: `Regenerate the benchmark with the ${EXTENSION_VERSION} manifest; an older report is not valid release evidence.`
   });
 }
 

@@ -1359,7 +1359,7 @@ test("normal commit keeps toolbar until popup is visible and request can start",
 
   const timeline = (await readDiagnostics(page)).youtubeCaptions.lookupTimeline;
   expect(timeline.buildId).toMatch(/^test-[0-9a-f]{16}$/);
-  expect(timeline.extensionVersion).toBe("0.3.0");
+  expect(timeline.extensionVersion).toBe("1.0.0");
   expect(timeline.contentScriptInstanceId).not.toBe("unknown");
   const visible = timeline.events.find((event) => event.event === "popup-visible")?.sequence;
   const toolbarClosed = timeline.events.find(

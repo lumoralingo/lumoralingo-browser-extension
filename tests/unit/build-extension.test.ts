@@ -109,9 +109,8 @@ describe("extension build modes", () => {
       content_scripts: Array<{ js: string[] }>;
     };
 
-    expect(sourceManifest.version).toBe("0.3.0");
     expect(sourceManifest.default_locale).toBe("en");
-    expect(generated.version).toBe("0.3.0");
+    expect(generated.version).toBe(sourceManifest.version);
     expect(sourceManifest.action.default_title).toBe("__MSG_extensionActionTitle__");
     expect(sourceManifest.action.default_popup).toBeUndefined();
     expect(generated.action.default_popup).toBeUndefined();
