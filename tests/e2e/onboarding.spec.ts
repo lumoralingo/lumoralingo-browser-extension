@@ -27,7 +27,7 @@ async function findInstallGuide(context: BrowserContext) {
   return { page: guideTabs()[0]!, origin };
 }
 
-test("six-step install guide uses real practice controls and finishes without changing History", async () => {
+test("six-step install guide opens Settings after practice without changing History", async () => {
   const { context } = await launchExtensionContext();
   try {
     const { page, origin } = await findInstallGuide(context);
@@ -261,6 +261,9 @@ test("six-step install guide uses real practice controls and finishes without ch
     await expect(page.getByRole("textbox", { name: "LumoraLingo website address" })).toBeVisible();
     await expect(accountActions.getByRole("button", { name: "Sign in on website" })).toBeEnabled();
     await accountActions.getByRole("link", { name: "Finish guide" }).click();
+    await expect(page).toHaveURL(`${origin}/options.html`);
+    await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+    await page.getByRole("link", { name: "Learning history" }).click();
     await expect(page).toHaveURL(`${origin}/history.html`);
     await expect(page.getByRole("heading", { name: "No learning history yet" })).toBeVisible();
   } finally {
