@@ -401,10 +401,6 @@ input[type="file"]::file-selector-button {
 }
 
 .diagnostics-enable-control {
-  margin-bottom: 4px;
-}
-
-.diagnostics-enable-hint {
   margin-bottom: 16px;
 }
 
