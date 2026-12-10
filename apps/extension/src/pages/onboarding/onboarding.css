@@ -14,7 +14,6 @@
 }
 
 .tour-shell {
-  max-width: 1120px;
   padding-block-start: clamp(24px, 6vh, 64px);
 }
 
@@ -47,7 +46,7 @@
 
 .tour-step {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
   align-items: center;
   gap: clamp(24px, 4vw, 42px);
   min-height: 332px;
