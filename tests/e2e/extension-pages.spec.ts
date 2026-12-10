@@ -82,11 +82,12 @@ test("History opens Settings without an intermediate toolbar menu", async () => 
   await expect(historyPage.getByRole("heading", { name: "Learning history", exact: true })).toBeVisible();
   await expect(historyPage.locator(".brand-mark img")).not.toHaveJSProperty("naturalWidth", 0);
 
-  const settingsPagePromise = context.waitForEvent("page");
+  const settingsUrl = `chrome-extension://${extensionId}/options.html`;
+  const findSettings = () => context.pages().find((page) => page.url() === settingsUrl);
   await historyPage.getByRole("button", { name: "Settings", exact: true }).click();
-  const settingsPage = await settingsPagePromise;
-  await settingsPage.waitForLoadState("domcontentloaded");
-  await expect(settingsPage).toHaveURL(`chrome-extension://${extensionId}/options.html`);
+  // A fresh extension can also open its install guide while Settings opens.
+  await expect.poll(() => findSettings()?.url()).toBe(settingsUrl);
+  const settingsPage = findSettings()!;
   await expect(settingsPage.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   await expect(settingsPage.locator(".brand-mark img")).not.toHaveJSProperty("naturalWidth", 0);
 
@@ -95,6 +96,12 @@ test("History opens Settings without an intermediate toolbar menu", async () => 
   await expect(settingsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
 
   await expect(historyPage.locator("#history-state")).toBeHidden();
+  await expect(historyPage.locator("#history-subtitle")).toBeVisible();
+  // The signed-in History subtitle must not shift the desktop navigation.
+  const tabsTop = (page: Page) => page.locator(".page-tabs").evaluate((tabs) =>
+    tabs.getBoundingClientRect().top + window.scrollY
+  );
+  expect(await tabsTop(historyPage)).toBeCloseTo(await tabsTop(settingsPage), 0);
 
   const today = historyPage.locator("[data-time-bucket='today']");
   const yesterday = historyPage.locator("[data-time-bucket='yesterday']");
