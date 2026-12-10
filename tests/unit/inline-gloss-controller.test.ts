@@ -245,6 +245,7 @@ describe("Word Wise interaction lifecycle", () => {
     app.doubleTap();
     await app.settle();
     expect(app.sendMessage).toHaveBeenCalledTimes(1);
+    expect(app.isShown()).toBe(false);
     app.controller.applyConfiguration({ ...accountConfig, lumoraSessionVersion: "s2" });
     finish();
     await app.settle();
@@ -460,9 +461,14 @@ describe("Word Wise interaction lifecycle", () => {
     const app = setup();
     let resolve!: (result: { results: Array<{ id: string; gloss: string }> }) => void;
     app.sendMessage.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
-    app.window.emit("pointerover", { composedPath: () => [app.highlight] });
+    const pointer = { composedPath: () => [app.highlight], clientX: 30, clientY: 20 };
+    app.window.emit("pointerover", pointer);
     await app.settle();
-    app.window.emit("pointerout", { composedPath: () => [app.highlight] });
+    expect(app.tooltip()?.getAttribute("data-owh-inline-gloss-state")).toBe("loading");
+    expect(app.tooltip()?.styles.get("left")).toBe("40px");
+    expect(app.tooltip()?.styles.get("top")).toBe("44px");
+    app.window.emit("pointerout", pointer);
+    expect(app.tooltip()).toBeUndefined();
     resolve({ results: [{ id: app.sendMessage.mock.calls[0][0].items[0].id, gloss: "able to recover" }] });
     await app.settle();
     expect(app.tooltip()).toBeUndefined();

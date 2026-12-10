@@ -1041,7 +1041,7 @@ for (const modifier of ["Control", "Meta"] as const) {
   });
 }
 
-test("Word Wise mode hides loading placeholders and retries an invalid provider response once", async () => {
+test("Word Wise shows a hover loading wave and retries an invalid provider response once", async () => {
   await Promise.all(context.pages().map((existingPage) => existingPage.close()));
   await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
   await clearLookupCache();
@@ -1058,16 +1058,14 @@ test("Word Wise mode hides loading placeholders and retries an invalid provider 
     await page.goto(`${benchSite.baseUrl}/cases/basic-article.html`);
     await waitForCleanDiagnostics(page);
     const resilient = page.locator("[data-owh-canonical='resilient']").first();
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await resilient.hover();
-    await expect.poll(() => mockBackend.requests.filter((request) =>
-      request.path === "/v1/llm/chat/completions" &&
-      (request.body as { model?: string })?.model === profile.model
-    ).length).toBeGreaterThanOrEqual(1);
-
-    expect(await page.locator("[data-owh-inline-gloss-state='loading']").count()).toBe(0);
-    expect(await page.getByText("…", { exact: true }).count()).toBe(0);
+    const loading = page.locator(`${HOVER_GLOSS_SELECTOR}[data-owh-inline-gloss-state='loading']`);
+    await expect(loading).toBeVisible();
+    await expect(loading.locator("span").first()).toHaveCSS("animation-name", "owh-inline-gloss-wave");
 
     await expect(page.locator(HOVER_GLOSS_SELECTOR)).toHaveText("able to recover");
+    await expect(loading).toHaveCount(0);
     await expect.poll(() => mockBackend.requests.filter((request) =>
       request.path === "/v1/llm/chat/completions" &&
       (request.body as { model?: string })?.model === profile.model

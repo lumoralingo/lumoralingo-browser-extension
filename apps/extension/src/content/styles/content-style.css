@@ -138,6 +138,36 @@
   opacity: 1 !important;
 }
 
+[data-owh-inline-gloss-layout="hover"][data-owh-inline-gloss-state="loading"] > span {
+  all: initial;
+  display: inline-block !important;
+  width: 4px !important;
+  height: 4px !important;
+  margin: 0 2px !important;
+  vertical-align: middle !important;
+  border-radius: 50% !important;
+  background: #0f766e !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-owh-inline-gloss-layout="hover"][data-owh-inline-gloss-state="loading"] > span {
+    animation: owh-inline-gloss-wave 960ms ease-in-out infinite !important;
+  }
+
+  [data-owh-inline-gloss-layout="hover"][data-owh-inline-gloss-state="loading"] > span:nth-child(2) {
+    animation-delay: 120ms !important;
+  }
+
+  [data-owh-inline-gloss-layout="hover"][data-owh-inline-gloss-state="loading"] > span:nth-child(3) {
+    animation-delay: 240ms !important;
+  }
+}
+
+@keyframes owh-inline-gloss-wave {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.55; }
+  30% { transform: translateY(-2px); opacity: 1; }
+}
+
 .owh-popup {
   --owh-popup-text: rgba(12, 24, 31, 0.94);
   --owh-popup-muted: rgba(54, 75, 85, 0.72);

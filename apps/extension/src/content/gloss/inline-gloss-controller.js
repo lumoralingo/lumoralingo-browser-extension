@@ -237,6 +237,9 @@ export function createInlineGlossController(options) {
     revealAllActive = next;
     if (revealAllActive) {
       for (const record of hoveredRecords) {
+        if (record.label?.getAttribute("data-owh-inline-gloss-state") === "loading") {
+          clearRecordPresentation(record);
+        }
         promoteInlineGloss(record);
       }
       activatePresentations();
@@ -740,9 +743,6 @@ export function createInlineGlossController(options) {
   function showLoading(record) {
     record.state = "loading";
     record.gloss = "";
-    if (record.label) {
-      record.label.style.setProperty("display", "none", "important");
-    }
   }
 
   function showGloss(record, gloss) {
@@ -761,6 +761,7 @@ export function createInlineGlossController(options) {
       if (label) {
         label.textContent = gloss;
         label.setAttribute("data-owh-inline-gloss-text", gloss);
+        label.setAttribute("data-owh-inline-gloss-state", "ready");
         label.style.setProperty("display", "block", "important");
         positionHoverGloss(record);
       }
@@ -924,7 +925,6 @@ export function createInlineGlossController(options) {
       }
       label.setAttribute("data-owh-inline-gloss", "");
       label.setAttribute("data-owh-inline-gloss-layout", "hover");
-      label.setAttribute("data-owh-inline-gloss-state", "ready");
       label.setAttribute("data-owh-gloss-term", singleLine(record.handle.matchedText, MAX_TERM_LENGTH));
       if (record.kind === "caption") {
         label.setAttribute("data-owh-gloss-source", record.handle.captionHistory ? "caption-history" : "caption");
@@ -970,7 +970,12 @@ export function createInlineGlossController(options) {
   }
 
   function positionHoverGloss(record) {
-    if (!record.label || !recordIsVisible(record)) {
+    // Paint the cue only if the request is still in flight at the next frame.
+    const loading = !record.gloss && inFlightKeys.has(record.key);
+    if (!record.label && !loading) {
+      return;
+    }
+    if (!recordIsVisible(record)) {
       hideRecord(record, { preserveState: true });
       return;
     }
@@ -985,6 +990,12 @@ export function createInlineGlossController(options) {
     const label = ensureHoverLabel(record);
     if (!label) {
       return;
+    }
+    if (loading && label.getAttribute("data-owh-inline-gloss-state") !== "loading") {
+      label.setAttribute("data-owh-inline-gloss-state", "loading");
+      for (let i = 0; i < 3; i += 1) {
+        label.append(document.createElement("span"));
+      }
     }
     const { width, height } = label.getBoundingClientRect();
     let position = layoutHoverGloss({
@@ -1204,9 +1215,7 @@ export function createInlineGlossController(options) {
       positionInlineGlosses();
     } else {
       for (const record of hoveredRecords) {
-        if (record.label) {
-          positionHoverGloss(record);
-        }
+        positionHoverGloss(record);
       }
       return;
     }
@@ -1348,7 +1357,7 @@ export function createInlineGlossController(options) {
   }
 
   function hideRecord(record, hideOptions = {}) {
-    if (record.kind === "legacy") {
+    if (record.kind === "legacy" || record.label?.getAttribute("data-owh-inline-gloss-state") === "loading") {
       clearRecordPresentation(record);
     } else if (record.label) {
       record.label.style.setProperty("display", "none", "important");
