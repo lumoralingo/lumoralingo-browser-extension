@@ -265,8 +265,11 @@ export function createProviderLookupService(options) {
     }
 
     const profile = resolveActiveLlmProfile(config);
+    if (!profile) {
+      return { ok: false, status: "invalid-config", error: "No custom AI provider is configured." };
+    }
     const validation = validateLlmProfile(profile);
-    if (!isLlmProfileReady(profile) || validation.errors.length > 0) {
+    if (validation.errors.length > 0) {
       return {
         ok: false,
         status: "invalid-config",
@@ -356,7 +359,7 @@ export function createProviderLookupService(options) {
     let contextExplanation = null;
     const activeLlmProfile = resolveActiveLlmProfile(config);
 
-    const shouldExplainContext = shouldIncludeContextExplanation(config, input.context);
+    const shouldExplainContext = shouldIncludeContextExplanation(config, input.context, activeLlmProfile);
     const providerRequests = [
       ...dictionaryProviderIds.map((providerId) => ({
         category: "dictionary",
@@ -448,7 +451,7 @@ export function createProviderLookupService(options) {
     };
   }
 
-  async function explainContext(config, input, profile = resolveActiveLlmProfile(config), options = {}) {
+  async function explainContext(config, input, profile, options = {}) {
     const provider = createContextExplanationProvider(config, profile);
     if (!provider) {
       return {
@@ -616,12 +619,12 @@ export function createProviderLookupService(options) {
     }
   }
 
-  function createContextExplanationProvider(config, profile = resolveActiveLlmProfile(config)) {
+  function createContextExplanationProvider(config, profile) {
     const providerOptions = aiSdkOptionsForProfile(config, profile);
     return providerOptions ? createAiSdkContextProvider(fetch, providerOptions) : null;
   }
 
-  function createContextGlossProvider(config, profile = resolveActiveLlmProfile(config)) {
+  function createContextGlossProvider(config, profile) {
     const providerOptions = aiSdkOptionsForProfile(config, profile);
     return providerOptions ? createAiSdkContextGlossProvider(fetch, providerOptions) : null;
   }
@@ -1016,8 +1019,7 @@ export function createProviderLookupService(options) {
     return match.length > surface.length ? match : "";
   }
 
-  function shouldIncludeContextExplanation(config, context) {
-    const profile = resolveActiveLlmProfile(config);
+  function shouldIncludeContextExplanation(config, context, profile = resolveActiveLlmProfile(config)) {
     return Boolean(config.llmEnabled && isLlmProfileReady(profile) && String(context ?? "").trim());
   }
 
@@ -1285,6 +1287,9 @@ export function createProviderLookupService(options) {
   async function testLlmProvider(message) {
     const config = await getConfig();
     const profile = resolveActiveLlmProfile(config, message?.profileId);
+    if (!profile) {
+      return { ok: false, status: "invalid-config", error: "No custom AI provider is configured." };
+    }
     const validation = validateLlmProfile(profile);
     if (validation.errors.length > 0) {
       return {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  DEFAULT_LEGACY_LLM_FIELDS,
   LLM_PROVIDER_PRESETS,
   cloneLlmProfile,
   createLlmProfileFromPreset,
@@ -28,8 +29,22 @@ describe("LLM provider profile configuration", () => {
     expect(LLM_PROVIDER_PRESETS.find((preset) => preset.id === "ollama")?.apiKeyRequired).toBe(false);
   });
 
+  test("leaves fresh installs and storage reset after deleting a provider empty", () => {
+    for (const config of [{}, { ...DEFAULT_LEGACY_LLM_FIELDS, llmProfiles: [], activeLlmProfileId: "" }]) {
+      expect(migrateLlmStorage(config)).toEqual({ profiles: [], activeProfileId: "", migrated: false });
+      expect(resolveActiveLlmProfile(config)).toBeUndefined();
+    }
+  });
+
+  test("preserves a saved OpenAI draft even without an API key", () => {
+    const draft = createLlmProfileFromPreset("openai", { id: "my-openai-draft" });
+    const config = { ...DEFAULT_LEGACY_LLM_FIELDS, llmProfiles: [draft], activeLlmProfileId: draft.id };
+    expect(migrateLlmStorage(config)).toEqual({ profiles: [draft], activeProfileId: draft.id, migrated: false });
+  });
+
   test("migrates legacy fields into a matching profile without losing credentials or timeout", () => {
     const migration = migrateLlmStorage({
+      llmProfiles: [],
       llmProviderType: "anthropic",
       llmBaseUrl: "https://proxy.example/anthropic/v1",
       llmApiKey: "legacy-secret",
@@ -69,8 +84,7 @@ describe("LLM provider profile configuration", () => {
       },
       "shared"
     );
-    expect(active.name).toBe("Work");
-    expect(active.apiKey).toBe("work-secret");
+    expect(active).toMatchObject({ name: "Work", apiKey: "work-secret" });
   });
 
   test("clones a profile independently and mirrors the active profile into legacy fields", () => {

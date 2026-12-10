@@ -86,6 +86,15 @@ const DEFAULT_MAX_TOKENS = 700;
 const DEFAULT_REASONING: LlmReasoning = "none";
 const PROFILE_LIMIT = 30;
 
+export const DEFAULT_LEGACY_LLM_FIELDS = Object.freeze({
+  llmProviderType: "openai-compatible",
+  llmBaseUrl: "https://api.openai.com/v1",
+  llmApiKey: "",
+  llmModel: "gpt-4.1-mini",
+  llmPrompt: "",
+  llmTimeoutMs: DEFAULT_TIMEOUT_MS
+} as const);
+
 export const LLM_PROVIDER_PRESETS: readonly LlmProviderPreset[] = [
   preset({
     id: "openai",
@@ -404,28 +413,26 @@ export function normalizeLlmProfiles(value: unknown): LlmProviderProfile[] {
 
 export function migrateLlmStorage(config: LlmProfileStorageConfig): LlmStorageMigration {
   const storedProfiles = normalizeLlmProfiles(config.llmProfiles);
-  const profiles = storedProfiles.length > 0 ? storedProfiles : [profileFromLegacyConfig(config)];
+  const migrateLegacy = storedProfiles.length === 0 && hasConfiguredLegacyProvider(config);
+  const profiles = migrateLegacy ? [profileFromLegacyConfig(config)] : storedProfiles;
   const requestedActiveId = cleanProfileId(config.activeLlmProfileId);
-  const activeProfileId = profiles.some((profile) => profile.id === requestedActiveId) ? requestedActiveId : profiles[0].id;
-  const storedActiveId = cleanProfileId(config.activeLlmProfileId);
-  const migrated =
-    storedProfiles.length === 0 ||
-    storedActiveId !== activeProfileId ||
-    !Array.isArray(config.llmProfiles) ||
-    config.llmProfiles.length !== profiles.length;
+  const activeProfileId = profiles.some((profile) => profile.id === requestedActiveId)
+    ? requestedActiveId
+    : profiles[0]?.id ?? "";
+  const storedProfileCount = Array.isArray(config.llmProfiles) ? config.llmProfiles.length : 0;
+  const migrated = migrateLegacy || requestedActiveId !== activeProfileId || storedProfileCount !== profiles.length;
   return { profiles, activeProfileId, migrated };
 }
 
 export function resolveActiveLlmProfile(
   config: LlmProfileStorageConfig,
   requestedProfileId?: unknown
-): LlmProviderProfile {
+): LlmProviderProfile | undefined {
   const migration = migrateLlmStorage(config);
   const requestedId = cleanProfileId(requestedProfileId);
   return (
     migration.profiles.find((profile) => profile.id === requestedId) ??
-    migration.profiles.find((profile) => profile.id === migration.activeProfileId) ??
-    migration.profiles[0]
+    migration.profiles.find((profile) => profile.id === migration.activeProfileId)
   );
 }
 
@@ -505,7 +512,7 @@ export function validateLlmProfile(profileValue: unknown): LlmProfileValidation 
 }
 
 export function isLlmProfileReady(profileValue: unknown): boolean {
-  return validateLlmProfile(profileValue).errors.length === 0;
+  return isRecord(profileValue) && validateLlmProfile(profileValue).errors.length === 0;
 }
 
 export function parseLlmCustomHeaders(value: unknown): ParsedCustomHeaders {
@@ -593,6 +600,22 @@ export function isForbiddenCustomHeader(name: string): boolean {
     ].includes(normalized) ||
     normalized.startsWith("proxy-") ||
     normalized.startsWith("sec-")
+  );
+}
+
+function hasConfiguredLegacyProvider(config: LegacyLlmConfig): boolean {
+  // Older installs filled these fields even when no custom provider was configured.
+  const defaults = DEFAULT_LEGACY_LLM_FIELDS;
+  const baseUrl = normalizeComparableUrl(stringValue(config.llmBaseUrl));
+  const model = stringValue(config.llmModel);
+  const timeoutMs = Number(config.llmTimeoutMs);
+  return (
+    normalizeProtocol(config.llmProviderType, defaults.llmProviderType) !== defaults.llmProviderType ||
+    (baseUrl !== "" && baseUrl !== defaults.llmBaseUrl) ||
+    stringValue(config.llmApiKey) !== "" ||
+    (model !== "" && model !== defaults.llmModel) ||
+    stringValue(config.llmPrompt) !== "" ||
+    (Number.isFinite(timeoutMs) && timeoutMs > 0 && timeoutMs !== defaults.llmTimeoutMs)
   );
 }
 

@@ -3611,7 +3611,13 @@ test("options keeps independent LLM profiles and switches them without overwriti
 
     await expect(page.locator("#llm-new-preset option")).toHaveCount(21);
     await expect(page.locator("#llm-new-preset option[value='anthropic']")).toHaveCount(1);
-    await expect(page.locator("[data-llm-profile-id]")).toHaveCount(1);
+    const profilesList = page.locator("[data-llm-profile-id]");
+    await expect(profilesList).toHaveCount(0);
+    await expect(page.locator("#llm-profile-editor-empty")).toBeVisible();
+    await page.locator("#llm-new-preset").selectOption("openai");
+    await page.locator("#add-llm-profile").click();
+    await expect(profilesList).toHaveCount(1);
+    const openAiProfile = profilesList.filter({ has: page.getByText("OpenAI", { exact: true }) });
     const desktopSidebar = await page.locator(".profile-sidebar").boundingBox();
     const desktopEditor = await page.locator("#llm-profile-editor").boundingBox();
     expect(desktopSidebar).toBeTruthy();
@@ -3631,8 +3637,8 @@ test("options keeps independent LLM profiles and switches them without overwriti
       "true"
     );
 
-    await page.locator("[data-llm-profile-id='llm-openai']").click();
-    await expect(page.locator("[data-llm-profile-id='llm-openai']")).toHaveAttribute("aria-pressed", "true");
+    await openAiProfile.click();
+    await expect(openAiProfile).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("#llmApiKey")).toHaveValue("openai-profile-key");
     await expect(page.locator("#llmModel")).toHaveValue("gpt-profile-model");
 

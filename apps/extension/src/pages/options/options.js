@@ -1,4 +1,5 @@
 import {
+  DEFAULT_LEGACY_LLM_FIELDS,
   LLM_PROVIDER_PRESETS,
   cloneLlmProfile,
   createLlmProfileFromPreset,
@@ -49,12 +50,7 @@ const DEFAULTS = {
   deepLXApiKey: "",
   accountExplanationsEnabled: true,
   llmEnabled: false,
-  llmProviderType: "openai-compatible",
-  llmBaseUrl: "https://api.openai.com/v1",
-  llmApiKey: "",
-  llmModel: "gpt-4.1-mini",
-  llmPrompt: "",
-  llmTimeoutMs: 5_000,
+  ...DEFAULT_LEGACY_LLM_FIELDS,
   llmProfiles: [],
   activeLlmProfileId: "",
   inlineGlossSource: DEFAULT_INLINE_GLOSS_SOURCE,
@@ -461,16 +457,7 @@ function readForm() {
   }
   const inlineGlossSource = normalizeInlineGlossSource(byId("inlineGlossSource").value);
   const activeProfile = activeLlmProfile();
-  const legacyFields = activeProfile
-    ? legacyLlmFieldsForProfile(activeProfile)
-    : {
-        llmProviderType: "openai-compatible",
-        llmBaseUrl: "https://api.openai.com/v1",
-        llmApiKey: "",
-        llmModel: "gpt-4.1-mini",
-        llmPrompt: "",
-        llmTimeoutMs: 5_000
-      };
+  const legacyFields = activeProfile ? legacyLlmFieldsForProfile(activeProfile) : DEFAULT_LEGACY_LLM_FIELDS;
   return {
     configSchemaVersion,
     uiLocale: resolveSupportedLocale(byId("uiLocale").value, LOCALE_DEFAULTS.uiLocale),

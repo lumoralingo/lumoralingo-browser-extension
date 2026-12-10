@@ -7,7 +7,7 @@ import {
   normalizeExtensionConfig,
   normalizeInlineGlossSource
 } from "../extension-config.js";
-import { isLlmProfileReady, resolveActiveLlmProfile } from "../llm-provider-config.js";
+import { DEFAULT_LEGACY_LLM_FIELDS, isLlmProfileReady, resolveActiveLlmProfile } from "../llm-provider-config.js";
 import { extensionLocaleDefaults } from "../i18n.js";
 
 const BUILD_CONFIG = globalThis.__OWH_BUILD_CONFIG__ ?? {};
@@ -40,12 +40,7 @@ const DEFAULT_CONFIG = {
   deepLXApiKey: "",
   accountExplanationsEnabled: true,
   llmEnabled: false,
-  llmProviderType: "openai-compatible",
-  llmBaseUrl: "https://api.openai.com/v1",
-  llmApiKey: "",
-  llmModel: "gpt-4.1-mini",
-  llmPrompt: "",
-  llmTimeoutMs: 5_000,
+  ...DEFAULT_LEGACY_LLM_FIELDS,
   llmProfiles: [],
   activeLlmProfileId: "",
   inlineGlossSource: DEFAULT_INLINE_GLOSS_SOURCE,
@@ -137,12 +132,12 @@ export function publicConfig(config) {
     llmEnabled: Boolean(config.llmEnabled),
     inlineGlossEnabled: Boolean(config.inlineGlossEnabled),
     inlineGlossSource: normalizeInlineGlossSource(config.inlineGlossSource),
-    activeLlmProfileId: activeLlmProfile.id,
-    activeLlmProfileRevision: llmProfileRevision(activeLlmProfile),
-    activeLlmProfileName: activeLlmProfile.name,
-    llmProviderType: activeLlmProfile.protocol,
-    llmBaseUrl: activeLlmProfile.baseUrl,
-    llmModel: activeLlmProfile.model,
+    activeLlmProfileId: activeLlmProfile?.id ?? "",
+    activeLlmProfileRevision: activeLlmProfile ? llmProfileRevision(activeLlmProfile) : "",
+    activeLlmProfileName: activeLlmProfile?.name ?? "",
+    llmProviderType: activeLlmProfile?.protocol ?? "",
+    llmBaseUrl: activeLlmProfile?.baseUrl ?? "",
+    llmModel: activeLlmProfile?.model ?? "",
     lookupTimeoutMs: Number(config.lookupTimeoutMs),
     sendContext: Boolean(config.sendContext),
     lookupPopupTheme: config.lookupPopupTheme === "dark" ? "dark" : "light",
