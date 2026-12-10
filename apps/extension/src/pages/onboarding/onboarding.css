@@ -77,6 +77,29 @@
 .tour-account-step h2 { font-size: clamp(26px, 4vw, 34px); }
 .tour-account-step p { max-inline-size: 60ch; }
 
+.tour-login-form { display: grid; gap: 6px; margin-block-start: 18px; }
+.tour-login-form label { color: var(--ink-soft); font-size: 12px; font-weight: 650; }
+.tour-login-form input {
+  min-inline-size: 0;
+  min-block-size: 42px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 8px 11px;
+}
+.tour-account-step .tour-account-status:not(:empty):not([data-state="success"]) { margin-block-start: 10px; font-size: 13px; }
+.tour-account-step .tour-account-status[data-state="error"] { color: var(--danger); }
+/* Announce sign-in success without adding a visible confirmation. */
+.tour-account-status[data-state="success"] {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .tour-preview {
   display: grid;
   gap: 8px;

@@ -85,11 +85,16 @@
         <section class="tour-copy tour-account-step" id="tour-account-step" data-tour-step="account" hidden inert>
           <h2 tabindex="-1" aria-describedby="tour-progress" data-i18n="onboarding.accountTitle">Sign in to LumoraLingo</h2>
           <p data-i18n="onboarding.accountBody">Sign in to sync your wordbook and use Word Wise with your account. You can finish the guide without signing in.</p>
+          <form class="tour-login-form" id="tour-login-form">
+            <label for="tour-backend-origin" data-i18n="options.account.backendOrigin">LumoraLingo website address</label>
+            <input id="tour-backend-origin" type="url" dir="ltr" autocomplete="off" spellcheck="false" placeholder="https://app.lumoralingo.com" required>
+          </form>
+          <p class="tour-account-status" id="tour-account-status" role="status"></p>
         </section>
 
         <div class="tour-actions">
           <div class="tour-account-actions" id="tour-account-actions" hidden>
-            <a class="button primary" href="options.html#account-heading" data-i18n="onboarding.openAccountSettings">Open account settings</a>
+            <button class="button primary" id="tour-login" type="submit" form="tour-login-form" data-i18n="options.account.signIn">Sign in on website</button>
             <a class="button" id="tour-finish" href="history.html" data-i18n="onboarding.finish">Finish guide</a>
           </div>
           <button class="button" type="button" id="tour-back" data-i18n="onboarding.back" inert>Back</button>

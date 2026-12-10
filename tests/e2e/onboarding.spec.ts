@@ -254,12 +254,12 @@ test("six-step install guide uses real practice controls and finishes without ch
     const accountSize = await guideSize();
     expect(accountSize.width).toBeLessThan(captionsSize.width);
     expect(accountSize.width).toBeLessThanOrEqual(600);
-    expect(accountSize.height).toBeLessThan(captionsSize.height - 100);
+    expect(accountSize.height).toBeLessThan(captionsSize.height);
     await expect(next).toBeHidden();
     await expect(page.getByRole("link", { name: "Skip guide" })).toBeHidden();
     const accountActions = page.locator("#tour-account-actions");
-    await expect(accountActions.getByRole("link", { name: "Open account settings" }))
-      .toHaveAttribute("href", "options.html#account-heading");
+    await expect(page.getByRole("textbox", { name: "LumoraLingo website address" })).toBeVisible();
+    await expect(accountActions.getByRole("button", { name: "Sign in on website" })).toBeEnabled();
     await accountActions.getByRole("link", { name: "Finish guide" }).click();
     await expect(page).toHaveURL(`${origin}/history.html`);
     await expect(page.getByRole("heading", { name: "No learning history yet" })).toBeVisible();
@@ -323,7 +323,7 @@ test("Word Wise shortcut works with focus on the guide and inside the practice f
   }
 });
 
-test("reopened guide highlights the account in Settings in the user's interface language", async () => {
+test("reopened guide localizes sign-in and preserves the Settings account deep link", async () => {
   const { context } = await launchExtensionContext();
   try {
     const { page, origin } = await findInstallGuide(context);
@@ -332,7 +332,8 @@ test("reopened guide highlights the account in Settings in the user's interface 
     await page.getByRole("link", { name: "Quick guide" }).click();
     await expect(page.getByRole("button", { name: "Start guide" })).toBeEnabled();
 
-    await setExtensionStorage(context, { uiLocale: "ar-SA", explanationLocale: "ar-SA" });
+    const savedOrigin = "https://example.test";
+    await setExtensionStorage(context, { uiLocale: "ar-SA", explanationLocale: "ar-SA", lumoraBackendOrigin: savedOrigin });
     await page.setViewportSize({ width: 375, height: 700 });
     await page.goto(`${origin}/options.html`);
     const account = page.locator("#section-account");
@@ -391,9 +392,12 @@ test("reopened guide highlights the account in Settings in the user's interface 
 
     await primary.click(); // Captions
     await primary.click(); // Sign in
+    await expect(page.getByRole("textbox", { name: "عنوان موقع LumoraLingo" })).toHaveValue(savedOrigin);
+    await expect(page.getByRole("button", { name: "تسجيل الدخول عبر الموقع" })).toBeEnabled();
+    await expect(page).toHaveURL(`${origin}/onboarding.html`);
+
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.getByRole("link", { name: "فتح إعدادات الحساب" }).click();
-    await expect(page).toHaveURL(`${origin}/options.html#account-heading`);
+    await page.goto(`${origin}/options.html#account-heading`);
     await expect(accountToggle).toHaveAttribute("aria-expanded", "true");
     await expect(account).toHaveCSS("animation-name", "account-highlight-pulse");
     await expect(account).toHaveCSS("outline-style", "solid");

@@ -244,8 +244,6 @@ describe("service worker v5 config and protocol contracts", () => {
       "OWH_CLEAR_UNKNOWN_WORDS",
       "OWH_SYNC_PENDING_WORDS",
       "OWH_TEST_LLM_PROVIDER",
-      "OWH_GET_LUMORA_SESSION",
-      "OWH_LUMORA_LOGIN",
       "OWH_LUMORA_LOGOUT",
       "OWH_GET_LUMORA_DICTIONARY_SOURCES",
       "OWH_GET_LUMORA_HIGHLIGHT_STATE",
@@ -279,6 +277,21 @@ describe("service worker v5 config and protocol contracts", () => {
     expect(senderCheck).toContain("extensionPageSenderMatches(sender, optionsPageUrl)");
     expect(senderCheck).toContain('actual.hash = ""');
     expect(senderCheck).toContain("actual.href === expected.href");
+  });
+
+  test("allows only Settings and the top-level Quick guide to start sign-in or read its status", () => {
+    const allowlist = section(serviceWorkerSource, "const ACCOUNT_SIGN_IN_MESSAGE_TYPES", "const DIAGNOSTIC_CONTROL_MESSAGE_TYPES");
+    expect(allowlist).toContain('new Set(["OWH_GET_LUMORA_SESSION", "OWH_LUMORA_LOGIN"])');
+
+    const gate = section(serviceWorkerSource, "ACCOUNT_SIGN_IN_MESSAGE_TYPES.has(message?.type)", "if (HISTORY_ONLY_MESSAGE_TYPES.has");
+    expect(gate).toContain("!isOptionsPageSender(sender) &&");
+    expect(gate).toContain("!isOnboardingPageSender(sender)");
+    expect(gate).toContain('status: "sender-not-allowed"');
+
+    const senderCheck = section(serviceWorkerSource, "function isOnboardingPageSender(sender)", "function extensionPageSenderMatches");
+    expect(senderCheck).toContain("sender?.id === chrome.runtime.id");
+    expect(senderCheck).toContain("sender.frameId === 0");
+    expect(senderCheck).toContain('extensionPageSenderMatches(sender, chrome.runtime.getURL("onboarding.html"))');
   });
 
   test("allows history reads only from the exact extension history page", () => {

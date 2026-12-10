@@ -1,6 +1,7 @@
 import { extensionI18n, localizeDocument } from "./i18n.js";
+import { signInOnWebsite } from "./website-sign-in.js";
 
-const stored = await chrome.storage.local.get("uiLocale").catch(() => ({}));
+const stored = await chrome.storage.local.get(["uiLocale", "lumoraBackendOrigin"]).catch(() => ({}));
 extensionI18n.setLocale(stored.uiLocale);
 localizeDocument(document);
 
@@ -15,6 +16,12 @@ const back = document.getElementById("tour-back");
 const start = document.getElementById("tour-start");
 const next = document.getElementById("tour-next");
 const accountActions = document.getElementById("tour-account-actions");
+const loginForm = document.getElementById("tour-login-form");
+const backendInput = document.getElementById("tour-backend-origin");
+const signInButton = document.getElementById("tour-login");
+const accountStatus = document.getElementById("tour-account-status");
+const finish = document.getElementById("tour-finish");
+backendInput.value = stored.lumoraBackendOrigin ?? "";
 const useCommand = /^mac/i.test(navigator.userAgentData?.platform || navigator.platform);
 for (const tip of document.querySelectorAll("[data-i18n-keycap]")) {
   const keycap = tip.querySelector("kbd");
@@ -50,6 +57,35 @@ function watchModifierInput(view) {
   });
 }
 
+function setAccountStatus(message, { state }) {
+  accountStatus.textContent = message;
+  accountStatus.dataset.state = state;
+}
+
+function setAccountSignedIn(signedIn) {
+  loginForm.hidden = signedIn;
+  signInButton.hidden = signedIn;
+  finish.classList.toggle("primary", signedIn);
+}
+
+async function refreshAccountStep() {
+  if (signInButton.disabled) return;
+  signInButton.disabled = true;
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "OWH_GET_LUMORA_SESSION" }).catch(() => null);
+    if (!response?.ok) return;
+    const signedIn = Boolean(response.session?.signedIn);
+    setAccountSignedIn(signedIn);
+    if (signedIn) {
+      setAccountStatus(t("common.signedIn"), { state: "success" });
+    } else if (accountStatus.dataset.state === "success") {
+      setAccountStatus("", { state: "" });
+    }
+  } finally {
+    signInButton.disabled = false;
+  }
+}
+
 function showStep(index, focusHeading = false) {
   stepIndex = index;
   const isFirst = index === 0;
@@ -62,6 +98,7 @@ function showStep(index, focusHeading = false) {
   practiceStage.hidden = !practiceHint;
   accountStep.hidden = !isLast;
   accountActions.hidden = !isLast;
+  if (isLast) void refreshAccountStep();
   progress.textContent = t("onboarding.progress", {
     current: extensionI18n.number(index + 1),
     total: extensionI18n.number(steps.length)
@@ -101,6 +138,14 @@ function showStep(index, focusHeading = false) {
 watchModifierInput(window);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) clearModifierKeycap();
+});
+loginForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const response = await signInOnWebsite({ backendInput, submitButton: signInButton, setStatus: setAccountStatus });
+  if (response?.ok) {
+    setAccountSignedIn(true);
+    if (!accountStep.hidden) finish.focus();
+  }
 });
 back.addEventListener("click", () => showStep(stepIndex - 1, true));
 start.addEventListener("click", () => showStep(1, true));

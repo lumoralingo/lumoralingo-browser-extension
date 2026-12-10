@@ -57,8 +57,6 @@ const OPTIONS_ONLY_MESSAGE_TYPES = new Set([
   "OWH_CLEAR_UNKNOWN_WORDS",
   "OWH_SYNC_PENDING_WORDS",
   "OWH_TEST_LLM_PROVIDER",
-  "OWH_GET_LUMORA_SESSION",
-  "OWH_LUMORA_LOGIN",
   "OWH_LUMORA_LOGOUT",
   "OWH_GET_LUMORA_DICTIONARY_SOURCES",
   "OWH_GET_LUMORA_HIGHLIGHT_STATE",
@@ -67,6 +65,7 @@ const OPTIONS_ONLY_MESSAGE_TYPES = new Set([
   "OWH_CLEAR_RUNTIME_DIAGNOSTICS"
 ]);
 const HISTORY_ONLY_MESSAGE_TYPES = new Set(["OWH_GET_LUMORA_HISTORY"]);
+const ACCOUNT_SIGN_IN_MESSAGE_TYPES = new Set(["OWH_GET_LUMORA_SESSION", "OWH_LUMORA_LOGIN"]);
 const DIAGNOSTIC_CONTROL_MESSAGE_TYPES = new Set([
   "OWH_RECORD_RUNTIME_DIAGNOSTIC_EVENTS",
   "OWH_GET_RUNTIME_DIAGNOSTIC_STATUS",
@@ -610,6 +609,17 @@ async function dispatchMessage(message, sender) {
       error: `${message.type} is only accepted from an extension options context.`
     };
   }
+  if (
+    ACCOUNT_SIGN_IN_MESSAGE_TYPES.has(message?.type) &&
+    !isOptionsPageSender(sender) &&
+    !isOnboardingPageSender(sender)
+  ) {
+    return {
+      ok: false,
+      status: "sender-not-allowed",
+      error: `${message.type} is only accepted from Settings or the Quick guide.`
+    };
+  }
   if (HISTORY_ONLY_MESSAGE_TYPES.has(message?.type) && !isHistoryPageSender(sender)) {
     return {
       ok: false,
@@ -918,6 +928,12 @@ function isOptionsPageSender(sender) {
 function isHistoryPageSender(sender) {
   const historyPageUrl = chrome.runtime.getURL("history.html");
   return extensionPageSenderMatches(sender, historyPageUrl);
+}
+
+function isOnboardingPageSender(sender) {
+  return sender?.id === chrome.runtime.id &&
+    sender.frameId === 0 &&
+    extensionPageSenderMatches(sender, chrome.runtime.getURL("onboarding.html"));
 }
 
 function extensionPageSenderMatches(sender, expectedUrl) {
