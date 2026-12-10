@@ -41,6 +41,8 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+html[data-i18n-pending] > body { visibility: hidden; }
+
 button, input, select, textarea { font: inherit; }
 button { color: inherit; }
 ::selection { background: #dce5f4; color: var(--ink); }

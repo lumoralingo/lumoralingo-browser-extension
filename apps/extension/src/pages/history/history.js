@@ -8,7 +8,6 @@ import {
 
 const PAGE_SIZE = 100;
 const t = (key, values) => extensionI18n.t(key, values);
-localizeDocument(document);
 const historyCountNode = byId("history-count");
 const summaryNode = byId("history-summary");
 const summaryLabelNode = byId("history-activity-label");
@@ -80,8 +79,11 @@ void initializeHistory();
 
 async function initializeHistory() {
   const stored = await chrome.storage.local.get(["uiLocale"]).catch(() => ({}));
-  extensionI18n.setLocale(resolveSupportedLocale(stored.uiLocale, extensionI18n.locale));
-  localizeDocument(document);
+  // A locale change from storage may already have localized the page during startup.
+  if (document.documentElement.hasAttribute("data-i18n-pending")) {
+    extensionI18n.setLocale(stored.uiLocale);
+    localizeDocument(document);
+  }
   initialized = true;
   await loadHistory({ reset: true });
 }

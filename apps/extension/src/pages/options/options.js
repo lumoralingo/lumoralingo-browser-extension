@@ -33,8 +33,6 @@ const EXTENSION_CONFIG_DEFAULTS = extensionConfigDefaultsForMode(BUILD_MODE, LOC
 const RUNTIME_DIAGNOSTICS_AVAILABLE = BUILD_MODE === "dev" || BUILD_MODE === "test";
 const t = (key, values) => extensionI18n.t(key, values);
 
-localizeDocument(document);
-
 const DEFAULTS = {
   lumoraBackendOrigin: "",
   enabledDictionaryProviderIds: ["free-dictionary-api"],
@@ -122,14 +120,17 @@ let configSchemaVersion = EXTENSION_CONFIG_DEFAULTS.configSchemaVersion;
 let globalAccessNeedsReconfirmation = EXTENSION_CONFIG_DEFAULTS.globalAccessNeedsReconfirmation;
 let userConfirmedEnableAllSitesAt;
 
-populateLlmPresetSelect();
 initializeSectionToggles();
 initializeSectionNavigation();
 initializeRuntimeDiagnosticsSection();
 registerEventHandlers();
-void loadOptions().catch(() =>
-  setStatus(t("options.status.loadFailed"), { state: "error", dismissAfterMs: 0 })
-);
+void loadOptions().catch(async () => {
+  if (document.documentElement.hasAttribute("data-i18n-pending")) {
+    const locales = await chrome.storage.local.get(["uiLocale", "explanationLocale"]).catch(() => ({}));
+    applyLanguageSettings(locales);
+  }
+  setStatus(t("options.status.loadFailed"), { state: "error", dismissAfterMs: 0 });
+});
 
 function registerEventHandlers() {
   byId("lumora-login-form").addEventListener("submit", async (event) => {
@@ -375,14 +376,7 @@ async function loadOptions() {
       ? values.userConfirmedEnableAllSitesAt
       : undefined;
 
-  extensionI18n.setLocale(resolveSupportedLocale(values.uiLocale, LOCALE_DEFAULTS.uiLocale));
-  localizeDocument(document);
-  populateLlmPresetSelect();
-  setValue("uiLocale", extensionI18n.locale);
-  setValue("explanationLocale", resolveSupportedLocale(
-    values.explanationLocale,
-    LOCALE_DEFAULTS.explanationLocale
-  ));
+  applyLanguageSettings(values);
   setValue("lumoraBackendOrigin", values.lumoraBackendOrigin);
   setCheckedValues("dictionaryProvider", values.enabledDictionaryProviderIds);
   const checkedDictionaryProviderIds = checkedValues("dictionaryProvider");
@@ -438,6 +432,14 @@ async function loadOptions() {
   if (RUNTIME_DIAGNOSTICS_AVAILABLE) {
     await refreshRuntimeDiagnosticStatus();
   }
+}
+
+function applyLanguageSettings({ uiLocale, explanationLocale }) {
+  extensionI18n.setLocale(resolveSupportedLocale(uiLocale, LOCALE_DEFAULTS.uiLocale));
+  setValue("uiLocale", extensionI18n.locale);
+  setValue("explanationLocale", resolveSupportedLocale(explanationLocale, LOCALE_DEFAULTS.explanationLocale));
+  populateLlmPresetSelect();
+  localizeDocument(document);
 }
 
 async function ensureConfigReady() {
