@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "साइन आउट है",
   "common.unavailable": "उपलब्ध नहीं",
   "common.unknown": "अज्ञात",
-  "manifest.name": "LumoraLingo शब्द हाइलाइटर",
+  "manifest.name": "LumoraLingo – संदर्भ में भाषाएँ सीखें",
   "manifest.description":
     "वेब पेजों और कैप्शन में सीखने वाले शब्दों को हाइलाइट करता है तथा कॉन्फ़िगर किए जा सकने वाले शब्दकोश, अनुवाद और AI-सहायित खोज देता है।",
   "manifest.actionTitle": "LumoraLingo सीखने का इतिहास खोलें",

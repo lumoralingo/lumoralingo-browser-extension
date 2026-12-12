@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "Desconectado",
   "common.unavailable": "Indisponível",
   "common.unknown": "Desconhecido",
-  "manifest.name": "Marcador de palavras do LumoraLingo",
+  "manifest.name": "LumoraLingo – Aprenda idiomas em contexto",
   "manifest.description":
     "Destaca palavras de estudo em páginas e legendas, com dicionários, tradução e consultas assistidas por IA configuráveis.",
   "manifest.actionTitle": "Abrir o histórico do LumoraLingo",

@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "Abgemeldet",
   "common.unavailable": "Nicht verfügbar",
   "common.unknown": "Unbekannt",
-  "manifest.name": "LumoraLingo-Wortmarkierer",
+  "manifest.name": "LumoraLingo – Sprachen im Kontext lernen",
   "manifest.description":
     "Markiert Lernwörter auf Webseiten und in Untertiteln und bietet konfigurierbare Wörterbuch-, Übersetzungs- und KI-gestützte Nachschlagefunktionen.",
   "manifest.actionTitle": "LumoraLingo-Lernverlauf öffnen",

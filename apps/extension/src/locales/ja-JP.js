@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "ログアウト済み",
   "common.unavailable": "利用不可",
   "common.unknown": "不明",
-  "manifest.name": "LumoraLingo 単語ハイライター",
+  "manifest.name": "LumoraLingo – 文脈の中で言語を学ぶ",
   "manifest.description":
     "ウェブページや字幕の学習語を強調表示し、設定可能な辞書、翻訳、AI 支援検索を提供します。",
   "manifest.actionTitle": "LumoraLingo の学習履歴を開く",

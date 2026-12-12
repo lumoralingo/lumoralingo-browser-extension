@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "未登录",
   "common.unavailable": "不可用",
   "common.unknown": "未知",
-  "manifest.name": "LumoraLingo 单词高亮助手",
+  "manifest.name": "LumoraLingo – 在语境中学语言",
   "manifest.description":
     "在网页和字幕中高亮学习词汇，并提供可配置的词典、翻译和 AI 语境查询。",
   "manifest.actionTitle": "打开 LumoraLingo 学习记录",

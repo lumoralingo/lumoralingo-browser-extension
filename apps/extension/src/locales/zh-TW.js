@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "未登入",
   "common.unavailable": "無法使用",
   "common.unknown": "未知",
-  "manifest.name": "LumoraLingo 單字醒目提示工具",
+  "manifest.name": "LumoraLingo – 在語境中學語言",
   "manifest.description":
     "在網頁和字幕中醒目標示學習詞彙，並提供可設定的字典、翻譯和 AI 輔助查詢。",
   "manifest.actionTitle": "開啟 LumoraLingo 學習記錄",

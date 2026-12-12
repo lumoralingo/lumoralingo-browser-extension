@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "Đã đăng xuất",
   "common.unavailable": "Không khả dụng",
   "common.unknown": "Không xác định",
-  "manifest.name": "Trình tô sáng từ LumoraLingo",
+  "manifest.name": "LumoraLingo – Học ngôn ngữ qua ngữ cảnh",
   "manifest.description":
     "Tô sáng từ đang học trên trang web và phụ đề, kèm từ điển, bản dịch và tra cứu có AI hỗ trợ có thể cấu hình.",
   "manifest.actionTitle": "Mở lịch sử LumoraLingo",

@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "Sudah keluar",
   "common.unavailable": "Tidak tersedia",
   "common.unknown": "Tidak diketahui",
-  "manifest.name": "Penyorot Kata LumoraLingo",
+  "manifest.name": "LumoraLingo – Belajar bahasa dalam konteks",
   "manifest.description":
     "Menyorot kata yang sedang dipelajari di halaman web dan takarir, dengan kamus, terjemahan, serta pencarian berbantuan AI yang dapat dikonfigurasi.",
   "manifest.actionTitle": "Buka riwayat LumoraLingo",

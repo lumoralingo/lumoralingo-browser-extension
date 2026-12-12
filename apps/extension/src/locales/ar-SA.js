@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "تم تسجيل الخروج",
   "common.unavailable": "غير متاح",
   "common.unknown": "غير معروف",
-  "manifest.name": "أداة LumoraLingo لتمييز الكلمات",
+  "manifest.name": "LumoraLingo – تعلّم اللغات في سياقها",
   "manifest.description":
     "تميّز كلمات التعلّم في صفحات الويب والترجمات النصية، مع قواميس وترجمة وبحث بمساعدة الذكاء الاصطناعي قابلة للضبط.",
   "manifest.actionTitle": "فتح سجل التعلّم في LumoraLingo",

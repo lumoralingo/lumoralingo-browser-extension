@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "Déconnecté",
   "common.unavailable": "Indisponible",
   "common.unknown": "Inconnu",
-  "manifest.name": "Surligneur de mots LumoraLingo",
+  "manifest.name": "LumoraLingo – Les langues en contexte",
   "manifest.description":
     "Surligne les mots à apprendre dans les pages web et les sous-titres, avec des dictionnaires, traductions et recherches assistées par IA configurables.",
   "manifest.actionTitle": "Ouvrir l’historique LumoraLingo",

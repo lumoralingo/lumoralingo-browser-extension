@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "Sesión cerrada",
   "common.unavailable": "No disponible",
   "common.unknown": "Desconocido",
-  "manifest.name": "Resaltador de palabras de LumoraLingo",
+  "manifest.name": "LumoraLingo – Aprende idiomas en contexto",
   "manifest.description":
     "Resalta palabras de aprendizaje en páginas web y subtítulos, con diccionarios, traducción y consultas asistidas por IA configurables.",
   "manifest.actionTitle": "Abrir el historial de LumoraLingo",

@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "로그아웃됨",
   "common.unavailable": "사용할 수 없음",
   "common.unknown": "알 수 없음",
-  "manifest.name": "LumoraLingo 단어 하이라이터",
+  "manifest.name": "LumoraLingo – 문맥 속에서 언어 배우기",
   "manifest.description":
     "웹페이지와 자막의 학습 단어를 강조하고 설정 가능한 사전, 번역 및 AI 지원 조회를 제공합니다.",
   "manifest.actionTitle": "LumoraLingo 학습 기록 열기",

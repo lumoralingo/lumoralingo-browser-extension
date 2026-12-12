@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "Выход выполнен",
   "common.unavailable": "Недоступно",
   "common.unknown": "Неизвестно",
-  "manifest.name": "Подсветка слов LumoraLingo",
+  "manifest.name": "LumoraLingo – Учите языки в контексте",
   "manifest.description":
     "Выделяет изучаемые слова на веб-страницах и в субтитрах, предоставляя настраиваемые словари, перевод и поиск с помощью ИИ.",
   "manifest.actionTitle": "Открыть историю LumoraLingo",

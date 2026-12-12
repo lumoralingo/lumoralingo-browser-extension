@@ -30,7 +30,7 @@ const messages = {
   "common.signedOut": "ลงชื่อออกแล้ว",
   "common.unavailable": "ไม่พร้อมใช้งาน",
   "common.unknown": "ไม่ทราบ",
-  "manifest.name": "เครื่องมือไฮไลต์คำ LumoraLingo",
+  "manifest.name": "LumoraLingo – เรียนภาษาในบริบท",
   "manifest.description":
     "ไฮไลต์คำศัพท์ที่กำลังเรียนบนหน้าเว็บและคำบรรยาย พร้อมพจนานุกรม การแปล และการค้นหาด้วย AI ที่กำหนดค่าได้",
   "manifest.actionTitle": "เปิดประวัติการเรียนรู้ LumoraLingo",
