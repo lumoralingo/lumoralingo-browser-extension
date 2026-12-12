@@ -12,7 +12,7 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "permissions": ["storage", "activeTab", "contextMenus", "alarms", "identity"],
+  "permissions": ["storage", "contextMenus", "alarms", "identity"],
   "host_permissions": [
     "http://127.0.0.1/*",
     "http://localhost/*",
