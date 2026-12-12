@@ -406,8 +406,8 @@ input[type="file"]::file-selector-button {
 
 .diagnostics-note {
   margin: 0 0 18px;
-  border-inline-start: 3px solid var(--focus);
-  background: var(--surface-muted);
+  border-inline-start: 3px solid var(--line-strong);
+  background: transparent;
   padding: 12px 14px;
   color: var(--ink-soft);
   font-size: 12px;

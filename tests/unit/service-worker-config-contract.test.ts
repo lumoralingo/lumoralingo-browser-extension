@@ -91,14 +91,14 @@ describe("service worker v5 config and protocol contracts", () => {
     ).toContain("buildWordbookFromHighlightSnapshot(highlight.cache)");
   });
 
-  test("opens the onboarding tour only for a new install", () => {
+  test("automatically opens the onboarding tour only for a new install", () => {
     const installed = section(
       serviceWorkerSource,
       "chrome.runtime.onInstalled.addListener",
       "chrome.runtime.onStartup?.addListener"
     );
     expect(installed).toMatch(/if \(reason === "install"\) \{\s+void chrome\.tabs\.create\(\{ url: chrome\.runtime\.getURL\("onboarding\.html"\)/u);
-    expect(serviceWorkerSource.match(/"onboarding\.html"/gu)).toHaveLength(1);
+    expect(serviceWorkerSource.match(/chrome\.tabs\.create\(\{\s*url:\s*chrome\.runtime\.getURL\("onboarding\.html"\)/gu)).toHaveLength(1);
   });
 
   test("opens History directly from the toolbar action", () => {

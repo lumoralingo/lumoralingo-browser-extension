@@ -333,18 +333,17 @@ function registerEventHandlers() {
     await refreshWordListStatus();
   });
 
+  byId("refresh-runtime-diagnostics").addEventListener("click", refreshRuntimeDiagnosticStatus);
   if (RUNTIME_DIAGNOSTICS_AVAILABLE) {
     byId("export-runtime-diagnostics").addEventListener("click", exportRuntimeDiagnostics);
-    byId("refresh-runtime-diagnostics").addEventListener("click", refreshRuntimeDiagnosticStatus);
     byId("clear-runtime-diagnostics").addEventListener("click", clearRuntimeDiagnostics);
   }
 }
 
 function initializeRuntimeDiagnosticsSection() {
+  byId("runtimeDiagnosticsEnabled").disabled = !RUNTIME_DIAGNOSTICS_AVAILABLE;
   const section = byId("section-diagnostics");
-  section.hidden = !RUNTIME_DIAGNOSTICS_AVAILABLE;
-  document.querySelector('[data-section-nav="diagnostics"]').hidden = !RUNTIME_DIAGNOSTICS_AVAILABLE;
-  if (RUNTIME_DIAGNOSTICS_AVAILABLE && location.hash === "#section-diagnostics") {
+  if (location.hash === "#section-diagnostics") {
     setSectionCollapsed(section, false);
     requestAnimationFrame(() => section.scrollIntoView({ block: "start" }));
   }
@@ -425,9 +424,7 @@ async function loadOptions() {
     });
   }
   await refreshLumoraSessionStatus({ highlightSignIn: location.hash === "#account-heading" });
-  if (RUNTIME_DIAGNOSTICS_AVAILABLE) {
-    await refreshRuntimeDiagnosticStatus();
-  }
+  await refreshRuntimeDiagnosticStatus();
 }
 
 function applyLanguageSettings({ uiLocale, explanationLocale }) {
@@ -1161,10 +1158,7 @@ async function importSelectedWordbook() {
 }
 
 async function refreshLocalizedDynamicContent() {
-  await Promise.all([
-    refreshLumoraSessionStatus(),
-    ...(RUNTIME_DIAGNOSTICS_AVAILABLE ? [refreshRuntimeDiagnosticStatus()] : [])
-  ]);
+  await Promise.all([refreshLumoraSessionStatus(), refreshRuntimeDiagnosticStatus()]);
 }
 
 async function refreshWordListStatus() {

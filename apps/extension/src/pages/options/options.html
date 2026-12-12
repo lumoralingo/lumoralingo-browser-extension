@@ -40,7 +40,7 @@
             <a class="settings-nav-link" href="#section-sites" data-section-nav="sites" data-i18n="options.nav.siteAccess">Site access</a>
             <a class="settings-nav-link" href="#section-providers" data-section-nav="providers" data-i18n="options.nav.lookupProviders">Lookup providers</a>
             <a class="settings-nav-link" href="#section-llm" data-section-nav="llm" data-i18n="options.nav.aiExplanations">AI explanations</a>
-            <a class="settings-nav-link" href="#section-diagnostics" data-section-nav="diagnostics" hidden data-i18n="common.diagnostics">Diagnostics</a>
+            <a class="settings-nav-link" href="#section-diagnostics" data-section-nav="diagnostics" data-i18n="common.diagnostics">Diagnostics</a>
           </div>
         </nav>
         <div id="options-form">
@@ -595,7 +595,7 @@
             </div>
           </section>
 
-          <section class="panel" id="section-diagnostics" aria-labelledby="diagnostics-heading" data-section-id="diagnostics" hidden>
+          <section class="panel" id="section-diagnostics" aria-labelledby="diagnostics-heading" data-section-id="diagnostics">
             <h2 class="section-heading" id="diagnostics-heading">
               <button class="section-toggle" type="button" data-section-toggle aria-expanded="true">
                 <span class="section-title" data-i18n="options.diagnostics.title">Runtime diagnostics</span>
@@ -624,9 +624,9 @@
                 </p>
               </div>
               <div class="button-row">
-                <button class="button" id="export-runtime-diagnostics" type="button" data-i18n="options.diagnostics.export">Export diagnostic bundle</button>
+                <button class="button" id="export-runtime-diagnostics" type="button" disabled data-i18n="options.diagnostics.export">Export diagnostic bundle</button>
                 <button class="button soft" id="refresh-runtime-diagnostics" type="button" data-i18n="options.diagnostics.refresh">Refresh status</button>
-                <button class="button danger" id="clear-runtime-diagnostics" type="button" data-i18n="options.diagnostics.clear">Clear diagnostic log</button>
+                <button class="button danger" id="clear-runtime-diagnostics" type="button" disabled data-i18n="options.diagnostics.clear">Clear diagnostic log</button>
               </div>
               <p class="field-hint" data-i18n="options.diagnostics.retention">Available only in development and test builds. Oldest events rotate out when the log reaches 24 hours, 2,500 events, or approximately 1.5 MB.</p>
             </div>
