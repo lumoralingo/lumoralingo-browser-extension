@@ -1,0 +1,67 @@
+name: Bug report
+description: Report a problem with the browser extension, documentation or translations.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [open and closed issues](https://github.com/lumoralingo/lumoralingo-browser-extension/issues?q=is%3Aissue) before filing.
+
+        This report is public. Use a public page or a made-up example. Remove private URLs, page content, word lists, account details, tokens and API keys. Report suspected security vulnerabilities privately to a maintainer instead.
+
+  - type: dropdown
+    id: affected-area
+    attributes:
+      label: Where did you see the problem?
+      multiple: true
+      options:
+        - Installation or updates
+        - Quick guide or settings
+        - Wordbooks or highlighting
+        - Lookup, dictionaries or translation
+        - AI explanations or Word Wise
+        - YouTube captions or study time
+        - Sign-in, sync or learning history
+        - Documentation or translations
+        - Other or not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual-behavior
+    attributes:
+      label: What happened?
+      description: Does it happen every time or only sometimes?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps-to-reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the relevant settings and a short example. For a translation issue, name the screen and language.
+      placeholder: |
+        1. Open ...
+        2. Select ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-behavior
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Browser, operating system and extension version
+      description: Include your Chrome or Edge version and extension version if known. For a source build, include the commit and build mode if available.
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Additional evidence
+      description: If helpful, attach a redacted screenshot, short recording or relevant error message. Do not attach a full browser trace or profile.

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Install and use the extension
+    url: https://github.com/lumoralingo/lumoralingo-browser-extension/blob/main/docs/guides/extension-setup.md
+    about: Learn how to load the extension, try the Quick guide and use the keyboard shortcuts.
+  - name: Set up AI explanations and Word Wise
+    url: https://github.com/lumoralingo/lumoralingo-browser-extension/blob/main/docs/llm-provider-profiles.md
+    about: Check account permissions, custom provider settings and sentence sharing.

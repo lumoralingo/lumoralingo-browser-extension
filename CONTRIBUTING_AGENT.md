@@ -1,53 +1,7 @@
-# Agent Workflow
+# Agent workflow
 
-## Standard Checks
+Follow the repository constraints in [AGENTS.md](AGENTS.md). For public issue and pull request guidance, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-```sh
-pnpm install
-pnpm build:extension
-pnpm run typecheck
-pnpm test:unit
-pnpm test:provider
-pnpm test:e2e
-pnpm bench
-pnpm bench:history reports/benchmark-current.json
-pnpm security:audit
-pnpm package:extension
-pnpm completion:audit
-pnpm completion:audit:strict
-pnpm verify
-pnpm release:check
-```
-
-Run `pnpm test:e2e` and `pnpm bench` sequentially because both rebuild `apps/extension/dist`.
-
-`pnpm verify` already runs the release-oriented sequence in order.
-
-`pnpm release:check` runs verify, saves benchmark history, validates the production extension package, and writes the completion audit.
-
-`pnpm completion:audit` maps release requirements to scripts, files, benchmark artifacts, package validation, and owner decisions. Use `pnpm completion:audit:strict` before public release.
-
-CI runs `pnpm release:check` and uploads `reports/`, `test-results/`, and `artifacts/` as workflow artifacts.
-
-## Failure Triage
-
-- Correctness failure: open `reports/<case>/diff.json` first.
-- Runtime failure: open `reports/<case>/stability.json`.
-- Performance failure: compare `reports/<case>/baselines.json` and `reports/<case>/diagnostics.json`.
-- Visual artifact: inspect `reports/<case>/screenshot.png`.
-- Browser trace: inspect `reports/<case>/trace.zip`.
-- Release requirements: inspect `reports/completion-audit.json`.
-- Regression check: run `pnpm bench:compare <baseline.json> <current.json>`.
-- Large page regression: start with `pnpm bench -- --case=large-static-100k`.
-
-Do not update benchmark budgets unless the benchmark owner explicitly asks.
-
-Every highlighter bug fix should add or update a deterministic bench-site case.
-
-Benchmark artifacts must redact authorization and API-key headers.
-
-Mock YouTube/caption behavior must be tested through local deterministic pages, not live YouTube.
-
-Production packages must keep diagnostics, localhost auto-enable defaults, and default access tokens off.
-
-Site activation changes must cover disabled, allowlisted, and revoked states in E2E.
+- Use [Developer onboarding](docs/guides/developer-onboarding.md) for build modes and local fixtures.
+- Use [Post-change verification](docs/playbook/post-change-verification.md) for change-specific tests, failure triage, release commands and manual checklists. Use deterministic local fixtures for automated YouTube tests, never live videos.
+- Report the commands you ran, observed results, remaining failures and any checks that require a person. Do not claim human acceptance or submit a human-written summary on someone else’s behalf.

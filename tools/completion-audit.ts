@@ -38,6 +38,7 @@ const reportPath = join(reportsDir, "completion-audit.json");
 const summaryPath = join(reportsDir, "completion-audit.txt");
 const securityReportPath = join(reportsDir, "security-audit.json");
 const packageManifestPath = join(workspaceRoot, "artifacts/extension-package-manifest.json");
+const verificationPlaybook = "docs/playbook/post-change-verification.md";
 const packageValidationExpectations: Readonly<Partial<Record<keyof ProductionPackageValidation, boolean>>> = {
   prodBuildMode: true,
   diagnosticsDefaultOff: true,
@@ -81,6 +82,7 @@ export const YOUTUBE_RELEASE_REQUIRED_PATHS = [
   "apps/extension/src/background/activity/youtube-activity.js",
   "apps/extension/src/pages/options/options.html",
   "apps/mock-backend/src/server.ts",
+  verificationPlaybook,
   "PRIVACY.md",
   "packages/text-source-adapters/src/contracts.ts",
   "packages/text-source-adapters/src/youtube.ts",
@@ -263,6 +265,8 @@ function addWorkspaceChecks(): void {
     ".github/workflows/ci.yml",
     "README.md",
     "PRIVACY.md",
+    "CONTRIBUTING.md",
+    "docs/guides/developer-onboarding.md",
     "CONTRIBUTING_AGENT.md",
     "AGENTS.md"
   ];
@@ -893,6 +897,22 @@ export function evaluateYouTubeCompletionEvidence(
   };
 }
 
+export function hasYouTubeReleaseDocumentation(verificationText: string, privacyText: string): boolean {
+  const sections = verificationText.split(/^## /m);
+  const hasChecklist = (title: string) => sections.some(
+    (section) => section.startsWith(title) && /^- \[[ x]\] \S/m.test(section)
+  );
+  return (
+    hasChecklist("YouTube Study Time Manual Checklist") &&
+    hasChecklist("YouTube Captions Manual Checklist") &&
+    verificationText.includes("https://www.youtube.com/watch") &&
+    privacyText.includes("## YouTube Study Time") &&
+    privacyText.includes("active-second delta") &&
+    privacyText.includes("280 Unicode code points") &&
+    privacyText.includes("Caption-origin Add to Learning")
+  );
+}
+
 function addYouTubeReleaseChecks(): void {
   const missingPaths = YOUTUBE_RELEASE_REQUIRED_PATHS.filter((path) => !existsSync(join(workspaceRoot, path)));
   for (const path of YOUTUBE_RELEASE_REQUIRED_PATHS) {
@@ -936,16 +956,10 @@ function addYouTubeReleaseChecks(): void {
       securityReport.validation.broadAccessDisclosed === true &&
       securityReport.validation.productionTestBridgeAbsent === true
   );
-  const readmeText = readTextSync(join(workspaceRoot, "README.md"));
-  const privacyText = readTextSync(join(workspaceRoot, "PRIVACY.md"));
-  const documentationEvidencePassed =
-    readmeText.includes("YouTube Study Time Manual Checklist") &&
-    readmeText.includes("YouTube Captions Manual Checklist") &&
-    readmeText.includes("https://www.youtube.com/watch") &&
-    privacyText.includes("## YouTube Study Time") &&
-    privacyText.includes("active-second delta") &&
-    privacyText.includes("280 Unicode code points") &&
-    privacyText.includes("Caption-origin Add to Learning");
+  const documentationEvidencePassed = hasYouTubeReleaseDocumentation(
+    readTextSync(join(workspaceRoot, verificationPlaybook)),
+    readTextSync(join(workspaceRoot, "PRIVACY.md"))
+  );
   const benchmarkVersionEvidencePassed = Boolean(
     youtubeCase?.extensionVersion === EXTENSION_VERSION &&
       packageManifest?.versions?.workspace === EXTENSION_VERSION &&
@@ -970,6 +984,7 @@ function addYouTubeReleaseChecks(): void {
     requirement: "YouTube captions and study-time tracking require all v0.3.0 file, E2E, benchmark, package, security, documentation, and version checks to pass.",
     evidence: [
       ...evaluation.evidence,
+      `Documentation: ${verificationPlaybook} and PRIVACY.md`,
       ...(missingPaths.length > 0 ? missingPaths.map((path) => `missing=${path}`) : ["required v0.3.0 files present"]),
       "This audit reads existing evidence; it does not claim unit or E2E tests were run by this command."
     ],

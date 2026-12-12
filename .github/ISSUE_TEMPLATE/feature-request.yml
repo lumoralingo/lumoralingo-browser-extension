@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest an addition or improvement to the browser extension.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [open and closed issues](https://github.com/lumoralingo/lumoralingo-browser-extension/issues?q=is%3Aissue) first. If a similar proposal exists, add your use case there.
+
+        Use invented examples. Do not share private browsing or learning history, account details or credentials.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe where you use the extension and what gets in the way today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: desired-outcome
+    attributes:
+      label: What should be possible?
+      description: Give a short example of how you would use the feature and what you would expect to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workarounds or alternatives
+      description: If you have a workaround, what works and where does it fall short?

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import type {
   BenchmarkCaseReport,
@@ -5,7 +6,9 @@ import type {
 } from "../../packages/benchmark-schema/src/index.js";
 import {
   evaluateYouTubeBenchmarkHardGates,
-  evaluateYouTubeCompletionEvidence
+  evaluateYouTubeCompletionEvidence,
+  hasYouTubeReleaseDocumentation,
+  YOUTUBE_RELEASE_REQUIRED_PATHS
 } from "../../tools/completion-audit.js";
 
 function passingMetrics(): CaptionBenchmarkMetrics {
@@ -91,6 +94,22 @@ function youtubeCase(metrics: CaptionBenchmarkMetrics | null = passingMetrics())
 }
 
 describe("YouTube completion audit evidence", () => {
+  test("requires both manual checklists in the verification playbook and the privacy disclosures", () => {
+    const path = "docs/playbook/post-change-verification.md";
+    expect(YOUTUBE_RELEASE_REQUIRED_PATHS).toContain(path);
+    const guide = readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+    const privacy = readFileSync(new URL("../../PRIVACY.md", import.meta.url), "utf8");
+
+    expect(hasYouTubeReleaseDocumentation(guide, privacy)).toBe(true);
+    expect(hasYouTubeReleaseDocumentation("", privacy)).toBe(false);
+    expect(hasYouTubeReleaseDocumentation(guide, "")).toBe(false);
+    for (const title of ["YouTube Study Time Manual Checklist", "YouTube Captions Manual Checklist"]) {
+      expect(hasYouTubeReleaseDocumentation(guide.replace(title, ""), privacy)).toBe(false);
+    }
+    expect(hasYouTubeReleaseDocumentation(guide.replaceAll("- [ ]", ""), privacy)).toBe(false);
+    expect(hasYouTubeReleaseDocumentation(guide.replaceAll("https://www.youtube.com/watch", ""), privacy)).toBe(false);
+  });
+
   test("reports stable maturity when all required checks pass", () => {
     const evaluation = evaluateYouTubeCompletionEvidence({
       requiredArtifactsPresent: true,
