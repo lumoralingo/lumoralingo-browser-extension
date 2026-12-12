@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "未知",
   "manifest.name": "LumoraLingo – 在语境中学语言",
   "manifest.description":
-    "在网页和字幕中高亮学习词汇，并提供可配置的词典、翻译和 AI 语境查询。",
+    "使用 LumoraLingo 浏览器扩展，从网页和 YouTube 字幕中学习。登录后，你保存的学习记录会同步到 LumoraLingo 应用，方便回顾和继续学习。",
   "manifest.actionTitle": "打开 LumoraLingo 学习记录",
   "brand.extension": "LumoraLingo 扩展",
   "localization.heading": "语言",

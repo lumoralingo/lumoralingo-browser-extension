@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "Desconhecido",
   "manifest.name": "LumoraLingo – Aprenda idiomas em contexto",
   "manifest.description":
-    "Destaca palavras de estudo em páginas e legendas, com dicionários, tradução e consultas assistidas por IA configuráveis.",
+    "Aprenda em sites e com legendas do YouTube. Este complemento sincroniza o que você salva com seu histórico no app LumoraLingo.",
   "manifest.actionTitle": "Abrir o histórico do LumoraLingo",
   "brand.extension": "Extensão LumoraLingo",
   "localization.heading": "Idioma",

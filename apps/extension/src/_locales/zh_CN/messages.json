@@ -4,7 +4,7 @@
     "description": "浏览器显示的扩展名称"
   },
   "extensionDescription": {
-    "message": "在网页和字幕中高亮学习词汇，并提供可配置的词典、翻译和 AI 语境查询。",
+    "message": "使用 LumoraLingo 浏览器扩展，从网页和 YouTube 字幕中学习。登录后，你保存的学习记录会同步到 LumoraLingo 应用，方便回顾和继续学习。",
     "description": "浏览器显示的扩展说明"
   },
   "extensionActionTitle": {

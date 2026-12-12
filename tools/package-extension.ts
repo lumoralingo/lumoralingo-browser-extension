@@ -7,6 +7,8 @@ import { extensionDistDir, workspaceRoot } from "../packages/test-harness/src/pa
 
 const artifactsDir = join(workspaceRoot, "artifacts");
 const packageManifestPath = join(artifactsDir, "extension-package-manifest.json");
+const packageBaseName = "lumoralingo-learn-languages-in-context";
+const previousPackageZipPattern = new RegExp(`^(?:${packageBaseName}|lumoralingo-word-highlighter)-.*\\.zip$`, "i");
 export const PROD_CONTENT_SCRIPT_FILES = [
   "build-config.js",
   "core-highlighter.js",
@@ -440,7 +442,7 @@ export async function packageExtension(): Promise<void> {
     throw new Error(`Extension package validation failed:\n${inspection.errors.map((error) => `- ${error}`).join("\n")}`);
   }
 
-  const packageName = `lumoralingo-word-highlighter-${manifest.version ?? "0.0.0"}.zip`;
+  const packageName = `${packageBaseName}-${manifest.version ?? "0.0.0"}.zip`;
   const packagePath = join(artifactsDir, packageName);
   const zipBuffer = await createStoredZip(extensionDistDir, files);
   await writeFile(packagePath, zipBuffer);
@@ -472,7 +474,7 @@ async function cleanPreviousPackageArtifacts(): Promise<void> {
         (entry) =>
           entry.isFile() &&
           (entry.name === "extension-package-manifest.json" ||
-            /^lumoralingo-word-highlighter-.*\.zip$/i.test(entry.name))
+            previousPackageZipPattern.test(entry.name))
       )
       .map((entry) => rm(join(artifactsDir, entry.name), { force: true }))
   );

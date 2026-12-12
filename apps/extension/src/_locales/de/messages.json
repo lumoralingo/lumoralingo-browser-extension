@@ -4,7 +4,7 @@
     "description": "Vom Browser angezeigter Erweiterungsname"
   },
   "extensionDescription": {
-    "message": "Markiert Lernwörter auf Webseiten und in Untertiteln und bietet konfigurierbare Wörterbuch-, Übersetzungs- und KI-gestützte Nachschlagefunktionen.",
+    "message": "Lerne auf Webseiten und mit YouTube-Untertiteln. Dein Browserbegleiter synchronisiert Lerneinträge mit der LumoraLingo-App.",
     "description": "Vom Browser angezeigte Erweiterungsbeschreibung"
   },
   "extensionActionTitle": {

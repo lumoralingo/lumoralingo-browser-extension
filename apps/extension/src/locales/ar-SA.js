@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "غير معروف",
   "manifest.name": "LumoraLingo – تعلّم اللغات في سياقها",
   "manifest.description":
-    "تميّز كلمات التعلّم في صفحات الويب والترجمات النصية، مع قواميس وترجمة وبحث بمساعدة الذكاء الاصطناعي قابلة للضبط.",
+    "تعلّم من صفحات الويب والترجمات النصية على YouTube. تُزامن هذه الإضافة ما تحفظه مع سجلّ تعلّمك في تطبيق LumoraLingo.",
   "manifest.actionTitle": "فتح سجل التعلّم في LumoraLingo",
   "brand.extension": "إضافة LumoraLingo",
   "localization.heading": "اللغة",

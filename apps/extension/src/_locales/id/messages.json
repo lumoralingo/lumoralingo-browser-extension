@@ -4,7 +4,7 @@
     "description": "Nama ekstensi yang ditampilkan browser"
   },
   "extensionDescription": {
-    "message": "Menyorot kata yang sedang dipelajari di halaman web dan takarir, dengan kamus, terjemahan, serta pencarian berbantuan AI yang dapat dikonfigurasi.",
+    "message": "Belajar dari web dan takarir YouTube. Pendamping ini menyinkronkan materi tersimpan ke riwayat belajar di aplikasi LumoraLingo.",
     "description": "Deskripsi ekstensi yang ditampilkan browser"
   },
   "extensionActionTitle": {

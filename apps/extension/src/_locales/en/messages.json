@@ -4,7 +4,7 @@
     "description": "Extension name shown by the browser"
   },
   "extensionDescription": {
-    "message": "Highlights learning words on web pages and captions with configurable dictionary, translation, and AI-assisted lookup.",
+    "message": "Learn from webpages and YouTube captions. This companion syncs what you save to your learning history in the LumoraLingo app.",
     "description": "Extension description shown by the browser"
   },
   "extensionActionTitle": {

@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "Inconnu",
   "manifest.name": "LumoraLingo – Les langues en contexte",
   "manifest.description":
-    "Surligne les mots à apprendre dans les pages web et les sous-titres, avec des dictionnaires, traductions et recherches assistées par IA configurables.",
+    "Apprenez sur le web et via les sous-titres YouTube. Ce compagnon synchronise vos termes enregistrés avec l’appli LumoraLingo.",
   "manifest.actionTitle": "Ouvrir l’historique LumoraLingo",
   "brand.extension": "Extension LumoraLingo",
   "localization.heading": "Langue",

@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "不明",
   "manifest.name": "LumoraLingo – 文脈の中で言語を学ぶ",
   "manifest.description":
-    "ウェブページや字幕の学習語を強調表示し、設定可能な辞書、翻訳、AI 支援検索を提供します。",
+    "LumoraLingo のブラウザー拡張機能で、ウェブページや YouTube の字幕から学べます。保存した内容は LumoraLingo アプリの学習履歴に同期されます。",
   "manifest.actionTitle": "LumoraLingo の学習履歴を開く",
   "brand.extension": "LumoraLingo 拡張機能",
   "localization.heading": "言語",

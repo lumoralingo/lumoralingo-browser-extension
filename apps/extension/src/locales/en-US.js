@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "Unknown",
   "manifest.name": "LumoraLingo – Learn Languages in Context",
   "manifest.description":
-    "Highlights learning words on web pages and captions with configurable dictionary, translation, and AI-assisted lookup.",
+    "Learn from webpages and YouTube captions. This companion syncs what you save to your learning history in the LumoraLingo app.",
   "manifest.actionTitle": "Open LumoraLingo history",
   "brand.extension": "LumoraLingo extension",
   "localization.heading": "Language",

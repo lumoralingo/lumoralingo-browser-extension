@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "Unbekannt",
   "manifest.name": "LumoraLingo – Sprachen im Kontext lernen",
   "manifest.description":
-    "Markiert Lernwörter auf Webseiten und in Untertiteln und bietet konfigurierbare Wörterbuch-, Übersetzungs- und KI-gestützte Nachschlagefunktionen.",
+    "Lerne auf Webseiten und mit YouTube-Untertiteln. Dein Browserbegleiter synchronisiert Lerneinträge mit der LumoraLingo-App.",
   "manifest.actionTitle": "LumoraLingo-Lernverlauf öffnen",
   "brand.extension": "LumoraLingo-Erweiterung",
   "localization.heading": "Sprache",

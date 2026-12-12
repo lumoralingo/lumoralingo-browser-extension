@@ -1,6 +1,6 @@
-# LumoraLingo Browser Word Highlighter
+# LumoraLingo – Learn Languages in Context
 
-V0.3.0 adds default-on-for-new-installs YouTube study-time tracking to the verified browser word highlighter, Caption Live, automation, and benchmark system.
+This browser companion to the LumoraLingo language learning app lets you look up words and phrases in context on webpages and in YouTube captions. When you’re signed in, what you save syncs to your learning history in the app, where you can revisit it and keep learning.
 
 The implementation plan is tracked in `browser_word_highlighter_agent_validation_plan_v0_1_updated.md`.
 
@@ -157,9 +157,9 @@ Offline word lists and unknown-word exports are user data. TXT export contains o
 
 ## Extension Package
 
-`pnpm package:extension` builds a production MV3 package under `artifacts/` and writes `artifacts/extension-package-manifest.json`.
+`pnpm package:extension` builds the production MV3 package at `artifacts/lumoralingo-learn-languages-in-context-<version>.zip` and writes `artifacts/extension-package-manifest.json`.
 
-Before packaging, the command removes every older `lumoralingo-word-highlighter-*.zip` and the previous package manifest so CI cannot hand off a stale extension version.
+Before packaging, the command removes previous extension ZIPs, including legacy `lumoralingo-word-highlighter-*.zip` files, and the previous package manifest so CI cannot hand off a stale build.
 
 The package check asserts:
 
