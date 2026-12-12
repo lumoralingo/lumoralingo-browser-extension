@@ -77,6 +77,6 @@ sudo lumora status
 
 ## 许可证
 
-除非另有说明，本扩展的源代码采用 [AGPL-3.0-only](LICENSE) 许可证。
+本扩展的源代码采用 [AGPL-3.0-only](LICENSE) 许可证。
 
 第三方库、字体等资源适用各自的许可证。

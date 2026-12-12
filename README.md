@@ -77,6 +77,6 @@ The [extension manifest](apps/extension/src/manifest.json) uses static `content_
 
 ## License
 
-This extension’s source code is licensed under [AGPL-3.0-only](LICENSE) unless otherwise noted.
+This extension’s source code is licensed under [AGPL-3.0-only](LICENSE).
 
 Third-party libraries, fonts and other assets retain their own licenses.
