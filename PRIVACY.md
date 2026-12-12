@@ -59,7 +59,7 @@ The connected backend receives only:
 
 Playback tracking does **not** send or retain the video ID, URL, query string, title, channel, captions, lookup context, playback position, duration, rate, or the extension's opaque session version. The additive endpoint has no idempotency key, so ambiguous failed requests are not retried; this may undercount but avoids duplicate increments.
 
-## YouTube Caption Beta
+## YouTube Captions
 
 Live caption support is limited to the top frame of an HTTPS `www.youtube.com/watch` route. It reads only the currently rendered English caption DOM and does not call YouTube timed-text endpoints or private player APIs. Native caption Text and Element nodes are not rewritten; highlights are separate overlay hitboxes.
 

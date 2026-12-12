@@ -13,7 +13,7 @@ import { EXTENSION_VERSION, type ProductionPackageValidation } from "./package-e
 import type { SecurityAuditReport } from "./security-audit.js";
 
 export type AuditStatus = "pass" | "fail" | "needs-owner-decision" | "deferred";
-export type FeatureMaturity = "stable" | "beta" | "deferred";
+export type FeatureMaturity = "stable" | "deferred";
 
 export interface AuditItem {
   id: string;
@@ -791,7 +791,7 @@ export interface YouTubeCompletionEvidence {
 
 export interface YouTubeCompletionEvaluation {
   status: Extract<AuditStatus, "pass" | "fail">;
-  maturity: Extract<FeatureMaturity, "beta" | "deferred">;
+  maturity: FeatureMaturity;
   failures: string[];
   evidence: string[];
 }
@@ -887,7 +887,7 @@ export function evaluateYouTubeCompletionEvidence(
 
   return {
     status: failures.length === 0 ? "pass" : "fail",
-    maturity: failures.length === 0 ? "beta" : "deferred",
+    maturity: failures.length === 0 ? "stable" : "deferred",
     failures,
     evidence
   };
@@ -940,7 +940,7 @@ function addYouTubeReleaseChecks(): void {
   const privacyText = readTextSync(join(workspaceRoot, "PRIVACY.md"));
   const documentationEvidencePassed =
     readmeText.includes("YouTube Study Time Manual Checklist") &&
-    readmeText.includes("YouTube Live Beta Manual Checklist") &&
+    readmeText.includes("YouTube Captions Manual Checklist") &&
     readmeText.includes("https://www.youtube.com/watch") &&
     privacyText.includes("## YouTube Study Time") &&
     privacyText.includes("active-second delta") &&
@@ -967,7 +967,7 @@ function addYouTubeReleaseChecks(): void {
     id: "feature:youtube-captions",
     status: evaluation.status,
     maturity: evaluation.maturity,
-    requirement: "YouTube Caption Live and default-on new-install study-time tracking remain beta only after all v0.3.0 deterministic file, E2E, benchmark hard-gate, package, security, and documentation evidence passes.",
+    requirement: "YouTube captions and study-time tracking require all v0.3.0 file, E2E, benchmark, package, security, documentation, and version checks to pass.",
     evidence: [
       ...evaluation.evidence,
       ...(missingPaths.length > 0 ? missingPaths.map((path) => `missing=${path}`) : ["required v0.3.0 files present"]),
@@ -1113,7 +1113,7 @@ function summarizeMaturity(auditItems: AuditItem[]): Record<FeatureMaturity, num
       accumulator[item.maturity ?? "stable"] += 1;
       return accumulator;
     },
-    { stable: 0, beta: 0, deferred: 0 }
+    { stable: 0, deferred: 0 }
   );
 }
 
@@ -1124,7 +1124,7 @@ function formatReport(report: AuditReport): string {
     `strict: ${report.strict}`,
     `evidenceScope: ${report.evidenceScope}`,
     `summary: pass=${report.summary.pass} fail=${report.summary.fail} needs-owner-decision=${report.summary["needs-owner-decision"]} deferred=${report.summary.deferred}`,
-    `maturity: stable=${report.maturitySummary.stable} beta=${report.maturitySummary.beta} deferred=${report.maturitySummary.deferred}`
+    `maturity: stable=${report.maturitySummary.stable} deferred=${report.maturitySummary.deferred}`
   ];
 
   for (const item of report.items) {

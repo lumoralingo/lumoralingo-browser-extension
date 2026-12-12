@@ -91,7 +91,7 @@ function youtubeCase(metrics: CaptionBenchmarkMetrics | null = passingMetrics())
 }
 
 describe("YouTube completion audit evidence", () => {
-  test("maps passing deterministic evidence to pass with beta maturity", () => {
+  test("reports stable maturity when all required checks pass", () => {
     const evaluation = evaluateYouTubeCompletionEvidence({
       requiredArtifactsPresent: true,
       packageEvidencePassed: true,
@@ -103,8 +103,7 @@ describe("YouTube completion audit evidence", () => {
       benchmarkCase: youtubeCase()
     });
 
-    expect(evaluation).toMatchObject({ status: "pass", maturity: "beta", failures: [] });
-    expect(evaluation.status).not.toBe("beta");
+    expect(evaluation).toMatchObject({ status: "pass", maturity: "stable", failures: [] });
   });
 
   test("does not accept an older benchmark without caption feature metrics", () => {
@@ -127,7 +126,7 @@ describe("YouTube completion audit evidence", () => {
     expect(evaluation).toMatchObject({ status: "fail", maturity: "deferred" });
   });
 
-  test("does not promote an older benchmark version to beta", () => {
+  test("keeps YouTube captions deferred when the benchmark version is outdated", () => {
     const evaluation = evaluateYouTubeCompletionEvidence({
       requiredArtifactsPresent: true,
       packageEvidencePassed: true,
