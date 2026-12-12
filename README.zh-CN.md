@@ -4,10 +4,13 @@
 
 [English](README.md)
 
-在网页和 YouTube 字幕中结合语境查询英语单词和短语，跨设备同步收藏的词汇。
-> 这是 [LumoraLingo](https://github.com/lumoralingo/lumoralingo) 的配套浏览器扩展
+**沉浸于你喜欢的内容，**_自然而然地掌握英语。_
 
-**无需登录、配置 API 密钥或搭建服务器即可开始使用。** 扩展默认使用 Free Dictionary 在线查词。保存生词和高亮显示都在浏览器本地完成。
+> 这款扩展把 [LumoraLingo](https://github.com/lumoralingo/lumoralingo) 的学习体验从书籍和播客延伸到浏览器。读文章、看视频时，遇到生词也不用切换页面。
+
+在网页和 YouTube 字幕中结合语境查询英语单词和短语，跨设备同步收藏的词汇。
+
+**无需登录、配置 API 密钥或搭建服务器即可开始使用。** 扩展默认使用 Free Dictionary 在线查词。你可以在浏览器本地保存和高亮生词，也可以登录后在 LumoraLingo 的学习记录中复习。
 
 | ![选中「detour」并点击放大镜，展开「深度讲解」，查看它在这句话里为什么是「绕道」的意思。](docs/examples/zh-CN/lookup.svg)<br>结合上下文查看中文讲解 | ![按住 Ctrl 双击「improvise」将它加入生词本。这个词立即高亮，在另一篇文章里也会高亮显示。](docs/examples/zh-CN/wordbook.svg)<br>按住 Ctrl 双击，保存并高亮生词 |
 | :---: | :---: |

@@ -4,10 +4,13 @@
 
 [简体中文](README.zh-CN.md)
 
-Look up English words and phrases in context on webpages and in YouTube captions. Sync saved vocabulary across devices.
-> This is the browser extension for [LumoraLingo](https://github.com/lumoralingo/lumoralingo)
+**Immerse yourself in what you love.** *Learn English naturally.*
 
-**No account, API key or local server needed to start.** Free Dictionary is enabled by default for online word lookups. Saving and highlighting work locally in your browser.
+> This extension takes [LumoraLingo](https://github.com/lumoralingo/lumoralingo) beyond books and podcasts. You can keep reading or watching without switching tabs to check a word.
+
+Look up English words and phrases in context on webpages and in YouTube captions. Sync saved vocabulary across devices.
+
+**No account, API key or local server needed to start.** Free Dictionary handles online word lookups by default. Save and highlight words locally in your browser, or sign in to review them later in your LumoraLingo learning history.
 
 | ![Selecting “detour” and clicking the magnifying glass reveals that the walkers took a different route.](docs/examples/lookup.svg)<br>Look up a word in context | ![Holding Ctrl and double-clicking “improvise” saves it to the wordbook. It’s highlighted immediately and again in the next article.](docs/examples/wordbook.svg)<br>Ctrl + double-click to save and highlight |
 | :---: | :---: |
