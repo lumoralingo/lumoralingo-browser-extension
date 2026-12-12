@@ -241,7 +241,8 @@ describe("extension build modes", () => {
       expect(prodPaths.filter((path) => /^onboarding-.*\.(?:webm|mp4|ogv|ogg|mp3|wav|m4a)$/i.test(path))).toEqual([]);
       const practice = prodJavaScriptFiles.find(({ path }) => path === "onboarding-practice.js");
       expect(practice?.text).toContain('from "./i18n.js"');
-      expect(practice?.text).toContain("startContentApplication(createPracticeServices(scenario, uiLocale, stored.explanationLocale))");
+      expect(practice?.text).toContain("createPracticeServices(scenario, uiLocale, stored.explanationLocale)");
+      expect(practice?.text).toContain("startContentApplication(services, window.frameElement?.guideInputSignal)");
       expect(practice?.text).toContain("Look out the window.");
       expect(practice?.text).toContain("caption-visual-line");
       for (const marker of ["Le groupe quitte son trajet habituel", "find a way without a plan"]) {
