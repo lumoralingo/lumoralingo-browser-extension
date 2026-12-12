@@ -921,7 +921,7 @@ else if hover fails:
 
 | 主题 | 建议 |
 | --- | --- |
-| License | MIT 或 Apache-2.0。若后续希望更强专利授权，偏向 Apache-2.0。 |
+| License | 已选用 `AGPL-3.0-only`，与 LumoraLingo 主应用一致。详见 [LICENSE](LICENSE)。 |
 | Provider 生态 | 用 packages/provider-* 拆分，社区可贡献 adapter。 |
 | 安全边界 | 不执行远程 JS；自定义能力走声明式 HTTP mapping。 |
 | 隐私文档 | README 明确说明何时请求后端、发送哪些字段、如何关闭上下文发送。 |

@@ -207,4 +207,6 @@ CI does not test live YouTube pages. Before release, run this checklist in curre
 
 Privacy behavior is documented in `PRIVACY.md`.
 
-No open-source license has been selected yet. The owner still needs to choose one before public release.
+Unless otherwise noted, the original source code of the LumoraLingo browser extension is licensed under the GNU Affero General Public License v3.0 only (`AGPL-3.0-only`). See [`LICENSE`](LICENSE).
+
+Third-party dependencies and bundled resources remain subject to their own licenses.

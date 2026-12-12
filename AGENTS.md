@@ -49,7 +49,7 @@ Production package artifacts are generated under `artifacts/` and must pass `pnp
 
 Security-sensitive changes must pass `pnpm security:audit`; do not add eval/new Function, remote scripts, or required broad host permissions.
 
-Completion audit reports are generated at `reports/completion-audit.json` and `reports/completion-audit.txt`. A `needs-owner-decision` result is expected until the repository owner selects a public license.
+Completion audit reports are generated at `reports/completion-audit.json` and `reports/completion-audit.txt`. The `owner:license` check expects the root `LICENSE` file (`AGPL-3.0-only`).
 
 CI runs `pnpm release:check` and uploads `reports/`, `test-results/`, and `artifacts/` as workflow artifacts.
 

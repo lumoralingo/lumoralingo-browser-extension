@@ -1061,8 +1061,8 @@ function addOwnerDecisionChecks(): void {
     id: "owner:license",
     status: existsSync(licensePath) ? "pass" : "needs-owner-decision",
     requirement: "Public open-source release has an explicit LICENSE file.",
-    evidence: existsSync(licensePath) ? ["LICENSE"] : ["README.md states no open-source license has been selected yet."],
-    hint: "Owner should choose MIT, Apache-2.0, or another license before public release."
+    evidence: existsSync(licensePath) ? ["LICENSE"] : ["Missing root LICENSE file."],
+    hint: "Restore the AGPL-3.0-only LICENSE file before public release."
   });
 }
 

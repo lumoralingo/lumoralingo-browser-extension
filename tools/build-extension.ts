@@ -66,6 +66,7 @@ export async function buildExtension(mode = readBuildMode()): Promise<void> {
     recursive: true,
     filter: (source) => shouldCopyStaticExtensionSource(source)
   });
+  await cp(resolve(workspaceRoot, "LICENSE"), resolve(extensionDistDir, "LICENSE"));
   await copyFlattenedStaticSources();
   await writeRuntimeModule("packages/local-wordbook/src/index.ts", "local-wordbook.js");
   await bundleProviderSdk(mode);
