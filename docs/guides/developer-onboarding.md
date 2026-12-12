@@ -50,6 +50,18 @@ Stop both servers before running automation that starts its own fixtures.
 - [Localization](../../apps/extension/src/i18n.js): interface languages and direction. [Browser messages](../../apps/extension/src/_locales/) supply the extension name and summary.
 - [Bench pages](../../apps/bench-site/cases/) and [mock backend](../../apps/mock-backend/): deterministic examples for [end-to-end tests](../../tests/e2e/) and benchmarks. [Unit tests](../../tests/unit/) exercise individual modules and contracts.
 
+## Translate the README
+
+Each translation lives in `README.<locale>.md`. Use a [supported extension locale](../../apps/extension/src/i18n.js), for example `ja-JP`:
+
+1. Run `pnpm readme:locale ja-JP`. For a new language this creates a Markdown draft from `README.md` with the packaged description and localized image paths. It never replaces existing prose.
+2. Translate the draft and update links to translated headings. In `![description](path.svg)<br>Caption`, translate the description and caption. The caption appears below the demo and doubles as its accessible SVG title. Keep paths, commands and configuration examples intact.
+3. Run `pnpm readme:locale ja-JP` again. Check the language links and four demos, then include the updated READMEs and `docs/examples/ja-JP/` in your change.
+
+The English SVGs supply the animation and English practice material. The first render needs Playwright Chromium and a [production build](#build-modes) in `apps/extension/dist`. It captures the localized Quick guide in a temporary offline profile. Later text edits reuse those captures. To refresh the UI after an extension change, rebuild in production mode and run `pnpm readme:locale ja-JP --capture`. Don’t edit generated SVGs by hand.
+
+Run `pnpm exec vitest run tests/unit/readme-locales.test.ts` to check all translations without a browser.
+
 ## Before opening a pull request
 
 Use [Post-change verification](../playbook/post-change-verification.md) to choose tests and troubleshoot failures, then follow the [Contributing guide](../../CONTRIBUTING.md#open-a-pull-request).

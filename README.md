@@ -2,7 +2,10 @@
 
 # LumoraLingo Browser Extension
 
+[简体中文](README.zh-CN.md)
+
 Look up English words and phrases in context on webpages and in YouTube captions. Sync saved vocabulary across devices.
+> This is the browser extension for [LumoraLingo](https://github.com/lumoralingo/lumoralingo)
 
 **No account, API key or local server needed to start.** Free Dictionary is enabled by default for online word lookups. Saving and highlighting work locally in your browser.
 
@@ -71,4 +74,6 @@ The [extension manifest](apps/extension/src/manifest.json) uses static `content_
 
 ## License
 
-Unless otherwise noted, the original source code is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). Third-party dependencies, fonts and other bundled resources remain subject to their own licenses.
+This extension’s source code is licensed under [AGPL-3.0-only](LICENSE) unless otherwise noted.
+
+Third-party libraries, fonts and other assets retain their own licenses.
