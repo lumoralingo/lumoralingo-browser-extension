@@ -2,8 +2,6 @@ import { describe, expect, test, vi } from "vitest";
 // @ts-expect-error Extension content helpers are shipped as browser-native JS modules.
 import { createCaptionPositionController } from "../../apps/extension/src/content/captions/caption-position-controller.js";
 
-const HELD_ATTRIBUTE = "data-owh-caption-position-held";
-
 function eventHub() {
   const listeners = new Map<string, Array<() => void>>();
   return {
@@ -20,13 +18,12 @@ class ElementStub {
   isConnected = true;
   parent: ElementStub | null = null;
   children: ElementStub[] = [];
-  attributes = new Map<string, string>();
-  computed: Record<string, string> = { top: "auto", bottom: "76px", transform: "none" };
-  textContent = "";
+  computed = { top: "auto", bottom: "76px", transform: "none", marginTop: "4px", height: "60px" };
+  effects = new Set<{ frames: Keyframe[]; pause: () => void }>();
   clientWidth = 960;
   clientHeight = 540;
 
-  constructor(readonly tagName = "DIV", readonly captionContainer = false) {}
+  constructor(readonly captionContainer = false) {}
 
   contains(node: ElementStub): boolean {
     return node === this || this.children.some((child) => child.contains(node));
@@ -34,9 +31,12 @@ class ElementStub {
   closest(): ElementStub | null {
     return this.captionContainer ? this : this.parent?.closest() ?? null;
   }
-  getAttribute(name: string) { return this.attributes.get(name) ?? null; }
-  setAttribute(name: string, value: string) { this.attributes.set(name, value); }
-  removeAttribute(name: string) { this.attributes.delete(name); }
+  animate(frames: Keyframe[]) {
+    const effect = { frames, pause: vi.fn(), cancel: () => this.effects.delete(effect) };
+    this.effects.add(effect);
+    return effect;
+  }
+  get position() { return [...this.effects][0]?.frames[0]; }
   append(child: ElementStub) {
     child.remove();
     child.parent = this;
@@ -54,11 +54,7 @@ function setup() {
   const animationFrames = new Map<number, () => void>();
   let ordinal = 0;
   let notifyResize = () => {};
-  const document = Object.assign(eventHub(), {
-    hidden: false,
-    documentElement: new ElementStub("HTML"),
-    createElement: (tagName: string) => Object.assign(new ElementStub(tagName.toUpperCase()), { isConnected: false })
-  });
+  const document = Object.assign(eventHub(), { hidden: false });
   const window = Object.assign(eventHub(), {
     visualViewport: eventHub(),
     requestAnimationFrame(callback: () => void) {
@@ -67,9 +63,7 @@ function setup() {
       return id;
     },
     cancelAnimationFrame(id: number) { animationFrames.delete(id); },
-    getComputedStyle: (element: ElementStub) => ({
-      getPropertyValue: (property: string) => element.computed[property] ?? ""
-    }),
+    getComputedStyle: (element: ElementStub) => element.computed,
     ResizeObserver: class {
       constructor(callback: () => void) { notifyResize = callback; }
       observe() {}
@@ -77,15 +71,14 @@ function setup() {
     }
   });
   const player = new ElementStub();
-  const container = new ElementStub("DIV", true);
+  const container = new ElementStub(true);
   const root = new ElementStub();
-  document.documentElement.append(player);
   player.append(container);
   container.append(root);
   const frame = { segmentId: "cue-1", revision: 1, surface: { playerRoot: player, captionRoots: [root] } };
   const onChange = vi.fn();
   const controller = createCaptionPositionController({ document, window, onChange });
-  const styles = () => document.documentElement.children.filter((node) => node.tagName === "STYLE");
+  const effects = () => [...container.effects, ...root.effects];
   const flushLayout = () => {
     const pending = Array.from(animationFrames.values());
     animationFrames.clear();
@@ -96,7 +89,7 @@ function setup() {
     controller.setPlayback({ state: "IDLE", holdReasons: [] });
     await Promise.resolve();
   };
-  return { document, window, player, container, root, frame, controller, styles, flushLayout,
+  return { document, window, player, container, root, frame, controller, effects, flushLayout,
     notifyResize: () => notifyResize(), pendingFrames: () => animationFrames.size, onChange, hold, leave };
 }
 
@@ -104,17 +97,19 @@ describe("caption position lifecycle", () => {
   test("leaves captions alone until an interaction starts and releases on the final hold", async () => {
     const app = setup();
     app.controller.setFrame(app.frame);
-    expect(app.styles()).toHaveLength(0);
+    expect(app.effects()).toHaveLength(0);
     app.hold();
-    expect(app.root.getAttribute(HELD_ATTRIBUTE)).not.toBeNull();
-    expect(app.container.getAttribute(HELD_ATTRIBUTE)).not.toBeNull();
-    expect(app.styles()).toHaveLength(1);
+    expect(app.root.position).toMatchObject({ bottom: "76px", marginTop: "4px" });
+    expect(app.root.position).not.toHaveProperty("height");
+    expect(app.container.position).toHaveProperty("height", "60px");
+    for (const effect of app.effects()) {
+      expect(effect.frames[0]).toEqual(effect.frames[1]);
+      expect(effect.pause).toHaveBeenCalledOnce();
+    }
     app.controller.setPlayback({ state: "RELEASE_PENDING", holdReasons: [] });
-    expect(app.styles()).toHaveLength(1);
+    expect(app.effects()).toHaveLength(2);
     await app.leave();
-    expect(app.styles()).toHaveLength(0);
-    expect(app.root.getAttribute(HELD_ATTRIBUTE)).toBeNull();
-    expect(app.container.getAttribute(HELD_ATTRIBUTE)).toBeNull();
+    expect(app.effects()).toHaveLength(0);
     expect(app.onChange.mock.calls.map(([reason]) => reason)).toEqual([
       "caption-position-held", "caption-position-released"
     ]);
@@ -124,46 +119,47 @@ describe("caption position lifecycle", () => {
     const app = setup();
     app.hold();
     app.controller.setFrame(app.frame);
-    const stylesheet = app.styles()[0];
+    const effects = app.effects();
+    expect(effects).toHaveLength(2);
     for (const reason of ["toolbar-focus", "popup-open", "lookup-operation"]) {
       app.controller.setPlayback({ state: "HELD_OWNED", holdReasons: [reason] });
-      expect(app.styles()).toEqual([stylesheet]);
+      expect(app.effects()).toEqual(effects);
     }
     await app.leave();
-    expect(app.styles()).toHaveLength(0);
+    expect(app.effects()).toHaveLength(0);
   });
 
   test("preserves coordinates through an empty hold notification while lookup takes ownership", async () => {
     const app = setup();
     app.controller.setFrame(app.frame);
     app.hold();
-    const stylesheet = app.styles()[0];
+    const effects = app.effects();
     app.root.computed.bottom = "20px";
     app.controller.setPlayback({ state: "HELD_PASSIVE", holdReasons: [] });
     app.controller.setPlayback({ state: "HELD_PASSIVE", holdReasons: ["lookup-operation"] });
     await Promise.resolve();
-    expect(app.styles()).toEqual([stylesheet]);
-    expect(app.styles()[0].textContent).toContain("bottom: 76px !important");
+    expect(app.effects()).toEqual(effects);
+    expect(app.root.position?.bottom).toBe("76px");
     expect(app.onChange).toHaveBeenCalledTimes(1);
     await app.leave();
-    expect(app.styles()).toHaveLength(0);
+    expect(app.effects()).toHaveLength(0);
   });
 
-  test("cleans up inherited position markers after a same-text caption clone", async () => {
+  test("transfers the position to a same-text clone and releases the detached node", async () => {
     const app = setup();
     app.controller.setFrame(app.frame);
     app.hold();
     const replacement = new ElementStub();
-    replacement.attributes = new Map(app.root.attributes);
     replacement.computed = { ...app.root.computed, bottom: "20px" };
     app.root.remove();
     app.container.append(replacement);
     app.controller.setFrame({ ...app.frame, surface: { ...app.frame.surface, captionRoots: [replacement] } });
-    expect(app.root.getAttribute(HELD_ATTRIBUTE)).toBeNull();
-    expect(replacement.getAttribute(HELD_ATTRIBUTE)).not.toBeNull();
+    expect(app.root.effects.size).toBe(0);
+    expect(replacement.position?.bottom).toBe("76px");
+    expect(app.container.effects.size).toBe(1);
     await app.leave();
-    expect(replacement.getAttribute(HELD_ATTRIBUTE)).toBeNull();
-    expect(app.styles()).toHaveLength(0);
+    expect(replacement.effects.size).toBe(0);
+    expect(app.effects()).toHaveLength(0);
   });
 
   test("captures the next caption at its own position instead of reusing the previous cue", () => {
@@ -172,10 +168,9 @@ describe("caption position lifecycle", () => {
     app.hold();
     app.root.computed.bottom = "20px";
     app.controller.setFrame({ ...app.frame, revision: 2 });
-    expect(app.styles()[0].textContent).toContain("bottom: 20px !important");
+    expect(app.root.position?.bottom).toBe("20px");
     app.controller.setFrame(null);
-    expect(app.styles()).toHaveLength(0);
-    expect(app.root.getAttribute(HELD_ATTRIBUTE)).toBeNull();
+    expect(app.effects()).toHaveLength(0);
   });
 
   test.each(["resize", "fullscreenchange", "visual-viewport", "player-size"])(
@@ -190,13 +185,13 @@ describe("caption position lifecycle", () => {
         app.player.clientWidth = 800;
         app.notifyResize();
       } else app.window.emit(event);
-      expect(app.styles()).toHaveLength(0);
+      expect(app.effects()).toHaveLength(0);
       expect(app.pendingFrames()).toBe(1);
       app.root.computed.bottom = "40px";
       app.flushLayout();
-      expect(app.styles()[0].textContent).toContain("bottom: 40px !important");
+      expect(app.root.position?.bottom).toBe("40px");
       await app.leave();
-      expect(app.styles()).toHaveLength(0);
+      expect(app.effects()).toHaveLength(0);
     }
   );
 
@@ -213,7 +208,6 @@ describe("caption position lifecycle", () => {
     }
     expect(app.pendingFrames()).toBe(0);
     app.flushLayout();
-    expect(app.styles()).toHaveLength(0);
-    expect(app.root.getAttribute(HELD_ATTRIBUTE)).toBeNull();
+    expect(app.effects()).toHaveLength(0);
   });
 });

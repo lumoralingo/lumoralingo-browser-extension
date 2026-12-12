@@ -49,10 +49,9 @@ async function openArticle(precedingSentence = "Other notes first.") {
 }
 
 async function lookupWord(article: Page) {
-  const popup = article.locator("[data-owh-popup]");
-  await article.locator("#word").dblclick();
-  if (!(await popup.isVisible())) await article.locator("[data-owh-lookup-trigger]").click();
-  return popup;
+  // Hovering the account highlight also asks for Word Wise consent, independently of lookup.
+  await article.locator("#word .owh-highlight").press("Enter");
+  return article.locator("[data-owh-popup]");
 }
 
 async function lookupSelection(article: Page) {

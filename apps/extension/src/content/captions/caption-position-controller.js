@@ -1,11 +1,10 @@
-const HELD_ATTRIBUTE = "data-owh-caption-position-held";
 const POSITION_PROPERTIES = [
   "top",
   "bottom",
-  "margin-top",
-  "margin-bottom",
-  "padding-top",
-  "padding-bottom",
+  "marginTop",
+  "marginBottom",
+  "paddingTop",
+  "paddingBottom",
   "transform",
   "translate"
 ];
@@ -14,8 +13,6 @@ export function createCaptionPositionController({ document, window, onChange }) 
   let frame = null;
   let active = false;
   let records = [];
-  let stylesheet = null;
-  let ordinal = 0;
   let layoutFrame = 0;
   let observedPlayer = null;
   let playerSize = "";
@@ -33,15 +30,10 @@ export function createCaptionPositionController({ document, window, onChange }) 
     return `${player.clientWidth}:${player.clientHeight}`;
   }
 
-  function restoreAttribute(record) {
-    if (record.element.getAttribute(HELD_ATTRIBUTE) !== record.id) {
-      return;
-    }
-    if (record.previousAttribute === null) {
-      record.element.removeAttribute(HELD_ATTRIBUTE);
-    } else {
-      record.element.setAttribute(HELD_ATTRIBUTE, record.previousAttribute);
-    }
+  function capturePosition(element, container) {
+    const computed = window.getComputedStyle(element);
+    const properties = container ? [...POSITION_PROPERTIES, "height"] : POSITION_PROPERTIES;
+    return Object.fromEntries(properties.map((property) => [property, computed[property]]));
   }
 
   function release() {
@@ -53,11 +45,9 @@ export function createCaptionPositionController({ document, window, onChange }) 
       return;
     }
     for (const record of records) {
-      restoreAttribute(record);
+      record.animation.cancel();
     }
     records = [];
-    stylesheet?.remove();
-    stylesheet = null;
     onChange?.("caption-position-released");
   }
 
@@ -91,52 +81,23 @@ export function createCaptionPositionController({ document, window, onChange }) 
     }
 
     const previousByKey = new Map(records.map((record) => [record.key, record]));
-    // Keep native text in place so the Range overlay and history card share its position.
-    // Stylesheet overrides leave YouTube's inline styles intact for release.
-    const nextRecords = Array.from(targets, ([element, target]) => {
+    for (const record of records) {
+      if (!targets.has(record.element)) {
+        record.animation.cancel();
+      }
+    }
+    records = Array.from(targets, ([element, target]) => {
       const existing = records.find((record) => record.element === element);
       if (existing) {
         return existing;
       }
-      const previous = previousByKey.get(target.key);
-      const currentAttribute = element.getAttribute(HELD_ATTRIBUTE);
-      const computed = window.getComputedStyle(element);
-      const properties = target.container
-        ? [...POSITION_PROPERTIES, "height"]
-        : POSITION_PROPERTIES;
-      const declarations = previous?.declarations ?? properties
-        .map((property) => [property, computed.getPropertyValue(property)])
-        .filter(([, value]) => value)
-        .map(([property, value]) => `${property}: ${value} !important;`)
-        .join("\n");
-      return {
-        element,
-        key: target.key,
-        id: String(++ordinal),
-        // A same-text clone can inherit our marker; restore the original value.
-        previousAttribute: previous && currentAttribute === previous.id
-          ? previous.previousAttribute
-          : currentAttribute,
-        declarations
-      };
+      const position = previousByKey.get(target.key)?.position ?? capturePosition(element, target.container);
+      // A paused effect pins this exact node without changing native attributes or inline styles.
+      // Cancel only our effect on release, revealing the player's latest layout.
+      const animation = element.animate([position, position], { id: "owh-caption-position", duration: Infinity });
+      animation.pause();
+      return { element, key: target.key, position, animation };
     });
-    for (const record of records) {
-      if (!targets.has(record.element)) {
-        restoreAttribute(record);
-      }
-    }
-    for (const record of nextRecords) {
-      record.element.setAttribute(HELD_ATTRIBUTE, record.id);
-    }
-    stylesheet ??= document.createElement("style");
-    stylesheet.setAttribute("data-owh-caption-position-style", "");
-    stylesheet.textContent = nextRecords.map((record) =>
-      `[${HELD_ATTRIBUTE}="${record.id}"] {\n${record.declarations}\ntransition: none !important;\n}`
-    ).join("\n");
-    if (!stylesheet.isConnected) {
-      document.documentElement.append(stylesheet);
-    }
-    records = nextRecords;
     onChange?.("caption-position-held");
   }
 

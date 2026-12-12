@@ -221,7 +221,8 @@ h1 {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, *::details-content {
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    /* Even a tiny nonzero duration delays visibility and blocks focus on newly active steps. */
+    transition: none !important;
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;

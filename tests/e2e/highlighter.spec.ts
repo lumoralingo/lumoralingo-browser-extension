@@ -2847,8 +2847,9 @@ test("extension refresh rotates once and requires website sign-in after an uncer
     await expect(page.locator("#status")).toHaveText("Signed in as learner@example.com.");
 
     await removeAccessToken();
+    // GET can return a cached snapshot before background token rotation completes.
     const results = await Promise.all(Array.from({ length: 3 }, () =>
-      sendExtensionRuntimeMessage<{ ok: boolean }>(page, { type: "OWH_GET_LUMORA_HIGHLIGHT_STATE" })
+      sendExtensionRuntimeMessage<{ ok: boolean }>(page, { type: "OWH_REFRESH_LUMORA_HIGHLIGHT_STATE" })
     ));
     expect(results.every((result) => result.ok)).toBe(true);
     expect(refreshRequests()).toHaveLength(1);
@@ -3852,8 +3853,8 @@ test("active LLM profile drives contextual explanations through its custom endpo
     await expect(localizedToggle).toBeVisible();
     await expect(simpleToggle).toHaveAttribute("aria-expanded", "false");
     await expect(localizedToggle).toHaveAttribute("aria-expanded", "false");
-    await expect(simpleToggle).toContainText("Simple English");
-    await expect(localizedToggle).toContainText("Detailed explanation");
+    await expect(simpleToggle).toContainText("Simple explanation");
+    await expect(localizedToggle).toContainText("Deep explanation");
     await expect(localizedToggle.locator("svg[aria-hidden='true']")).toBeVisible();
     expect(await simpleToggle.evaluate((button) => button.parentElement === button.nextElementSibling?.parentElement)).toBe(true);
     await simpleToggle.click();

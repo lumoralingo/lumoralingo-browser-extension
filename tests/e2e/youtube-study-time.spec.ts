@@ -16,7 +16,7 @@ let extensionId: string;
 
 const ACTIVITY_PATH = "/api/content/activity";
 
-test.beforeAll(async () => {
+test.beforeEach(async () => {
   benchSite = await startBenchSite();
   mockBackend = await startMockBackend({ port: 0 });
   const launched = await launchExtensionContext();
@@ -24,7 +24,7 @@ test.beforeAll(async () => {
   extensionId = await getExtensionId(context);
 });
 
-test.afterAll(async () => {
+test.afterEach(async () => {
   await context?.close();
   await benchSite?.close();
   await mockBackend?.close();
@@ -34,19 +34,11 @@ test("default-on tracking sends only aggregate YouTube seconds and disable disca
   const optionsPage = await openExtensionPage("options.html");
   const trackingToggle = optionsPage.locator("#youtubePlaybackTrackingEnabled");
   await expect(trackingToggle).toBeChecked();
-  await expect(optionsPage.locator("#youtube-playback-tracking-disclosure")).toContainText(
-    "enabled by default for new installs"
-  );
-  await expect(optionsPage.locator("#youtube-playback-tracking-disclosure")).toContainText(
-    "aggregated active seconds and your local date"
-  );
-  await expect(optionsPage.locator("#youtube-playback-tracking-disclosure")).toContainText(
-    "does not send video identity, title, URL, or captions"
+  await expect(optionsPage.locator("#youtube-playback-tracking-disclosure")).toHaveText(
+    "On by default for new installs. When on and signed in, LumoraLingo receives only the total active playback time and your local date."
   );
 
-  await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-  await optionsPage.locator("#lumora-login").click();
-  await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
+  await signIn(optionsPage);
   await optionsPage.close();
 
   await setExtensionStorage(context, {
@@ -76,7 +68,7 @@ test("default-on tracking sends only aggregate YouTube seconds and disable disca
     media.currentTime = 0;
   });
   await page.waitForTimeout(100);
-  await resetMockBackend();
+  clearRequestLog();
 
   await video.evaluate(async (element) => {
     await (element as HTMLVideoElement).play();
@@ -116,7 +108,7 @@ test("default-on tracking sends only aggregate YouTube seconds and disable disca
     return sum + Number(body.active_seconds_delta ?? 0);
   }, 0)).toBeGreaterThanOrEqual(1);
   for (const request of requests) {
-    expect(request.headers.authorization).toBe("Bearer lumora-access-token");
+    expect(request.headers.authorization).toBe("Bearer lumora-access-token-1");
     expect(Object.keys(request.body as Record<string, unknown>).sort()).toEqual([
       "active_seconds_delta",
       "local_date",
@@ -141,7 +133,7 @@ test("default-on tracking sends only aggregate YouTube seconds and disable disca
     media.currentTime = 0;
   });
   await page.waitForTimeout(100);
-  await resetMockBackend();
+  clearRequestLog();
   await video.evaluate(async (element) => {
     await (element as HTMLVideoElement).play();
   });
@@ -164,11 +156,7 @@ test("YouTube home-to-watch SPA navigation keeps activity sender authorization",
   });
   const optionsPage = await openExtensionPage("options.html");
   await expect(optionsPage.locator("#youtubePlaybackTrackingEnabled")).toBeChecked();
-  if (await optionsPage.locator("#lumora-signed-in-status").textContent() !== "Signed in") {
-    await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
-    await optionsPage.locator("#lumora-login").click();
-    await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
-  }
+  await signIn(optionsPage);
   await optionsPage.close();
 
   const [fixtureHtml, fixtureMedia] = await Promise.all([
@@ -194,7 +182,7 @@ test("YouTube home-to-watch SPA navigation keeps activity sender authorization",
   const video = page.locator("#fixture-video");
   await video.evaluate((element) => (element as HTMLVideoElement).pause());
   await page.waitForTimeout(100);
-  await resetMockBackend();
+  clearRequestLog();
 
   await page.evaluate(() => {
     history.pushState({}, "", "/watch?v=spa-video");
@@ -228,9 +216,15 @@ function activityRequests() {
   return mockBackend.requests.filter((request) => request.path === ACTIVITY_PATH);
 }
 
-async function resetMockBackend(): Promise<void> {
-  const response = await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
-  expect(response.ok).toBe(true);
+function clearRequestLog(): void {
+  // /__reset would invalidate the access and refresh tokens issued at sign-in.
+  mockBackend.requests.length = 0;
+}
+
+async function signIn(optionsPage: Page): Promise<void> {
+  await optionsPage.locator("#lumoraBackendOrigin").fill(mockBackend.baseUrl);
+  await optionsPage.locator("#lumora-login").click();
+  await expect(optionsPage.locator("#lumora-signed-in-status")).toHaveText("Signed in");
 }
 
 async function openExtensionPage(path: string): Promise<Page> {

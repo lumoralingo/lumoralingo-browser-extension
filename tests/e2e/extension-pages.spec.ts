@@ -57,7 +57,8 @@ test("Word Wise defaults to the account source and explains when sign-in is need
     await expect(hint).toBeVisible();
     await expect(hint).toContainText("Sign in under Account");
 
-    await hover.uncheck();
+    await page.locator("label.switch").filter({ has: hover }).click();
+    await expect(hover).not.toBeChecked();
     await source.selectOption("custom");
     await expect(hint).toBeHidden();
     await source.selectOption("account");

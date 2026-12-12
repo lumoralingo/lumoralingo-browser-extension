@@ -552,7 +552,7 @@ for (const portalMode of ["document", "scaled-fullscreen"] as const) {
         await page.screenshot({ path: test.info().outputPath(`caption-position-${hoverSource}-${portalMode}.png`) });
 
         await page.mouse.move(1, 1);
-        await expect(page.locator("[data-owh-caption-position-style]")).toHaveCount(0);
+        await expectCaptionPositionHeld(page, false);
         await expect(page.locator("[data-owh-caption-position-held]")).toHaveCount(0);
         await expect(history).toBeHidden();
         await expect.poll(async () => (await source.boundingBox())!.y - nativeBox.y).toBeGreaterThan(40);
@@ -585,11 +585,11 @@ test("caption position remains held through the lookup toolbar and popup until d
     const popup = page.locator("[data-owh-popup]");
     await expect(popup).toHaveAttribute("data-state", "success");
     await page.mouse.move(1, 1);
-    await expect(page.locator("[data-owh-caption-position-style]")).toHaveCount(1);
+    await expectCaptionPositionHeld(page, true);
     expect((await source.boundingBox())!.y).toBeCloseTo(originalTop, 0);
     await page.keyboard.press("Escape");
     await expect(popup).toHaveCount(0);
-    await expect(page.locator("[data-owh-caption-position-style]")).toHaveCount(0);
+    await expectCaptionPositionHeld(page, false);
     await expect.poll(async () => (await source.boundingBox())!.y - originalTop).toBeGreaterThan(40);
   } finally {
     await page.close();
@@ -606,10 +606,10 @@ test("caption position recalibrates for fullscreen and viewport changes during s
     await page.locator("#movie_player").evaluate(async (element) => (element as HTMLElement).requestFullscreen());
     await expect(page.locator("[data-owh-caption-portal]")).toHaveAttribute("data-owh-caption-portal", "fullscreen");
     await expect(page.locator("#caption-layer")).toHaveCSS("bottom", "20px");
-    await expect(page.locator("[data-owh-caption-position-style]")).toHaveCount(1);
+    await expectCaptionPositionHeld(page, true);
     await page.setViewportSize({ width: 900, height: 650 });
     await expect(page.locator("#caption-layer")).toHaveCSS("bottom", "20px");
-    await expect(page.locator("[data-owh-caption-position-style]")).toHaveCount(1);
+    await expectCaptionPositionHeld(page, true);
     await expect.poll(async () => {
       const sourceBox = (await page.locator(".ytp-caption-segment").first().boundingBox())!;
       const hitbox = (await page.locator("[data-owh-interaction-target='caption-highlight'][aria-label='Look up resilient']").boundingBox())!;
@@ -620,7 +620,7 @@ test("caption position recalibrates for fullscreen and viewport changes during s
     await expect(page.locator("#caption-layer")).toHaveCSS("bottom", "20px");
     await page.keyboard.press("Escape");
     await page.mouse.move(1, 1);
-    await expect(page.locator("[data-owh-caption-position-style]")).toHaveCount(0);
+    await expectCaptionPositionHeld(page, false);
   } finally {
     await page.close();
   }
@@ -2545,6 +2545,13 @@ test("user seek overrides an owned caption pause without an extension resume", a
   )).toBe(0);
   await page.close();
 });
+
+async function expectCaptionPositionHeld(page: Page, held: boolean): Promise<void> {
+  const targets = page.locator("#caption-layer, #caption-layer > .caption-window");
+  await expect.poll(() => targets.evaluateAll((elements) => elements.map((element) =>
+    element.getAnimations().filter((animation) => animation.id === "owh-caption-position").length
+  ))).toEqual(held ? [1, 1] : [0, 0]);
+}
 
 async function installAutoHidingControls(page: Page): Promise<void> {
   await page.addStyleTag({ content: `

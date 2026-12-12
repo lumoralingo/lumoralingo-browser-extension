@@ -222,8 +222,11 @@ test("six-step install guide opens Settings after practice without changing Hist
     await practice.locator("#movie_player").hover({ position: { x: 12, y: 12 } });
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await expect(train).toHaveCSS("animation-play-state", "paused");
-    await practice.locator("[data-owh-interaction-target='caption-highlight'][aria-label='Look up curious']").hover();
+    const curious = practice.getByRole("button", { name: "Look up curious", exact: true });
+    await curious.hover();
     await expect(train).toHaveCSS("animation-play-state", "paused");
+    await expect(lookup).toBeHidden();
+    await curious.click();
     await lookup.click();
     await expectContext("Stay curious.");
     await expect(popup).toContainText("Eager to learn or know more about something.");
