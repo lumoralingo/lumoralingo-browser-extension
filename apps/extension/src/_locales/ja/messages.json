@@ -4,7 +4,7 @@
     "description": "ブラウザーに表示される拡張機能名"
   },
   "extensionDescription": {
-    "message": "LumoraLingo のブラウザー拡張機能で、ウェブページや YouTube の字幕から学べます。保存した内容は LumoraLingo アプリの学習履歴に同期されます。",
+    "message": "ウェブページや YouTube の字幕で英単語やフレーズの意味を文脈に沿って確認。保存した単語やフレーズをデバイス間で同期できます。",
     "description": "ブラウザーに表示される拡張機能の説明"
   },
   "extensionActionTitle": {

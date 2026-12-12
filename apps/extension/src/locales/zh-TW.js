@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "未知",
   "manifest.name": "LumoraLingo – 在語境中學語言",
   "manifest.description":
-    "使用 LumoraLingo 瀏覽器擴充功能，從網頁和 YouTube 字幕中學習。登入後，你儲存的學習紀錄會同步到 LumoraLingo 應用程式，方便回顧和繼續學習。",
+    "在網頁和 YouTube 字幕中依上下文查詢英文單字和片語，跨裝置同步儲存的詞彙。",
   "manifest.actionTitle": "開啟 LumoraLingo 學習記錄",
   "brand.extension": "LumoraLingo 擴充功能",
   "localization.heading": "語言",

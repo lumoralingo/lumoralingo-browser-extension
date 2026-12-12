@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "Tidak diketahui",
   "manifest.name": "LumoraLingo – Belajar bahasa dalam konteks",
   "manifest.description":
-    "Belajar dari web dan takarir YouTube. Pendamping ini menyinkronkan materi tersimpan ke riwayat belajar di aplikasi LumoraLingo.",
+    "Lihat arti kata dan frasa bahasa Inggris di web dan subtitel YouTube sesuai konteks. Sinkronkan kosakata di semua perangkat.",
   "manifest.actionTitle": "Buka riwayat LumoraLingo",
   "brand.extension": "Ekstensi LumoraLingo",
   "localization.heading": "Bahasa",

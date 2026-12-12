@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "Không xác định",
   "manifest.name": "LumoraLingo – Học ngôn ngữ qua ngữ cảnh",
   "manifest.description":
-    "Học từ trang web và phụ đề YouTube. Tiện ích này đồng bộ nội dung bạn lưu vào lịch sử học tập trong ứng dụng LumoraLingo.",
+    "Tra từ và cụm từ tiếng Anh theo ngữ cảnh trên trang web và trong phụ đề YouTube. Đồng bộ từ đã lưu giữa các thiết bị.",
   "manifest.actionTitle": "Mở lịch sử LumoraLingo",
   "brand.extension": "Tiện ích LumoraLingo",
   "localization.heading": "Ngôn ngữ",

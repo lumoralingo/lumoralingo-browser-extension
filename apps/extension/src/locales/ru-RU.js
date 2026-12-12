@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "Неизвестно",
   "manifest.name": "LumoraLingo – Учите языки в контексте",
   "manifest.description":
-    "Учите языки на сайтах и по субтитрам YouTube. Дополнение синхронизирует сохранённое с историей обучения в приложении LumoraLingo.",
+    "Узнавайте значения английских слов и фраз на сайтах и в субтитрах YouTube. Синхронизируйте словарь между устройствами.",
   "manifest.actionTitle": "Открыть историю LumoraLingo",
   "brand.extension": "Расширение LumoraLingo",
   "localization.heading": "Язык",

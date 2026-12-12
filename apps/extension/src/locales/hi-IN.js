@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "अज्ञात",
   "manifest.name": "LumoraLingo – संदर्भ में भाषाएँ सीखें",
   "manifest.description":
-    "वेबपेज और YouTube कैप्शन से सीखें। इस ब्राउज़र साथी से सहेजी गई सामग्री LumoraLingo ऐप में आपकी सीख के रिकॉर्ड में सिंक होती है।",
+    "वेबपेज और YouTube सबटाइटल में अंग्रेज़ी शब्दों और वाक्यांशों का अर्थ संदर्भ के अनुसार जानें। सहेजे गए शब्द सभी डिवाइस पर सिंक करें।",
   "manifest.actionTitle": "LumoraLingo सीखने का इतिहास खोलें",
   "brand.extension": "LumoraLingo एक्सटेंशन",
   "localization.heading": "भाषा",

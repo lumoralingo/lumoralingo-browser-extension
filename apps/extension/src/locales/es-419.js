@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "Desconocido",
   "manifest.name": "LumoraLingo – Aprende idiomas en contexto",
   "manifest.description":
-    "Aprende de páginas web y subtítulos de YouTube. Este complemento sincroniza lo que guardas con tu historial en la app LumoraLingo.",
+    "Consulta palabras y frases en inglés en páginas web y subtítulos de YouTube. Sincroniza tu vocabulario entre dispositivos.",
   "manifest.actionTitle": "Abrir el historial de LumoraLingo",
   "brand.extension": "Extensión LumoraLingo",
   "localization.heading": "Idioma",

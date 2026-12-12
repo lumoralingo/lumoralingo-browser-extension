@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "ไม่ทราบ",
   "manifest.name": "LumoraLingo – เรียนภาษาในบริบท",
   "manifest.description":
-    "เรียนจากหน้าเว็บและคำบรรยาย YouTube ส่วนขยายคู่หูนี้จะซิงค์สิ่งที่คุณบันทึกไปยังประวัติการเรียนในแอป LumoraLingo",
+    "ดูความหมายของคำและวลีภาษาอังกฤษตามบริบทบนหน้าเว็บและในคำบรรยาย YouTube ซิงค์คำศัพท์ที่บันทึกไว้ระหว่างอุปกรณ์",
   "manifest.actionTitle": "เปิดประวัติการเรียนรู้ LumoraLingo",
   "brand.extension": "ส่วนขยาย LumoraLingo",
   "localization.heading": "ภาษา",

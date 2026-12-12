@@ -32,7 +32,7 @@ const messages = {
   "common.unknown": "알 수 없음",
   "manifest.name": "LumoraLingo – 문맥 속에서 언어 배우기",
   "manifest.description":
-    "LumoraLingo 브라우저 확장 프로그램으로 웹페이지와 YouTube 자막에서 학습하세요. 저장한 내용은 LumoraLingo 앱의 학습 기록에 동기화됩니다.",
+    "웹페이지와 YouTube 자막에서 영어 단어와 표현의 뜻을 문맥에 맞게 확인하고, 저장한 어휘를 여러 기기에서 동기화하세요.",
   "manifest.actionTitle": "LumoraLingo 학습 기록 열기",
   "brand.extension": "LumoraLingo 확장 프로그램",
   "localization.heading": "언어",
