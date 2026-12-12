@@ -2,8 +2,6 @@
 
 This browser companion to the LumoraLingo language learning app lets you look up words and phrases in context on webpages and in YouTube captions. When you’re signed in, what you save syncs to your learning history in the app, where you can revisit it and keep learning.
 
-The implementation plan is tracked in `browser_word_highlighter_agent_validation_plan_v0_1_updated.md`.
-
 ## Current Scope
 
 - MV3 Chrome/Edge extension skeleton with content script, service worker, options page, span highlighting, hover popup, and diagnostics.

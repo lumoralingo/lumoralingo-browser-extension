@@ -1,7 +1,5 @@
 # Agent Workflow
 
-Use `browser_word_highlighter_agent_validation_plan_v0_1_updated.md` as the source plan.
-
 ## Standard Checks
 
 ```sh
@@ -27,7 +25,7 @@ Run `pnpm test:e2e` and `pnpm bench` sequentially because both rebuild `apps/ext
 
 `pnpm release:check` runs verify, saves benchmark history, validates the production extension package, and writes the completion audit.
 
-`pnpm completion:audit` maps the plan requirements to scripts, files, benchmark artifacts, package validation, and owner decisions. Use `pnpm completion:audit:strict` before public release.
+`pnpm completion:audit` maps release requirements to scripts, files, benchmark artifacts, package validation, and owner decisions. Use `pnpm completion:audit:strict` before public release.
 
 CI runs `pnpm release:check` and uploads `reports/`, `test-results/`, and `artifacts/` as workflow artifacts.
 
@@ -38,7 +36,7 @@ CI runs `pnpm release:check` and uploads `reports/`, `test-results/`, and `artif
 - Performance failure: compare `reports/<case>/baselines.json` and `reports/<case>/diagnostics.json`.
 - Visual artifact: inspect `reports/<case>/screenshot.png`.
 - Browser trace: inspect `reports/<case>/trace.zip`.
-- Plan coverage: inspect `reports/completion-audit.json`.
+- Release requirements: inspect `reports/completion-audit.json`.
 - Regression check: run `pnpm bench:compare <baseline.json> <current.json>`.
 - Large page regression: start with `pnpm bench -- --case=large-static-100k`.
 

@@ -1071,7 +1071,7 @@ function addDeferredRoadmapChecks(): void {
     {
       id: "deferred:ci-dashboard",
       requirement: "CI benchmark dashboard is future productization; V0.3.0 writes reports/history locally and in CI artifacts.",
-      evidence: ["browser_word_highlighter_agent_validation_plan_v0_1_updated.md section 12.3", ".github/workflows/ci.yml"]
+      evidence: ["tools/benchmark-history.ts", ".github/workflows/ci.yml"]
     }
   ];
 

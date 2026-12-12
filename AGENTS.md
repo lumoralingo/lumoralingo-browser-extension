@@ -1,8 +1,6 @@
 # Agent Workflow
 
-This repository is being prepared for the browser word highlighter validation system described in `browser_word_highlighter_agent_validation_plan_v0_1_updated.md`.
-
-Current scope: V0.1 verified MVP loop: deterministic mock backend, bench pages, MV3 extension, diagnostics, Playwright E2E, and benchmark reports.
+This repository contains the LumoraLingo MV3 browser extension, deterministic mock backend, bench pages, diagnostics, Playwright E2E tests, and benchmark reports.
 
 The current local suite also includes dynamic DOM, open shadow DOM, hostile CSS, infinite scroll, long-page scroll, same-origin iframe, mock YouTube captions, site activation/revocation, provider contracts, text-source adapter contracts, token refresh, security audit, and report redaction coverage.
 
@@ -17,7 +15,7 @@ Recommended local checks:
 7. For benchmark regressions, compare reports with `pnpm bench:compare <baseline.json> <current.json>`.
 8. Before release-oriented changes, run `pnpm verify`.
 9. Before packaging/release handoff, run `pnpm release:check`.
-10. To audit plan coverage directly, run `pnpm completion:audit`; use `pnpm completion:audit:strict` before public release.
+10. To audit release requirements, run `pnpm completion:audit`; use `pnpm completion:audit:strict` before public release.
 
 Run `pnpm test:e2e` and `pnpm bench` sequentially because both rebuild `apps/extension/dist`.
 
