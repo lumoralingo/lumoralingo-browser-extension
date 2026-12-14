@@ -1,3 +1,11 @@
+import {
+  canonicalizeText, DEFAULT_LEARNING_LANGUAGE, isLearningLanguage,
+  resolveContentLanguage, resolveLanguageContext, type ItemType, type LearningLanguage
+} from "@lumoralingo/language-core";
+import { isVocabularyLogRequest, type VocabularyLogRequest } from "@lumoralingo/language-core/contracts";
+import { lexicalSelection } from "./lexical.js";
+
+export { DEFAULT_LEARNING_LANGUAGE, lexicalSelection };
 export type LocalWordSource = "imported" | "unknown";
 
 export interface CachedLookupDefinition {
@@ -37,6 +45,8 @@ export interface NormalizedLookupCacheStore<T = unknown> {
 }
 
 export interface LocalWordEntry {
+  learningLanguage: LearningLanguage;
+  ownerIdentity: string | null;
   id: string;
   surface: string;
   canonical: string;
@@ -50,6 +60,8 @@ export interface LocalWordEntry {
 }
 
 export interface ImportedWordList {
+  learningLanguage: LearningLanguage;
+  contentLanguage: string;
   id: "imported-default";
   name: string;
   importedAt: string;
@@ -69,6 +81,10 @@ export interface UnknownWordList {
 export type PendingWordbookSyncPhase = "pending" | "uploaded";
 
 export interface PendingWordbookSyncItem {
+  learningLanguage: LearningLanguage;
+  contentLanguage: string;
+  itemType: ItemType;
+  submission: Readonly<VocabularyLogRequest>;
   id: string;
   ownerIdentity: string | null;
   surface: string;
@@ -100,7 +116,7 @@ export interface NormalizedPendingWordbookSyncQueue {
 
 export interface Wordbook {
   revision: string;
-  lang: "en";
+  lang: LearningLanguage;
   words: LocalWordEntry[];
   phrases: LocalWordEntry[];
 }
@@ -118,11 +134,11 @@ export const LOCAL_WORDBOOK_ID = "local-wordbook";
 export const LOOKUP_CACHE_SCHEMA_VERSION = 3;
 export const LOOKUP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const LOOKUP_CACHE_MAX_ENTRIES = 500;
-export const PENDING_WORDBOOK_SYNC_SCHEMA_VERSION = 1;
+export const PENDING_WORDBOOK_SYNC_SCHEMA_VERSION = 2;
 export const PENDING_WORDBOOK_SYNC_INITIAL_RETRY_MS = 30 * 1000;
 export const PENDING_WORDBOOK_SYNC_MAX_RETRY_MS = 6 * 60 * 60 * 1000;
 
-const WORD_RE = /^[A-Za-z]+(?:['’\-][A-Za-z]+)*$/;
+
 const LOOKUP_CACHE_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 export function createEmptyLookupCacheStore<T = unknown>(): LookupCacheStore<T> {
@@ -146,55 +162,23 @@ export function normalizePendingWordbookSyncQueue(
   value: unknown,
   now = Date.now()
 ): NormalizedPendingWordbookSyncQueue {
-  if (
-    !isRecord(value) ||
-    value.schemaVersion !== PENDING_WORDBOOK_SYNC_SCHEMA_VERSION ||
-    !Array.isArray(value.items)
-  ) {
-    return {
-      queue: createEmptyPendingWordbookSyncQueue(new Date(now).toISOString()),
-      changed: true
-    };
+  // Absence is the only new-store case. Never repair by filtering or inferring ownership.
+  if (value === undefined) {
+    return { queue: createEmptyPendingWordbookSyncQueue(new Date(now).toISOString()), changed: true };
   }
-
-  let changed = false;
-  const byOwnerAndCanonical = new Map<string, PendingWordbookSyncItem>();
-  for (const rawItem of value.items) {
-    const item = normalizePendingWordbookSyncItem(rawItem, now);
-    if (!item) {
-      changed = true;
-      continue;
-    }
-    const key = pendingWordbookSyncItemKey(item.ownerIdentity, item.canonical);
-    const existing = byOwnerAndCanonical.get(key);
-    if (!existing || Date.parse(item.updatedAt) >= Date.parse(existing.updatedAt)) {
-      if (existing) {
-        changed = true;
-      }
-      byOwnerAndCanonical.set(key, item);
-    } else {
-      changed = true;
-    }
-    if (JSON.stringify(rawItem) !== JSON.stringify(item)) {
-      changed = true;
-    }
+  if (!isRecord(value) || value.schemaVersion !== PENDING_WORDBOOK_SYNC_SCHEMA_VERSION ||
+      !Array.isArray(value.items) || typeof value.revision !== "string" || !value.revision) {
+    throw new Error("Unsupported or damaged wordbook sync queue. Original data retained.");
   }
-
-  const items = Array.from(byOwnerAndCanonical.values()).sort(comparePendingWordbookSyncItems);
-  const revision = typeof value.revision === "string" && value.revision
-    ? value.revision
-    : revisionFor("pending-sync", new Date(now).toISOString());
-  if (revision !== value.revision || items.length !== value.items.length) {
-    changed = true;
-  }
-  return {
-    queue: {
-      schemaVersion: PENDING_WORDBOOK_SYNC_SCHEMA_VERSION,
-      revision,
-      items
-    },
-    changed
-  };
+  const ids = new Set<string>();
+  const items = value.items.map((item: unknown) => {
+    if (!validPendingItem(item) || ids.has(item.id)) {
+      throw new Error("Damaged or ambiguous wordbook operation. Original data retained.");
+    }
+    ids.add(item.id);
+    return item;
+  });
+  return { queue: { schemaVersion: value.schemaVersion, revision: value.revision, items }, changed: false };
 }
 
 export function enqueuePendingWordbookSync(
@@ -203,7 +187,9 @@ export function enqueuePendingWordbookSync(
     id: string;
     ownerIdentity?: string | null;
     surface: string;
-    canonical?: string;
+    learningLanguage: LearningLanguage;
+    contentLanguage: string;
+    contentRevision?: string;
     retainLocal?: boolean;
     sourceId?: string | null;
     sourceTitle?: string | null;
@@ -213,82 +199,53 @@ export function enqueuePendingWordbookSync(
 ): { queue: PendingWordbookSyncQueue; item: PendingWordbookSyncItem; added: boolean } {
   const now = finiteNonNegativeNumber(input.now, Date.now());
   const nowIso = new Date(now).toISOString();
-  const surface = String(input.surface ?? "").trim();
-  const canonical = normalizeWord(input.canonical ?? surface);
-  if (!isValidWordSurface(canonical) && !isValidPhraseSurface(canonical)) {
-    throw new Error(`Invalid word: ${input.surface}`);
-  }
-  const ownerIdentity = optionalOwnerIdentity(input.ownerIdentity);
-  const normalized = normalizePendingWordbookSyncQueue(value, now).queue;
-  const matching = normalized.items.filter((item) =>
-    item.canonical === canonical &&
-    (item.ownerIdentity === ownerIdentity || (ownerIdentity !== null && item.ownerIdentity === null))
-  );
-  const existing = matching.find((item) => item.ownerIdentity === ownerIdentity) ?? matching[0];
-  const retained = normalized.items.filter((item) => !matching.includes(item));
+  const { id, surface, learningLanguage, contentLanguage } = input;
+  const identity = lexicalSelection(surface, learningLanguage);
+  if (!identity) throw new Error("Invalid lexical selection.");
+  const ownerIdentity = input.ownerIdentity ?? null;
+  const { canonicalText: canonical, itemType } = identity;
+  const source = optionalPendingSourceFields(input);
+  const submission: VocabularyLogRequest = {
+    operation_id: id, word: surface, learning_language: learningLanguage, item_type: itemType,
+    content_language: contentLanguage, source_type: "browser_extension",
+    source_id: source.sourceId ?? null, source_title: source.sourceTitle ?? null,
+    context_sentence: source.contextSentence ?? null, content_revision: input.contentRevision ?? null
+  };
+  const queue = normalizePendingWordbookSyncQueue(value, now).queue;
   const item: PendingWordbookSyncItem = {
-    id: existing?.id ?? String(input.id || "").trim(),
-    ownerIdentity,
-    surface: surface || existing?.surface || canonical,
-    canonical,
-    retainLocal: existing?.retainLocal ?? Boolean(input.retainLocal),
-    ...optionalPendingSourceFields(input, existing),
-    createdAt: existing?.createdAt ?? nowIso,
-    updatedAt: nowIso,
-    phase: "pending",
-    attemptCount: 0,
-    nextAttemptAt: now
+    id, ownerIdentity, surface, canonical, learningLanguage, contentLanguage, itemType,
+    submission, retainLocal: Boolean(input.retainLocal), ...source, createdAt: nowIso,
+    updatedAt: nowIso, phase: "pending", attemptCount: 0, nextAttemptAt: now
   };
-  if (!item.id) {
-    throw new Error("Pending wordbook sync item id is required.");
+  if (!validPendingItem(item)) throw new Error("Invalid wordbook sync operation.");
+  const prior = queue.items.find((entry) => entry.id === id);
+  if (prior && (ownerIdentity !== prior.ownerIdentity || !sameSubmission(prior.submission, submission))) {
+    throw new Error("Conflicting wordbook operation id.");
   }
-  return {
-    queue: pendingWordbookSyncQueueWithItems([...retained, item], now),
-    item,
-    added: !existing
-  };
+  const existing = prior ?? queue.items.find((entry) =>
+    entry.ownerIdentity === ownerIdentity && entry.learningLanguage === learningLanguage &&
+    entry.itemType === itemType && entry.canonical === canonical &&
+    entry.contentLanguage === contentLanguage && entry.sourceId === source.sourceId &&
+    entry.sourceTitle === source.sourceTitle &&
+    entry.contextSentence === source.contextSentence && entry.submission.content_revision === submission.content_revision);
+  if (existing) return { queue, item: existing, added: false };
+  return { queue: pendingWordbookSyncQueueWithItems([...queue.items, item], now), item, added: true };
 }
 
 export function claimAnonymousPendingWordbookSyncItems(
   value: unknown,
-  ownerIdentityValue: string,
+  ownerIdentity: string,
   now = Date.now()
 ): { queue: PendingWordbookSyncQueue; claimedCount: number } {
-  const ownerIdentity = optionalOwnerIdentity(ownerIdentityValue);
-  if (!ownerIdentity) {
-    throw new Error("Pending wordbook sync owner identity is required.");
-  }
-  const normalized = normalizePendingWordbookSyncQueue(value, now).queue;
-  const anonymous = normalized.items.filter((item) => item.ownerIdentity === null);
-  if (anonymous.length === 0) {
-    return { queue: normalized, claimedCount: 0 };
-  }
-
-  const byKey = new Map<string, PendingWordbookSyncItem>();
-  for (const item of normalized.items.filter((candidate) => candidate.ownerIdentity !== null)) {
-    byKey.set(pendingWordbookSyncItemKey(item.ownerIdentity, item.canonical), item);
-  }
-  const nowIso = new Date(now).toISOString();
-  for (const item of anonymous) {
-    const key = pendingWordbookSyncItemKey(ownerIdentity, item.canonical);
-    const existing = byKey.get(key);
-    const claimed: PendingWordbookSyncItem = {
-      ...(existing ?? item),
-      ...item,
-      id: existing?.id ?? item.id,
-      ownerIdentity,
-      createdAt: earliestIsoTimestamp(existing?.createdAt, item.createdAt),
-      updatedAt: nowIso,
-      phase: item.phase === "pending" ? "pending" : existing?.phase ?? item.phase,
-      attemptCount: item.phase === "pending" ? item.attemptCount : existing?.attemptCount ?? item.attemptCount,
-      nextAttemptAt: Math.min(existing?.nextAttemptAt ?? item.nextAttemptAt, item.nextAttemptAt)
-    };
-    byKey.set(key, claimed);
-  }
-  return {
-    queue: pendingWordbookSyncQueueWithItems(Array.from(byKey.values()), now),
-    claimedCount: anonymous.length
-  };
+  if (!validOwner(ownerIdentity)) throw new Error("Pending wordbook sync owner identity is required.");
+  const queue = normalizePendingWordbookSyncQueue(value, now).queue;
+  let claimedCount = 0;
+  const items = queue.items.map((item) => {
+    if (item.ownerIdentity !== null) return item;
+    claimedCount++;
+    return { ...item, ownerIdentity, updatedAt: nextTimestamp(item, now) };
+  });
+  return { queue: claimedCount ? pendingWordbookSyncQueueWithItems(items, now) : queue, claimedCount };
 }
 
 export function pendingWordbookSyncItemsForOwner(
@@ -309,20 +266,21 @@ export function pendingWordbookSyncItemsForOwner(
 
 export function markPendingWordbookSyncUploaded(
   value: unknown,
-  input: { id: string; expectedUpdatedAt: string; remoteCanonical?: string; now?: number }
+  input: { id: string; expectedUpdatedAt: string; ownerIdentity: string; remoteCanonical: string; now?: number }
 ): { queue: PendingWordbookSyncQueue; item: PendingWordbookSyncItem | null } {
   const now = finiteNonNegativeNumber(input.now, Date.now());
   const normalized = normalizePendingWordbookSyncQueue(value, now).queue;
   let updated: PendingWordbookSyncItem | null = null;
   const items = normalized.items.map((item) => {
-    if (item.id !== input.id || item.updatedAt !== input.expectedUpdatedAt || item.phase !== "pending") {
+    if (item.id !== input.id || item.updatedAt !== input.expectedUpdatedAt || item.phase !== "pending" ||
+        item.ownerIdentity !== input.ownerIdentity || item.canonical !== input.remoteCanonical) {
       return item;
     }
     updated = {
       ...withoutPendingWordbookSyncError(item),
       phase: "uploaded",
-      remoteCanonical: normalizeWord(input.remoteCanonical ?? item.canonical),
-      updatedAt: new Date(now).toISOString(),
+      remoteCanonical: input.remoteCanonical,
+      updatedAt: nextTimestamp(item, now),
       nextAttemptAt: now
     };
     return updated;
@@ -356,7 +314,7 @@ export function markPendingWordbookSyncFailed(
     const attemptCount = item.attemptCount + 1;
     updated = {
       ...item,
-      updatedAt: new Date(now).toISOString(),
+      updatedAt: nextTimestamp(item, now),
       attemptCount,
       nextAttemptAt: now + pendingWordbookSyncRetryDelayMs(attemptCount),
       lastErrorCategory: boundedOptionalString(input.category, 64) ?? "network",
@@ -372,12 +330,18 @@ export function markPendingWordbookSyncFailed(
 
 export function removeConfirmedPendingWordbookSyncItems(
   value: unknown,
-  itemIds: Iterable<string>,
+  confirmed: Iterable<PendingWordbookSyncItem>,
   now = Date.now()
 ): { queue: PendingWordbookSyncQueue; removedCount: number } {
   const normalized = normalizePendingWordbookSyncQueue(value, now).queue;
-  const ids = new Set(itemIds);
-  const items = normalized.items.filter((item) => !(item.phase === "uploaded" && ids.has(item.id)));
+  const expected = new Map(Array.from(confirmed, (item) => [item.id, item]));
+  const items = normalized.items.filter((item) => {
+    const match = expected.get(item.id);
+    return !match || !item.ownerIdentity || item.phase !== "uploaded" || match.phase !== "uploaded" ||
+      match.ownerIdentity !== item.ownerIdentity || match.updatedAt !== item.updatedAt ||
+      match.learningLanguage !== item.learningLanguage || match.itemType !== item.itemType ||
+      match.canonical !== item.canonical || !sameSubmission(match.submission, item.submission);
+  });
   const removedCount = normalized.items.length - items.length;
   return {
     queue: removedCount > 0 ? pendingWordbookSyncQueueWithItems(items, now) : normalized,
@@ -479,35 +443,34 @@ export function parseWordListText(input: {
 
   const text = String(input.text).replace(/^\uFEFF/u, "");
   const values = input.format === "csv" ? csvWordListValues(text) : text.split(/\r\n?|\n/u);
+  const { contentLanguage } = resolveContentLanguage({ text: values.join("\n") });
+  const { learningLanguage } = resolveLanguageContext({ contentLanguage });
+  if (!learningLanguage) throw new Error("Unsupported wordbook language.");
   for (const value of values) {
-    const surface = value.trim().replace(/\s+/gu, " ");
-    if (!surface) {
-      continue;
-    }
-    const canonical = normalizeImportedWordbookEntry(surface);
-    const phrase = canonical.includes(" ");
-    if (
-      surface.length < 2 || surface.length > 200 ||
-      !(phrase ? isValidPhraseSurface(canonical) : isValidWordSurface(canonical))
-    ) {
+    const surface = value.trim();
+    if (!surface) continue;
+    const identity = lexicalSelection(surface, learningLanguage);
+    if (!identity) {
       ignoredCount += 1;
       continue;
     }
+    const { canonicalText: canonical, itemType } = identity;
     if (seen.has(canonical)) {
       duplicateCount += 1;
       continue;
     }
 
     seen.add(canonical);
-    const entries = phrase ? phrases : words;
+    const entries = itemType === "phrase" ? phrases : words;
     entries.push(createLocalWordEntry({
-      surface, canonical, source: "imported", now, kind: phrase ? "phrase" : "word"
+      surface, canonical, source: "imported", now, kind: itemType, learningLanguage
     }));
   }
 
   const revision = revisionFor("imported", now);
   const list: ImportedWordList = {
     id: "imported-default",
+    learningLanguage, contentLanguage,
     name: input.name?.trim() || "Imported Word List",
     importedAt: now,
     revision,
@@ -534,6 +497,8 @@ export function createEmptyUnknownWordList(now = new Date().toISOString()): Unkn
 }
 
 export function addUnknownWordToList(input: {
+  learningLanguage?: LearningLanguage;
+  ownerIdentity?: string | null;
   list?: UnknownWordList | null;
   surface: string;
   definition?: CachedLookupResult;
@@ -541,19 +506,19 @@ export function addUnknownWordToList(input: {
 }): { list: UnknownWordList; entry: LocalWordEntry; added: boolean } {
   const now = input.now ?? new Date().toISOString();
   const surface = input.surface.trim();
-  const kind = surface.split(/\s+/u).length > 1 ? "phrase" : "word";
-  if (kind === "word" ? !isValidWordSurface(surface) : !isValidPhraseSurface(surface)) {
-    throw new Error(`Invalid word: ${input.surface}`);
-  }
-
-  const canonical = normalizeWord(surface);
+  const { learningLanguage = DEFAULT_LEARNING_LANGUAGE, ownerIdentity = null } = input;
+  const identity = lexicalSelection(surface, learningLanguage);
+  if (!identity) throw new Error("Invalid lexical selection.");
+  const { canonicalText: canonical, itemType: kind } = identity;
   const list = cloneUnknownWordList(input.list) ?? createEmptyUnknownWordList(now);
   const entries = kind === "phrase" ? list.phrases! : list.words;
-  const existingIndex = entries.findIndex((word) => word.canonical === canonical);
+  const existingIndex = entries.findIndex((word) => word.canonical === canonical &&
+    word.learningLanguage === learningLanguage && word.ownerIdentity === ownerIdentity);
   const entry = createLocalWordEntry({
     surface,
     canonical,
     source: "unknown",
+    ownerIdentity, learningLanguage,
     now,
     kind,
     definition: input.definition
@@ -578,12 +543,14 @@ export function addUnknownWordToList(input: {
 
 export function removableLocalWordCanonicals(
   list: UnknownWordList | null,
-  queue: PendingWordbookSyncQueue
+  queue: PendingWordbookSyncQueue,
+  learningLanguage = DEFAULT_LEARNING_LANGUAGE
 ): Set<string> {
   const queued = new Set<string>();
   const removable = new Set<string>();
   for (const item of queue.items) {
-    const canonical = normalizeImportedWordbookEntry(item.surface);
+    if (item.learningLanguage !== learningLanguage) continue;
+    const canonical = item.canonical;
     queued.add(canonical);
     queued.add(normalizeImportedWordbookEntry(item.canonical));
     if (isAnonymousPendingSave(item)) {
@@ -591,7 +558,7 @@ export function removableLocalWordCanonicals(
     }
   }
   for (const entry of [...(list?.words ?? []), ...(list?.phrases ?? [])]) {
-    if (entry?.source === "unknown" && typeof entry.canonical === "string") {
+    if (entry?.source === "unknown" && entry.learningLanguage === learningLanguage && entry.ownerIdentity === null) {
       const canonical = normalizeImportedWordbookEntry(entry.canonical);
       if (canonical && !queued.has(canonical)) {
         removable.add(canonical);
@@ -605,25 +572,20 @@ export function removeLocallySavedWord(
   list: UnknownWordList | null,
   queue: PendingWordbookSyncQueue,
   value: string,
-  now = Date.now()
+  now = Date.now(),
+  learningLanguage = DEFAULT_LEARNING_LANGUAGE
 ): { list: UnknownWordList | null; queue: PendingWordbookSyncQueue } {
   const canonical = normalizeImportedWordbookEntry(value);
-  if (!canonical || !removableLocalWordCanonicals(list, queue).has(canonical)) {
+  if (!canonical || !removableLocalWordCanonicals(list, queue, learningLanguage).has(canonical)) {
     return { list, queue };
   }
 
-  // Match the saved surface so older queue items with a different lookup headword can be cancelled.
-  const matchesTerm = (item: PendingWordbookSyncItem) =>
-    normalizeImportedWordbookEntry(item.surface) === canonical;
-  const items = queue.items.filter((item) => !matchesTerm(item) || !isAnonymousPendingSave(item));
-  // Account-owned queue items may still need their copy in the local list.
-  const keepLocalCopy = items.some((item) =>
-    matchesTerm(item) || normalizeImportedWordbookEntry(item.canonical) === canonical
-  );
+  const items = queue.items.filter((item) => item.learningLanguage !== learningLanguage ||
+    item.canonical !== canonical || !isAnonymousPendingSave(item));
   let nextList = list;
-  if (list && !keepLocalCopy) {
+  if (list) {
     const keepEntry = (entry: LocalWordEntry) => entry?.source !== "unknown" ||
-      typeof entry.canonical !== "string" || normalizeImportedWordbookEntry(entry.canonical) !== canonical;
+      entry.ownerIdentity !== null || entry.learningLanguage !== learningLanguage || entry.canonical !== canonical;
     const words = list.words.filter(keepEntry);
     const phrases = (list.phrases ?? []).filter(keepEntry);
     if (words.length !== list.words.length || phrases.length !== (list.phrases?.length ?? 0)) {
@@ -641,6 +603,7 @@ function isAnonymousPendingSave(item: PendingWordbookSyncItem): boolean {
 }
 
 export function mergeWordbooks(input: {
+  learningLanguage?: LearningLanguage;
   importedWordList?: ImportedWordList | null;
   unknownWordList?: UnknownWordList | null;
   revision?: string;
@@ -648,29 +611,15 @@ export function mergeWordbooks(input: {
   const words = new Map<string, LocalWordEntry>();
   const phrases = new Map<string, LocalWordEntry>();
 
-  for (const word of input.importedWordList?.words ?? []) {
-    if (word.highlight !== true || word.status !== "learning") {
-      continue;
+  const learningLanguage = input.learningLanguage ?? DEFAULT_LEARNING_LANGUAGE;
+  for (const list of [input.importedWordList, input.unknownWordList]) {
+    for (const [target, entries] of [[words, list?.words], [phrases, list?.phrases]] as const) {
+      for (const entry of entries ?? []) {
+        if (entry.learningLanguage === learningLanguage && entry.highlight && entry.status === "learning") {
+          target.set(entry.canonical, entry);
+        }
+      }
     }
-    words.set(word.canonical, word);
-  }
-  for (const phrase of input.importedWordList?.phrases ?? []) {
-    if (phrase.highlight === true && phrase.status === "learning") {
-      phrases.set(phrase.canonical, phrase);
-    }
-  }
-
-  for (const word of input.unknownWordList?.words ?? []) {
-    if (word.highlight !== true || word.status !== "learning") {
-      continue;
-    }
-    words.set(word.canonical, word);
-  }
-  for (const phrase of input.unknownWordList?.phrases ?? []) {
-    if (phrase.highlight !== true || phrase.status !== "learning") {
-      continue;
-    }
-    phrases.set(phrase.canonical, { ...phrase, kind: "phrase" });
   }
 
   const revision =
@@ -681,7 +630,7 @@ export function mergeWordbooks(input: {
 
   return {
     revision,
-    lang: "en",
+    lang: learningLanguage,
     words: Array.from(words.values()),
     phrases: Array.from(phrases.values())
   };
@@ -702,6 +651,8 @@ export function exportUnknownWordsJson(list?: UnknownWordList | null): string {
       revision: safeList.revision,
       exportedAt: new Date().toISOString(),
       words: safeList.words.map((word) => ({
+        learningLanguage: word.learningLanguage,
+        itemType: word.kind,
         surface: word.surface,
         canonical: word.canonical,
         definition: word.definition,
@@ -709,6 +660,8 @@ export function exportUnknownWordsJson(list?: UnknownWordList | null): string {
         addedAt: word.addedAt
       })),
       phrases: (safeList.phrases ?? []).map((phrase) => ({
+        learningLanguage: phrase.learningLanguage,
+        itemType: phrase.kind,
         surface: phrase.surface,
         canonical: phrase.canonical,
         definition: phrase.definition,
@@ -722,20 +675,17 @@ export function exportUnknownWordsJson(list?: UnknownWordList | null): string {
 }
 
 export function normalizeWord(value: string): string {
-  return value.trim().replace(/\s+/gu, " ").toLocaleLowerCase("en-US");
+  return canonicalizeText(String(value ?? ""));
 }
 
-export function normalizeImportedWordbookEntry(value: string): string {
-  return normalizeWord(value.normalize("NFKC").replace(/[‘’]/gu, "'"));
-}
+export const normalizeImportedWordbookEntry = normalizeWord;
 
 export function isValidWordSurface(value: string): boolean {
-  return WORD_RE.test(value.trim());
+  return lexicalSelection(value)?.itemType === "word";
 }
 
 export function isValidPhraseSurface(value: string): boolean {
-  const words = value.trim().split(/\s+/u);
-  return words.length > 1 && words.every((word) => isValidWordSurface(word));
+  return lexicalSelection(value)?.itemType === "phrase";
 }
 
 export function revisionFor(prefix: string, now: string): string {
@@ -743,6 +693,8 @@ export function revisionFor(prefix: string, now: string): string {
 }
 
 function createLocalWordEntry(input: {
+  learningLanguage: LearningLanguage;
+  ownerIdentity?: string | null;
   surface: string;
   canonical: string;
   source: LocalWordSource;
@@ -751,7 +703,9 @@ function createLocalWordEntry(input: {
   definition?: CachedLookupResult;
 }): LocalWordEntry {
   return {
-    id: `${input.source}:${input.canonical}`,
+    id: `${input.source}:${input.learningLanguage}:${input.kind}:${input.canonical}`,
+    learningLanguage: input.learningLanguage,
+    ownerIdentity: input.ownerIdentity ?? null,
     surface: input.surface,
     canonical: input.canonical,
     variants: [],
@@ -815,49 +769,51 @@ function csvWordListValues(text: string): string[] {
     : rows.map((values) => values[0]);
 }
 
-function normalizePendingWordbookSyncItem(
-  value: unknown,
-  now: number
-): PendingWordbookSyncItem | null {
-  if (!isRecord(value)) {
-    return null;
+function sameSubmission(left: Readonly<VocabularyLogRequest>, right: Readonly<VocabularyLogRequest>) {
+  // The wire payload has scalar fields. Storage may reorder them across worker restarts.
+  return Object.keys(left).length === Object.keys(right).length &&
+    (Object.keys(left) as Array<keyof VocabularyLogRequest>).every((key) => left[key] === right[key]);
+}
+
+function validOwner(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const owner = JSON.parse(value);
+    return JSON.stringify(owner) === value && Array.isArray(owner) && owner.length === 2 && typeof owner[0] === "string" &&
+      new URL(owner[0]).origin === owner[0] && typeof owner[1] === "string" && !!owner[1].trim();
+  } catch {
+    return false;
   }
-  const id = typeof value.id === "string" ? value.id.trim() : "";
-  const surface = typeof value.surface === "string" ? value.surface.trim() : "";
-  const canonical = normalizeWord(typeof value.canonical === "string" ? value.canonical : surface);
-  if (
-    !id ||
-    !surface ||
-    (!isValidWordSurface(canonical) && !isValidPhraseSurface(canonical))
-  ) {
-    return null;
-  }
-  const createdAt = validIsoTimestamp(value.createdAt) ?? new Date(now).toISOString();
-  const updatedAt = validIsoTimestamp(value.updatedAt) ?? createdAt;
-  const phase: PendingWordbookSyncPhase = value.phase === "uploaded" ? "uploaded" : "pending";
-  const remoteCanonical = boundedOptionalString(value.remoteCanonical, 512);
-  return {
-    id,
-    ownerIdentity: optionalOwnerIdentity(value.ownerIdentity),
-    surface,
-    canonical,
-    retainLocal: value.retainLocal === true,
-    ...optionalPendingSourceFields(value),
-    createdAt,
-    updatedAt,
-    phase,
-    ...(phase === "uploaded" && remoteCanonical
-      ? { remoteCanonical: normalizeWord(remoteCanonical) }
-      : {}),
-    attemptCount: finiteNonNegativeInteger(value.attemptCount, 0),
-    nextAttemptAt: finiteNonNegativeNumber(value.nextAttemptAt, now),
-    ...(boundedOptionalString(value.lastErrorCategory, 64)
-      ? { lastErrorCategory: boundedOptionalString(value.lastErrorCategory, 64) }
-      : {}),
-    ...(boundedOptionalString(value.lastErrorMessage, 512)
-      ? { lastErrorMessage: boundedOptionalString(value.lastErrorMessage, 512) }
-      : {})
-  };
+}
+
+function nextTimestamp(item: PendingWordbookSyncItem, now: number): string {
+  return new Date(Math.max(now, Date.parse(item.updatedAt) + 1)).toISOString();
+}
+
+function validPendingItem(value: unknown): value is PendingWordbookSyncItem {
+  if (!isRecord(value) || !isLearningLanguage(value.learningLanguage) ||
+      typeof value.surface !== "string" || typeof value.contentLanguage !== "string" ||
+      typeof value.id !== "string" || !/^[a-zA-Z0-9:_-]{1,200}$/.test(value.id) ||
+      !(value.ownerIdentity === null || validOwner(value.ownerIdentity)) ||
+      !validIsoTimestamp(value.createdAt) || !validIsoTimestamp(value.updatedAt) ||
+      Date.parse(value.updatedAt as string) < Date.parse(value.createdAt as string) ||
+      (value.lastErrorMessage !== undefined && typeof value.lastErrorMessage !== "string") ||
+      (value.lastErrorCategory !== undefined && typeof value.lastErrorCategory !== "string") ||
+      typeof value.retainLocal !== "boolean" || !Number.isSafeInteger(value.attemptCount) ||
+      Number(value.attemptCount) < 0 || !Number.isFinite(value.nextAttemptAt) || Number(value.nextAttemptAt) < 0 ||
+      !isVocabularyLogRequest(value.submission)) return false;
+  const { submission } = value;
+  const context = resolveLanguageContext({ contentLanguage: value.contentLanguage, defaultLanguage: value.learningLanguage });
+  const identity = lexicalSelection(value.surface, value.learningLanguage);
+  return context.contentLanguage === value.contentLanguage && context.learningLanguage === value.learningLanguage &&
+    !!identity && identity.itemType === value.itemType && identity.canonicalText === value.canonical &&
+    submission.operation_id === value.id && submission.word === value.surface &&
+    submission.learning_language === value.learningLanguage && submission.content_language === value.contentLanguage &&
+    submission.item_type === value.itemType && submission.source_type === "browser_extension" &&
+    submission.source_id === (value.sourceId ?? null) && submission.source_title === (value.sourceTitle ?? null) &&
+    submission.context_sentence === (value.contextSentence ?? null) &&
+    ((value.phase === "pending" && value.remoteCanonical === undefined) ||
+      (value.phase === "uploaded" && value.ownerIdentity !== null && value.remoteCanonical === value.canonical));
 }
 
 function optionalPendingSourceFields(
@@ -865,12 +821,11 @@ function optionalPendingSourceFields(
     sourceId?: unknown;
     sourceTitle?: unknown;
     contextSentence?: unknown;
-  },
-  fallback?: PendingWordbookSyncItem
+  }
 ): Pick<PendingWordbookSyncItem, "sourceId" | "sourceTitle" | "contextSentence"> {
-  const sourceId = boundedOptionalString(value.sourceId, 4096) ?? fallback?.sourceId;
-  const sourceTitle = boundedOptionalString(value.sourceTitle, 512) ?? fallback?.sourceTitle;
-  const contextSentence = boundedOptionalString(value.contextSentence, 4000) ?? fallback?.contextSentence;
+  const sourceId = typeof value.sourceId === "string" ? value.sourceId.trim() : undefined;
+  const sourceTitle = boundedOptionalString(value.sourceTitle, 512);
+  const contextSentence = typeof value.contextSentence === "string" ? value.contextSentence.trim() : undefined;
   return {
     ...(sourceId ? { sourceId } : {}),
     ...(sourceTitle ? { sourceTitle } : {}),
@@ -889,9 +844,6 @@ function pendingWordbookSyncQueueWithItems(
   };
 }
 
-function pendingWordbookSyncItemKey(ownerIdentity: string | null, canonical: string): string {
-  return `${ownerIdentity ?? "anonymous"}\u0000${canonical}`;
-}
 
 function comparePendingWordbookSyncItems(
   left: PendingWordbookSyncItem,
@@ -923,12 +875,6 @@ function validIsoTimestamp(value: unknown): string | undefined {
   return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : undefined;
 }
 
-function earliestIsoTimestamp(left: string | undefined, right: string): string {
-  if (!left) {
-    return right;
-  }
-  return Date.parse(left) <= Date.parse(right) ? left : right;
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));

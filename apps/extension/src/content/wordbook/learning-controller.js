@@ -1,3 +1,4 @@
+import { languageForHandle, lexicalSelection } from "../language-context.js";
 import { extensionI18n } from "../../i18n.js";
 
 const t = (key, values) => extensionI18n.t(key, values);
@@ -41,13 +42,21 @@ export function createLearningController(options) {
     sendMessage,
     validateTargetAction
   } = options.actions;
-  let learningOperationIndex = 0;
+  function learningFields(handle, surface) {
+    const context = languageForHandle(handle);
+    return {
+      ...context, itemType: lexicalSelection(surface, context.learningLanguage)?.itemType,
+      opaqueWordbookKey: wordbook.opaqueWordbookKey, sessionVersion: options.runtimeConfigState?.lumoraSessionVersion
+    };
+  }
   async function runLearningAction(action, input) {
     if (!consumeTrustedOperationCapability(input.capability, "learning")) {
       return false;
     }
     const handle = input.handle;
     const lookupOperation = input.lookupOperation ?? null;
+    const subject = lookupOperation?.actionSubject ?? handle;
+    if (subject?.completeTokens === false || !languageForHandle(subject).learningLanguage) return false;
     const interactionOrigin = input.interactionOrigin ?? interactionOriginForHandle(handle);
     const dictionaryTarget = input.learningTarget?.kind === "dictionary"
       ? normalize(input.learningTarget.canonical)
@@ -105,13 +114,13 @@ export function createLearningController(options) {
       return markWordKnown(input.surface, input.canonical, input.button, {
         quickAction: Boolean(input.quickAction),
         interactionOrigin,
-        handle
+        handle, subject
       });
     }
     if (action === "mark-learning") {
       return markWordLearning(input.surface, input.canonical, input.button, {
         interactionOrigin,
-        handle
+        handle, subject
       });
     }
   }
@@ -134,10 +143,10 @@ export function createLearningController(options) {
     lookupOperation = null
   ) {
     const operationId = nextLearningOperationId();
-    const requestedCanonical = normalize(
-      handle?.matchKind === "selection" ? surface : result?.word ?? surface
-    );
-    const requestedKind = requestedCanonical.includes(" ") ? "phrase" : "word";
+    const requestedCanonical = normalize(surface);
+    const fields = learningFields(lookupOperation?.actionSubject ?? handle, surface);
+    const requestedKind = fields.itemType;
+    if (!requestedKind) return false;
     const captionLearningSelection = captureCaptionLearningSelection(handle);
     logLearningEvent("add:start", {
       operationId,
@@ -175,7 +184,7 @@ export function createLearningController(options) {
     let response;
     try {
       response = await sendMessage({
-        type: "OWH_ADD_UNKNOWN_WORD",
+        type: "OWH_ADD_UNKNOWN_WORD", ...fields,
         word: surface,
         canonical: requestedCanonical,
         definition: result,
@@ -326,7 +335,7 @@ export function createLearningController(options) {
     const releaseTargetRetention = retainTargetAcrossHighlightMutation(handle);
     try {
       const response = await sendMessage({
-        type: "OWH_REMOVE_LOCALLY_SAVED_WORD",
+        type: "OWH_REMOVE_LOCALLY_SAVED_WORD", ...learningFields(lookupOperation?.actionSubject ?? handle, canonical),
         canonical,
         interactionOrigin
       }).catch(() => null);
@@ -365,7 +374,7 @@ export function createLearningController(options) {
     let response;
     try {
       response = await sendMessage({
-        type: "OWH_MARK_KNOWN",
+        type: "OWH_MARK_KNOWN", ...learningFields(options.subject ?? options.handle, surface),
         word: surface,
         canonical: normalize(canonical ?? surface),
         operationId,
@@ -457,7 +466,7 @@ export function createLearningController(options) {
     let response;
     try {
       response = await sendMessage({
-        type: "OWH_MARK_LEARNING",
+        type: "OWH_MARK_LEARNING", ...learningFields(options.subject ?? options.handle, surface),
         word: surface,
         canonical: normalize(canonical ?? surface),
         operationId,
@@ -621,8 +630,7 @@ export function createLearningController(options) {
   }
 
   function nextLearningOperationId() {
-    learningOperationIndex += 1;
-    return `learning-${Date.now().toString(36)}-${learningOperationIndex.toString(36)}`;
+    return `learning-${Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-")}`;
   }
 
   return Object.freeze({ highlightCountForCanonical, runLearningAction });

@@ -1,4 +1,5 @@
 import { normalizeSurface } from "../../../../../packages/core-highlighter/src/index.js";
+import { identifyLexicalItem, matchEntries } from "@lumoralingo/language-core";
 import { handleLookupStreamPort } from "../../background/lookup/lookup-stream.js";
 import { resolveSupportedLocale, translate } from "../../i18n.js";
 import { PRACTICE_CAPTION_CUES } from "./practice-captions.js";
@@ -62,7 +63,7 @@ export function createPracticeServices(scenario, uiLocale, explanationLocale) {
 
   function wordbook() {
     return {
-      revision: `practice-${revision}`,
+      lang: "en", revision: `practice-${revision}`,
       words: Array.from(learning.values()).filter((entry) => entry.kind === "word"),
       phrases: Array.from(learning.values()).filter((entry) => entry.kind === "phrase"),
       mastered: {
@@ -128,8 +129,8 @@ function practiceGlosses(items) {
 }
 
 function entryFor(canonical) {
-  const kind = canonical.includes(" ") ? "phrase" : "word";
-  return { id: `practice:${kind}:${canonical}`, surface: canonical, canonical, kind, source: "unfamiliar" };
+  const { itemType: kind, learningLanguage } = identifyLexicalItem(canonical, "en");
+  return { id: `practice:${kind}:${canonical}`, learningLanguage, surface: canonical, canonical, kind, source: "unfamiliar" };
 }
 
 function connectPracticeLookup(contextSettings) {
@@ -192,8 +193,8 @@ async function practiceLookup(message, { signal, onLookupStart, onProviderResult
 function practiceContext(message, word, canonical, { uiLocale, locale }) {
   const compact = (value) => String(value ?? "").slice(0, CONTEXT_LIMIT)
     .replace(/\s+/gu, " ").replace(/\s+([,.;:!?])/gu, "$1").trim();
-  const term = new RegExp(`\\b${canonical.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}\\b`, "u");
-  const containsTerm = (text) => Boolean(canonical) && term.test(normalizeSurface(text));
+  const containsTerm = (text) => Boolean(canonical) &&
+    matchEntries(text, { words: [canonical], phrases: [] }, { learningLanguage: "en" }).length > 0;
   // The shared caption request includes the selected cue separately from its rolling history.
   const cue = compact(message.accountContext);
   const context = (containsTerm(cue) ? cue : compact(message.context)) || compact(word);

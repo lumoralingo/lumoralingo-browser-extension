@@ -1,3 +1,5 @@
+import { DEFAULT_LEARNING_LANGUAGE } from "@lumoralingo/language-core";
+import { languageAtNode, pageLanguage } from "../language-context.js";
 export function createHighlightStateController(controllerOptions) {
   const {
     captionHistory,
@@ -30,8 +32,38 @@ export function createHighlightStateController(controllerOptions) {
     opaqueKeyFromPayload,
     sendMessage
   } = controllerOptions.actions;
+  let waitingForLanguage = false;
+
+  function supportedSourceLanguage() {
+    const page = pageLanguage();
+    if (page.learningLanguage) return page.learningLanguage;
+    for (const element of document.body?.querySelectorAll("[lang]") ?? []) {
+      const { learningLanguage } = languageAtNode(element);
+      if (learningLanguage) return learningLanguage;
+    }
+    return controllerOptions.captionLanguage?.();
+  }
+
+  function sourceLanguageChanged() {
+    if (waitingForLanguage && runtimeConfigState.siteEnabled && supportedSourceLanguage()) {
+      waitingForLanguage = false;
+      scheduleConfigReconcile("supported-content", { reloadWordbook: true });
+    }
+  }
+
   async function loadAndApplyWordbook(totalStartedAt = performance.now(), options = {}) {
     if (!runtimeConfigState.siteEnabled) {
+      return;
+    }
+    const learningLanguage = supportedSourceLanguage();
+    waitingForLanguage = !learningLanguage;
+    if (!learningLanguage) {
+      wordbook.invalidateMatcherRequests();
+      diagnostics.revision = `unsupported:${pageLanguage().contentLanguage}`;
+      installMutationObserver();
+      installOpenShadowRootObservers(document.body);
+      refreshDiagnostics();
+      writeDiagnostics();
       return;
     }
     const request = wordbook.beginMatcherRequest(
@@ -39,7 +71,7 @@ export function createHighlightStateController(controllerOptions) {
       runtimeConfigState.opaqueWordbookKey
     );
     const wordbookResponse = await sendMessage({
-      type: "OWH_GET_WORDBOOK",
+      type: "OWH_GET_WORDBOOK", learningLanguage,
       site: location.origin
     });
     const responseOpaqueKey = opaqueKeyFromPayload(
@@ -113,6 +145,7 @@ export function createHighlightStateController(controllerOptions) {
   }
 
   async function applyHighlightStateUpdate(message) {
+    if (message?.wordbook?.lang && message.wordbook.lang !== DEFAULT_LEARNING_LANGUAGE) return;
     logLearningEvent("state-update:start", {
       operationId: message?.operationId ?? null,
       incomingRevision: message?.revision ?? message?.wordbook?.revision ?? null,
@@ -223,6 +256,7 @@ export function createHighlightStateController(controllerOptions) {
     disableHighlightingForCurrentPage,
     enableHighlightingForCurrentPage,
     loadAndApplyWordbook,
+    sourceLanguageChanged,
     unwrapHighlights
   });
 }

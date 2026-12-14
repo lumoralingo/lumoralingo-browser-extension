@@ -1,3 +1,4 @@
+import { resolveLanguageContext } from "@lumoralingo/language-core";
 import { extensionI18n } from "../i18n.js";
 import { DEFAULT_INLINE_GLOSS_SOURCE, DEFAULT_YOUTUBE_CAPTION_HISTORY_COUNT } from "../../../../packages/extension-config/src/index.js";
 import { onboardingPracticeScenario } from "../../runtime-src/onboarding-document.js";
@@ -174,7 +175,7 @@ export function startContentApplication(practice = null, guideInputSignal) {
   const DIAGNOSTICS_ID = "__owh_diagnostics__";
   const EXPECTED_ID = "owh-expected";
   const SHADOW_STYLE_ID = "__owh_shadow_style__";
-  const TOKEN_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
+
   const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION", "CODE"]);
   const MUTATION_DEBOUNCE_MS = 40;
   const SELECTION_LOOKUP_DEBOUNCE_MS = 80;
@@ -911,6 +912,7 @@ export function startContentApplication(practice = null, guideInputSignal) {
     startCaptionLookupOperation
   } = lookupPopup;
   learning = createLearningController({
+    runtimeConfigState,
     actions: {
       applyHighlightStateUpdate: (...args) => highlightState.applyHighlightStateUpdate(...args),
       arrayOfStrings,
@@ -1081,6 +1083,7 @@ export function startContentApplication(practice = null, guideInputSignal) {
       }
       currentCaptionFrame = value;
       if (value) {
+        highlightState?.sourceLanguageChanged();
         queueMicrotask(() => {
           if (currentCaptionFrame === value) {
             ensureCaptionLookupOperationPlaybackHold("frame");
@@ -1176,6 +1179,7 @@ export function startContentApplication(practice = null, guideInputSignal) {
     onHighlightRemoved: (highlight) => inlineGloss?.unregisterLegacyTarget(highlight),
     onHighlightsChanged: () => inlineGloss?.refreshLegacyTargets(),
     onPopupDetached: handlePopupViewDetached,
+    onSourceLanguageChanged: () => highlightState?.sourceLanguageChanged(),
     percentile,
     registerLegacyHighlightTarget,
     scanGuard,
@@ -1237,6 +1241,9 @@ export function startContentApplication(practice = null, guideInputSignal) {
       sendMessage
     },
     captionHistory,
+    captionLanguage: () => currentCaptionFrame?.matchUnits?.map((unit) =>
+      resolveLanguageContext({ contentLanguage: unit.contentLanguage }).learningLanguage
+    ).find(Boolean),
     captionLookup,
     configuration,
     diagnostics,

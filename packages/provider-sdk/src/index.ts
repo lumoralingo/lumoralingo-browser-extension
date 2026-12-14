@@ -1,3 +1,4 @@
+import { canonicalizeText } from "@lumoralingo/language-core";
 import { APICallError, NoContentGeneratedError, generateText, streamText, type LanguageModel } from "ai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createDeepSeek } from "@ai-sdk/deepseek";
@@ -272,7 +273,8 @@ export function createFreeDictionaryProvider(
     displayName: "Free Dictionary API",
     requiresAuth: false,
     async lookup(input) {
-      const word = input.word.trim().toLocaleLowerCase("en-US");
+      if (input.lang !== "en") throw new ProviderHttpError("Unsupported dictionary language.", 422);
+      const word = canonicalizeText(input.word, input.lang);
       const url = new URL(encodeURIComponent(word), ensureTrailingSlash(baseUrl));
       const abortScope = createProviderAbortScope(options.timeoutMs, input.signal);
 
@@ -306,7 +308,8 @@ export function createDatamuseProvider(
     displayName: "Datamuse",
     requiresAuth: false,
     async lookup(input) {
-      const word = input.word.trim().toLocaleLowerCase("en-US");
+      if (input.lang !== "en") throw new ProviderHttpError("Unsupported dictionary language.", 422);
+      const word = canonicalizeText(input.word, input.lang);
       const url = new URL(baseUrl);
       url.searchParams.set("sp", word);
       url.searchParams.set("qe", "sp");

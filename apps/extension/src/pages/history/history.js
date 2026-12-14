@@ -1,4 +1,4 @@
-import { groupHistoryItems, highlightContextSegments } from "./history-model.js";
+import { DEFAULT_LEARNING_LANGUAGE, groupHistoryItems, highlightContextSegments } from "./history-model.js";
 import {
   extensionI18n,
   localizeDocument,
@@ -107,7 +107,7 @@ async function loadHistory(options = {}) {
 
   try {
     const request = {
-      type: "OWH_GET_LUMORA_HISTORY",
+      type: "OWH_GET_LUMORA_HISTORY", learningLanguage: DEFAULT_LEARNING_LANGUAGE,
       limit: PAGE_SIZE,
       offset: nextOffset
     };
@@ -376,7 +376,7 @@ function renderActivityItem(item, groupTitle) {
   if (context) {
     const contextNode = document.createElement("p");
     contextNode.className = "activity-context";
-    for (const segment of highlightContextSegments(context, item.word)) {
+    for (const segment of highlightContextSegments(context, item.word, item.learningLanguage)) {
       if (segment.hit) {
         const mark = document.createElement("mark");
         mark.className = "activity-context-hit";

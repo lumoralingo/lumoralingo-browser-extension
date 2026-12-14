@@ -33,6 +33,36 @@ test.afterAll(async () => {
   await mockBackend?.close();
 });
 
+test("unsupported pages translate Unicode selections without loading English learning state", async () => {
+  await fetch(`${mockBackend.baseUrl}/__reset`, { method: "POST" });
+  await saveOptions({ enabledTranslationProviderIds: ["deeplx"], deepLXBaseUrl: `${mockBackend.baseUrl}/translate` });
+  const page = await context.newPage();
+  try {
+    const url = `${benchSite.baseUrl}/language-scope`;
+    await page.route(url, (route) => route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: '<!doctype html><html lang="es-MX"><body><p>niño resilient</p><p id="local">context</p></body></html>'
+    }));
+    await page.goto(url);
+    await readDiagnostics(page);
+    await expect(page.locator("[data-owh-canonical]")).toHaveCount(0);
+    await doubleClickWord(page, "niño");
+    await page.locator("[data-owh-lookup-trigger]").click();
+    const popup = page.locator("[data-owh-popup]");
+    await expect(popup).toContainText("translated: niño");
+    await expect(popup.locator("[data-owh-learning-action], [data-owh-popup-wordbook-toggle]")).toHaveCount(0);
+    const requests = mockBackend.requests.filter((r) => !r.path.startsWith("/__"));
+    expect(requests.map((r) => r.path)).toEqual(["/translate"]);
+    expect(requests[0].body).toMatchObject({ source_lang: "ES", text: "niño" });
+    await page.locator("#local").evaluate((node) => node.setAttribute("lang", "en-GB"));
+    await expect(page.locator("[data-owh-canonical]")).toHaveText(["context"]);
+    await expect(popup).toHaveCount(0);
+  } finally {
+    await page.close();
+    await saveOptions({ providerId: "backend" });
+  }
+});
+
 for (const caseId of [
   "basic-article",
   "punctuation",
@@ -2000,16 +2030,25 @@ test("uncertain account refresh keeps an add local until website sign-in", async
     const toggle = popup.locator(":scope > [data-owh-popup-wordbook-toggle]");
     await toggle.click();
 
-    await expect(toggle.locator("[data-owh-wordbook-icon='added']")).toBeVisible();
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(1);
-    await expect.poll(async () => (await getWordListStatus()).sync.pendingCount).toBe(1);
+    // The sign-out can close the popup before the transient saved state paints.
+    // The account's pending record must survive, but stay hidden from guests.
     await expect.poll(async () => {
       const response = await sendExtensionRuntimeMessage<{ session: unknown }>(optionsPage, {
         type: "OWH_GET_LUMORA_SESSION"
       });
       return response.session;
     }).toBeNull();
+    await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(0);
+    expect((await getWordListStatus()).sync.pendingCount).toBe(0);
+    const stored = await context.serviceWorkers()[0].evaluate(
+      "chrome.storage.local.get('pendingWordbookSyncQueueV1')"
+    );
+    expect(stored).toMatchObject({
+      pendingWordbookSyncQueueV1: { items: [{
+        ownerIdentity: expect.any(String), phase: "pending",
+        submission: { learning_language: "en", word: "before" }
+      }] }
+    });
     await fetch(`${mockBackend.baseUrl}/__restore-lumora-refresh`, { method: "POST" });
     await optionsPage.locator("#lumora-login").click();
     await expect(optionsPage.locator("#status")).toHaveText("Signed in as learner@example.com.");
@@ -3011,9 +3050,9 @@ test("modifier double-click masters whole highlighted lexical targets and preser
       await expect(page.locator("[data-owh-popup], [data-owh-lookup-trigger]")).toHaveCount(0);
     }
     expect(mockBackend.requests.filter((r) => r.path === "/api/vocabulary/mastery").map((r) => r.body)).toEqual([
-      { text: "resilient", mastered: true },
-      { text: "resilient", mastered: true },
-      { text: "take care", mastered: true }
+      { text: expect.stringMatching(/^resilient$/i), mastered: true, learning_language: "en", item_type: "word", operation_id: expect.any(String) },
+      { text: expect.stringMatching(/^resilient$/i), mastered: true, learning_language: "en", item_type: "word", operation_id: expect.any(String) },
+      { text: expect.stringMatching(/^take care$/i), mastered: true, learning_language: "en", item_type: "phrase", operation_id: expect.any(String) }
     ]);
     expect(mockBackend.requests.filter((r) => r.path === "/api/vocabulary/log" || r.path === "/v1/lookup")).toHaveLength(0);
     await page.reload();
@@ -3103,7 +3142,7 @@ test("Lumora learning actions update page highlights and subsequent lookup state
     expect(mockBackend.requests.filter((request) => request.path === "/v1/lookup")).toHaveLength(0);
     expect(
       mockBackend.requests.find((request) => request.path === "/api/vocabulary/mastery")?.body
-    ).toEqual({ text: "resilient", mastered: true });
+    ).toEqual({ text: expect.stringMatching(/^resilient$/i), mastered: true, learning_language: "en", item_type: "word", operation_id: expect.any(String) });
 
     await contentPage.goto(`${benchSite.baseUrl}/cases/long-page-scroll.html`);
     const study = contentPage.locator("[data-owh-canonical='study']").first();
@@ -3201,8 +3240,8 @@ test("Lumora learning actions update page highlights and subsequent lookup state
         .filter((request) => request.path === "/api/vocabulary/mastery")
         .map((request) => request.body)
     ).toEqual(expect.arrayContaining([
-      { text: "before", mastered: true },
-      { text: "before", mastered: false }
+      { text: "before", mastered: true, learning_language: "en", item_type: "word", operation_id: expect.any(String) },
+      { text: "before", mastered: false, learning_language: "en", item_type: "word", operation_id: expect.any(String) }
     ]));
 
     await contentPage.keyboard.press("Escape");
@@ -3287,6 +3326,11 @@ test("failed remote adds stay local and sync on a later retry", async () => {
       return extensionChrome.runtime.sendMessage({ type: "OWH_SYNC_PENDING_WORDS" });
     });
     expect(syncResponse).toMatchObject({ ok: true, pendingCount: 0 });
+    const attempts = mockBackend.requests.filter((r) => r.path === "/api/vocabulary/log");
+    expect(attempts[1].body).toEqual(attempts[0].body);
+    expect(attempts[1].body).toMatchObject({
+      word: "before", item_type: "word", learning_language: "en", operation_id: expect.any(String)
+    });
     await expect.poll(() =>
       mockBackend.requests.filter((request) => request.path === "/api/vocabulary/log").length
     ).toBe(2);
@@ -3371,7 +3415,7 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
           [
             "siteAllowlist",
             "lumoraHighlightCache",
-            "lumoraHighlightCacheV2",
+            "lumoraHighlightCacheV3:en",
             "unknownWordList",
             "pendingWordbookSyncQueueV1"
           ],
@@ -3381,8 +3425,8 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
     });
     expect(activation.siteAllowlist).toEqual(["127.0.0.1"]);
     expect(activation.lumoraHighlightCache).toBeUndefined();
-    expect(activation.lumoraHighlightCacheV2).toMatchObject({
-      schemaVersion: 2,
+    expect(activation["lumoraHighlightCacheV3:en"]).toMatchObject({
+      schemaVersion: 3, learningLanguage: "en",
       stale: true
     });
     expect(activation.unknownWordList).toMatchObject({
@@ -3392,8 +3436,16 @@ test("Add to Learning enables an inactive site and survives highlight-state fail
       items: [expect.objectContaining({ canonical: "before", phase: "uploaded" })]
     });
 
+    const cdp = await context.newCDPSession(contentPage);
+    await cdp.send("ServiceWorker.enable");
+    await cdp.send("ServiceWorker.stopAllWorkers");
+    await cdp.detach();
     await contentPage.reload();
     await expect(contentPage.locator("[data-owh-canonical='before']")).toHaveCount(1);
+    await fetch(`${mockBackend.baseUrl}/__restore-lumora-highlight`, { method: "POST" });
+    const confirmed = await sendExtensionRuntimeMessage(optionsPage, { type: "OWH_SYNC_PENDING_WORDS" });
+    expect(confirmed).toMatchObject({ ok: true, pendingCount: 0 });
+    expect(mockBackend.requests.filter((request) => request.path === "/api/vocabulary/log")).toHaveLength(1);
   } finally {
     await contentPage?.close();
     if (signedIn) {

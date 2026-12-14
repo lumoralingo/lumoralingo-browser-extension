@@ -45,7 +45,7 @@ export function resolveDictionaryWordChoice(result, originalWord, normalize) {
 
   for (const value of candidates) {
     const surface = normalizedSurface(value);
-    if (!surface || surface.length > 160 || !/[A-Za-z]/u.test(surface)) {
+    if (!surface || surface.length > 160 || !/\p{L}/u.test(surface)) {
       continue;
     }
     const canonical = normalize(surface);

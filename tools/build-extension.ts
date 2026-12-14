@@ -5,7 +5,7 @@ import { basename, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { build as esbuild, type Plugin } from "esbuild";
-import ts from "typescript";
+import * as languageCore from "@lumoralingo/language-core";
 import {
   extensionConfigDefaultsForMode,
   type ExtensionConfigMode
@@ -36,7 +36,7 @@ const sourceOnlyDirectories = ["background", "content", "entries", "pages"]
   .map((directory) => resolve(extensionSourceDir, directory));
 const flattenedStaticSources = [
   ["content/styles/content-style.css", "content-style.css"],
-  ["pages/history/history-model.js", "history-model.js"],
+
   ["pages/history/history.css", "history.css"],
   ["pages/history/history.html", "history.html"],
   ["pages/history/history.js", "history.js"],
@@ -68,11 +68,15 @@ export async function buildExtension(mode = readBuildMode()): Promise<void> {
   });
   await cp(resolve(workspaceRoot, "LICENSE"), resolve(extensionDistDir, "LICENSE"));
   await copyFlattenedStaticSources();
-  await writeRuntimeModule("packages/local-wordbook/src/index.ts", "local-wordbook.js");
+  await bundleBrowserEntry("@lumoralingo/language-core", "language-core.js", "esm", mode);
+  await bundleBrowserEntry(resolve(extensionSourceDir, "pages/history/history-model.js"), "history-model.js", "esm", mode, {
+    plugins: [externalGeneratedRuntimeModules(["i18n.js"])]
+  });
+  for (const name of ["local-wordbook", "llm-provider-config", "lumoralingo-api"]) {
+    await bundleBrowserEntry(resolve(workspaceRoot, `packages/${name}/src/index.ts`), `${name}.js`, "esm", mode);
+  }
   await bundleProviderSdk(mode);
-  await writeRuntimeModule("packages/llm-provider-config/src/index.ts", "llm-provider-config.js");
-  await writeRuntimeModule("packages/lumoralingo-api/src/index.ts", "lumoralingo-api.js");
-  await writeRuntimeModule("packages/core-highlighter/src/index.ts", "core-highlighter.js", {
+  await bundleBrowserEntry(resolve(workspaceRoot, "packages/core-highlighter/src/index.ts"), "core-highlighter.js", "iife", mode, {
     globalName: "__OWH_CORE_HIGHLIGHTER__"
   });
   await bundleExtensionConfig(mode);
@@ -240,7 +244,7 @@ async function bundleBrowserEntry(
   outputFileName: string,
   format: "esm" | "iife",
   mode: ExtensionBuildMode,
-  options: { plugins?: Plugin[]; define?: Record<string, string>; minify?: boolean } = {}
+  options: { plugins?: Plugin[]; define?: Record<string, string>; minify?: boolean; globalName?: string } = {}
 ): Promise<void> {
   await esbuild({
     entryPoints: [entryPoint],
@@ -255,7 +259,11 @@ async function bundleBrowserEntry(
     minify: options.minify,
     minifySyntax: true,
     platform: "browser",
-    plugins: options.plugins,
+    globalName: options.globalName,
+    plugins: [
+      ...(options.plugins ?? []),
+      languageCorePlugin(outputFileName, format === "iife" || outputFileName === "onboarding-practice.js")
+    ],
     target: "es2022",
     treeShaking: true
   });
@@ -290,28 +298,21 @@ async function writeDistManifest(mode: ExtensionBuildMode): Promise<void> {
   await writeFile(manifestPath, `${JSON.stringify(createDistManifest(sourceManifest, mode), null, 2)}\n`, "utf8");
 }
 
-async function writeRuntimeModule(
-  sourcePath: string,
-  outputFileName: string,
-  options: { globalName?: string } = {}
-): Promise<void> {
-  const source = await readFile(resolve(workspaceRoot, sourcePath), "utf8");
-  const prepared = options.globalName
-    ? source
-        .replace(/^export type[^\n]*\n/gm, "")
-        .replace(/^export interface[\s\S]*?^}\n/gm, "")
-        .replace(/^export /gm, "")
-    : source;
-  const transpiled = ts.transpileModule(prepared, {
-    compilerOptions: {
-      module: options.globalName ? ts.ModuleKind.None : ts.ModuleKind.ES2022,
-      target: ts.ScriptTarget.ES2022
+// One rules table per JS world. Content scripts and practice load the classic
+// highlighter first; worker modules share a locally bundled ESM dependency.
+function languageCorePlugin(output: string, classic: boolean): Plugin {
+  return {
+    name: "bundled-language-core",
+    setup(build) {
+      if (output === "core-highlighter.js" || output === "language-core.js") return;
+      build.onResolve({ filter: /^@lumoralingo\/language-core$/ }, () => classic
+        ? { path: "language-core", namespace: "classic-core" }
+        : { path: "./language-core.js", external: true });
+      build.onLoad({ filter: /.*/, namespace: "classic-core" }, () => ({
+        contents: `export const { ${Object.keys(languageCore).join(", ")} } = globalThis.__OWH_CORE_HIGHLIGHTER__.languageCore;`
+      }));
     }
-  });
-  const body = options.globalName
-    ? `${transpiled.outputText}\nglobalThis.${options.globalName} = {\n  buildVocabulary,\n  buildHighlightMatcher,\n  findTextMatches,\n  compareHighlights,\n  normalizeSurface,\n  highlightKey\n};\n`
-    : transpiled.outputText;
-  await writeFile(`${extensionDistDir}/${outputFileName}`, body, "utf8");
+  };
 }
 
 async function validateBuildEntryPoints(mode: ExtensionBuildMode): Promise<void> {

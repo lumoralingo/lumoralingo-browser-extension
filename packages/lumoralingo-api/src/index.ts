@@ -1,3 +1,17 @@
+import {
+  canonicalizeText, DEFAULT_LEARNING_LANGUAGE, identifyLexicalItem, isLearningLanguage,
+  resolveLanguageContext, type LearningLanguage, type ItemType
+} from "@lumoralingo/language-core";
+import {
+  isHighlightStateResponse, isVocabularyLogItem, isVocabularyLogRequest, isVocabularyLogWriteResponse,
+  isLexicalMasteryRequest, isLexicalMasteryResponse, type VocabularyLogRequest, type LexicalMasteryRequest
+} from "@lumoralingo/language-core/contracts";
+
+function requireLanguage(value: unknown): LearningLanguage {
+  if (!isLearningLanguage(value)) throw new LumoraApiError("protocol", "Unsupported learning language.");
+  return value;
+}
+
 export interface TokenPair {
   accessToken: string;
   refreshToken: string;
@@ -53,7 +67,8 @@ export interface HighlightEntries {
 }
 
 export interface HighlightStateSnapshot {
-  schemaVersion: 2;
+  learningLanguage: LearningLanguage;
+  schemaVersion: 3;
   revision: string;
   generatedAt: string;
   wordbook: HighlightEntries;
@@ -73,7 +88,8 @@ export interface HighlightSnapshotCache {
   revision: string;
   fetchedAt: string;
   stale: boolean;
-  schemaVersion: 2;
+  schemaVersion: 3;
+  learningLanguage: LearningLanguage;
   wordbook: HighlightEntries;
   unfamiliar: HighlightEntries;
   mastered: HighlightEntries;
@@ -101,6 +117,7 @@ export interface HighlightSnapshotCounts {
 }
 
 export interface WordbookSummary {
+  learningLanguage: LearningLanguage;
   id: number;
   lifetimeId: string;
   name: string;
@@ -122,6 +139,9 @@ export interface WordbookImportResult {
 }
 
 export interface VocabularyLogItem {
+  learningLanguage: LearningLanguage;
+  itemType: ItemType;
+  canonicalText: string;
   id: number;
   word: string;
   sourceType: string;
@@ -138,6 +158,7 @@ export interface VocabularyLogItem {
 }
 
 export interface VocabularyLogListOptions {
+  learningLanguage?: LearningLanguage;
   limit?: number;
   offset?: number;
   beforeCreatedAt?: string;
@@ -145,6 +166,8 @@ export interface VocabularyLogListOptions {
 }
 
 export interface LexicalMasteryResult {
+  operationId: string;
+  learningLanguage: LearningLanguage;
   canonicalText: string;
   itemType: "word" | "phrase";
   mastered: boolean;
@@ -441,11 +464,7 @@ export function emptyHighlightEntries(): HighlightEntries {
 }
 
 export function canonicalizeWordbookEntry(value: string): string {
-  return String(value ?? "")
-    .trim()
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/\s+/gu, " ")
-    .replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  return canonicalizeText(String(value ?? ""));
 }
 
 export function parseHighlightEntries(value: unknown): HighlightEntries {
@@ -459,33 +478,23 @@ export function parseHighlightEntries(value: unknown): HighlightEntries {
   };
 }
 
-export function parseHighlightStateResponse(body: unknown): HighlightStateSnapshot {
-  if (!body || typeof body !== "object") {
-    throw new LumoraApiError("protocol", "Highlight state response was empty.");
+export function parseHighlightStateResponse(body: unknown, learningLanguage = DEFAULT_LEARNING_LANGUAGE): HighlightStateSnapshot {
+  if (!isHighlightStateResponse(body) || body.learning_language !== learningLanguage ||
+      !/^v3:sha256:[a-f0-9]{64}$/u.test(body.revision) || !Number.isFinite(Date.parse(body.generated_at))) {
+    throw new LumoraApiError("protocol", "Invalid highlight state schema, revision or language.");
   }
-  const record = body as Record<string, unknown>;
-  const revision = stringField(record, "revision");
-  if (!revision) {
-    throw new LumoraApiError("protocol", "Highlight state response is missing revision.");
+  for (const group of [body.wordbook, body.unfamiliar, body.mastered]) {
+    if (group.words.some((text) => !text.trim() || identifyLexicalItem(text, learningLanguage).itemType !== "word") ||
+        group.phrases.some((text) => !text.trim() || identifyLexicalItem(text, learningLanguage).itemType !== "phrase")) {
+      throw new LumoraApiError("protocol", "Mismatched lexical type in highlight state.");
+    }
   }
-  const schemaVersionRaw = record.schema_version ?? record.schemaVersion;
-  const schemaVersion =
-    typeof schemaVersionRaw === "number" ? schemaVersionRaw : Number(schemaVersionRaw);
-  if (schemaVersion !== 2 || !revision.startsWith("v2:sha256:")) {
-    throw new LumoraApiError("protocol", "Highlight state schema_version is unsupported.");
-  }
-  const generatedAt =
-    stringField(record, "generated_at") ??
-    stringField(record, "generatedAt") ??
-    new Date(0).toISOString();
-
   return {
-    schemaVersion,
-    revision,
-    generatedAt,
-    wordbook: parseRequiredHighlightEntries(record.wordbook, "wordbook"),
-    unfamiliar: parseRequiredHighlightEntries(record.unfamiliar, "unfamiliar"),
-    mastered: parseRequiredHighlightEntries(record.mastered, "mastered")
+    schemaVersion: body.schema_version, learningLanguage: body.learning_language,
+    revision: body.revision, generatedAt: body.generated_at,
+    wordbook: parseHighlightEntries(body.wordbook),
+    unfamiliar: parseHighlightEntries(body.unfamiliar),
+    mastered: parseHighlightEntries(body.mastered)
   };
 }
 
@@ -503,6 +512,7 @@ export function buildHighlightSnapshotCache(input: {
     fetchedAt: input.fetchedAt ?? new Date().toISOString(),
     stale: Boolean(input.stale),
     schemaVersion: input.snapshot.schemaVersion,
+    learningLanguage: input.snapshot.learningLanguage,
     wordbook: input.snapshot.wordbook,
     unfamiliar: input.snapshot.unfamiliar,
     mastered: input.snapshot.mastered
@@ -566,56 +576,23 @@ export function countHighlightSnapshot(
   };
 }
 
-export function parseVocabularyLogsResponse(body: unknown): VocabularyLogItem[] {
-  if (!Array.isArray(body)) {
-    throw new LumoraApiError("protocol", "Vocabulary history response is malformed.");
-  }
-
+export function parseVocabularyLogsResponse(body: unknown, learningLanguage = DEFAULT_LEARNING_LANGUAGE): VocabularyLogItem[] {
+  if (!Array.isArray(body)) throw new LumoraApiError("protocol", "Vocabulary history response is malformed.");
   return body.map((value) => {
-    if (!isRecord(value)) {
-      throw new LumoraApiError("protocol", "Vocabulary history item is malformed.");
-    }
-    const id = numberField(value, "id");
-    const word = stringField(value, "word");
-    const sourceType = stringField(value, "source_type") ?? stringField(value, "sourceType");
-    const legacyCreatedAt = stringField(value, "created_at") ?? stringField(value, "createdAt");
-    const lookupCount =
-      numberField(value, "lookup_count") ?? numberField(value, "lookupCount") ?? 1;
-    const firstLookedUpAt =
-      stringField(value, "first_looked_up_at") ??
-      stringField(value, "firstLookedUpAt") ??
-      legacyCreatedAt;
-    const lastLookedUpAt =
-      stringField(value, "last_looked_up_at") ??
-      stringField(value, "lastLookedUpAt") ??
-      legacyCreatedAt;
-    if (
-      id == null ||
-      !word ||
-      !sourceType ||
-      !Number.isSafeInteger(lookupCount) ||
-      lookupCount < 1 ||
-      !firstLookedUpAt ||
-      !lastLookedUpAt ||
-      !Number.isFinite(Date.parse(firstLookedUpAt)) ||
-      !Number.isFinite(Date.parse(lastLookedUpAt))
-    ) {
+    if (!isVocabularyLogItem(value) || value.learning_language !== learningLanguage || !value.word.trim() ||
+        !Number.isFinite(Date.parse(value.first_looked_up_at)) || !Number.isFinite(Date.parse(value.last_looked_up_at))) {
       throw new LumoraApiError("protocol", "Vocabulary history item is missing required fields.");
     }
+    const identity = identifyLexicalItem(value.word, value.learning_language);
+    if (identity.canonicalText !== value.canonical_text || identity.itemType !== value.item_type) {
+      throw new LumoraApiError("protocol", "Vocabulary history identity mismatch.");
+    }
     return {
-      id,
-      word,
-      sourceType,
-      sourceId: nullableStringField(value, "source_id", "sourceId"),
-      sourceTitle: nullableStringField(value, "source_title", "sourceTitle"),
-      chapterTitle: nullableStringField(value, "chapter_title", "chapterTitle"),
-      sourceLabel: nullableStringField(value, "source_label", "sourceLabel"),
-      contextSentence: nullableStringField(value, "context_sentence", "contextSentence"),
-      createdAt: lastLookedUpAt,
-      lookupCount,
-      firstLookedUpAt,
-      lastLookedUpAt,
-      isMastered: Boolean(value.is_mastered ?? value.isMastered)
+      ...identity, id: value.id, word: value.word, sourceType: value.source_type,
+      sourceId: value.source_id, sourceTitle: value.source_title, chapterTitle: value.chapter_title,
+      sourceLabel: value.source_label, contextSentence: value.context_sentence, createdAt: value.last_looked_up_at,
+      lookupCount: value.lookup_count ?? 1, firstLookedUpAt: value.first_looked_up_at,
+      lastLookedUpAt: value.last_looked_up_at, isMastered: value.is_mastered ?? false
     };
   });
 }
@@ -744,7 +721,8 @@ export function parseDictionaryLookupResponse(
 
 export function parseDictionarySelectionResponses(
   preferencesBody: unknown,
-  sourcesBody: unknown
+  sourcesBody: unknown,
+  learningLanguage = DEFAULT_LEARNING_LANGUAGE
 ): LumoraDictionarySelection {
   if (!isRecord(preferencesBody) || !isRecord(sourcesBody) || !Array.isArray(sourcesBody.items)) {
     throw new LumoraApiError("protocol", "Dictionary source preferences response is malformed.");
@@ -754,7 +732,8 @@ export function parseDictionarySelectionResponses(
   const configuredSourceIds = normalizeStringValues(preferences.enabledDictionarySourceIds);
   const registeredSources = sourcesBody.items
     .filter(isRecord)
-    .filter((source) => Boolean(stringField(source, "source_id")));
+    .filter((source) => Boolean(stringField(source, "source_id")) &&
+      (source.headword_language ?? source.learning_language ?? DEFAULT_LEARNING_LANGUAGE) === learningLanguage);
   const readySources = registeredSources.filter(
     (source) => source.status === "ready" && normalizeStringValues(source.capabilities).includes("entry")
   );
@@ -810,6 +789,7 @@ export function parseDictionarySelectionResponses(
 export function publicHighlightCache(
   cache: HighlightSnapshotCache | null | undefined
 ): {
+  learningLanguage: LearningLanguage | null;
   identitySelected: boolean;
   revision: string | null;
   stale: boolean;
@@ -818,6 +798,7 @@ export function publicHighlightCache(
 } {
   if (!cache) {
     return {
+      learningLanguage: null,
       identitySelected: false,
       revision: null,
       stale: false,
@@ -826,6 +807,7 @@ export function publicHighlightCache(
     };
   }
   return {
+    learningLanguage: cache.learningLanguage,
     identitySelected: true,
     revision: cache.revision,
     stale: Boolean(cache.stale),
@@ -846,7 +828,7 @@ export interface HighlightWordbookEntry {
 
 export interface HighlightWordbook {
   revision: string;
-  lang: "en";
+  lang: LearningLanguage;
   source: "lumoralingo";
   stale: boolean;
   words: HighlightWordbookEntry[];
@@ -857,7 +839,7 @@ export interface HighlightWordbook {
 export function buildWordbookFromHighlightSnapshot(
   snapshot: Pick<
     HighlightSnapshotCache,
-    "revision" | "stale" | "wordbook" | "unfamiliar" | "mastered"
+    "revision" | "stale" | "learningLanguage" | "wordbook" | "unfamiliar" | "mastered"
   >
 ): HighlightWordbook {
   const effective = buildEffectiveHighlightSets(snapshot);
@@ -904,7 +886,7 @@ export function buildWordbookFromHighlightSnapshot(
 
   return {
     revision: snapshot.revision,
-    lang: "en",
+    lang: snapshot.learningLanguage,
     source: "lumoralingo",
     stale: Boolean(snapshot.stale),
     words,
@@ -1018,10 +1000,11 @@ export class LumoraAuthClient {
   async getHighlightState(
     accessToken: string,
     etag?: string | null,
-    options: { bypassCache?: boolean } = {}
+    options: { bypassCache?: boolean; learningLanguage?: LearningLanguage } = {}
   ): Promise<HighlightStateFetchResult> {
+    const language = requireLanguage(options.learningLanguage ?? DEFAULT_LEARNING_LANGUAGE);
     const response = await this.request(
-      "/api/learning/highlight-state",
+      `/api/learning/highlight-state?learning_language=${encodeURIComponent(language)}`,
       {
         method: "GET",
         ...(options.bypassCache ? { cache: "no-store" as const } : {}),
@@ -1032,18 +1015,13 @@ export class LumoraAuthClient {
       },
       { acceptStatuses: [304] }
     );
-    const responseEtag = response.headers.get("ETag") || etag || null;
-    if (response.status === 304) {
-      return {
-        notModified: true,
-        etag: responseEtag
-      };
+    const responseEtag = response.headers.get("ETag");
+    if (response.status === 304) return { notModified: true, etag: responseEtag };
+    const snapshot = parseHighlightStateResponse(await readJson(response), language);
+    if (responseEtag && responseEtag !== `W/"highlight-state-v3-${snapshot.revision.slice(10)}"`) {
+      throw new LumoraApiError("protocol", "Highlight ETag does not match the received revision.");
     }
-    return {
-      notModified: false,
-      etag: responseEtag,
-      snapshot: parseHighlightStateResponse(await readJson(response))
-    };
+    return { notModified: false, etag: responseEtag, snapshot };
   }
 
   async hasPhraseAiConsent(accessToken: string, signal?: AbortSignal): Promise<boolean> {
@@ -1063,7 +1041,8 @@ export class LumoraAuthClient {
   async generateWordWise(
     accessToken: string,
     items: readonly WordWiseTarget[],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    learningLanguage = DEFAULT_LEARNING_LANGUAGE
   ): Promise<WordWiseHint[]> {
     if (items.length < 1 || items.length > 8 || items.some(({ id, term, context }) =>
         !id.trim() || id.length > 80 || !term.trim() || term.length > 160 ||
@@ -1076,7 +1055,7 @@ export class LumoraAuthClient {
     return this.requestAndConsume("/api/reading/wordwise/extension", {
       method: "POST",
       headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-      body: JSON.stringify({ items: items.map(({ id, term, context }) => ({ id, term, context })) }),
+      body: JSON.stringify({ learning_language: requireLanguage(learningLanguage), items: items.map(({ id, term, context }) => ({ id, term, context })) }),
       cache: "no-store",
       redirect: "error",
       referrerPolicy: "no-referrer",
@@ -1085,6 +1064,8 @@ export class LumoraAuthClient {
   }
 
   async explainLookup(accessToken: string, input: {
+    learningLanguage: LearningLanguage;
+    contentLanguage?: string;
     text: string;
     sentence?: string;
     explanationLocale: string;
@@ -1096,9 +1077,11 @@ export class LumoraAuthClient {
     if (!text) {
       throw new LumoraApiError("protocol", "Selected text is required for explanation.");
     }
-    const payload = sentence
-      ? { text, sentence, learning_language: "en", explanation_locale: input.explanationLocale }
-      : { text, stage: "brief", explanation_locale: input.explanationLocale };
+    const payload = {
+      text, ...(sentence ? { sentence } : { stage: "brief" }),
+      ...(input.contentLanguage ? { content_language: input.contentLanguage } : {}),
+      learning_language: requireLanguage(input.learningLanguage), explanation_locale: input.explanationLocale
+    };
     return this.requestAndConsume(
       sentence ? "/api/sentence-study/explain-word" : "/api/dictionary/explain-selection",
       {
@@ -1106,7 +1089,7 @@ export class LumoraAuthClient {
         headers: {
           authorization: `Bearer ${accessToken}`,
           "content-type": "application/json",
-          // Older backends ignore the profile and stream a single explanation.
+
           accept: "text/event-stream; profile=lumora-context-stages-v1"
         },
         body: JSON.stringify(payload),
@@ -1124,20 +1107,18 @@ export class LumoraAuthClient {
     value: string,
     options: {
       signal?: AbortSignal;
+      learningLanguage?: LearningLanguage;
       sourceIds?: readonly string[];
       sourceDisplayNames?: Readonly<Record<string, string>>;
     } = {}
   ): Promise<LumoraDictionaryLookupResult> {
     const word = canonicalizeWordbookEntry(value);
-    if (word.length < 2) {
-      throw new LumoraApiError("protocol", "Word or phrase is required for dictionary lookup.");
-    }
-    const sourceIds = normalizeStringValues(options.sourceIds);
-    const query = sourceIds.length > 0
-      ? `?${sourceIds.map((sourceId) => `source_id=${encodeURIComponent(sourceId)}`).join("&")}`
-      : "";
+    if (!word) throw new LumoraApiError("protocol", "Word or phrase is required for dictionary lookup.");
+    const language = requireLanguage(options.learningLanguage ?? DEFAULT_LEARNING_LANGUAGE);
+    const query = new URLSearchParams({ learning_language: language });
+    for (const id of normalizeStringValues(options.sourceIds)) query.append("source_id", id);
     const response = await this.request(
-      `/api/dictionary/sources/lookup/${encodeURIComponent(word)}${query}`,
+      `/api/dictionary/sources/lookup/${encodeURIComponent(word)}?${query}`,
       {
         method: "GET",
         headers: {
@@ -1156,7 +1137,7 @@ export class LumoraAuthClient {
 
   async getDictionarySelection(
     accessToken: string,
-    options: { signal?: AbortSignal } = {}
+    options: { signal?: AbortSignal; learningLanguage?: LearningLanguage } = {}
   ): Promise<LumoraDictionarySelection> {
     const requestInit = {
       method: "GET",
@@ -1173,7 +1154,7 @@ export class LumoraAuthClient {
       readJson(preferencesResponse),
       readJson(sourcesResponse)
     ]);
-    return parseDictionarySelectionResponses(preferencesBody, sourcesBody);
+    return parseDictionarySelectionResponses(preferencesBody, sourcesBody, options.learningLanguage);
   }
 
   async listVocabularyLogs(
@@ -1202,7 +1183,8 @@ export class LumoraAuthClient {
       throw new LumoraApiError("protocol", "History cursor cannot be combined with offset.");
     }
 
-    const params = new URLSearchParams({ limit: String(limit) });
+    const language = requireLanguage(options.learningLanguage ?? DEFAULT_LEARNING_LANGUAGE);
+    const params = new URLSearchParams({ limit: String(limit), learning_language: language });
     if (hasCursorTime) {
       params.set("before_created_at", beforeCreatedAt);
       params.set("before_id", String(beforeId));
@@ -1215,7 +1197,7 @@ export class LumoraAuthClient {
         authorization: `Bearer ${accessToken}`
       }
     });
-    return parseVocabularyLogsResponse(await readJson(response));
+    return parseVocabularyLogsResponse(await readJson(response), language);
   }
 
   async recordContentActivity(
@@ -1257,124 +1239,75 @@ export class LumoraAuthClient {
     return { status: "ok" };
   }
 
-  async logVocabulary(
-    accessToken: string,
-    input: {
-      word: string;
-      sourceType?: string;
-      sourceId?: string | null;
-      sourceTitle?: string | null;
-      contextSentence?: string | null;
-      chapterTitle?: string | null;
+  async logVocabulary(accessToken: string, input: Readonly<VocabularyLogRequest>) {
+    if (!isVocabularyLogRequest(input) || !input.word.trim() ||
+        resolveLanguageContext({ contentLanguage: input.content_language, defaultLanguage: input.learning_language })
+          .learningLanguage !== input.learning_language) {
+      throw new LumoraApiError("protocol", "Invalid vocabulary submission.");
     }
-  ): Promise<{
-    status: string;
-    id: number;
-    canonical: string;
-    lookupCount?: number;
-    firstLookedUpAt?: string;
-    lastLookedUpAt?: string;
-  }> {
-    const word = canonicalizeWordbookEntry(input.word);
-    if (word.length < 2) {
-      throw new LumoraApiError("protocol", "Word is required for vocabulary log.");
-    }
+    const identity = identifyLexicalItem(input.word, input.learning_language);
+    if (identity.itemType !== input.item_type) throw new LumoraApiError("protocol", "Invalid vocabulary item type.");
     const response = await this.request("/api/vocabulary/log", {
       method: "POST",
-      headers: {
-        authorization: `Bearer ${accessToken}`,
-        "content-type": "application/json"
-      },
-      body: JSON.stringify({
-        word,
-        source_type: input.sourceType ?? "browser_extension",
-        source_id: truncateText(input.sourceId, 4096),
-        source_title: truncateText(input.sourceTitle, 512),
-        context_sentence: truncateText(input.contextSentence, 4000),
-        chapter_title: truncateText(input.chapterTitle, 512)
-      })
+      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify(input)
     });
-    const body = (await readJson(response)) as Record<string, unknown>;
-    const id = typeof body.id === "number" ? body.id : Number(body.id);
-    if (!Number.isFinite(id)) {
-      throw new LumoraApiError("protocol", "Vocabulary log response is missing id.");
+    const body = await readJson(response);
+    if (!isVocabularyLogWriteResponse(body) || body.operation_id !== input.operation_id ||
+        body.learning_language !== identity.learningLanguage || body.item_type !== identity.itemType ||
+        body.canonical_text !== identity.canonicalText || !Number.isSafeInteger(body.id) || body.id <= 0 ||
+        !Number.isSafeInteger(body.lookup_count) || body.lookup_count < 1 ||
+        !Number.isFinite(Date.parse(body.first_looked_up_at)) || !Number.isFinite(Date.parse(body.last_looked_up_at))) {
+      throw new LumoraApiError("protocol", "Vocabulary receipt does not match this operation.");
     }
-    const lookupCount = numberField(body, "lookup_count") ?? numberField(body, "lookupCount");
-    const firstLookedUpAt =
-      stringField(body, "first_looked_up_at") ?? stringField(body, "firstLookedUpAt");
-    const lastLookedUpAt =
-      stringField(body, "last_looked_up_at") ?? stringField(body, "lastLookedUpAt");
-    return {
-      status: stringField(body, "status") ?? "logged",
-      id,
-      canonical: stringField(body, "canonical") ?? word,
-      ...(lookupCount != null && Number.isSafeInteger(lookupCount) && lookupCount >= 1
-        ? { lookupCount }
-        : {}),
-      ...(firstLookedUpAt && Number.isFinite(Date.parse(firstLookedUpAt))
-        ? { firstLookedUpAt }
-        : {}),
-      ...(lastLookedUpAt && Number.isFinite(Date.parse(lastLookedUpAt))
-        ? { lastLookedUpAt }
-        : {})
-    };
+    return body;
   }
 
-  async setLexicalMastery(
-    accessToken: string,
-    input: { text: string; mastered: boolean }
-  ): Promise<LexicalMasteryResult> {
-    const text = String(input.text ?? "").trim();
-    if (!text) {
-      throw new LumoraApiError("protocol", "Text is required for lexical mastery update.");
+  async setLexicalMastery(accessToken: string, input: LexicalMasteryRequest): Promise<LexicalMasteryResult> {
+    if (!isLexicalMasteryRequest(input) || !input.operation_id || !input.text.trim()) {
+      throw new LumoraApiError("protocol", "Invalid mastery submission.");
     }
-    if (typeof input.mastered !== "boolean") {
-      throw new LumoraApiError("protocol", "Mastered must be a boolean.");
-    }
+    const identity = identifyLexicalItem(input.text, input.learning_language);
+    if (identity.itemType !== input.item_type) throw new LumoraApiError("protocol", "Invalid mastery item type.");
     const response = await this.request("/api/vocabulary/mastery", {
       method: "PUT",
-      headers: {
-        authorization: `Bearer ${accessToken}`,
-        "content-type": "application/json"
-      },
-      body: JSON.stringify({ text, mastered: input.mastered })
+      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify(input)
     });
-    const body = (await readJson(response)) as Record<string, unknown>;
-    const canonicalText = stringField(body, "canonical_text");
-    const itemType = stringField(body, "item_type");
-    const mastered = body.mastered;
-    if (
-      !canonicalText ||
-      (itemType !== "word" && itemType !== "phrase") ||
-      typeof mastered !== "boolean"
-    ) {
-      throw new LumoraApiError("protocol", "Lexical mastery response is malformed.");
+    const body = await readJson(response);
+    if (!isLexicalMasteryResponse(body) || body.operation_id !== input.operation_id ||
+        body.learning_language !== identity.learningLanguage || body.item_type !== identity.itemType ||
+        body.canonical_text !== identity.canonicalText || body.mastered !== input.mastered) {
+      throw new LumoraApiError("protocol", "Mastery receipt does not match this operation.");
     }
-    return { canonicalText, itemType, mastered };
+    return { ...identity, operationId: body.operation_id, mastered: body.mastered };
   }
 
-  async listWordbooks(accessToken: string): Promise<WordbookSummary[]> {
-    const response = await this.request("/api/settings/wordbooks", {
+  async listWordbooks(accessToken: string, language = DEFAULT_LEARNING_LANGUAGE): Promise<WordbookSummary[]> {
+    const response = await this.request(`/api/settings/wordbooks?learning_language=${requireLanguage(language)}`, {
       method: "GET",
       headers: {
         authorization: `Bearer ${accessToken}`
       }
     });
     const body = (await readJson(response)) as Record<string, unknown>;
-    const items = Array.isArray(body.items) ? body.items : [];
-    return items.map(parseWordbookSummary);
+    if (body.learning_language !== language || !Array.isArray(body.items)) {
+      throw new LumoraApiError("protocol", "Invalid wordbook list.");
+    }
+    return body.items.map((item) => parseWordbookSummary(item, language));
   }
 
   async importWordbook(
     accessToken: string,
-    input: { fileName: string; content: ArrayBuffer | Uint8Array | Blob }
+    input: { learningLanguage: LearningLanguage; fileName: string; content: ArrayBuffer | Uint8Array | Blob }
   ): Promise<WordbookImportResult> {
     const form = new FormData();
     const blob =
       input.content instanceof Blob
         ? input.content
         : new Blob([input.content as BlobPart], { type: "application/octet-stream" });
-    form.append("file", blob, input.fileName || "wordbook.txt");
+    form.append("learning_language", requireLanguage(input.learningLanguage));
+    form.append("file", blob, input.fileName);
     const response = await this.request("/api/settings/wordbooks/import", {
       method: "POST",
       headers: {
@@ -1383,8 +1316,15 @@ export class LumoraAuthClient {
       body: form
     });
     const body = (await readJson(response)) as Record<string, unknown>;
+    const item = parseWordbookSummary(body.item, input.learningLanguage);
+    if (canonicalizeText(item.name) !== canonicalizeText(input.fileName.replace(/\.(txt|csv)$/iu, "")) ||
+        typeof body.created !== "boolean" ||
+        ![body.imported_count, body.duplicate_count, body.skipped_count, body.total_count]
+          .every((count) => Number.isSafeInteger(count) && Number(count) >= 0)) {
+      throw new LumoraApiError("protocol", "Invalid wordbook import receipt.");
+    }
     return {
-      item: parseWordbookSummary(body.item),
+      item,
       created: Boolean(body.created),
       importedCount: numberField(body, "imported_count") ?? numberField(body, "importedCount") ?? 0,
       duplicateCount: numberField(body, "duplicate_count") ?? numberField(body, "duplicateCount") ?? 0,
@@ -1397,7 +1337,8 @@ export class LumoraAuthClient {
     accessToken: string,
     bookId: number | string,
     bookLifetimeId: string,
-    isActive: boolean
+    isActive: boolean,
+    language = DEFAULT_LEARNING_LANGUAGE
   ): Promise<WordbookSummary> {
     const response = await this.request(`/api/settings/wordbooks/${encodeURIComponent(String(bookId))}/active`, {
       method: "PATCH",
@@ -1405,20 +1346,26 @@ export class LumoraAuthClient {
         authorization: `Bearer ${accessToken}`,
         "content-type": "application/json"
       },
-      body: JSON.stringify({ book_lifetime_id: bookLifetimeId, is_active: Boolean(isActive) })
+      body: JSON.stringify({ learning_language: requireLanguage(language), book_lifetime_id: bookLifetimeId, is_active: isActive })
     });
     const body = (await readJson(response)) as Record<string, unknown>;
-    return parseWordbookSummary(body.item);
+    const item = parseWordbookSummary(body.item, language);
+    if (item.id !== Number(bookId) || item.lifetimeId !== bookLifetimeId || item.isActive !== isActive) {
+      throw new LumoraApiError("protocol", "Mismatched wordbook update receipt.");
+    }
+    return item;
   }
 
-  async deleteWordbook(accessToken: string, bookId: number | string, bookLifetimeId: string): Promise<void> {
-    const params = new URLSearchParams({ book_lifetime_id: bookLifetimeId });
-    await this.request(`/api/settings/wordbooks/${encodeURIComponent(String(bookId))}?${params}`, {
-      method: "DELETE",
-      headers: {
-        authorization: `Bearer ${accessToken}`
-      }
+  async deleteWordbook(accessToken: string, bookId: number | string, bookLifetimeId: string, language = DEFAULT_LEARNING_LANGUAGE): Promise<void> {
+    const params = new URLSearchParams({ book_lifetime_id: bookLifetimeId, learning_language: requireLanguage(language) });
+    const response = await this.request(`/api/settings/wordbooks/${encodeURIComponent(String(bookId))}?${params}`, {
+      method: "DELETE", headers: { authorization: `Bearer ${accessToken}` }
     });
+    const body = await readJson(response);
+    if (!isRecord(body) || body.status !== "ok" || body.learning_language !== language ||
+        body.book_id !== Number(bookId) || body.book_lifetime_id !== bookLifetimeId) {
+      throw new LumoraApiError("protocol", "Mismatched wordbook delete receipt.");
+    }
   }
 
   async logout(accessToken?: string): Promise<void> {
@@ -1616,24 +1563,7 @@ function stringField(record: Record<string, unknown>, key: string): string | und
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
-function parseRequiredHighlightEntries(value: unknown, field: string): HighlightEntries {
-  if (!value || typeof value !== "object") {
-    throw new LumoraApiError("protocol", `Highlight state response is missing ${field}.`);
-  }
-  const record = value as Record<string, unknown>;
-  if (
-    !Array.isArray(record.words) ||
-    !record.words.every((item) => typeof item === "string") ||
-    !Array.isArray(record.phrases) ||
-    !record.phrases.every((item) => typeof item === "string")
-  ) {
-    throw new LumoraApiError(
-      "protocol",
-      `Highlight state ${field} must contain string word and phrase arrays.`
-    );
-  }
-  return parseHighlightEntries(value);
-}
+
 
 function normalizeCanonicalList(value: unknown): string[] {
   if (!Array.isArray(value)) {
@@ -1645,7 +1575,7 @@ function normalizeCanonicalList(value: unknown): string[] {
       continue;
     }
     const canonical = canonicalizeWordbookEntry(item);
-    if (canonical.length >= 2) {
+    if (canonical) {
       unique.add(canonical);
     }
   }
@@ -1656,7 +1586,7 @@ function toCanonicalSet(values: string[] = []): Set<string> {
   return new Set(
     values
       .map(canonicalizeWordbookEntry)
-      .filter((value) => value.length >= 2)
+      .filter(Boolean)
   );
 }
 
@@ -1664,16 +1594,7 @@ function sortedSet(values: Set<string>): string[] {
   return [...values].sort((left, right) => left.localeCompare(right));
 }
 
-function truncateText(value: string | null | undefined, maxLength: number): string | null {
-  if (value == null) {
-    return null;
-  }
-  const text = String(value);
-  if (!text) {
-    return null;
-  }
-  return text.length > maxLength ? text.slice(0, maxLength) : text;
-}
+
 
 function numberField(record: Record<string, unknown>, key: string): number | undefined {
   const value = record[key];
@@ -1724,27 +1645,25 @@ function normalizeStringValues(value: unknown): string[] {
   return [...new Set(values)];
 }
 
-function parseWordbookSummary(value: unknown): WordbookSummary {
+function parseWordbookSummary(value: unknown, learningLanguage: LearningLanguage): WordbookSummary {
   if (!value || typeof value !== "object") {
     throw new LumoraApiError("protocol", "Wordbook summary was empty.");
   }
   const record = value as Record<string, unknown>;
-  const id = numberField(record, "id");
-  const lifetimeId = stringField(record, "lifetime_id");
-  const name = stringField(record, "name");
-  if (id == null || !lifetimeId || !name) {
-    throw new LumoraApiError("protocol", "Wordbook summary is missing id, lifetime id or name.");
+  const { id, lifetime_id: lifetimeId, name, is_active: isActive, created_at: createdAt, updated_at: updatedAt } = record;
+  const { word_count: wordCount, phrase_count: phraseCount, entry_count: entryCount } = record;
+  if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1 ||
+      typeof lifetimeId !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(lifetimeId) ||
+      typeof name !== "string" || !name.trim() || typeof isActive !== "boolean" ||
+      record.learning_language !== learningLanguage ||
+      typeof createdAt !== "string" || !Number.isFinite(Date.parse(createdAt)) ||
+      typeof updatedAt !== "string" || !Number.isFinite(Date.parse(updatedAt)) ||
+      ![wordCount, phraseCount, entryCount].every((count) => Number.isSafeInteger(count) && Number(count) >= 0)) {
+    throw new LumoraApiError("protocol", "Invalid wordbook summary.");
   }
   return {
-    id,
-    lifetimeId,
-    name,
-    isActive: Boolean(record.is_active ?? record.isActive),
-    wordCount: numberField(record, "word_count") ?? numberField(record, "wordCount") ?? 0,
-    phraseCount: numberField(record, "phrase_count") ?? numberField(record, "phraseCount") ?? 0,
-    entryCount: numberField(record, "entry_count") ?? numberField(record, "entryCount") ?? 0,
-    createdAt: stringField(record, "created_at") ?? stringField(record, "createdAt") ?? "",
-    updatedAt: stringField(record, "updated_at") ?? stringField(record, "updatedAt") ?? ""
+    id, lifetimeId, learningLanguage, name, isActive, createdAt, updatedAt,
+    wordCount: Number(wordCount), phraseCount: Number(phraseCount), entryCount: Number(entryCount)
   };
 }
 

@@ -1,12 +1,27 @@
 import { describe, expect, it } from "vitest";
+import fixtures from "@lumoralingo/language-core/fixtures" with { type: "json" };
 import {
   buildHighlightMatcher,
   buildVocabulary,
   compareHighlights,
-  findTextMatches
+  findTextMatches, normalizeSurface
 } from "../../packages/core-highlighter/src/index.js";
 
 describe("core highlighter", () => {
+  it("matches the packaged canonical and original UTF-16 range fixtures", () => {
+    for (const [surface, canonical] of fixtures.canonical) expect(normalizeSurface(surface)).toBe(canonical);
+    for (const [text, canonical, start, end] of fixtures.ranges) {
+      const matcher = buildHighlightMatcher({ words: [{ id: "id", surface: String(canonical) }] });
+      expect(findTextMatches(String(text), matcher)).toMatchObject([{
+        start, end, canonical, text: String(text).slice(Number(start), Number(end))
+      }]);
+    }
+  });
+
+  it("does not match token prefixes or phrases through punctuation", () => {
+    const matcher = buildHighlightMatcher({ words: [{ id: "ni", surface: "ni" }], phrases: ["quality never"] });
+    expect(findTextMatches("niño quality!\nNever", matcher)).toEqual([]);
+  });
   it("matches English words case-insensitively and uses backend variants only", () => {
     const vocabulary = buildVocabulary([
       {

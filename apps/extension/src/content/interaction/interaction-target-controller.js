@@ -1,3 +1,5 @@
+import { resolveLanguageContext } from "@lumoralingo/language-core";
+import { completeTokenBoundaries, languageAtNode, languageForHandle, languageForRange, lexicalSelection } from "../language-context.js";
 import { captureClientRectAnchor, resolveClientRectAnchor } from "./selection-anchor.js";
 import {
   hasQuickAddModifier,
@@ -67,6 +69,7 @@ export function createInteractionTargetController(options) {
     const occurrenceId = element.dataset.owhOccurrence || `legacy-${++state.interactionIndex}`;
     let disposed = false;
     const handle = {
+      languageContext: languageAtNode(element),
       targetKind: "element",
       token: Object.freeze({
         source: "legacy-dom",
@@ -215,9 +218,15 @@ export function createInteractionTargetController(options) {
     if (!mediaIdentity?.stableMediaKey?.key || !token) {
       return;
     }
+    const units = frame.matchUnits ?? [];
+    const first = units[0];
+    const languageContext = units.some((unit) => unit.contentLanguage !== first?.contentLanguage)
+      ? { learningLanguage: null, contentLanguage: "und" }
+      : { ...resolveLanguageContext({ contentLanguage: first?.contentLanguage }), contentRevision: first?.contentRevision };
     captionHistory.acceptFrame({
-      text: frame.contextText,
+      text: frame.contextText, languageContext,
       mediaKey: mediaIdentity.stableMediaKey.key,
+      trackId: first?.trackId,
       rollup: captionFrameUsesRollupHistory(frame),
       token,
       ...captionHistoryGeometry(frame)
@@ -369,6 +378,7 @@ export function createInteractionTargetController(options) {
     let highlightRange = null;
     const anchor = elementAnchor(button);
     const handle = {
+      languageContext: entry.languageContext,
       targetKind: "element",
       token: Object.freeze({
         source: "youtube-caption",
@@ -1239,6 +1249,8 @@ export function createInteractionTargetController(options) {
       }
     };
     const handle = {
+      languageContext: languageForRange(ownedRange, captionSession ? state.currentCaptionFrame : null),
+      completeTokens: completeTokenBoundaries(ownedRange),
       targetKind: "range",
       token,
       canonical: normalize(normalizedText),
@@ -1498,12 +1510,10 @@ export function createInteractionTargetController(options) {
       origin
     );
     const policy = runtimePolicy ?? wordbook.actionPolicy(handle?.canonical, origin);
-    const invalidPagePhraseSelection =
-      handle?.matchKind === "selection" &&
-      origin !== "youtube-caption" &&
-      !isValidPhraseSurface(handle?.matchedText);
-    return invalidPagePhraseSelection
-      ? Object.freeze({ ...policy, allowAddLearning: false })
+    const { learningLanguage } = languageForHandle(handle);
+    const selection = lexicalSelection(handle?.matchedText, learningLanguage);
+    return !selection || handle?.completeTokens === false
+      ? Object.freeze({ ...policy, allowAddLearning: false, allowMarkKnown: false, allowMarkLearning: false })
       : policy;
   }
 

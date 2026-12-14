@@ -4,6 +4,7 @@ import {
   buildWordbookFromHighlightSnapshot,
   sessionIdentity
 } from "../lumoralingo-api.js";
+import { DEFAULT_LEARNING_LANGUAGE, isLearningLanguage } from "@lumoralingo/language-core";
 import { createYoutubeActivityService } from "../background/activity/youtube-activity.js";
 import {
   createRuntimeDiagnosticJournal,
@@ -347,7 +348,7 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   }
   await ensureConfigReady();
   registerContextMenus();
-  void syncPendingLearningWords({ trigger: "extension-installed" });
+  void syncPendingLearningWords({ trigger: "extension-installed" }).catch(reportSyncFailure);
 });
 
 chrome.runtime.onStartup?.addListener(() => {
@@ -363,7 +364,7 @@ chrome.alarms?.onAlarm.addListener((alarm) => {
   if (alarm.name === PENDING_WORDBOOK_IMPORT_ALARM) {
     resumeImportedWordbookSync();
   } else if (alarm.name === PENDING_WORDBOOK_SYNC_ALARM) {
-    void syncPendingLearningWords({ trigger: "retry-alarm" });
+    void syncPendingLearningWords({ trigger: "retry-alarm" }).catch(reportSyncFailure);
   }
 });
 
@@ -411,10 +412,10 @@ chrome.storage.onChanged?.addListener((changes, areaName) => {
     }));
   }
   if (changes.lumoraSession?.newValue) {
-    void syncPendingLearningWords({ trigger: "session-storage-change", force: true });
+    void syncPendingLearningWords({ trigger: "session-storage-change", force: true }).catch(reportSyncFailure);
     resumeImportedWordbookSync();
   } else if (changes.lumoraSession && !changes.lumoraSession.newValue) {
-    void schedulePendingLearningSyncAlarm();
+    void schedulePendingLearningSyncAlarm().catch(reportSyncFailure);
   }
   if (!Object.keys(changes).some((key) => LOOKUP_CACHE_INVALIDATION_KEYS.has(key))) {
     return;
@@ -438,6 +439,10 @@ void ensureConfigReady()
     // A later wordbook read or retry alarm will resume pending synchronization.
   });
 resumeImportedWordbookSync();
+
+function reportSyncFailure(error) {
+  warnLearningEvent("sync:blocked", { category: "storage", error: error instanceof Error ? error.message : String(error) });
+}
 
 function resumeImportedWordbookSync() {
   void ensureConfigReady().then(() => syncImportedWordbook()).catch(() => {
@@ -659,7 +664,7 @@ async function dispatchMessage(message, sender) {
     case "OWH_RECORD_YOUTUBE_ACTIVITY":
       return youtubeActivityService.recordYoutubeActivity(message, sender);
     case "OWH_GET_WORDBOOK":
-      return getWordbook(httpPageUrlForSender(sender));
+      return getWordbook(httpPageUrlForSender(sender), message.learningLanguage);
     case "OWH_DISABLE_HIGHLIGHTING_FOR_SITE":
       return disableHighlightingForSite(httpPageUrlForSender(sender), sender?.tab?.id);
     case "OWH_ENABLE_HIGHLIGHTING_FOR_SITE":
@@ -685,14 +690,14 @@ async function dispatchMessage(message, sender) {
         return { ok: false, status: "sender-not-allowed" };
       }
       return message.type === "OWH_GET_REMOVABLE_LOCAL_WORDS"
-        ? getRemovableLocalWords()
+        ? getRemovableLocalWords(message)
         : removeLocallySavedWord(message);
     case "OWH_MARK_KNOWN":
       return setLumoraLexicalMastery(message, true);
     case "OWH_MARK_LEARNING":
       return setLumoraLexicalMastery(message, false);
     case "OWH_LIST_LUMORA_WORDBOOKS":
-      return listLumoraWordbooks();
+      return listLumoraWordbooks(message);
     case "OWH_GET_LUMORA_HISTORY":
       return listLumoraHistory(message);
     case "OWH_IMPORT_LUMORA_WORDBOOK":
@@ -726,8 +731,10 @@ async function dispatchMessage(message, sender) {
         }
       };
     }
-    case "OWH_EXPORT_UNKNOWN_WORDS":
-      return exportUnknownWords(message);
+    case "OWH_EXPORT_UNKNOWN_WORDS": {
+      const session = await readLumoraSession();
+      return exportUnknownWords(message, session ? sessionIdentity(session.backendOrigin, session.userId) : null);
+    }
     case "OWH_CLEAR_LOOKUP_CACHE":
       return clearLookupCache();
     case "OWH_CLEAR_UNKNOWN_WORDS": {
@@ -744,7 +751,7 @@ async function dispatchMessage(message, sender) {
     case "OWH_LUMORA_LOGIN": {
       const response = await loginLumoraAccount(message);
       if (response.ok) {
-        void syncPendingLearningWords({ trigger: "login", force: true });
+        void syncPendingLearningWords({ trigger: "login", force: true }).catch(reportSyncFailure);
         resumeImportedWordbookSync();
       }
       return response;
@@ -977,13 +984,14 @@ function tabTitleForSender(sender) {
     : "";
 }
 
-async function getWordbook(site) {
+async function getWordbook(site, learningLanguage = DEFAULT_LEARNING_LANGUAGE) {
+  if (!isLearningLanguage(learningLanguage)) return { ok: false, status: "unsupported_language" };
   await ensureConfigReady();
   const config = await getConfig();
   const startedAt = performance.now();
   const lumoraSession = await readLumoraSession();
   if (lumoraSession) {
-    void syncPendingLearningWords({ trigger: "wordbook-read" });
+    void syncPendingLearningWords({ trigger: "wordbook-read" }).catch(reportSyncFailure);
   }
   let localWordbook = null;
   let source = "lumoralingo";
@@ -991,7 +999,7 @@ async function getWordbook(site) {
     ? lumoraOpaqueWordbookKey(lumoraSession)
     : LOCAL_OPAQUE_WORDBOOK_KEY;
   if (!lumoraSession) {
-    localWordbook = buildLocalWordbook(await getLocalWordbookState());
+    localWordbook = buildLocalWordbook(await getLocalWordbookState(), learningLanguage);
     const useLocal = localWordbookHasEntries(localWordbook) || shouldUseLocalWordbookOnly(config);
     source = useLocal ? "local" : "mock-backend";
     opaqueWordbookKey = useLocal ? LOCAL_OPAQUE_WORDBOOK_KEY : mockBackendOpaqueWordbookKey(config);
@@ -1008,7 +1016,9 @@ async function getWordbook(site) {
   }
 
   if (lumoraSession) {
-    const highlight = await getLumoraHighlightState();
+    const highlight = await getLumoraHighlightState(learningLanguage);
+    const current = await readLumoraSession();
+    if (!current || lumoraOpaqueWordbookKey(current) !== opaqueWordbookKey) return { ok: false, status: "account-changed" };
     const ownerIdentity = sessionIdentity(lumoraSession.backendOrigin, lumoraSession.userId);
     const remoteWordbook = highlight.cache?.identity === ownerIdentity
       ? buildWordbookFromHighlightSnapshot(highlight.cache)
@@ -1020,7 +1030,7 @@ async function getWordbook(site) {
       source: "lumoralingo",
       opaqueWordbookKey,
       stale: !remoteWordbook || Boolean(highlight.stale),
-      wordbook: mergePendingLocalWordbook(remoteWordbook, await getLocalWordbookState(), ownerIdentity)
+      wordbook: mergePendingLocalWordbook(remoteWordbook, await getLocalWordbookState(), ownerIdentity, learningLanguage)
     };
   }
 

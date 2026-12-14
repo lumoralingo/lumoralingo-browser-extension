@@ -1,3 +1,4 @@
+import { languageForHandle } from "../language-context.js";
 import { extensionI18n } from "../../i18n.js";
 import { lookupTokensEqual } from "./lookup-transport.js";
 import { resolveDictionaryWordChoice } from "./lookup-word-choice.js";
@@ -458,6 +459,7 @@ export function createLookupPopupController(options) {
           cancel() {}
         })
       : startLookup({
+          ...operation.payload.languageContext,
           word: operation.payload.matchedText,
           canonical: operation.payload.canonical,
           context: runtimeConfigState.sendContext ? operation.payload.contextText : "",
@@ -654,6 +656,7 @@ export function createLookupPopupController(options) {
       })
     });
     const responsePromise = lookupMessage({
+      ...languageForHandle(handle),
       word: handle.matchedText,
       canonical,
       context: lookupContextForHandle(handle),
@@ -733,11 +736,13 @@ export function createLookupPopupController(options) {
   async function refreshPopupLocalWordbookActions(popup = document.querySelector("[data-owh-popup]")) {
     const requestId = ++localWordbookRequestId;
     const context = popupLearningContexts.get(popup);
-    if (!context) {
+    if (!context || !languageForHandle(context.handle).learningLanguage) {
       removableLocalCanonicals.clear();
       return;
     }
-    const response = await sendMessage({ type: "OWH_GET_REMOVABLE_LOCAL_WORDS" }).catch(() => null);
+    const response = await sendMessage({
+      type: "OWH_GET_REMOVABLE_LOCAL_WORDS", learningLanguage: languageForHandle(context.handle).learningLanguage
+    }).catch(() => null);
     if (!popup.isConnected || requestId !== localWordbookRequestId || !Array.isArray(response?.canonicals)) {
       return;
     }
@@ -750,6 +755,7 @@ export function createLookupPopupController(options) {
   }
 
   function learningActionsFor(handle) {
+    if (!languageForHandle(handle).learningLanguage || handle?.completeTokens === false) return [];
     return learningActionsForPolicy(handle?.getActionPolicy?.() ?? {}, handle?.canonical ?? handle?.matchedText);
   }
 

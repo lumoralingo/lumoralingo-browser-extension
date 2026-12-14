@@ -1,5 +1,9 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import {
+  canonicalizeText, identifyLexicalItem, resolveLanguageContext, DEFAULT_LEARNING_LANGUAGE
+} from "@lumoralingo/language-core";
+import { isVocabularyLogRequest, isLexicalMasteryRequest } from "@lumoralingo/language-core/contracts";
 
 export interface BackendRequestLog {
   method: string;
@@ -45,6 +49,8 @@ interface MockWordbook {
   lifetime_id: string;
   name: string;
   is_active: boolean;
+  created_at: string;
+  updated_at: string;
   entries: Set<string>;
 }
 
@@ -129,8 +135,8 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
   let lumoraRefreshCount = 0;
   let extensionRefreshToken = "";
   const extensionCodes = new Map<string, { redirect: string; challenge: string }>();
-  let lumoraHighlightVersion = 1;
-  let lumoraHighlightState = createLumoraHighlightState(lumoraHighlightVersion);
+  const receipts = new Map<string, { digest: string; result: object }>();
+  let lumoraHighlightState = createLumoraHighlightState();
   let lumoraVocabularyLogs = createLumoraVocabularyLogs();
   let lumoraEvidence = createLumoraEvidence(
     lumoraHighlightState,
@@ -148,16 +154,16 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
   const lumoraWordbooks = new Map<number, MockWordbook>();
 
   function refreshWordbookHighlights() {
-    const highlights = createLumoraHighlightState(lumoraHighlightVersion).wordbook;
+    const highlights = createLumoraHighlightState().wordbook;
     for (const book of lumoraWordbooks.values()) {
       if (book.is_active) {
         for (const entry of book.entries) {
-          addUnique(highlights[entry.includes(" ") ? "phrases" : "words"], entry);
+          addUnique(highlights[identifyLexicalItem(entry).itemType === "phrase" ? "phrases" : "words"], entry);
         }
       }
     }
     lumoraHighlightState.wordbook = highlights;
-    updateLumoraHighlightRevision(lumoraHighlightState, ++lumoraHighlightVersion);
+    updateLumoraHighlightRevision(lumoraHighlightState);
   }
 
   const server = createServer(async (request, response) => {
@@ -196,8 +202,8 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       lumoraRefreshCount = 0;
       extensionRefreshToken = "";
       extensionCodes.clear();
-      lumoraHighlightVersion = 1;
-      lumoraHighlightState = createLumoraHighlightState(lumoraHighlightVersion);
+      receipts.clear();
+      lumoraHighlightState = createLumoraHighlightState();
       lumoraVocabularyLogs = createLumoraVocabularyLogs();
       lumoraEvidence = createLumoraEvidence(
         lumoraHighlightState,
@@ -224,6 +230,12 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         explanationDelayMs = Math.max(0, Math.min(10_000, Number(settings?.delayMs) || 0));
       }
       writeJson(response, 200, { enabled: phraseAiEnabled, aborted: explanationAborts });
+      return;
+    }
+
+    if (requestUrl.pathname === "/__restore-lumora-highlight" && request.method === "POST") {
+      failLumoraHighlightState = false;
+      writeJson(response, 200, { ok: true });
       return;
     }
 
@@ -397,6 +409,12 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       return;
     }
 
+    if (request.method === "GET" && ["/api/learning/highlight-state", "/api/vocabulary/logs", "/api/settings/wordbooks"]
+      .includes(requestUrl.pathname) && requestUrl.searchParams.get("learning_language") !== DEFAULT_LEARNING_LANGUAGE) {
+      writeJson(response, 422, { detail: "Invalid learning language." });
+      return;
+    }
+
     if (requestUrl.pathname === "/api/learning/highlight-state" && request.method === "GET") {
       if (!isLumoraAuthorized(request, lumoraAccessToken)) {
         writeJson(response, 401, { detail: "Not authenticated" });
@@ -406,7 +424,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         writeJson(response, 503, { detail: "Highlight state is temporarily unavailable" });
         return;
       }
-      const etag = `W/"highlight-state-v2-mock-lumora-v${lumoraHighlightVersion}"`;
+      const etag = `W/"highlight-state-v3-${lumoraHighlightState.revision.slice(10)}"`;
       if (request.headers["if-none-match"] === etag) {
         response.writeHead(304, { ETag: etag });
         response.end();
@@ -443,6 +461,24 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       return;
     }
 
+    if (request.method === "POST" && requestUrl.pathname === "/api/reading/wordwise/extension") {
+      const { learning_language, items } = (body ?? {}) as {
+        learning_language?: string; items?: Array<{ id: string; term: string; context: string }>
+      };
+      if (!isLumoraAuthorized(request, lumoraAccessToken)) {
+        writeJson(response, 401, { detail: "Not authenticated" });
+      } else if (!phraseAiEnabled) {
+        writeJson(response, 403, { error: "ai.consent.required" });
+      } else if (learning_language !== DEFAULT_LEARNING_LANGUAGE || !Array.isArray(items) ||
+          !items.length || items.length > 8 || items.some((item) => !item?.id || !item.term || !item.context) ||
+          new Set(items.map(({ id }) => id)).size !== items.length) {
+        writeJson(response, 422, { detail: "Invalid Word Wise request." });
+      } else {
+        writeJson(response, 200, { items: items.map(({ id }) => ({ id, status: "ready", gloss: "helpful" })) });
+      }
+      return;
+    }
+
     if (request.method === "POST" && (requestUrl.pathname === "/api/sentence-study/explain-word" ||
       requestUrl.pathname === "/api/dictionary/explain-selection")) {
       if (!isLumoraAuthorized(request, lumoraAccessToken)) {
@@ -453,7 +489,11 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         writeJson(response, 403, { error: "ai.consent.required", message: "AI permission is required." });
         return;
       }
-      const { text, stage } = (body ?? {}) as { text?: string; stage?: string };
+      const { text, stage, learning_language } = (body ?? {}) as { text?: string; stage?: string; learning_language?: string };
+      if (learning_language !== DEFAULT_LEARNING_LANGUAGE) {
+        writeJson(response, 422, { detail: "Invalid learning language." });
+        return;
+      }
       if (typeof text !== "string" || !text.trim()) {
         writeJson(response, 422, { detail: "Selected text is required." });
         return;
@@ -522,6 +562,10 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
 
     const lumoraDictionaryLookupPrefix = "/api/dictionary/sources/lookup/";
     if (requestUrl.pathname.startsWith(lumoraDictionaryLookupPrefix) && request.method === "GET") {
+      if (requestUrl.searchParams.get("learning_language") !== DEFAULT_LEARNING_LANGUAGE) {
+        writeJson(response, 422, { detail: "Invalid dictionary language." });
+        return;
+      }
       if (!isLumoraAuthorized(request, lumoraAccessToken)) {
         writeJson(response, 401, { detail: "Not authenticated" });
         return;
@@ -598,7 +642,9 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
           return itemTime < beforeTime || (itemTime === beforeTime && item.id < beforeId);
         });
       }
-      writeJson(response, 200, pageSource.slice(offset, offset + limit));
+      writeJson(response, 200, pageSource.slice(offset, offset + limit).map((row) => ({
+        ...row, ...wireIdentity(row.word)
+      })));
       return;
     }
 
@@ -614,33 +660,34 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         });
         return;
       }
-      const mutationBody = body as {
-        word?: string;
-        source_type?: string;
-        source_id?: string | null;
-        source_title?: string | null;
-        chapter_title?: string | null;
-        context_sentence?: string | null;
-      };
-      const canonical = canonicalizeLumoraEntry(mutationBody.word);
-      if (!canonical) {
-        writeJson(response, 422, { detail: "Word is required" });
+      if (!isVocabularyLogRequest(body) || !body.word.trim() ||
+          resolveLanguageContext({ contentLanguage: body.content_language }).learningLanguage !== body.learning_language ||
+          wireIdentity(body.word).item_type !== body.item_type) {
+        writeJson(response, 422, { detail: "Invalid lexical identity." });
         return;
       }
-      const kind = canonical.includes(" ") ? "phrases" : "words";
+      const mutationBody = body;
+      const digest = requestDigest(body);
+      const prior = receipts.get(`vocabulary:${body.operation_id}`);
+      if (prior) {
+        if (prior.digest === digest) writeJson(response, 200, prior.result);
+        else writeJson(response, 409, { detail: "Conflicting operation." });
+        return;
+      }
+      const canonical = canonicalizeLumoraEntry(mutationBody.word);
+      const kind = body.item_type === "phrase" ? "phrases" : "words";
       const wasUnfamiliar = lumoraHighlightState.unfamiliar[kind].includes(canonical);
       const isMastered = lumoraHighlightState.mastered[kind].includes(canonical);
       lumoraEvidence[kind].add(canonical);
       if (!wasUnfamiliar && !isMastered) {
         addUnique(lumoraHighlightState.unfamiliar[kind], canonical);
-        lumoraHighlightVersion += 1;
-        updateLumoraHighlightRevision(lumoraHighlightState, lumoraHighlightVersion);
+        updateLumoraHighlightRevision(lumoraHighlightState);
       }
       const sourceType = mutationBody.source_type ?? "browser_extension";
       const sourceId = mutationBody.source_id ?? null;
       const contextSentence = mutationBody.context_sentence?.trim() || null;
       const existingLog = lumoraVocabularyLogs.find((item) =>
-        item.word === canonical &&
+        canonicalizeLumoraEntry(item.word) === canonical &&
         item.source_type === sourceType &&
         item.source_id === sourceId &&
         (item.context_sentence?.trim() || null) === contextSentence
@@ -663,7 +710,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         const historyId = Math.max(0, ...lumoraVocabularyLogs.map((item) => item.id)) + 1;
         historyLog = {
           id: historyId,
-          word: canonical,
+          word: mutationBody.word,
           source_type: sourceType,
           source_id: sourceId,
           source_title: mutationBody.source_title ?? null,
@@ -674,21 +721,20 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
           lookup_count: 1,
           first_looked_up_at: lookedUpAt,
           last_looked_up_at: lookedUpAt,
-          is_mastered: false
+          is_mastered: isMastered
         };
         lumoraVocabularyLogs.push(historyLog);
       }
       lumoraVocabularyLogs.sort((left, right) =>
         Date.parse(right.last_looked_up_at) - Date.parse(left.last_looked_up_at) || right.id - left.id
       );
-      writeJson(response, 200, {
-        status,
-        id: historyLog.id,
+      const result = {
+        ...wireIdentity(mutationBody.word), operation_id: body.operation_id, status, id: historyLog.id,
         lookup_count: historyLog.lookup_count,
-        first_looked_up_at: historyLog.first_looked_up_at,
-        last_looked_up_at: historyLog.last_looked_up_at,
-        canonical
-      });
+        first_looked_up_at: historyLog.first_looked_up_at, last_looked_up_at: historyLog.last_looked_up_at
+      };
+      receipts.set(`vocabulary:${body.operation_id}`, { digest, result });
+      writeJson(response, 200, result);
       return;
     }
 
@@ -702,13 +748,21 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         writeJson(response, 401, { detail: "Not authenticated" });
         return;
       }
-      const mutationBody = body as { text?: string; mastered?: boolean };
-      const canonical = canonicalizeLumoraEntry(mutationBody.text);
-      if (!canonical || typeof mutationBody.mastered !== "boolean") {
-        writeJson(response, 422, { detail: "Text and mastered boolean are required" });
+      if (!isLexicalMasteryRequest(body) || !body.operation_id || !body.text.trim() ||
+          wireIdentity(body.text).item_type !== body.item_type) {
+        writeJson(response, 422, { detail: "Invalid mastery identity." });
         return;
       }
-      const kind = canonical.includes(" ") ? "phrases" : "words";
+      const digest = requestDigest(body);
+      const prior = receipts.get(`mastery:${body.operation_id}`);
+      if (prior) {
+        if (prior.digest === digest) writeJson(response, 200, prior.result);
+        else writeJson(response, 409, { detail: "Conflicting operation." });
+        return;
+      }
+      const mutationBody = body;
+      const canonical = canonicalizeLumoraEntry(mutationBody.text);
+      const kind = mutationBody.item_type === "phrase" ? "phrases" : "words";
       const before = JSON.stringify({
         unfamiliar: lumoraHighlightState.unfamiliar[kind],
         mastered: lumoraHighlightState.mastered[kind]
@@ -723,7 +777,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         }
       }
       for (const item of lumoraVocabularyLogs) {
-        if (item.word === canonical) {
+        if (canonicalizeLumoraEntry(item.word) === canonical) {
           item.is_mastered = mutationBody.mastered;
         }
       }
@@ -732,14 +786,11 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         mastered: lumoraHighlightState.mastered[kind]
       });
       if (before !== after) {
-        lumoraHighlightVersion += 1;
-        updateLumoraHighlightRevision(lumoraHighlightState, lumoraHighlightVersion);
+        updateLumoraHighlightRevision(lumoraHighlightState);
       }
-      writeJson(response, 200, {
-        canonical_text: canonical,
-        item_type: canonical.includes(" ") ? "phrase" : "word",
-        mastered: mutationBody.mastered
-      });
+      const result = { ...wireIdentity(body.text), operation_id: body.operation_id, mastered: body.mastered };
+      receipts.set(`mastery:${body.operation_id}`, { digest, result });
+      writeJson(response, 200, result);
       return;
     }
 
@@ -748,7 +799,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         writeJson(response, 401, { detail: "Not authenticated" });
         return;
       }
-      writeJson(response, 200, { items: Array.from(lumoraWordbooks.values(), mockWordbookSummary) });
+      writeJson(response, 200, { learning_language: DEFAULT_LEARNING_LANGUAGE, items: Array.from(lumoraWordbooks.values(), mockWordbookSummary) });
       return;
     }
 
@@ -767,6 +818,10 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         const form = await new Response(body, {
           headers: { "content-type": request.headers["content-type"] ?? "" }
         }).formData().catch(() => null);
+        if (form?.get("learning_language") !== DEFAULT_LEARNING_LANGUAGE) {
+          writeJson(response, 422, { detail: "Wordbook language is required." });
+          return;
+        }
         file = form?.get("file") ?? null;
       }
       if (!(file instanceof File) || !/\.txt$/iu.test(file.name)) {
@@ -781,6 +836,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       }
       const existing = Array.from(lumoraWordbooks.values()).find((book) => book.name.toLowerCase() === name.toLowerCase());
       const book = existing ?? {
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
         id: nextWordbookId++, lifetime_id: randomUUID(), name, is_active: true, entries: new Set<string>()
       };
       const previousCount = book.entries.size;
@@ -788,6 +844,7 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
         book.entries.add(entry);
       }
       const importedCount = book.entries.size - previousCount;
+      book.updated_at = new Date().toISOString();
       book.is_active = true;
       lumoraWordbooks.set(book.id, book);
       refreshWordbookHighlights();
@@ -810,7 +867,12 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       }
       const bookId = Number(wordbookMutation[1]);
       const book = lumoraWordbooks.get(bookId);
-      const fields = body as { book_lifetime_id?: string; is_active?: boolean } | null;
+      const fields = body as { book_lifetime_id?: string; is_active?: boolean; learning_language?: string } | null;
+      const language = wordbookMutation[2] ? fields?.learning_language : requestUrl.searchParams.get("learning_language");
+      if (language !== DEFAULT_LEARNING_LANGUAGE) {
+        writeJson(response, 422, { detail: "Wordbook language is required." });
+        return;
+      }
       const lifetimeId = wordbookMutation[2] ? fields?.book_lifetime_id : requestUrl.searchParams.get("book_lifetime_id");
       if (!lifetimeId || (wordbookMutation[2] && typeof fields?.is_active !== "boolean")) {
         writeJson(response, 422, { detail: "Wordbook lifetime and mutation fields are required" });
@@ -822,12 +884,13 @@ export async function startMockBackend(options: StartMockBackendOptions = {}): P
       }
       if (wordbookMutation[2]) {
         book.is_active = fields!.is_active!;
+        book.updated_at = new Date().toISOString();
         refreshWordbookHighlights();
         writeJson(response, 200, { item: mockWordbookSummary(book) });
       } else {
         lumoraWordbooks.delete(bookId);
         refreshWordbookHighlights();
-        writeJson(response, 200, { status: "ok", book_id: bookId, book_lifetime_id: lifetimeId });
+        writeJson(response, 200, { status: "ok", learning_language: language, book_id: bookId, book_lifetime_id: lifetimeId });
       }
       return;
     }
@@ -1070,38 +1133,50 @@ function isLumoraAuthorized(request: IncomingMessage, accessToken: string): bool
 }
 
 function mockWordbookSummary({ entries, ...book }: MockWordbook) {
-  const phraseCount = Array.from(entries).filter((entry) => entry.includes(" ")).length;
+  const phraseCount = Array.from(entries).filter((entry) => identifyLexicalItem(entry).itemType === "phrase").length;
   return {
     ...book,
+    learning_language: DEFAULT_LEARNING_LANGUAGE,
     word_count: entries.size - phraseCount,
     phrase_count: phraseCount,
     entry_count: entries.size
   };
 }
 
-function createLumoraHighlightState(version: number): {
+function createLumoraHighlightState(): {
   schema_version: number;
+  learning_language: string;
   revision: string;
   generated_at: string;
   wordbook: { words: string[]; phrases: string[] };
   unfamiliar: { words: string[]; phrases: string[] };
   mastered: { words: string[]; phrases: string[] };
 } {
-  return {
-    schema_version: 2,
-    revision: `v2:sha256:mock-lumora-v${version}`,
+  const state = {
+    schema_version: 3,
+    learning_language: DEFAULT_LEARNING_LANGUAGE,
+    revision: "",
     generated_at: "2026-07-16T00:00:00Z",
     wordbook: { words: ["resilient"], phrases: ["take care"] },
     unfamiliar: { words: ["study"], phrases: [] },
     mastered: { words: ["mastered"], phrases: [] }
   };
+  updateLumoraHighlightRevision(state);
+  return state;
 }
 
-function updateLumoraHighlightRevision(
-  state: ReturnType<typeof createLumoraHighlightState>,
-  version: number
-): void {
-  state.revision = `v2:sha256:mock-lumora-v${version}`;
+function updateLumoraHighlightRevision(state: ReturnType<typeof createLumoraHighlightState>): void {
+  // Match the server's sorted-key JSON domain. Generation time is not part of the identity.
+  const groups = [state.wordbook, state.unfamiliar, state.mastered];
+  for (const group of groups) {
+    group.words.sort();
+    group.phrases.sort();
+  }
+  const { schema_version, learning_language, wordbook, unfamiliar, mastered } = state;
+  const payload = { schema_version, learning_language, wordbook, unfamiliar, mastered };
+  const keys = [...Object.keys(payload), "words", "phrases"].sort();
+  state.revision = "v3:sha256:" + createHash("sha256")
+    .update(JSON.stringify(payload, keys)).digest("hex");
   state.generated_at = new Date().toISOString();
 }
 
@@ -1122,12 +1197,17 @@ function createLumoraEvidence(
   return evidence;
 }
 
+function requestDigest(body: object) {
+  return createHash("sha256").update(JSON.stringify(body, Object.keys(body).sort())).digest("hex");
+}
+
+function wireIdentity(word: string) {
+  const identity = identifyLexicalItem(word);
+  return { learning_language: identity.learningLanguage, item_type: identity.itemType, canonical_text: identity.canonicalText };
+}
+
 function canonicalizeLumoraEntry(value: unknown): string {
-  return String(value ?? "")
-    .trim()
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/\s+/gu, " ")
-    .toLocaleLowerCase("en-US");
+  return canonicalizeText(String(value ?? ""));
 }
 
 function addUnique(values: string[], value: string): void {

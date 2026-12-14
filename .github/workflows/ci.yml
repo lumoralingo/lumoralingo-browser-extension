@@ -23,6 +23,8 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - name: Verify pinned offline language package and protocol
+        run: pnpm test:unit tests/unit/core-highlighter.test.ts tests/unit/lumoralingo-api.test.ts tests/unit/local-wordbook.test.ts
 
       - run: pnpm exec playwright install chromium
 

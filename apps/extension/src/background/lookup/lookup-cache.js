@@ -17,9 +17,9 @@ export function createLookupCacheService() {
   let lookupCacheStorageQueue = Promise.resolve();
   let lookupCacheGeneration = 0;
 
-  async function getStoredLookupCacheHit(canonical, cacheKey, options = {}) {
+  async function getStoredLookupCacheHit(cacheKey) {
     return withLookupCacheStorageLock(async () => {
-      const stored = await chrome.storage.local.get(["lookupCacheByWord", "unknownWordList"]);
+      const stored = await chrome.storage.local.get("lookupCacheByWord");
       const normalized = normalizeLookupCacheStore(stored.lookupCacheByWord);
       const cached = normalized.store.entries[cacheKey];
       const hasStaleProviderIssues = Boolean(cached && hasProviderIssues(cached.result));
@@ -34,13 +34,8 @@ export function createLookupCacheService() {
         return cached;
       }
 
-      if (options.allowUnknownFallback === false) {
-        return null;
-      }
-
-      const words = Array.isArray(stored.unknownWordList?.words) ? stored.unknownWordList.words : [];
-      const unknownEntry = words.find((word) => word.canonical === canonical && word.definition);
-      return unknownEntry?.definition ? { cachedAt: Date.now(), result: unknownEntry.definition } : null;
+      // Saved definitions are wordbook data, not a provider-, model- or account-scoped cache.
+      return null;
     });
   }
 

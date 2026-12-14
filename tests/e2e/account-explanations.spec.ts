@@ -119,7 +119,7 @@ test("signed-in lookups stream account AI without a profile and check consent ag
   await expandAccountStages(ai, "resilient");
   expect(requestsFor(contextPath).map(({ method, body }) => ({ method, body }))).toEqual([{
     method: "POST",
-    body: { text: "resilient", sentence: fixtureSentence, learning_language: "en", explanation_locale: "zh-CN" }
+    body: { text: "resilient", sentence: fixtureSentence, learning_language: "en", content_language: "en", explanation_locale: "zh-CN" }
   }]);
   expect(requestsFor(contextPath)[0].headers.authorization).toMatch(/^Bearer lumora-access-token-/u);
   expect(requestsFor(contextPath)[0].headers.referer).toBeUndefined();
@@ -167,7 +167,7 @@ test("streaming selection-only stages send no sentence even after refreshing the
   await expect(english).toContainText("Account selection explanation for take stock.");
   await expandAccountStages(ai, "take stock");
   expect(requestsFor(selectionPath).map((request) => request.body)).toEqual([
-    { text: "take stock", stage: "brief", explanation_locale: "zh-CN" }
+    { text: "take stock", stage: "brief", learning_language: "en", content_language: "en", explanation_locale: "zh-CN" }
   ]);
   expect(requestsFor(contextPath)).toHaveLength(0);
   expect(requestsFor("/api/auth/extension/token").map((request) => request.body)).toContainEqual({
@@ -182,7 +182,7 @@ test("ambiguous context sends only the term, and Off stops lookup explanations w
   const popup = await lookupWord(article);
   await expect(popup.locator("[data-owh-lookup-slot='context']")).toContainText("Account selection explanation for resilient.");
   expect(requestsFor(selectionPath).map((request) => request.body)).toEqual([
-    { text: "resilient", stage: "brief", explanation_locale: "zh-CN" }
+    { text: "resilient", stage: "brief", learning_language: "en", content_language: "en", explanation_locale: "zh-CN" }
   ]);
   expect(requestsFor(contextPath)).toHaveLength(0);
 

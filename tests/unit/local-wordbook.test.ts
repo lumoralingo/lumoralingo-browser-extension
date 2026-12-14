@@ -112,12 +112,13 @@ describe("local wordbook operations", () => {
 
 describe("pending wordbook synchronization", () => {
   const now = Date.parse(NOW);
+  const context = { learningLanguage: "en" as const, contentLanguage: "und" };
   const ownerA = '["https://api.example.test","user-a"]';
   const ownerB = '["https://api.example.test","user-b"]';
 
   test("queues signed-out additions and lets the first signed-in account claim them", () => {
     const queued = enqueuePendingWordbookSync(createEmptyPendingWordbookSyncQueue(NOW), {
-      id: "sync-1",
+      ...context, id: "sync-1",
       surface: "Resilient",
       sourceId: "https://example.test/article",
       sourceTitle: "Example article",
@@ -140,13 +141,12 @@ describe("pending wordbook synchronization", () => {
     expect(pendingWordbookSyncItemsForOwner(claimed.queue, ownerB)).toHaveLength(0);
   });
 
-  test("removes an unqueued local word and an anonymous phrase with a different lookup headword", () => {
+  test("removes an unqueued local word and an anonymous phrase by lexical identity", () => {
     const { list: olderList } = addUnknownWordToList({ surface: "Resilient", now: NOW });
     const { list } = addUnknownWordToList({ list: olderList, surface: "Take Care", now: NOW });
-    const queued = enqueuePendingWordbookSync(null, {
-      id: "anonymous",
+    const queued = enqueuePendingWordbookSync(undefined, {
+      ...context, id: "anonymous",
       surface: "Take Care",
-      canonical: "care",
       now
     });
     expect([...removableLocalWordCanonicals(list, queued.queue)].sort()).toEqual(["resilient", "take care"]);
@@ -165,9 +165,9 @@ describe("pending wordbook synchronization", () => {
   });
 
   test("cancelling an anonymous save preserves an account's pending item and local copy", () => {
-    const { list } = addUnknownWordToList({ surface: "Context", now: NOW });
-    const owned = enqueuePendingWordbookSync(null, { id: "owned", ownerIdentity: ownerA, surface: "Context", now });
-    const guest = enqueuePendingWordbookSync(owned.queue, { id: "guest", surface: "context", now });
+    const { list } = addUnknownWordToList({ surface: "Context", ownerIdentity: ownerA, now: NOW });
+    const owned = enqueuePendingWordbookSync(undefined, { ...context, id: "owned", ownerIdentity: ownerA, surface: "Context", now });
+    const guest = enqueuePendingWordbookSync(owned.queue, { ...context, id: "guest", surface: "context", now });
 
     expect(removableLocalWordCanonicals(list, guest.queue).has("context")).toBe(true);
     const removed = removeLocallySavedWord(list, guest.queue, "context", now + 1);
@@ -178,8 +178,8 @@ describe("pending wordbook synchronization", () => {
   });
 
   test("backs off failures and removes only uploaded items after snapshot confirmation", () => {
-    const queued = enqueuePendingWordbookSync(null, {
-      id: "sync-2",
+    const queued = enqueuePendingWordbookSync(undefined, {
+      ...context, id: "sync-2",
       ownerIdentity: ownerA,
       surface: "Context",
       now
@@ -204,7 +204,7 @@ describe("pending wordbook synchronization", () => {
     })).toHaveLength(0);
 
     const uploaded = markPendingWordbookSyncUploaded(failed.queue, {
-      id: failed.item!.id,
+      id: failed.item!.id, ownerIdentity: ownerA,
       expectedUpdatedAt: failed.item!.updatedAt,
       remoteCanonical: "context",
       now: now + 20
@@ -215,34 +215,49 @@ describe("pending wordbook synchronization", () => {
     });
     expect(uploaded.item).not.toHaveProperty("lastErrorMessage");
 
-    const removed = removeConfirmedPendingWordbookSyncItems(uploaded.queue, [uploaded.item!.id], now + 30);
+    for (const stale of [
+      { ownerIdentity: ownerB }, { updatedAt: failed.item!.updatedAt }, { canonical: "other" },
+      { submission: { ...uploaded.item!.submission, source_id: "other" } }
+    ]) {
+      expect(removeConfirmedPendingWordbookSyncItems(uploaded.queue, [{ ...uploaded.item!, ...stale }]).removedCount).toBe(0);
+    }
+    const removed = removeConfirmedPendingWordbookSyncItems(uploaded.queue, [uploaded.item!], now + 30);
     expect(removed.removedCount).toBe(1);
     expect(removed.queue.items).toEqual([]);
   });
 
-  test("normalizes malformed queue data without leaking it into synchronization", () => {
-    const normalized = normalizePendingWordbookSyncQueue({
-      schemaVersion: 1,
-      revision: "pending-test",
-      items: [
-        { id: "", surface: "invalid" },
-        {
-          id: "sync-valid",
-          ownerIdentity: ownerA,
-          surface: "Study",
-          canonical: "STUDY",
-          createdAt: NOW,
-          updatedAt: NOW,
-          phase: "pending",
-          attemptCount: 0,
-          nextAttemptAt: now
-        }
-      ]
-    }, now);
+  test("blocks unknown versions, partial damage and ambiguous owners without modifying stored operations", () => {
+    const { queue, item } = enqueuePendingWordbookSync(undefined, { ...context, id: "one", surface: "Study", now });
+    for (const raw of [
+      null, { ...queue, schemaVersion: 1 }, { ...queue, schemaVersion: 999 },
+      { ...queue, items: [item, {}] }, { ...queue, items: [item, item] },
+      { ...queue, items: [{ ...item, ownerIdentity: "" }] },
+      { ...queue, items: [{ ...item, learningLanguage: "es" }] },
+      { ...queue, items: [{ ...item, submission: { ...item.submission, word: "other" } }] }
+    ]) {
+      const before = structuredClone(raw);
+      expect(() => normalizePendingWordbookSyncQueue(raw, now)).toThrow(/retained/i);
+      expect(raw).toEqual(before);
+    }
+  });
 
-    expect(normalized.changed).toBe(true);
-    expect(normalized.queue.items).toHaveLength(1);
-    expect(normalized.queue.items[0].canonical).toBe("study");
+  test("preserves the original payload across claims, retries, distinct contexts and conflicting reuse", () => {
+    const input = { ...context, id: "a", surface: "CAFE\u0301", contextSentence: "A", now };
+    const saved = enqueuePendingWordbookSync(undefined, input);
+    const next = enqueuePendingWordbookSync(saved.queue, { ...input, id: "b", contextSentence: "B" });
+    const restored = {
+      ...saved.queue,
+      items: [{ ...saved.item, submission: Object.fromEntries(Object.entries(saved.item.submission).reverse()) }]
+    };
+    expect(enqueuePendingWordbookSync(restored, input).added).toBe(false);
+    expect(next.queue.items).toHaveLength(2);
+    expect(() => enqueuePendingWordbookSync(next.queue, { ...input, contextSentence: "B" })).toThrow(/conflict/i);
+    const claimed = claimAnonymousPendingWordbookSyncItems(next.queue, ownerA, now + 1);
+    const failed = markPendingWordbookSyncFailed(claimed.queue, { id: "a", now: now + 2 });
+    expect(failed.item!.submission).toEqual(saved.item.submission);
+    expect(failed.item!.submission).toMatchObject({
+      word: input.surface, item_type: "word", learning_language: "en", operation_id: "a", context_sentence: "A"
+    });
   });
 });
 

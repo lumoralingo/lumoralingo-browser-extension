@@ -14,6 +14,7 @@ import {
   toPublicSession
 } from "../../lumoralingo-api.js";
 import { normalizeWord } from "../../local-wordbook.js";
+import { DEFAULT_LEARNING_LANGUAGE, enabledLanguages, identifyLexicalItem, isLearningLanguage } from "@lumoralingo/language-core";
 import { createContextExplanationTextStream } from "../../provider-sdk.js";
 import { LOCAL_OPAQUE_WORDBOOK_KEY } from "../wordbook/local-wordbook.js";
 import { arrayOfStrings, hashString, uniqueStrings } from "../values.js";
@@ -22,8 +23,7 @@ import { launchExtensionWebAuthFlow } from "./authorization-window.js";
 const LUMORA_SESSION_STORAGE_KEY = "lumoraSession";
 const LUMORA_ACCESS_TOKEN_SESSION_KEY = "lumoraAccessToken";
 const LUMORA_BACKEND_ORIGIN_KEY = "lumoraBackendOrigin";
-const LUMORA_HIGHLIGHT_CACHE_KEY = "lumoraHighlightCacheV2";
-const LEGACY_LUMORA_HIGHLIGHT_CACHE_KEY = "lumoraHighlightCache";
+const highlightCacheKey = (language) => `lumoraHighlightCacheV3:${language}`;
 const LUMORA_DICTIONARY_SELECTION_TTL_MS = 60_000;
 const LUMORA_EXPLANATION_TIMEOUT_MS = 30_000;
 const WORD_WISE_POLICY_KEYS = [
@@ -106,6 +106,8 @@ export function createLumoraSessionService(options) {
         let receivedLength = 0;
         await client.explainLookup(activeSession.accessToken, {
           text: input.surface,
+          learningLanguage: input.learningLanguage,
+          contentLanguage: input.contentLanguage,
           sentence: input.accountSentence,
           explanationLocale: config.explanationLocale,
           signal,
@@ -133,7 +135,7 @@ export function createLumoraSessionService(options) {
     }
   }
 
-  async function generateLumoraInlineGlosses(items, { sessionVersion, isAllowed, signal: parentSignal }) {
+  async function generateLumoraInlineGlosses(items, { learningLanguage, sessionVersion, isAllowed, signal: parentSignal }) {
     const requestSession = await readLumoraSession();
     if (!requestSession?.sessionVersion || sessionVersion !== requestSession.sessionVersion) {
       return { ok: false, status: "not-signed-in" };
@@ -178,7 +180,7 @@ export function createLumoraSessionService(options) {
           throw new LumoraApiError("account_unavailable", "AI permission is required.", 403, "ai.consent.required");
         }
         await requireCurrent(activeSession);
-        return client.generateWordWise(activeSession.accessToken, items, signal);
+        return client.generateWordWise(activeSession.accessToken, items, signal, learningLanguage);
       });
       await requireCurrent(session);
       return { ok: true, results };
@@ -230,6 +232,7 @@ export function createLumoraSessionService(options) {
           timeoutMs: Number(config.lookupTimeoutMs)
         }).lookupDictionary(session.accessToken, input.word, {
           signal: input.signal,
+          learningLanguage: input.learningLanguage,
           sourceIds,
           sourceDisplayNames
         })
@@ -243,8 +246,8 @@ export function createLumoraSessionService(options) {
     }
   }
 
-  async function resolveLumoraDictionarySelection(config, session, signal) {
-    const identity = sessionIdentity(session.backendOrigin, session.userId);
+  async function resolveLumoraDictionarySelection(config, session, signal, learningLanguage = DEFAULT_LEARNING_LANGUAGE) {
+    const identity = JSON.stringify([sessionIdentity(session.backendOrigin, session.userId), session.sessionVersion, learningLanguage]);
     const cached = lumoraDictionarySelectionCache.get(identity);
     if (cached && Date.now() - cached.fetchedAt < LUMORA_DICTIONARY_SELECTION_TTL_MS) {
       return {
@@ -270,7 +273,7 @@ export function createLumoraSessionService(options) {
         new LumoraAuthClient({
           backendOrigin: activeSession.backendOrigin,
           timeoutMs: Number(config.lookupTimeoutMs)
-        }).getDictionarySelection(activeSession.accessToken, { signal })
+        }).getDictionarySelection(activeSession.accessToken, { signal, learningLanguage })
       );
       if (
         requestGeneration === lumoraSessionGeneration &&
@@ -331,7 +334,7 @@ export function createLumoraSessionService(options) {
       const currentSession = await readLumoraSession();
       try {
         if (
-          !currentSession ||
+          !currentSession || currentSession.sessionVersion !== session.sessionVersion ||
           sessionIdentity(currentSession.backendOrigin, currentSession.userId) !==
             sessionIdentity(session.backendOrigin, session.userId)
         ) {
@@ -377,6 +380,7 @@ export function createLumoraSessionService(options) {
     const highlight = await refreshLumoraHighlightState({
       force: true,
       bypassEtag: true,
+      learningLanguage: options.learningLanguage,
       session,
       operationId: options.operationId
     });
@@ -402,7 +406,8 @@ export function createLumoraSessionService(options) {
       const optimisticCache = await writeOptimisticMutationCache(
         session,
         options.canonical,
-        options.optimisticAction
+        options.optimisticAction,
+        options.learningLanguage
       );
       if (optimisticCache) {
         result.revision = optimisticCache.revision;
@@ -431,7 +436,7 @@ export function createLumoraSessionService(options) {
 
   function wordbookConfirmsMutation(wordbook, canonicalValue, action) {
     const canonical = normalizeWord(canonicalValue);
-    const key = canonical.includes(" ") ? "phrases" : "words";
+    const key = identifyLexicalItem(canonical, wordbook?.lang).itemType === "phrase" ? "phrases" : "words";
     const highlighted = Array.isArray(wordbook?.[key]) && wordbook[key].some(
       (entry) => normalizeWord(entry?.surface ?? entry?.canonical ?? "") === canonical
     );
@@ -447,7 +452,7 @@ export function createLumoraSessionService(options) {
     return !highlighted && mastered;
   }
 
-  async function writeOptimisticMutationCache(session, canonicalValue, action) {
+  async function writeOptimisticMutationCache(session, canonicalValue, action, learningLanguage = DEFAULT_LEARNING_LANGUAGE) {
     let identity;
     try {
       identity = sessionIdentity(session.backendOrigin, session.userId);
@@ -455,15 +460,15 @@ export function createLumoraSessionService(options) {
       return null;
     }
     const canonical = normalizeWord(canonicalValue);
-    const key = canonical.includes(" ") ? "phrases" : "words";
-    const existing = await readLumoraHighlightCache(identity);
+    const key = identifyLexicalItem(canonical, learningLanguage).itemType === "phrase" ? "phrases" : "words";
+    const existing = await readLumoraHighlightCache(identity, learningLanguage);
     const cache = {
-      identity,
+      identity, learningLanguage,
       etag: null,
-      revision: `v2:optimistic:${Date.now().toString(36)}:${hashString(`${action}:${canonical}`)}`,
+      revision: `v3:optimistic:${Date.now().toString(36)}:${hashString(`${action}:${canonical}`)}`,
       fetchedAt: new Date().toISOString(),
       stale: true,
-      schemaVersion: 2,
+      schemaVersion: 3,
       wordbook: cloneHighlightEntries(existing?.wordbook),
       unfamiliar: cloneHighlightEntries(existing?.unfamiliar),
       mastered: cloneHighlightEntries(existing?.mastered)
@@ -826,10 +831,7 @@ export function createLumoraSessionService(options) {
     lumoraHighlightRefreshPromises.clear();
     lumoraDictionarySelectionCache.clear();
     return serializeLumoraHighlightCacheCommit(async () => {
-      await chrome.storage.local.remove([
-        LUMORA_HIGHLIGHT_CACHE_KEY,
-        LEGACY_LUMORA_HIGHLIGHT_CACHE_KEY
-      ]);
+      await chrome.storage.local.remove(enabledLanguages.map(highlightCacheKey));
       return broadcastEffectiveHighlightStateUpdate("lumora-session-cleared", { forceReset: true });
     });
   }
@@ -920,10 +922,10 @@ export function createLumoraSessionService(options) {
   }
 
   async function getLumoraHighlightStatePublic(message = {}) {
-    const force = Boolean(message?.force);
-    const result = force
-      ? await refreshLumoraHighlightState({ force: true })
-      : await getLumoraHighlightState();
+    const learningLanguage = message.learningLanguage ?? DEFAULT_LEARNING_LANGUAGE;
+    const result = message.force
+      ? await refreshLumoraHighlightState({ force: true, learningLanguage })
+      : await getLumoraHighlightState(learningLanguage);
     const session = await readLumoraSession();
     return {
       ok: result.ok,
@@ -944,7 +946,8 @@ export function createLumoraSessionService(options) {
     return getLumoraHighlightStatePublic({ ...message, force: true });
   }
 
-  async function getLumoraHighlightState() {
+  async function getLumoraHighlightState(learningLanguage = DEFAULT_LEARNING_LANGUAGE) {
+    if (!isLearningLanguage(learningLanguage)) throw new LumoraApiError("protocol", "Unsupported learning language.");
     const session = await readLumoraSession();
     if (!session) {
       return {
@@ -957,9 +960,9 @@ export function createLumoraSessionService(options) {
     }
 
     const identity = sessionIdentity(session.backendOrigin, session.userId);
-    const cached = await readLumoraHighlightCache(identity);
+    const cached = await readLumoraHighlightCache(identity, learningLanguage);
     if (cached) {
-      void refreshLumoraHighlightState({ session, identity, etag: cached.etag }).catch(() => {
+      void refreshLumoraHighlightState({ session, learningLanguage }).catch(() => {
         // Background revalidation is best-effort; callers already have a cache.
       });
       return {
@@ -969,10 +972,12 @@ export function createLumoraSessionService(options) {
       };
     }
 
-    return refreshLumoraHighlightState({ session, identity, force: true });
+    return refreshLumoraHighlightState({ session, learningLanguage, force: true });
   }
 
   async function refreshLumoraHighlightState(options = {}) {
+    const learningLanguage = options.learningLanguage ?? DEFAULT_LEARNING_LANGUAGE;
+    if (!isLearningLanguage(learningLanguage)) throw new LumoraApiError("protocol", "Unsupported learning language.");
     const rawSession = options.session ?? (await readLumoraSession());
     if (!rawSession) {
       return {
@@ -996,7 +1001,8 @@ export function createLumoraSessionService(options) {
         cache: null
       };
     }
-    const activeTask = lumoraHighlightRefreshPromises.get(identity);
+    const scopeKey = JSON.stringify([identity, rawSession.sessionVersion, learningLanguage]);
+    const activeTask = lumoraHighlightRefreshPromises.get(scopeKey);
     if (activeTask) {
       if (!options.force) {
         return activeTask;
@@ -1033,7 +1039,7 @@ export function createLumoraSessionService(options) {
 
     const requestGeneration = lumoraSessionGeneration;
     const task = (async () => {
-      const existing = await readLumoraHighlightCache(identity);
+      const existing = await readLumoraHighlightCache(identity, learningLanguage);
       const validSession = rawSession ? await ensureValidLumoraAccessToken(rawSession) : null;
       if (!validSession?.accessToken) {
         const unavailable = await describeLumoraAccessFailure(rawSession);
@@ -1082,20 +1088,22 @@ export function createLumoraSessionService(options) {
         };
       }
 
-      const etag = options.bypassEtag ? null : options.etag ?? existing?.etag ?? null;
+      const etag = options.bypassEtag ? null : existing?.etag ?? null;
 
       try {
         logLearningEvent("snapshot:request-start", { operationId: options.operationId });
-        const request = await runLumoraAuthenticated(validSession, (session) =>
+        const fetchSnapshot = (tag) => runLumoraAuthenticated(validSession, (session) =>
           new LumoraAuthClient({ backendOrigin: session.backendOrigin }).getHighlightState(
-            session.accessToken,
-            etag,
-            { bypassCache: Boolean(options.bypassEtag) }
+            session.accessToken, tag, { learningLanguage, bypassCache: !tag }
           )
         );
-        const result = request.value;
+        let { value: result } = await fetchSnapshot(etag);
+        if (result.notModified && (!etag || result.etag !== etag)) {
+          ({ value: result } = await fetchSnapshot(null));
+          if (result.notModified) throw new LumoraApiError("protocol", "Unconditional highlight request returned 304.");
+        }
         logLearningEvent("snapshot:request-complete", { operationId: options.operationId, ok: true });
-        if (result.notModified && existing) {
+        if (result.notModified && existing && etag === existing.etag) {
           const refreshed = {
             ...existing,
             etag: result.etag ?? existing.etag,
@@ -1181,43 +1189,31 @@ export function createLumoraSessionService(options) {
 
     let trackedTask;
     trackedTask = task.finally(() => {
-      if (lumoraHighlightRefreshPromises.get(identity) === trackedTask) {
-        lumoraHighlightRefreshPromises.delete(identity);
+      if (lumoraHighlightRefreshPromises.get(scopeKey) === trackedTask) {
+        lumoraHighlightRefreshPromises.delete(scopeKey);
       }
     });
-    lumoraHighlightRefreshPromises.set(identity, trackedTask);
+    lumoraHighlightRefreshPromises.set(scopeKey, trackedTask);
     return trackedTask;
   }
 
-  async function readLumoraHighlightCache(identity) {
-    const stored = await chrome.storage.local.get([
-      LUMORA_HIGHLIGHT_CACHE_KEY,
-      LEGACY_LUMORA_HIGHLIGHT_CACHE_KEY
-    ]);
-    if (stored[LEGACY_LUMORA_HIGHLIGHT_CACHE_KEY] !== undefined) {
-      await chrome.storage.local.remove(LEGACY_LUMORA_HIGHLIGHT_CACHE_KEY);
-    }
-    const cache = stored[LUMORA_HIGHLIGHT_CACHE_KEY];
-    if (!cache || typeof cache !== "object") {
-      return null;
-    }
-    if (identity && cache.identity !== identity) {
-      return null;
-    }
-    if (
-      cache.schemaVersion !== 2 ||
-      typeof cache.revision !== "string" ||
-      !cache.revision.startsWith("v2:") ||
-      !cache.wordbook ||
-      !cache.unfamiliar ||
-      !cache.mastered
-    ) {
-      return null;
-    }
+  async function readLumoraHighlightCache(identity, learningLanguage = DEFAULT_LEARNING_LANGUAGE) {
+    const key = highlightCacheKey(learningLanguage);
+    const cache = (await chrome.storage.local.get(key))[key];
+    if (!cache || cache.identity !== identity || cache.learningLanguage !== learningLanguage ||
+        cache.schemaVersion !== 3 || typeof cache.revision !== "string" ||
+        !Number.isFinite(Date.parse(cache.fetchedAt)) ||
+        ![cache.wordbook, cache.unfamiliar, cache.mastered].every((group) =>
+          [group?.words, group?.phrases].every((list) =>
+            Array.isArray(list) && list.every((term) => typeof term === "string" && term.length)))) return null;
+    if (cache.stale && cache.revision.startsWith("v3:optimistic:") && cache.etag === null) return cache;
+    if (!/^v3:sha256:[a-f0-9]{64}$/.test(cache.revision) ||
+        (cache.etag !== null && cache.etag !== `W/"highlight-state-v3-${cache.revision.slice(10)}"`)) return null;
     return cache;
   }
 
   async function writeLumoraHighlightCache(cache, options = {}) {
+    const storageKey = highlightCacheKey(cache.learningLanguage);
     logLearningEvent("snapshot:cache-commit-queued");
     return serializeLumoraHighlightCacheCommit(async () => {
       logLearningEvent("snapshot:cache-commit-start");
@@ -1228,21 +1224,21 @@ export function createLumoraSessionService(options) {
         return false;
       }
       await chrome.storage.local.set({
-        [LUMORA_HIGHLIGHT_CACHE_KEY]: cache
+        [storageKey]: cache
       });
       if (
         (options.generation !== undefined && options.generation !== lumoraSessionGeneration) ||
         !(await storedLumoraIdentityMatches(cache.identity))
       ) {
-        const stored = await chrome.storage.local.get(LUMORA_HIGHLIGHT_CACHE_KEY);
-        const currentCache = stored[LUMORA_HIGHLIGHT_CACHE_KEY];
+        const stored = await chrome.storage.local.get(storageKey);
+        const currentCache = stored[storageKey];
         if (
           currentCache?.identity === cache.identity &&
           currentCache?.revision === cache.revision &&
           currentCache?.etag === cache.etag &&
           currentCache?.fetchedAt === cache.fetchedAt
         ) {
-          await chrome.storage.local.remove(LUMORA_HIGHLIGHT_CACHE_KEY);
+          await chrome.storage.local.remove(storageKey);
         }
         return false;
       }
@@ -1281,6 +1277,7 @@ export function createLumoraSessionService(options) {
   }
 
   async function broadcastEffectiveHighlightStateUpdate(reason, options = {}) {
+    const learningLanguage = options.learningLanguage ?? DEFAULT_LEARNING_LANGUAGE;
     const config = await getConfig();
     const session = await readLumoraSession();
     if (session) {
@@ -1290,7 +1287,7 @@ export function createLumoraSessionService(options) {
       } catch {
         // A reset event is sufficient when a corrupt session cannot select a cache.
       }
-      const cache = identity ? await readLumoraHighlightCache(identity) : null;
+      const cache = identity ? await readLumoraHighlightCache(identity, learningLanguage) : null;
       const remoteWordbook = cache ? buildWordbookFromHighlightSnapshot(cache) : null;
       const wordbook = options.forceReset ? null : await effectiveLumoraWordbook(remoteWordbook, session);
       return broadcastHighlightStateUpdate({
@@ -1304,7 +1301,7 @@ export function createLumoraSessionService(options) {
       });
     }
 
-    const localWordbook = buildLocalWordbook(await getLocalWordbookState());
+    const localWordbook = buildLocalWordbook(await getLocalWordbookState(), learningLanguage);
     const useLocal = localWordbookHasEntries(localWordbook) || shouldUseLocalWordbookOnly(config);
     return broadcastHighlightStateUpdate({
       source: useLocal ? "local" : "mock-backend",
@@ -1322,6 +1319,7 @@ export function createLumoraSessionService(options) {
   async function broadcastHighlightStateUpdate(update) {
     const message = {
       type: "OWH_HIGHLIGHT_STATE_UPDATED",
+      learningLanguage: update.wordbook?.lang,
       source: update.source,
       opaqueWordbookKey: update.opaqueWordbookKey
     };

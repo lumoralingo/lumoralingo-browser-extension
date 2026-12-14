@@ -1,3 +1,5 @@
+import { DEFAULT_LEARNING_LANGUAGE, tokenize } from "@lumoralingo/language-core";
+import { articleChanged, languageAtNode, invalidatePageLanguage } from "../language-context.js";
 import { extensionI18n } from "../../i18n.js";
 import { recordRuntimeMetric } from "../state/runtime-values.js";
 
@@ -73,7 +75,7 @@ export function createDomHighlighter(options) {
   const HIGHLIGHT_CLASS = options.highlightClass;
   const MUTATION_DEBOUNCE_MS = options.mutationDebounceMs;
   const SKIP_TAGS = options.skipTags;
-  const TOKEN_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
+
   const WRAP_CHUNK_TEXT_NODE_COUNT = options.wrapChunkTextNodeCount;
   let occurrenceIndex = 0;
   let mutationTimer = 0;
@@ -111,11 +113,20 @@ export function createDomHighlighter(options) {
         }
         return;
       }
+      const changedArticle = articleChanged();
+      if (changedArticle) {
+        invalidatePageLanguage();
+        resetLanguageScope(document.body ?? document.documentElement);
+      }
       for (const mutation of mutations) {
         if (shouldIgnoreMutation(mutation)) {
           continue;
         }
-
+        if (mutation.type === "attributes") {
+          if (mutation.target === document.documentElement) invalidatePageLanguage();
+          if (!changedArticle) resetLanguageScope(mutation.target);
+          continue;
+        }
         if (mutation.type === "characterData") {
           scannedTextNodes.delete(mutation.target);
           pendingMutationRoots.add(mutation.target);
@@ -150,6 +161,9 @@ export function createDomHighlighter(options) {
         }
       }
 
+      if (changedArticle || mutations.some((record) =>
+        record.type === "attributes" || (record.type === "childList" && record.addedNodes.length)
+      )) options.onSourceLanguageChanged?.();
       closeInvalidInteractionTargets("dom-mutation");
 
       if (pendingMutationRoots.size > 0) {
@@ -159,10 +173,28 @@ export function createDomHighlighter(options) {
 
     observer.observe(root, {
       childList: true,
+      attributes: true, attributeFilter: ["lang"],
       characterData: true,
       subtree: true
     });
     observedMutationRoots.add(root);
+  }
+
+  function resetLanguageScope(root) {
+    closeLookupTrigger();
+    closePopup({ restorePointerHold: false });
+    const parents = new Set();
+    for (const highlight of collectMatchingElements(`.${HIGHLIGHT_CLASS}`, root)) {
+      legacyHandleUnregister.get(highlight)?.();
+      legacyHandleUnregister.delete(highlight);
+      legacyHandleByElement.delete(highlight);
+      onHighlightRemoved?.(highlight);
+      parents.add(highlight.parentNode);
+      highlight.replaceWith(document.createTextNode(highlight.textContent ?? ""));
+    }
+    for (const parent of parents) parent?.normalize?.();
+    forceDocumentRescanPending = true;
+    pendingMutationRoots.add(root);
   }
 
   function installOpenShadowRootObservers(root) {
@@ -475,6 +507,8 @@ export function createDomHighlighter(options) {
       }
       const text = textNode.nodeValue ?? "";
       const matches = findMatches(text, onlyCanonical);
+      if (matches.length && languageAtNode(textNode).learningLanguage !==
+          (state.highlightMatcher?.learningLanguage ?? DEFAULT_LEARNING_LANGUAGE)) continue;
       if (matches.length > 0) {
         const wrapDecision = legacyScanDecision(textNode);
         if (wrapDecision.skip) {
@@ -586,29 +620,12 @@ export function createDomHighlighter(options) {
         kind: match.kind
       }));
     }
-    const matches = [];
-    const canonicalFilter = onlyCanonical ? normalize(onlyCanonical) : null;
-    TOKEN_RE.lastIndex = 0;
-    for (let match = TOKEN_RE.exec(text); match; match = TOKEN_RE.exec(text)) {
-      const token = match[0];
-      const vocabularyMatch = state.vocabulary.get(normalize(token));
-      if (!vocabularyMatch) {
-        continue;
-      }
-      if (canonicalFilter && vocabularyMatch.canonical !== canonicalFilter) {
-        continue;
-      }
-
-      matches.push({
-        start: match.index,
-        end: match.index + token.length,
-        text: token,
-        wordId: vocabularyMatch.wordId,
-        canonical: vocabularyMatch.canonical,
-        kind: vocabularyMatch.kind ?? "word"
-      });
-    }
-    return matches;
+    const canonical = onlyCanonical && normalize(onlyCanonical);
+    return tokenize(text).flatMap((token) => {
+      const match = state.vocabulary.get(token.canonicalText);
+      return match && (!canonical || match.canonical === canonical)
+        ? [{ ...token, wordId: match.wordId, canonical: match.canonical, kind: "word" }] : [];
+    });
   }
 
   async function reconcileHighlightsForMatcherChange(previousMatcher, phase = "revision") {
@@ -737,6 +754,7 @@ export function createDomHighlighter(options) {
   }
 
   function currentMatchForHighlight(highlight) {
+    if (languageAtNode(highlight).learningLanguage !== (state.highlightMatcher?.learningLanguage ?? DEFAULT_LEARNING_LANGUAGE)) return null;
     const text = highlight.textContent ?? "";
     const canonical = normalize(highlight.getAttribute("data-owh-canonical") ?? "");
     const kind = highlight.getAttribute("data-owh-match-kind") ?? "word";

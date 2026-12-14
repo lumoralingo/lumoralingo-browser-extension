@@ -1,12 +1,7 @@
+import { canonicalizeText } from "@lumoralingo/language-core";
+
 export function normalizeContentValue(core, value) {
-  if (core?.normalizeSurface) {
-    return core.normalizeSurface(value);
-  }
-  return String(value ?? "")
-    .trim()
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/\s+/gu, " ")
-    .toLocaleLowerCase("en-US");
+  return core?.normalizeSurface ? core.normalizeSurface(value) : canonicalizeText(String(value ?? ""));
 }
 
 export function isTopFrame(targetWindow = window) {

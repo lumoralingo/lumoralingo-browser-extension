@@ -1,3 +1,4 @@
+import { DEFAULT_LEARNING_LANGUAGE, isLearningLanguage, resolveLanguageContext } from "@lumoralingo/language-core";
 import {
   CONTEXT_GLOSS_PROMPT_VERSION,
   createAiSdkContextGlossProvider,
@@ -64,19 +65,23 @@ export function createProviderLookupService(options) {
     const lookupKind = String(message.lookupKind ?? "word");
     const isSelectionLookup = lookupKind === "selection";
     const surface = String(message.word ?? canonical).replace(/\s+/gu, " ").trim() || canonical;
-    const lumoraSession = await readLumoraSession();
+    const { contentLanguage, learningLanguage: resolved } = resolveLanguageContext({ contentLanguage: message.contentLanguage });
+    const learningLanguage = message.learningLanguage === undefined || message.learningLanguage === resolved ? resolved : null;
+    const sourceLanguage = learningLanguage ?? contentLanguage.split("-")[0];
+    const lumoraSession = learningLanguage ? await readLumoraSession() : null;
     const lumoraDictionarySelection = !isSelectionLookup && lumoraSession
-      ? await resolveLumoraDictionarySelection(config, lumoraSession, options.signal)
+      ? await resolveLumoraDictionarySelection(config, lumoraSession, options.signal, learningLanguage)
       : null;
     const includeLumoraDictionary = Boolean(
       lumoraSession &&
       (lumoraDictionarySelection?.ok === false || lumoraDictionarySelection?.selection?.sourceIds?.length > 0)
     );
-    const dictionaryProviderIds = isSelectionLookup
+    const dictionaryProviderIds = !learningLanguage || isSelectionLookup
       ? []
       : uniqueStrings([
           ...(includeLumoraDictionary ? [LUMORA_DICTIONARY_PROVIDER_ID] : []),
-          ...resolveEnabledDictionaryProviderIds(config)
+          ...resolveEnabledDictionaryProviderIds(config).filter((id) =>
+            !["free-dictionary-api", "datamuse"].includes(id) || learningLanguage === "en")
         ]);
     const translationProviderIds = resolveEnabledTranslationProviderIds(config);
     // A previously enabled custom provider remains the explicit choice. Its failures do not
@@ -86,17 +91,17 @@ export function createProviderLookupService(options) {
     options.onLookupStart?.({
       dictionaryProviderIds,
       translationProviderIds,
-      includeContextExplanation: explainWithAccount || shouldIncludeContextExplanation(config, context)
+      includeContextExplanation: Boolean(learningLanguage && (explainWithAccount || shouldIncludeContextExplanation(config, context)))
     });
     const cacheKey = lookupCacheKey({
-      canonical,
+      canonical, contentLanguage, learningLanguage,
       context,
       lookupKind,
       config,
       dictionaryProviderIds,
       translationProviderIds,
       lumoraIdentity: lumoraSession
-        ? sessionIdentity(lumoraSession.backendOrigin, lumoraSession.userId)
+        ? JSON.stringify([sessionIdentity(lumoraSession.backendOrigin, lumoraSession.userId), lumoraSession.sessionVersion])
         : "",
       lumoraSourceIds: lumoraDictionarySelection?.ok
         ? lumoraDictionarySelection.selection.sourceIds
@@ -104,8 +109,8 @@ export function createProviderLookupService(options) {
     });
 
     const input = {
-      word: canonical,
-      lang: "en",
+      word: learningLanguage ? canonical : surface,
+      lang: sourceLanguage, contentLanguage, learningLanguage,
       context,
       lookupKind,
       surface,
@@ -182,10 +187,7 @@ export function createProviderLookupService(options) {
     }
     lookupCacheService.deleteMemory(cacheKey);
 
-    const storedCacheHit = await lookupCacheService.getStoredLookupCacheHit(canonical, cacheKey, {
-      allowUnknownFallback: !explainWithAccount && input.lookupKind !== "selection" &&
-        !shouldIncludeContextExplanation(config, input.context)
-    });
+    const storedCacheHit = await lookupCacheService.getStoredLookupCacheHit(cacheKey);
     if (storedCacheHit) {
       lookupCacheService.setMemoryLookupCacheEntry(cacheKey, storedCacheHit);
       return cacheHit(storedCacheHit.result);
@@ -238,6 +240,8 @@ export function createProviderLookupService(options) {
   }
 
   async function generateInlineGlosses(message, options = {}) {
+    const { learningLanguage } = message;
+    if (!isLearningLanguage(learningLanguage)) return { ok: false, status: "unsupported_language" };
     const config = await getConfig();
     if (config.inlineGlossEnabled !== true || !options.siteAllowed(config)) {
       return { ok: false, status: "disabled", error: "Inline short meanings are disabled." };
@@ -258,7 +262,7 @@ export function createProviderLookupService(options) {
     }
     if (source === "account") {
       return generateLumoraInlineGlosses(items, {
-        sessionVersion: message.lumoraSessionVersion,
+        learningLanguage, sessionVersion: message.lumoraSessionVersion,
         isAllowed,
         signal: options.signal
       });
@@ -280,7 +284,7 @@ export function createProviderLookupService(options) {
     const stillAllowed = async () => isAllowed(await getConfig()) && generation === inlineGlossCacheService.generation;
     const keyedItems = await Promise.all(items.map(async (item) => ({
       ...item,
-      cacheKey: await inlineGlossCacheKey(item, profile)
+      cacheKey: await inlineGlossCacheKey(item, profile, learningLanguage, config.explanationLocale)
     })));
     const cached = await inlineGlossCacheService.getMany(keyedItems.map((item) => item.cacheKey));
     const results = [];
@@ -359,7 +363,7 @@ export function createProviderLookupService(options) {
     let contextExplanation = null;
     const activeLlmProfile = resolveActiveLlmProfile(config);
 
-    const shouldExplainContext = shouldIncludeContextExplanation(config, input.context, activeLlmProfile);
+    const shouldExplainContext = input.learningLanguage && shouldIncludeContextExplanation(config, input.context, activeLlmProfile);
     const providerRequests = [
       ...dictionaryProviderIds.map((providerId) => ({
         category: "dictionary",
@@ -976,11 +980,11 @@ export function createProviderLookupService(options) {
     return typeof value === "string" ? value.replace(/\s+/gu, " ").trim().slice(0, maxLength) : "";
   }
 
-  async function inlineGlossCacheKey(item, profile) {
+  async function inlineGlossCacheKey(item, profile, learningLanguage, explanationLocale) {
     const identity = JSON.stringify({
-      version: 1,
+      version: 2, learningLanguage, explanationLocale,
       promptVersion: CONTEXT_GLOSS_PROMPT_VERSION,
-      term: item.term.toLocaleLowerCase("en-US"),
+      term: normalizeWord(item.term),
       context: item.context,
       lookupKind: item.lookupKind,
       profile: {
@@ -1026,7 +1030,7 @@ export function createProviderLookupService(options) {
   function lookupCacheKey(input) {
     const activeLlmProfile = resolveActiveLlmProfile(input.config);
     return [
-      input.canonical,
+      input.learningLanguage ?? "unsupported", input.contentLanguage, input.canonical,
       input.lookupKind ?? "word",
       input.dictionaryProviderIds.join(","),
       input.translationProviderIds.join(","),
@@ -1305,7 +1309,7 @@ export function createProviderLookupService(options) {
       config,
       {
         word: "resilient",
-        lang: "en",
+        lang: DEFAULT_LEARNING_LANGUAGE,
         context: "A resilient learner keeps going after a difficult lesson."
       },
       profile

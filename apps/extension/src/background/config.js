@@ -25,7 +25,7 @@ const DEFAULT_CONFIG = {
   } : {}),
   lumoraBackendOrigin: "",
   lumoraSession: null,
-  lumoraHighlightCacheV2: null,
+
   enabledDictionaryProviderIds: ["free-dictionary-api"],
   enabledTranslationProviderIds: [],
   customHttpProviderConfig: "",

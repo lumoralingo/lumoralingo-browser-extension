@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { startBenchSite, type StartedBenchSite } from "../../apps/bench-site/src/server.js";
 import { startMockBackend, type StartedMockBackend } from "../../apps/mock-backend/src/server.js";
-import { addUnknownWordToList, enqueuePendingWordbookSync, parseWordListText } from "../../packages/local-wordbook/src/index.js";
+import { addUnknownWordToList, createEmptyPendingWordbookSyncQueue, enqueuePendingWordbookSync, parseWordListText } from "../../packages/local-wordbook/src/index.js";
 import {
   getExtensionId,
   launchExtensionContext,
@@ -131,7 +131,7 @@ test("History opens Settings without an intermediate toolbar menu", async () => 
     () => mockBackend.requests.filter((request) => request.path === "/api/vocabulary/logs").length
   ).toBe(1);
   const historyRequest = mockBackend.requests.find((request) => request.path === "/api/vocabulary/logs");
-  expect(historyRequest?.query).toEqual({ limit: ["100"], offset: ["0"] });
+  expect(historyRequest?.query).toEqual({ learning_language: ["en"], limit: ["100"], offset: ["0"] });
 
   await settingsPage.locator("#lumora-logout").click();
   await expect(historyPage.locator("#history-state")).toHaveAttribute("data-state", "empty");
@@ -228,17 +228,17 @@ test("Local History paginates older saves and keeps account-owned entries privat
     id: `unknown:term-${index}`,
     surface: `Term${index}`,
     canonical: `term${index}`,
-    source: "unknown",
+    source: "unknown", kind: "word", learningLanguage: "en", ownerIdentity: null,
     addedAt: new Date(date.getTime() - 60_000 - index).toISOString()
   }));
-  const { list } = addUnknownWordToList({ surface: "accountword", now: date.toISOString() });
-  const owned = enqueuePendingWordbookSync(null, {
-    id: "account-item",
-    ownerIdentity: JSON.stringify([mockBackend.baseUrl, "account-user"]),
+  const ownerIdentity = JSON.stringify([mockBackend.baseUrl, "account-user"]);
+  const { list } = addUnknownWordToList({ surface: "accountword", ownerIdentity, now: date.toISOString() });
+  const owned = enqueuePendingWordbookSync(undefined, {
+    id: "account-item", learningLanguage: "en", contentLanguage: "und", ownerIdentity,
     surface: "accountword",
     sourceTitle: "Private account source"
   });
-  const guest = enqueuePendingWordbookSync(owned.queue, { id: "guest-item", surface: "take care" });
+  const guest = enqueuePendingWordbookSync(owned.queue, { learningLanguage: "en", contentLanguage: "und", id: "guest-item", surface: "take care" });
   await setExtensionStorage(context, {
     unknownWordList: { ...list, words: [...list.words, ...legacyWords] },
     pendingWordbookSyncQueueV1: guest.queue,
@@ -259,7 +259,7 @@ test("Local History paginates older saves and keeps account-owned entries privat
     await setExtensionStorage(context, {
       unknownWordList: null,
       importedWordList: null,
-      pendingWordbookSyncQueueV1: null
+      pendingWordbookSyncQueueV1: createEmptyPendingWordbookSyncQueue()
     });
   }
 });

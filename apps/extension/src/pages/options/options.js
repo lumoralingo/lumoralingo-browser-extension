@@ -1529,6 +1529,7 @@ function renderLumoraWordbooks(items, emptyMessage = t("options.status.noWordboo
     row.className = "wordbook-item";
     row.dataset.bookId = String(item.id);
     row.dataset.bookLifetimeId = item.lifetimeId;
+    row.dataset.learningLanguage = item.learningLanguage;
 
     const info = document.createElement("div");
     const title = document.createElement("p");
@@ -1573,8 +1574,9 @@ async function handleLumoraWordbookListClick(event) {
   }
   const bookId = button.dataset.bookId;
   const bookLifetimeId = button.closest(".wordbook-item")?.dataset.bookLifetimeId;
+  const learningLanguage = button.closest(".wordbook-item")?.dataset.learningLanguage;
   const opaqueWordbookKey = wordbooksAccountKey;
-  if (!bookId || !bookLifetimeId || !opaqueWordbookKey) {
+  if (!learningLanguage || !bookId || !bookLifetimeId || !opaqueWordbookKey) {
     return;
   }
   if (button.dataset.action === "toggle-active") {
@@ -1582,7 +1584,7 @@ async function handleLumoraWordbookListClick(event) {
     const nextActive = button.dataset.isActive !== "true";
     try {
       const response = await chrome.runtime.sendMessage({
-        type: "OWH_SET_LUMORA_WORDBOOK_ACTIVE",
+        type: "OWH_SET_LUMORA_WORDBOOK_ACTIVE", learningLanguage,
         bookId,
         bookLifetimeId,
         opaqueWordbookKey,
@@ -1625,7 +1627,7 @@ async function handleLumoraWordbookListClick(event) {
     button.disabled = true;
     try {
       const response = await chrome.runtime.sendMessage({
-        type: "OWH_DELETE_LUMORA_WORDBOOK",
+        type: "OWH_DELETE_LUMORA_WORDBOOK", learningLanguage,
         bookId,
         bookLifetimeId,
         opaqueWordbookKey

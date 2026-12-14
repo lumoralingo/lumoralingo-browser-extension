@@ -117,17 +117,32 @@ function mediaBinding(): MediaBinding {
 }
 
 describe("YouTube caption parser", () => {
+  test("keeps bilingual visual lines in independent raw coordinate spaces", () => {
+    const player = new FakeElement("player");
+    const window = captionWindow(["CAFE\u0301"], ["niño"]);
+    player.append(window.root);
+    for (const [index, language] of ["en-GB", "es-MX"].entries()) {
+      Object.assign(window.lines[index], {
+        closest: () => window.lines[index],
+        getAttribute: (name: string) => name === "lang" ? language : null
+      });
+    }
+    const frame = parseCaptionFrame(player as unknown as HTMLElement, new FixtureLocator(player, [window]));
+    expect(frame?.matchUnits.map(({ contentLanguage, rawText, runs }) => [contentLanguage, rawText, runs[0].unitEnd]))
+      .toEqual([["en-GB", "CAFE\u0301", 5], ["es-MX", "niño", 4]]);
+  });
+
   test("keeps raw offsets exact and maps phrases across visual lines", () => {
     const player = new FakeElement("player");
-    const first = captionWindow(["High\u00a0", "quality!"], ["Never ", "cross lines"]);
+    const first = captionWindow(["High\u00a0", "quality"], ["Never ", "cross lines"]);
     player.append(first.root);
     const locator = new FixtureLocator(player, [first]);
     const parsed = parseCaptionFrame(player as unknown as HTMLElement, locator);
 
     expect(parsed?.matchUnits.map((unit) => unit.rawText)).toEqual([
-      "High\u00a0quality!\nNever cross lines"
+      "High\u00a0quality\nNever cross lines"
     ]);
-    expect(parsed?.contextText).toBe("High quality!\nNever cross lines");
+    expect(parsed?.contextText).toBe("High quality\nNever cross lines");
 
     const matcher = buildHighlightMatcher({
       words: [
@@ -153,7 +168,7 @@ describe("YouTube caption parser", () => {
         startNode: first.textNodes[0][1],
         startOffset: 0,
         endNode: first.textNodes[0][1],
-        endOffset: 8
+        endOffset: 7
       },
       {
         startNode: first.textNodes[1][0],

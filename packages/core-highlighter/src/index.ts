@@ -1,3 +1,10 @@
+import * as languageCore from "@lumoralingo/language-core";
+import {
+  canonicalizeText, createMatcher, identifyLexicalItem, tokenize, visibleMatches,
+  type LearningLanguage
+} from "@lumoralingo/language-core";
+export { languageCore };
+
 export type WordStatus = "learning" | "mastered" | "ignored";
 
 export interface WordbookEntry {
@@ -47,6 +54,7 @@ export interface HighlightDiff {
 }
 
 export interface HighlightMatcher {
+  learningLanguage?: LearningLanguage;
   words: Map<string, VocabularyMatch>;
   phrases: Map<string, VocabularyMatch>;
 }
@@ -58,20 +66,10 @@ export interface TokenSpan {
   canonical: string;
 }
 
-interface TrieNode {
-  children: Map<string, TrieNode>;
-  match?: VocabularyMatch;
-}
-
-const ENGLISH_TOKEN_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
-const PHRASE_TRIE_CACHE = new WeakMap<HighlightMatcher, TrieNode>();
+const compiled = new WeakMap<HighlightMatcher, ReturnType<typeof createMatcher>>();
 
 export function normalizeSurface(value: string): string {
-  return String(value ?? "")
-    .trim()
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/\s+/gu, " ")
-    .replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  return canonicalizeText(String(value ?? ""));
 }
 
 export function buildVocabulary(words: WordbookEntry[]): Map<string, VocabularyMatch> {
@@ -79,6 +77,7 @@ export function buildVocabulary(words: WordbookEntry[]): Map<string, VocabularyM
 }
 
 export function buildHighlightMatcher(input: {
+  learningLanguage?: LearningLanguage;
   words?: WordbookEntry[];
   phrases?: WordbookEntry[] | string[];
 }): HighlightMatcher {
@@ -93,7 +92,7 @@ export function buildHighlightMatcher(input: {
     if (!canonical) {
       continue;
     }
-    const kind = word.kind ?? (canonical.includes(" ") ? "phrase" : "word");
+    const kind = word.kind ?? identifyLexicalItem(canonical, input.learningLanguage).itemType;
     const match: VocabularyMatch = {
       wordId: word.id,
       canonical,
@@ -122,37 +121,17 @@ export function buildHighlightMatcher(input: {
   }
 
   for (const phrase of input.phrases ?? []) {
-    if (typeof phrase === "string") {
-      const canonical = normalizeSurface(phrase);
-      if (!canonical.includes(" ") || phrases.has(canonical)) {
-        continue;
-      }
-      phrases.set(canonical, {
-        wordId: `phrase:${canonical}`,
-        canonical,
-        surface: canonical,
-        kind: "phrase"
-      });
-      continue;
-    }
-    if (phrase.highlight === false || phrase.status === "mastered" || phrase.status === "ignored") {
-      continue;
-    }
-    const canonical = normalizeSurface(phrase.surface);
-    if (!canonical.includes(" ") || phrases.has(canonical)) {
-      continue;
-    }
+    if (typeof phrase !== "string" &&
+        (phrase.highlight === false || phrase.status === "mastered" || phrase.status === "ignored")) continue;
+    const canonical = normalizeSurface(typeof phrase === "string" ? phrase : phrase.surface);
+    if (!canonical || phrases.has(canonical) ||
+        identifyLexicalItem(canonical, input.learningLanguage).itemType !== "phrase") continue;
     phrases.set(canonical, {
-      wordId: phrase.id,
-      canonical,
-      surface: canonical,
-      kind: "phrase"
+      wordId: typeof phrase === "string" ? `phrase:${canonical}` : phrase.id,
+      canonical, surface: canonical, kind: "phrase"
     });
   }
-
-  const matcher = { words, phrases };
-  PHRASE_TRIE_CACHE.set(matcher, buildPhraseTrie(phrases));
-  return matcher;
+  return { words, phrases, learningLanguage: input.learningLanguage };
 }
 
 export function findTextMatches(
@@ -160,55 +139,23 @@ export function findTextMatches(
   vocabulary: Map<string, VocabularyMatch> | HighlightMatcher,
   options: { onlyCanonical?: string | null } = {}
 ): TextMatch[] {
-  const matcher = vocabulary instanceof Map ? { words: vocabulary, phrases: new Map<string, VocabularyMatch>() } : vocabulary;
-  const tokens = tokenizeWithSpans(text);
-  if (tokens.length === 0) {
-    return [];
+  const matcher: HighlightMatcher = vocabulary instanceof Map ? { words: vocabulary, phrases: new Map() } : vocabulary;
+  if (!matcher.words.size && !matcher.phrases.size) return [];
+  let scan = compiled.get(matcher);
+  if (!scan) {
+    scan = createMatcher({ words: matcher.words.keys(), phrases: matcher.phrases.keys() }, matcher.learningLanguage);
+    compiled.set(matcher, scan);
   }
-
-  let phraseTrie = PHRASE_TRIE_CACHE.get(matcher);
-  if (!phraseTrie) {
-    phraseTrie = buildPhraseTrie(matcher.phrases);
-    PHRASE_TRIE_CACHE.set(matcher, phraseTrie);
-  }
-  const onlyCanonical = options.onlyCanonical ? normalizeSurface(options.onlyCanonical) : null;
+  const only = options.onlyCanonical ? normalizeSurface(options.onlyCanonical) : null;
   const matches: TextMatch[] = [];
-  let index = 0;
-
-  while (index < tokens.length) {
-    const phraseMatch = longestPhraseFrom(tokens, index, phraseTrie);
-    if (phraseMatch) {
-      if (!onlyCanonical || phraseMatch.match.canonical === onlyCanonical) {
-        matches.push({
-          start: phraseMatch.start,
-          end: phraseMatch.end,
-          text: text.slice(phraseMatch.start, phraseMatch.end),
-          lowerText: phraseMatch.match.canonical,
-          wordId: phraseMatch.match.wordId,
-          canonical: phraseMatch.match.canonical,
-          kind: "phrase"
-        });
-      }
-      index = phraseMatch.tokenEnd;
-      continue;
-    }
-
-    const token = tokens[index];
-    const wordMatch = matcher.words.get(token.canonical);
-    if (wordMatch && (!onlyCanonical || wordMatch.canonical === onlyCanonical)) {
-      matches.push({
-        start: token.start,
-        end: token.end,
-        text: token.text,
-        lowerText: token.canonical,
-        wordId: wordMatch.wordId,
-        canonical: wordMatch.canonical,
-        kind: "word"
-      });
-    }
-    index += 1;
+  for (const hit of visibleMatches(scan(text))) {
+    const match = (hit.itemType === "phrase" ? matcher.phrases : matcher.words).get(hit.canonicalText);
+    if (!match || (only && match.canonical !== only)) continue;
+    matches.push({
+      start: hit.start, end: hit.end, text: hit.text, lowerText: hit.canonicalText,
+      wordId: match.wordId, canonical: match.canonical, kind: hit.itemType
+    });
   }
-
   return matches;
 }
 
@@ -255,61 +202,7 @@ export function highlightKey(item: ExpectedHighlight): string {
   return [normalizeSurface(item.canonical), normalizeSurface(item.text), item.containerTestId].join("|");
 }
 
-export function tokenizeWithSpans(text: string): TokenSpan[] {
-  const tokens: TokenSpan[] = [];
-  ENGLISH_TOKEN_RE.lastIndex = 0;
-  for (let match = ENGLISH_TOKEN_RE.exec(text); match; match = ENGLISH_TOKEN_RE.exec(text)) {
-    tokens.push({
-      start: match.index,
-      end: match.index + match[0].length,
-      text: match[0],
-      canonical: normalizeSurface(match[0])
-    });
-  }
-  return tokens;
-}
-
-function buildPhraseTrie(phrases: Map<string, VocabularyMatch>): TrieNode {
-  const root: TrieNode = { children: new Map() };
-  for (const [phrase, match] of phrases.entries()) {
-    const tokens = phrase.split(" ").filter(Boolean);
-    if (tokens.length < 2) {
-      continue;
-    }
-    let node = root;
-    for (const token of tokens) {
-      let child = node.children.get(token);
-      if (!child) {
-        child = { children: new Map() };
-        node.children.set(token, child);
-      }
-      node = child;
-    }
-    node.match = match;
-  }
-  return root;
-}
-
-function longestPhraseFrom(
-  tokens: TokenSpan[],
-  startIndex: number,
-  root: TrieNode
-): { start: number; end: number; tokenEnd: number; match: VocabularyMatch } | null {
-  let node: TrieNode | undefined = root;
-  let best: { start: number; end: number; tokenEnd: number; match: VocabularyMatch } | null = null;
-  for (let index = startIndex; index < tokens.length; index += 1) {
-    node = node.children.get(tokens[index].canonical);
-    if (!node) {
-      break;
-    }
-    if (node.match) {
-      best = {
-        start: tokens[startIndex].start,
-        end: tokens[index].end,
-        tokenEnd: index + 1,
-        match: node.match
-      };
-    }
-  }
-  return best;
+export function tokenizeWithSpans(text: string, learningLanguage?: LearningLanguage): TokenSpan[] {
+  return tokenize(text, { learningLanguage }).map(({ start, end, text, canonicalText }) =>
+    ({ start, end, text, canonical: canonicalText }));
 }

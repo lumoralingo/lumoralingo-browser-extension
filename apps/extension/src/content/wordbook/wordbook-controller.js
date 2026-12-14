@@ -1,3 +1,5 @@
+import { DEFAULT_LEARNING_LANGUAGE, identifyLexicalItem } from "@lumoralingo/language-core";
+
 export function createWordbookController(options) {
   const {
     core,
@@ -41,6 +43,7 @@ export function createWordbookController(options) {
     }
     opaqueWordbookKey = nextOpaqueKey;
     selectedWordbook = {
+      lang: wordbook?.lang ?? DEFAULT_LEARNING_LANGUAGE,
       words: cloneWordbookEntries(wordbook?.words),
       phrases: cloneWordbookEntries(wordbook?.phrases),
       mastered: {
@@ -58,7 +61,7 @@ export function createWordbookController(options) {
   function publishSelectedWordbook(reason, publishOptions = {}) {
     const effective = effectiveWordbookWithPending(selectedWordbook, opaqueWordbookKey);
     const nextMatcher = core?.buildHighlightMatcher
-      ? core.buildHighlightMatcher({ words: effective.words, phrases: effective.phrases })
+      ? core.buildHighlightMatcher({ learningLanguage: selectedWordbook.lang, words: effective.words, phrases: effective.phrases })
       : fallbackBuildHighlightMatcher({ words: effective.words, phrases: effective.phrases });
     const identity = matcherContentIdentity(
       effective,
@@ -165,7 +168,7 @@ export function createWordbookController(options) {
         words = words.filter((entry) => entryCanonical(entry) !== canonical);
         phrases = phrases.filter((entry) => entryCanonical(entry) !== canonical);
         const entry = cloneWordbookEntry(pending.entry);
-        if (canonical.includes(" ") || entry?.kind === "phrase") {
+        if (entry?.kind === "phrase" || identifyLexicalItem(canonical, wordbook.lang).itemType === "phrase") {
           phrases.push(entry);
         } else {
           words.push(entry);

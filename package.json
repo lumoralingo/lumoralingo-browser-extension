@@ -9,7 +9,7 @@
     "build:extension": "tsx tools/build-extension.ts",
     "readme:locale": "tsx tools/readme-locale.ts",
     "typecheck": "tsc -p tsconfig.base.json --noEmit",
-    "test:unit": "vitest run --passWithNoTests",
+    "test:unit": "vitest run",
     "test:provider": "vitest run tests/unit/provider-sdk.test.ts tests/unit/text-source-adapters.test.ts",
     "test:e2e": "pnpm run build:extension && playwright test",
     "env:check": "pnpm run typecheck && pnpm run test:unit && playwright --version",
@@ -40,6 +40,7 @@
     "@ai-sdk/google": "^4.0.24",
     "@ai-sdk/openai": "^4.0.20",
     "@ai-sdk/openai-compatible": "^3.0.14",
+    "@lumoralingo/language-core": "file:vendor/lumoralingo-language-core-0.1.0-77098cded647.tgz",
     "ai": "^7.0.37"
   }
 }

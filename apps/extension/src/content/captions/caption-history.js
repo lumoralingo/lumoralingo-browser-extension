@@ -2,7 +2,7 @@ import { extensionI18n } from "../../i18n.js";
 import { normalizeYouTubeCaptionHistoryCount } from "../../../../../packages/extension-config/src/index.js";
 
 const t = (key, values) => extensionI18n.t(key, values);
-const CAPTION_WORD_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
+import { canonicalizeText, tokenize } from "@lumoralingo/language-core";
 const DEFAULT_CONTEXT_LIMIT = 280;
 const DEFAULT_HIDE_DELAY_MS = 180;
 
@@ -121,28 +121,26 @@ export function buildCaptionHistoryInteractions(value, highlightedMatches = []) 
   }
 
   const interactions = [...highlights];
-  CAPTION_WORD_RE.lastIndex = 0;
-  for (let match = CAPTION_WORD_RE.exec(text); match; match = CAPTION_WORD_RE.exec(text)) {
-    const start = match.index;
-    const end = start + match[0].length;
+  for (const match of tokenize(text)) {
+    const { start, end } = match;
     if (highlights.some((highlight) => start < highlight.end && end > highlight.start)) {
       continue;
     }
-    const canonical = normalizeHistoryCanonical(match[0]);
+    const canonical = match.canonicalText;
     if (!canonical) {
       continue;
     }
     interactions.push(Object.freeze({
       start,
       end,
-      text: match[0],
+      text: match.text,
       wordId: `caption-token:${canonical}`,
       canonical,
       kind: "word",
       highlighted: false
     }));
   }
-  CAPTION_WORD_RE.lastIndex = 0;
+
   return Object.freeze(
     interactions.sort((left, right) => left.start - right.start || right.end - left.end)
   );
@@ -190,7 +188,8 @@ export function createCaptionHistoryWindow(options) {
     if (!text || !nextMediaKey || !input?.token) {
       return snapshot();
     }
-    if (mediaKey && mediaKey !== nextMediaKey) {
+    if (mediaKey && (mediaKey !== nextMediaKey || current?.trackId !== input.trackId ||
+        current?.languageContext?.contentLanguage !== input.languageContext?.contentLanguage)) {
       clearEntries();
     }
     mediaKey = nextMediaKey;
@@ -210,7 +209,7 @@ export function createCaptionHistoryWindow(options) {
     if (current && transition?.kind !== "advanced") {
       current = Object.freeze({
         ...current,
-        text,
+        text, languageContext: input.languageContext,
         rollup: current.rollup || rollup,
         token: Object.freeze({ ...input.token }),
         anchorRect: geometry.anchorRect ?? current.anchorRect,
@@ -231,8 +230,8 @@ export function createCaptionHistoryWindow(options) {
       }
       current = Object.freeze({
         id: `caption-history-entry:${++entryOrdinal}`,
-        text,
-        mediaKey,
+        text, languageContext: input.languageContext,
+        mediaKey, trackId: input.trackId,
         rollup,
         token: Object.freeze({ ...input.token }),
         anchorRect: geometry.anchorRect,
@@ -467,7 +466,7 @@ export function createCaptionHistoryWindow(options) {
     label.textContent = t(frameAvailable ? "captionHistory.previous" : "captionHistory.last");
     const entries = displayEntries();
     const entryId = JSON.stringify(entries.map((item) => [item.id, item.text]));
-    const interactionsByEntry = entries.map((item) => resolveInteractions(item.text));
+    const interactionsByEntry = entries.map((item) => resolveInteractions(item.text, item.languageContext));
     const interactionSignature = JSON.stringify(interactionsByEntry.map((interactions) =>
       interactions.map((interaction) => [
         interaction.start,
@@ -489,10 +488,10 @@ export function createCaptionHistoryWindow(options) {
     positionPanel();
   }
 
-  function resolveInteractions(text) {
+  function resolveInteractions(text, languageContext) {
     let matches = [];
     try {
-      matches = options.resolveMatches?.(text) ?? [];
+      matches = languageContext?.learningLanguage === null ? [] : options.resolveMatches?.(text) ?? [];
     } catch {
       // A matcher refresh must not make the retained caption unavailable.
     }
@@ -845,11 +844,7 @@ function captionRollupLineOverlap(currentLines, nextLines) {
 }
 
 function normalizeHistoryCanonical(value) {
-  return String(value ?? "")
-    .trim()
-    .replace(/[\u2018\u2019]/gu, "'")
-    .replace(/\s+/gu, " ")
-    .toLocaleLowerCase("en-US");
+  return canonicalizeText(String(value ?? ""));
 }
 
 function setImportantStyles(element, styles) {

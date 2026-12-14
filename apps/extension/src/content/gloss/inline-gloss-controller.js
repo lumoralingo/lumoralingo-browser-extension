@@ -1,3 +1,5 @@
+import { canonicalizeText } from "@lumoralingo/language-core";
+import { languageForHandle, lexicalSelection } from "../language-context.js";
 import { layoutHoverGloss, layoutInlineGlossRow } from "./inline-gloss-layout.js";
 
 const GLOSS_BATCH_SIZE = 8;
@@ -621,7 +623,9 @@ export function createInlineGlossController(options) {
     activeRequestToken = token;
     const requestById = new Map();
     const items = [];
+    const { learningLanguage } = candidates.values().next().value;
     for (const request of candidates.values()) {
+      if (request.learningLanguage !== learningLanguage) continue;
       const id = `gloss-${token.ordinal}-${items.length + 1}`;
       requestById.set(id, request);
       requestedKeys.add(request.key);
@@ -640,7 +644,7 @@ export function createInlineGlossController(options) {
 
     try {
       const response = await options.sendMessage({
-        type: "OWH_GENERATE_INLINE_GLOSSES",
+        type: "OWH_GENERATE_INLINE_GLOSSES", learningLanguage,
         ...providerScope,
         items
       });
@@ -720,12 +724,13 @@ export function createInlineGlossController(options) {
     }
     const term = singleLine(record.handle.matchedText ?? record.handle.canonical, MAX_TERM_LENGTH);
     const context = singleLine(record.handle.contextText, MAX_CONTEXT_LENGTH);
-    if (!term || !context) {
+    const { learningLanguage } = languageForHandle(record.handle);
+    if (!learningLanguage || !term || !context) {
       return null;
     }
     const lookupKind = record.handle.matchKind === "phrase" ? "phrase" : "word";
     return {
-      key: `${term.toLocaleLowerCase("en-US")}\u0000${lookupKind}\u0000${context}`,
+      learningLanguage, key: JSON.stringify([learningLanguage, canonicalizeText(term, learningLanguage), lookupKind, context]),
       term,
       context,
       lookupKind
@@ -1625,7 +1630,7 @@ function normalizeGloss(value) {
   const gloss = value.replace(/\s+/gu, " ").trim();
   return gloss &&
     gloss.length <= MAX_GLOSS_LENGTH &&
-    /^[A-Za-z]+(?:['’\-][A-Za-z]+)*(?: [A-Za-z]+(?:['’\-][A-Za-z]+)*)*$/u.test(gloss)
+    lexicalSelection(gloss)
     ? gloss
     : "";
 }

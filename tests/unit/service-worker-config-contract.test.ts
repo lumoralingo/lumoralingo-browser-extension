@@ -71,7 +71,7 @@ describe("service worker v5 config and protocol contracts", () => {
     );
     expect(installed).toContain("await ensureConfigReady()");
     for (const [source, start, end] of [
-      [serviceWorkerSource, "async function getWordbook(site)", "async function getBackendWordbook"],
+      [serviceWorkerSource, "async function getWordbook(site,", "async function getBackendWordbook"],
       [siteAccessSource, "async function updateContextMenuForSite(site)", "async function toggleHighlightingForSite"],
       [siteAccessSource, "async function toggleHighlightingForSite(site, tabId)", "async function disableHighlightingForSite"],
       [siteAccessSource, "async function disableHighlightingForSite(site, tabId)", "async function enableHighlightingForSite"],
@@ -87,7 +87,7 @@ describe("service worker v5 config and protocol contracts", () => {
       /import\s*{[^}]*\bbuildWordbookFromHighlightSnapshot\b[^}]*}\s*from\s*"\.\.\/lumoralingo-api\.js";/s
     );
     expect(
-      section(serviceWorkerSource, "async function getWordbook(site)", "async function getBackendWordbook")
+      section(serviceWorkerSource, "async function getWordbook(site,", "async function getBackendWordbook")
     ).toContain("buildWordbookFromHighlightSnapshot(highlight.cache)");
   });
 
@@ -351,9 +351,9 @@ describe("service worker v5 config and protocol contracts", () => {
     expect(broadcaster).not.toContain("...update");
     expect(broadcaster).not.toMatch(/authToken|refreshToken|apiKey|identity/);
 
-    expect(localWordbookSource).toContain('broadcastEffectiveHighlightStateUpdate("local-import")');
+    expect(localWordbookSource).toContain('broadcastEffectiveHighlightStateUpdate("local-import",');
     expect(learningSource).toContain('broadcastEffectiveHighlightStateUpdate("local-clear")');
-    expect(learningSource).toContain('broadcastEffectiveHighlightStateUpdate("add-learning-local-commit")');
-    expect(learningSource).toContain('broadcastEffectiveHighlightStateUpdate("remove-learning-local-commit")');
+    expect(learningSource).toContain('broadcastEffectiveHighlightStateUpdate("add-learning-local-commit",');
+    expect(learningSource).toContain('broadcastEffectiveHighlightStateUpdate("remove-learning-local-commit",');
   });
 });

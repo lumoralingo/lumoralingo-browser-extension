@@ -1,4 +1,7 @@
 import {
+  DEFAULT_LEARNING_LANGUAGE,
+  lexicalSelection,
+  parseWordListText,
   addUnknownWordToList,
   claimAnonymousPendingWordbookSyncItems,
   enqueuePendingWordbookSync,
@@ -24,7 +27,12 @@ import {
   PENDING_WORDBOOK_SYNC_STORAGE_KEY,
   pendingWordbookImportForOwner
 } from "./local-wordbook.js";
-import { hashString } from "../values.js";
+
+import { isLearningLanguage, resolveLanguageContext } from "@lumoralingo/language-core";
+
+function lexicalKey(item) {
+  return JSON.stringify([item.ownerIdentity, item.learningLanguage, item.itemType ?? item.kind, item.canonical]);
+}
 
 export const PENDING_WORDBOOK_SYNC_ALARM = "owh-pending-wordbook-sync";
 export const PENDING_WORDBOOK_IMPORT_ALARM = "owh-pending-wordbook-import";
@@ -66,9 +74,9 @@ export function createLearningService(options) {
     withValidLumoraClient
   } = lumoraSessionService;
   const cachedLookupResult = (...args) => lookupCacheService.cachedLookupResult(...args);
-  const writeLookupCache = (...args) => lookupCacheService.writeLookupCache(...args);
+
   let learningStorageQueue = Promise.resolve();
-  let pendingSyncTask = null;
+  const pendingSyncTasks = new Map();
   const pendingImportTasks = new Map();
 
   function validateAddUnknownWordInteractionOrigin(message) {
@@ -93,6 +101,13 @@ export function createLearningService(options) {
     const surface = String(message.surface ?? message.word ?? message.canonical ?? "").trim();
     const canonical = normalizeWord(String(message.canonical ?? surface));
     const operationId = String(message.operationId ?? "") || null;
+    const { learningLanguage, contentLanguage, itemType } = message;
+    const identity = lexicalSelection(surface, learningLanguage);
+    if (!isLearningLanguage(learningLanguage) || !identity || identity.itemType !== itemType ||
+        typeof contentLanguage !== "string" || resolveLanguageContext({ contentLanguage }).learningLanguage !== learningLanguage ||
+        identity.canonicalText !== canonical || !operationId) {
+      return { ok: false, status: "invalid-lexical-selection" };
+    }
     const definitionInput = message.definition ?? message.result;
     // An explicit wordbook save can retain definitions, not account AI output.
     const definition = definitionInput && typeof definitionInput === "object"
@@ -107,6 +122,12 @@ export function createLearningService(options) {
       const localState = await getLocalWordbookState();
       const session = await readLumoraSession();
       const ownerIdentity = lumoraSyncOwnerIdentity(session);
+      const bootstrapMatches = message.opaqueWordbookKey === "bootstrap" && message.sessionVersion &&
+        message.sessionVersion === session?.sessionVersion;
+      if ((session && (!ownerIdentity || (!bootstrapMatches && message.opaqueWordbookKey !== lumoraOpaqueWordbookKey(session)))) ||
+          (!session && (message.sessionVersion || message.opaqueWordbookKey?.startsWith("lumoralingo:")))) {
+        throw new Error("The LumoraLingo account changed.");
+      }
       logLearningEvent("add:local-commit-start", {
         operationId,
         canonical,
@@ -115,15 +136,14 @@ export function createLearningService(options) {
       });
       const { list, entry, added } = addUnknownWordToList({
         list: localState.unknownWordList,
-        surface: surface || canonical,
+        surface, ownerIdentity, learningLanguage,
         definition
       });
       const queued = enqueuePendingWordbookSync(localState.pendingWordbookSyncQueue, {
-        id: operationId ? `learning-sync:${operationId}` : globalThis.crypto.randomUUID(),
-        ownerIdentity,
-        surface: surface || canonical,
-        canonical: entry.canonical,
-        retainLocal: !added,
+        id: operationId, ownerIdentity, surface, learningLanguage, contentLanguage,
+        contentRevision: message.contentRevision,
+        retainLocal: !added && !localState.pendingWordbookSyncQueue.items.some((item) =>
+          lexicalKey(item) === lexicalKey(entry) && !item.retainLocal),
         sourceId,
         sourceTitle,
         contextSentence
@@ -137,17 +157,8 @@ export function createLearningService(options) {
     });
     const { session, ownerIdentity } = persisted;
 
-    if (definition) {
-      const cacheKey = `${persisted.entry.canonical}|${definition.source}|${hashString("")}`;
-      void writeLookupCache(cacheKey, definition).catch((error) => {
-        warnLearningEvent("add:lookup-cache-failed", {
-          operationId,
-          category: "storage",
-          error: error instanceof Error ? error.message : String(error)
-        });
-      });
-    }
-    void broadcastEffectiveHighlightStateUpdate("add-learning-local-commit").catch((error) => {
+
+    void broadcastEffectiveHighlightStateUpdate("add-learning-local-commit", { learningLanguage }).catch((error) => {
       warnLearningEvent("add:broadcast-failed", {
         operationId,
         category: "runtime",
@@ -180,14 +191,15 @@ export function createLearningService(options) {
     };
   }
 
-  async function getRemovableLocalWords() {
+  async function getRemovableLocalWords({ learningLanguage }) {
+    if (!isLearningLanguage(learningLanguage)) return { ok: false, canonicals: [] };
     if (await readLumoraSession()) {
       return { ok: true, canonicals: [] };
     }
     const { unknownWordList, pendingWordbookSyncQueue } = await getLocalWordbookState();
     return {
       ok: true,
-      canonicals: [...removableLocalWordCanonicals(unknownWordList, pendingWordbookSyncQueue)]
+      canonicals: [...removableLocalWordCanonicals(unknownWordList, pendingWordbookSyncQueue, learningLanguage)]
     };
   }
 
@@ -195,7 +207,7 @@ export function createLearningService(options) {
     if (!ALLOWED_LEARNING_INTERACTION_ORIGINS.has(message.interactionOrigin)) {
       return { ok: false, status: "invalid-interaction-origin" };
     }
-    if (typeof message.canonical !== "string" || !message.canonical.trim()) {
+    if (!isLearningLanguage(message.learningLanguage) || typeof message.canonical !== "string" || !message.canonical.trim()) {
       return { ok: false, status: "invalid-word" };
     }
     const result = await withLearningStorageLock(async () => {
@@ -203,7 +215,7 @@ export function createLearningService(options) {
       if (await readLumoraSession()) {
         return { ok: false, status: "account-changed" };
       }
-      const { list, queue } = removeLocalWord(unknownWordList, pendingWordbookSyncQueue, message.canonical);
+      const { list, queue } = removeLocalWord(unknownWordList, pendingWordbookSyncQueue, message.canonical, Date.now(), message.learningLanguage);
       if (list === unknownWordList && queue === pendingWordbookSyncQueue) {
         return { ok: true, removed: false };
       }
@@ -214,7 +226,7 @@ export function createLearningService(options) {
       return { ok: true, removed: true };
     });
     if (result.removed) {
-      void broadcastEffectiveHighlightStateUpdate("remove-learning-local-commit").catch((error) => {
+      void broadcastEffectiveHighlightStateUpdate("remove-learning-local-commit", { learningLanguage: message.learningLanguage }).catch((error) => {
         warnLearningEvent("remove-local:broadcast-failed", {
           category: "runtime",
           error: error instanceof Error ? error.message : String(error)
@@ -231,23 +243,19 @@ export function createLearningService(options) {
   }
 
   async function syncPendingLearningWords(options = {}) {
-    if (pendingSyncTask) {
-      return pendingSyncTask;
-    }
-    const task = runPendingLearningSync(options);
-    pendingSyncTask = task;
-    try {
-      return await task;
-    } finally {
-      if (pendingSyncTask === task) {
-        pendingSyncTask = null;
-      }
-    }
-  }
-
-  async function runPendingLearningSync(options) {
     await ensureConfigReady();
     const rawSession = await readLumoraSession();
+    const scope = JSON.stringify([lumoraSyncOwnerIdentity(rawSession), rawSession?.sessionVersion]);
+    const running = pendingSyncTasks.get(scope);
+    if (running) return running;
+
+    const task = runPendingLearningSync(options, rawSession)
+      .finally(() => pendingSyncTasks.delete(scope));
+    pendingSyncTasks.set(scope, task);
+    return task;
+  }
+
+  async function runPendingLearningSync(options, rawSession) {
     if (!rawSession) {
       await schedulePendingLearningSyncAlarm();
       return pendingSyncResult({
@@ -277,7 +285,8 @@ export function createLearningService(options) {
     }
 
     const ownerIdentity = sessionIdentity(validSession.backendOrigin, validSession.userId);
-    if (!await claimAnonymousPendingSyncItems(ownerIdentity, validSession.sessionVersion)) {
+    if (rawOwnerIdentity !== ownerIdentity || rawSession.sessionVersion !== validSession.sessionVersion ||
+        !await claimAnonymousPendingSyncItems(ownerIdentity, validSession.sessionVersion)) {
       await schedulePendingLearningSyncAlarm();
       return pendingSyncResult({ ok: false, status: "account-changed" }, ownerIdentity);
     }
@@ -301,17 +310,12 @@ export function createLearningService(options) {
     for (let index = 0; index < pendingCandidates.length; index += 1) {
       const item = pendingCandidates[index];
       try {
+        if (!await sessionIsCurrent(activeSession)) break;
         const request = await runLumoraAuthenticated(activeSession, (session) =>
-          new LumoraAuthClient({ backendOrigin: session.backendOrigin }).logVocabulary(session.accessToken, {
-            word: item.surface || item.canonical,
-            sourceType: "browser_extension",
-            sourceId: item.sourceId ?? null,
-            sourceTitle: item.sourceTitle ?? null,
-            contextSentence: item.contextSentence ?? null
-          })
+          new LumoraAuthClient({ backendOrigin: session.backendOrigin }).logVocabulary(session.accessToken, item.submission)
         );
         activeSession = request.session;
-        const uploaded = await recordPendingSyncUploaded(item, request.value.canonical);
+        const uploaded = await recordPendingSyncUploaded(item, request.value.canonical_text, activeSession);
         if (uploaded) {
           uploadedCount += 1;
         }
@@ -331,23 +335,22 @@ export function createLearningService(options) {
       }
     }
 
-    const uploadedItems = (await readPendingSyncItems(ownerIdentity, {
+    const awaitingConfirmation = (await readPendingSyncItems(ownerIdentity, {
       dueOnly: !options.force
-    })).filter((item) => item.phase === "uploaded");
+    })).filter((item) => item.ownerIdentity === ownerIdentity && item.phase === "uploaded");
     let confirmedCount = 0;
-    if (uploadedItems.length > 0) {
+    for (const learningLanguage of new Set(awaitingConfirmation.map((item) => item.learningLanguage))) {
+      if (!await sessionIsCurrent(activeSession)) break;
+      const uploadedItems = awaitingConfirmation.filter((item) => item.learningLanguage === learningLanguage);
       try {
         const snapshot = await afterWordbookMutation(activeSession, {
-          action: "pending-wordbook-sync"
+          action: "pending-wordbook-sync", learningLanguage
         });
-        const confirmedIds = snapshot.remoteWordbook
-          ? uploadedItems
-              .filter((item) => remoteWordbookConfirmsPendingItem(snapshot.remoteWordbook, item))
-              .map((item) => item.id)
+        const confirmed = !snapshot.stale && !snapshot.refreshError && snapshot.remoteWordbook
+          ? uploadedItems.filter((item) => remoteWordbookConfirmsPendingItem(snapshot.remoteWordbook, item))
           : [];
-        confirmedCount = await removeConfirmedPendingSyncItems(confirmedIds);
-        const confirmedIdSet = new Set(confirmedIds);
-        const unconfirmed = uploadedItems.filter((item) => !confirmedIdSet.has(item.id));
+        confirmedCount += await removeConfirmedPendingSyncItems(confirmed, activeSession);
+        const unconfirmed = uploadedItems.filter((item) => !confirmed.includes(item));
         if (unconfirmed.length > 0) {
           const snapshotError = {
             category: snapshot.refreshError ? "network" : "protocol",
@@ -363,7 +366,9 @@ export function createLearningService(options) {
     }
 
     if (uploadedCount > 0 || confirmedCount > 0) {
-      await broadcastEffectiveHighlightStateUpdate("pending-wordbook-sync");
+      for (const learningLanguage of new Set(awaitingConfirmation.map((item) => item.learningLanguage))) {
+        await broadcastEffectiveHighlightStateUpdate("pending-wordbook-sync", { learningLanguage });
+      }
     }
     await schedulePendingLearningSyncAlarm();
     const result = await pendingSyncResult({
@@ -384,6 +389,12 @@ export function createLearningService(options) {
     return result;
   }
 
+  async function sessionIsCurrent(expected) {
+    const current = await readLumoraSession();
+    return current && lumoraSyncOwnerIdentity(current) === lumoraSyncOwnerIdentity(expected) &&
+      current.sessionVersion === expected.sessionVersion;
+  }
+
   async function claimAnonymousPendingSyncItems(ownerIdentity, sessionVersion) {
     return withLearningStorageLock(async () => {
       const localState = await getLocalWordbookState();
@@ -396,8 +407,15 @@ export function createLearningService(options) {
         ownerIdentity
       );
       if (claimed.claimedCount > 0) {
+        const pending = new Set(localState.pendingWordbookSyncQueue.items
+          .filter((item) => item.ownerIdentity === null).map(lexicalKey));
+        const claim = (entry) => pending.has(lexicalKey(entry)) ? { ...entry, ownerIdentity } : entry;
+        const list = localState.unknownWordList;
         await chrome.storage.local.set({
-          [PENDING_WORDBOOK_SYNC_STORAGE_KEY]: claimed.queue
+          [PENDING_WORDBOOK_SYNC_STORAGE_KEY]: claimed.queue,
+          ...(list ? { unknownWordList: {
+            ...list, words: list.words.map(claim), phrases: (list.phrases ?? []).map(claim)
+          } } : {})
         });
       }
       return true;
@@ -413,11 +431,12 @@ export function createLearningService(options) {
     );
   }
 
-  async function recordPendingSyncUploaded(item, remoteCanonical) {
+  async function recordPendingSyncUploaded(item, remoteCanonical, session) {
     return withLearningStorageLock(async () => {
       const localState = await getLocalWordbookState();
+      if (!await sessionIsCurrent(session)) return null;
       const updated = markPendingWordbookSyncUploaded(localState.pendingWordbookSyncQueue, {
-        id: item.id,
+        id: item.id, ownerIdentity: item.ownerIdentity,
         expectedUpdatedAt: item.updatedAt,
         remoteCanonical
       });
@@ -458,39 +477,22 @@ export function createLearningService(options) {
     });
   }
 
-  async function removeConfirmedPendingSyncItems(itemIds) {
-    if (itemIds.length === 0) {
-      return 0;
-    }
+  async function removeConfirmedPendingSyncItems(confirmed, session) {
+    if (!confirmed.length) return 0;
     return withLearningStorageLock(async () => {
       const localState = await getLocalWordbookState();
-      const confirmedIds = new Set(itemIds);
-      const confirmedItems = localState.pendingWordbookSyncQueue.items.filter(
-        (item) => item.phase === "uploaded" && confirmedIds.has(item.id)
-      );
-      const removed = removeConfirmedPendingWordbookSyncItems(
-        localState.pendingWordbookSyncQueue,
-        itemIds
-      );
+      if (!await sessionIsCurrent(session)) return 0;
+      const removed = removeConfirmedPendingWordbookSyncItems(localState.pendingWordbookSyncQueue, confirmed);
       if (removed.removedCount > 0) {
-        const remainingCanonicals = new Set(removed.queue.items.map((item) => item.canonical));
-        const removableCanonicals = new Set(
-          confirmedItems
-            .filter((item) => !item.retainLocal && !remainingCanonicals.has(item.canonical))
-            .map((item) => item.canonical)
-        );
-        const unknownWordList = localState.unknownWordList && removableCanonicals.size > 0
-          ? {
-              ...localState.unknownWordList,
-              revision: revisionFor("unknown", new Date().toISOString()),
-              words: (localState.unknownWordList.words ?? []).filter(
-                (entry) => !removableCanonicals.has(entry.canonical)
-              ),
-              phrases: (localState.unknownWordList.phrases ?? []).filter(
-                (entry) => !removableCanonicals.has(entry.canonical)
-              )
-            }
-          : localState.unknownWordList;
+        const remaining = new Set(removed.queue.items.map(lexicalKey));
+        const removable = new Set(confirmed.filter((item) => !item.retainLocal && !remaining.has(lexicalKey(item)))
+          .map(lexicalKey));
+        const keep = (entry) => !removable.has(lexicalKey(entry));
+        const list = localState.unknownWordList;
+        const unknownWordList = list && removable.size ? {
+          ...list, revision: revisionFor("unknown", new Date().toISOString()),
+          words: list.words.filter(keep), phrases: (list.phrases ?? []).filter(keep)
+        } : null;
         await chrome.storage.local.set({
           [PENDING_WORDBOOK_SYNC_STORAGE_KEY]: removed.queue,
           ...(unknownWordList
@@ -510,7 +512,7 @@ export function createLearningService(options) {
     const queue = normalizePendingWordbookSyncQueue(localState.pendingWordbookSyncQueue).queue;
     const relevantItems = ownerIdentity
       ? pendingWordbookSyncItemsForOwner(queue, ownerIdentity)
-      : queue.items;
+      : queue.items.filter((item) => item.ownerIdentity === null);
     return {
       ...result,
       pendingCount: relevantItems.length,
@@ -572,7 +574,10 @@ export function createLearningService(options) {
   }
 
   async function uploadImportedWordbook(revision, ownerIdentity, accountKey) {
-    const imported = await updateWordbookImportSync(revision, (sync) => {
+    const auth = await withWordbookClient(accountKey);
+    if (!auth.ok) return auth;
+    const imported = await updateWordbookImportSync(revision, async (sync) => {
+      if (!await sessionIsCurrent(auth.session)) return undefined;
       if (sync.ownerIdentity === null) {
         return { ...sync, ownerIdentity };
       }
@@ -583,19 +588,20 @@ export function createLearningService(options) {
     }
     let request;
     try {
-      const auth = await withWordbookClient(accountKey);
-      if (!auth.ok) {
-        throw new LumoraApiError(auth.category, auth.error);
-      }
+      if (!await sessionIsCurrent(auth.session)) throw new Error("The LumoraLingo account changed.");
       // Upload the same entries that the browser accepted for offline highlighting.
       const text = [...imported.words, ...(imported.phrases ?? [])].map((entry) => entry.surface).join("\n");
       request = await runLumoraAuthenticated(auth.session, (session) =>
         auth.client.importWordbook(session.accessToken, {
+          learningLanguage: imported.learningLanguage,
           fileName: imported.name.replace(/\.(txt|csv)$/iu, ".txt"),
           content: new TextEncoder().encode(text)
         })
       );
-      await updateWordbookImportSync(revision, () => null);
+      if (!await sessionIsCurrent(request.session)) throw new Error("The LumoraLingo account changed.");
+      await updateWordbookImportSync(revision, async (sync) =>
+        sync.ownerIdentity === ownerIdentity && await sessionIsCurrent(request.session) ? null : undefined
+      );
     } catch (error) {
       const attemptCount = imported.sync.attemptCount + 1;
       const delay = Math.max(PENDING_SYNC_MIN_ALARM_DELAY_MS, pendingWordbookSyncRetryDelayMs(attemptCount));
@@ -605,7 +611,7 @@ export function createLearningService(options) {
       }
       return { ok: false, error: syncErrorDetails(error).message };
     }
-    await afterWordbookMutation(request.session, { action: "offline-wordbook-import" }).catch(() => {
+    await afterWordbookMutation(request.session, { action: "offline-wordbook-import", learningLanguage: imported.learningLanguage }).catch(() => {
       // The upload is complete. The regular highlight refresh will pick up the account copy.
     });
     return { ok: true };
@@ -619,14 +625,14 @@ export function createLearningService(options) {
     return auth;
   }
 
-  async function listLumoraWordbooks() {
+  async function listLumoraWordbooks({ learningLanguage = DEFAULT_LEARNING_LANGUAGE } = {}) {
     const auth = await withValidLumoraClient();
     if (!auth.ok) {
       return auth;
     }
     try {
       const { value: items } = await runLumoraAuthenticated(auth.session, (session) =>
-        auth.client.listWordbooks(session.accessToken)
+        auth.client.listWordbooks(session.accessToken, learningLanguage)
       );
       return { ok: true, opaqueWordbookKey: auth.opaqueWordbookKey, items };
     } catch (error) {
@@ -640,6 +646,8 @@ export function createLearningService(options) {
   }
 
   async function listLumoraHistory(message = {}) {
+    const { learningLanguage = DEFAULT_LEARNING_LANGUAGE } = message;
+    if (!isLearningLanguage(learningLanguage)) return { ok: false, category: "unsupported_language" };
     const limit = Math.min(500, Math.max(1, Math.trunc(Number(message.limit) || 100)));
     const offset = Math.max(0, Math.trunc(Number(message.offset) || 0));
     const expectedKey = message.opaqueWordbookKey;
@@ -651,7 +659,7 @@ export function createLearningService(options) {
       return scopeChanged;
     }
     if (!session) {
-      const page = await listLocalHistory({ limit, offset });
+      const page = await listLocalHistory({ limit, offset, learningLanguage });
       return (await readLumoraSession()) ? scopeChanged : page;
     }
     if (auth.opaqueWordbookKey !== currentKey) {
@@ -670,7 +678,7 @@ export function createLearningService(options) {
     let requestSession = auth.session;
     const requestPage = async (requestOptions) => {
       const request = await runLumoraAuthenticated(requestSession, (session) =>
-        auth.client.listVocabularyLogs(session.accessToken, requestOptions)
+        auth.client.listVocabularyLogs(session.accessToken, { ...requestOptions, learningLanguage })
       );
       requestSession = request.session;
       return request.value;
@@ -725,14 +733,18 @@ export function createLearningService(options) {
           error: "Wordbook file content is required."
         };
       }
+      const { list } = parseWordListText({
+        text: new TextDecoder("utf-8", { fatal: true }).decode(content),
+        format: /\.csv$/iu.test(fileName) ? "csv" : "txt"
+      });
       const request = await runLumoraAuthenticated(auth.session, (session) =>
         auth.client.importWordbook(session.accessToken, {
-          fileName,
+          fileName, learningLanguage: list.learningLanguage,
           content
         })
       );
       const result = request.value;
-      const sync = await afterWordbookMutation(request.session);
+      const sync = await afterWordbookMutation(request.session, { learningLanguage: list.learningLanguage });
       return {
         ok: true,
         ...result,
@@ -759,11 +771,11 @@ export function createLearningService(options) {
           session.accessToken,
           message.bookId,
           message.bookLifetimeId,
-          Boolean(message.isActive)
+          Boolean(message.isActive), message.learningLanguage
         )
       );
       const item = request.value;
-      const sync = await afterWordbookMutation(request.session);
+      const sync = await afterWordbookMutation(request.session, { learningLanguage: message.learningLanguage });
       return {
         ok: true,
         item,
@@ -786,9 +798,9 @@ export function createLearningService(options) {
     }
     try {
       const request = await runLumoraAuthenticated(auth.session, (session) =>
-        auth.client.deleteWordbook(session.accessToken, message.bookId, message.bookLifetimeId)
+        auth.client.deleteWordbook(session.accessToken, message.bookId, message.bookLifetimeId, message.learningLanguage)
       );
-      const sync = await afterWordbookMutation(request.session);
+      const sync = await afterWordbookMutation(request.session, { learningLanguage: message.learningLanguage });
       return {
         ok: true,
         bookId: message.bookId,
@@ -808,6 +820,13 @@ export function createLearningService(options) {
     const surface = String(message.surface ?? message.word ?? message.canonical ?? "").trim();
     const canonical = normalizeWord(String(message.canonical ?? surface));
     const operationId = String(message.operationId ?? "") || null;
+    const { learningLanguage, contentLanguage, itemType } = message;
+    const identity = lexicalSelection(surface, learningLanguage);
+    if (!isLearningLanguage(learningLanguage) || !identity || identity.itemType !== itemType ||
+        typeof contentLanguage !== "string" || resolveLanguageContext({ contentLanguage }).learningLanguage !== learningLanguage ||
+        identity.canonicalText !== canonical || !operationId) {
+      return { ok: false, status: "invalid-lexical-selection" };
+    }
     logLearningEvent("mastery:mutation-start", {
       operationId,
       mastered,
@@ -819,6 +838,7 @@ export function createLearningService(options) {
     const opaqueWordbookKey = storedSession
       ? lumoraOpaqueWordbookKey(storedSession)
       : LOCAL_OPAQUE_WORDBOOK_KEY;
+    if (message.opaqueWordbookKey !== opaqueWordbookKey) return { ok: false, status: "account-changed" };
     const validSession = await ensureValidLumoraAccessToken(storedSession);
     logLearningEvent("mastery:session-ready", { operationId, ok: Boolean(validSession?.accessToken) });
     if (!validSession?.accessToken) {
@@ -837,16 +857,17 @@ export function createLearningService(options) {
         new LumoraAuthClient({ backendOrigin: session.backendOrigin }).setLexicalMastery(
           session.accessToken,
           {
-            text: surface || canonical,
+            text: surface, learning_language: learningLanguage, item_type: itemType, operation_id: operationId,
             mastered
           }
         )
       );
       const result = request.value;
+      if (!await sessionIsCurrent(request.session)) return { ok: false, status: "account-changed" };
       logLearningEvent("mastery:request-complete", { operationId, mastered: result.mastered, ok: true });
       const sync = await afterWordbookMutation(request.session, {
         operationId,
-        action: mastered ? "mark-known" : "mark-learning",
+        action: mastered ? "mark-known" : "mark-learning", learningLanguage,
         canonical: result.canonicalText || canonical,
         optimisticAction: mastered ? "set-mastered" : "clear-mastered"
       });
@@ -922,8 +943,9 @@ function syncErrorDetails(error) {
 }
 
 function remoteWordbookConfirmsPendingItem(wordbook, item) {
-  const canonical = normalizeWord(item.remoteCanonical ?? item.canonical);
-  const kind = canonical.includes(" ") ? "phrases" : "words";
+  if (wordbook?.lang !== item.learningLanguage || item.phase !== "uploaded" || item.remoteCanonical !== item.canonical) return false;
+  const canonical = item.remoteCanonical;
+  const kind = item.itemType === "phrase" ? "phrases" : "words";
   const active = Array.isArray(wordbook?.[kind]) && wordbook[kind].some(
     (entry) => normalizeWord(
       typeof entry === "string" ? entry : entry?.canonical ?? entry?.surface ?? ""

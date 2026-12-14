@@ -209,11 +209,11 @@ describe("LumoraAuthClient", () => {
     const uploadLifetimeId = "8aa1912f-c04a-42ba-89fe-5e6cecf73a85";
     const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input);
-      if (url.endsWith("/api/settings/wordbooks") && (!init?.method || init.method === "GET")) {
+      if (url.endsWith("/api/settings/wordbooks?learning_language=en") && (!init?.method || init.method === "GET")) {
         return jsonResponse({
-          items: [
+          learning_language: "en", items: [
             {
-              id: 3,
+              id: 3, learning_language: "en",
               lifetime_id: coreLifetimeId,
               name: "Core",
               is_active: true,
@@ -228,9 +228,10 @@ describe("LumoraAuthClient", () => {
       }
       if (url.endsWith("/api/settings/wordbooks/import")) {
         expect(init?.body).toBeInstanceOf(FormData);
+        expect((init?.body as FormData).get("learning_language")).toBe("en");
         return jsonResponse({
           item: {
-            id: 4,
+            id: 4, learning_language: "en",
             lifetime_id: uploadLifetimeId,
             name: "upload",
             is_active: true,
@@ -249,12 +250,12 @@ describe("LumoraAuthClient", () => {
       }
       if (url.endsWith("/api/settings/wordbooks/3/active")) {
         expect(JSON.parse(String(init?.body))).toEqual({
-          book_lifetime_id: coreLifetimeId,
+          learning_language: "en", book_lifetime_id: coreLifetimeId,
           is_active: false
         });
         return jsonResponse({
           item: {
-            id: 3,
+            id: 3, learning_language: "en",
             lifetime_id: coreLifetimeId,
             name: "Core",
             is_active: false,
@@ -266,8 +267,8 @@ describe("LumoraAuthClient", () => {
           }
         });
       }
-      if (url.endsWith(`/api/settings/wordbooks/3?book_lifetime_id=${coreLifetimeId}`) && init?.method === "DELETE") {
-        return jsonResponse({ status: "ok", book_id: 3, book_lifetime_id: coreLifetimeId });
+      if (url.endsWith(`/api/settings/wordbooks/3?book_lifetime_id=${coreLifetimeId}&learning_language=en`) && init?.method === "DELETE") {
+        return jsonResponse({ status: "ok", learning_language: "en", book_id: 3, book_lifetime_id: coreLifetimeId });
       }
       throw new Error(`Unexpected url: ${url}`);
     });
@@ -278,7 +279,7 @@ describe("LumoraAuthClient", () => {
     });
     await expect(client.listWordbooks("access-1")).resolves.toEqual([
       {
-        id: 3,
+        id: 3, learningLanguage: "en",
         lifetimeId: coreLifetimeId,
         name: "Core",
         isActive: true,
@@ -291,7 +292,7 @@ describe("LumoraAuthClient", () => {
     ]);
     await expect(
       client.importWordbook("access-1", {
-        fileName: "upload.txt",
+        fileName: "upload.txt", learningLanguage: "en",
         content: new TextEncoder().encode("apple\n")
       })
     ).resolves.toMatchObject({
@@ -374,12 +375,12 @@ describe("LumoraAuthClient", () => {
 
   test("lists paginated vocabulary history with content metadata", async () => {
     const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
-      expect(String(input)).toBe("https://app.example.com/api/vocabulary/logs?limit=25&offset=50");
+      expect(String(input)).toBe("https://app.example.com/api/vocabulary/logs?limit=25&learning_language=en&offset=50");
       expect(init?.method).toBe("GET");
       expect(new Headers(init?.headers).get("authorization")).toBe("Bearer access-1");
       return jsonResponse([
         {
-          id: 31,
+          id: 31, learning_language: "en", canonical_text: "resilient", item_type: "word",
           word: "resilient",
           source_type: "epub",
           source_id: "epub:0123456789abcdef@u4:2",
@@ -402,7 +403,7 @@ describe("LumoraAuthClient", () => {
 
     await expect(client.listVocabularyLogs("access-1", { limit: 25, offset: 50 })).resolves.toEqual([
       {
-        id: 31,
+        id: 31, learningLanguage: "en", canonicalText: "resilient", itemType: "word",
         word: "resilient",
         sourceType: "epub",
         sourceId: "epub:0123456789abcdef@u4:2",
@@ -422,7 +423,7 @@ describe("LumoraAuthClient", () => {
   test("uses a stable timestamp/id cursor for vocabulary history", async () => {
     const fetchImpl = vi.fn(async (input: string) => {
       expect(String(input)).toBe(
-        "https://app.example.com/api/vocabulary/logs?limit=25&before_created_at=2026-07-20T10%3A15%3A00.000Z&before_id=31"
+        "https://app.example.com/api/vocabulary/logs?limit=25&learning_language=en&before_created_at=2026-07-20T10%3A15%3A00.000Z&before_id=31"
       );
       return jsonResponse([]);
     });
@@ -468,12 +469,13 @@ describe("LumoraAuthClient", () => {
       const url = String(input);
       if (url.endsWith("/api/vocabulary/log")) {
         expect(JSON.parse(String(init?.body))).toMatchObject({
-          word: "take care",
+          operation_id: "save", learning_language: "en", item_type: "phrase", word: "Take  Care",
           source_type: "browser_extension",
           source_id: "https://example.com/page"
         });
         return jsonResponse({
-          status: "repeat_recorded",
+          status: "repeat_recorded", operation_id: "save",
+          learning_language: "en", item_type: "phrase", canonical_text: "take care",
           id: 12,
           lookup_count: 2,
           first_looked_up_at: "2026-07-20T10:15:00Z",
@@ -487,16 +489,16 @@ describe("LumoraAuthClient", () => {
           mastered: boolean;
         };
         if (mastery.mastered) {
-          expect(mastery).toEqual({ text: "Apple", mastered: true });
+          expect(mastery).toEqual({ operation_id: "known", learning_language: "en", item_type: "word", text: "Apple", mastered: true });
           return jsonResponse({
-            canonical_text: "apple",
+            operation_id: "known", learning_language: "en", canonical_text: "apple",
             item_type: "word",
             mastered: true
           });
         }
-        expect(mastery).toEqual({ text: "Take Care", mastered: false });
+        expect(mastery).toEqual({ operation_id: "reset", learning_language: "en", item_type: "phrase", text: "Take Care", mastered: false });
         return jsonResponse({
-          canonical_text: "take care",
+          operation_id: "reset", learning_language: "en", canonical_text: "take care",
           item_type: "phrase",
           mastered: false
         });
@@ -510,39 +512,63 @@ describe("LumoraAuthClient", () => {
     });
     await expect(
       client.logVocabulary("access-1", {
-        word: "Take  Care",
-        sourceId: "https://example.com/page",
-        sourceTitle: "Example",
-        contextSentence: "Please take care of it."
+        word: "Take  Care", learning_language: "en", item_type: "phrase", operation_id: "save",
+        source_type: "browser_extension", source_id: "https://example.com/page",
+        source_title: "Example", context_sentence: "Please take care of it."
       })
     ).resolves.toEqual({
-      status: "repeat_recorded",
-      id: 12,
-      canonical: "take care",
-      lookupCount: 2,
-      firstLookedUpAt: "2026-07-20T10:15:00Z",
-      lastLookedUpAt: "2026-07-20T10:17:00Z"
+      status: "repeat_recorded", operation_id: "save", learning_language: "en", item_type: "phrase",
+      id: 12, canonical_text: "take care", lookup_count: 2,
+      first_looked_up_at: "2026-07-20T10:15:00Z",
+      last_looked_up_at: "2026-07-20T10:17:00Z"
     });
     await expect(
       client.setLexicalMastery("access-1", {
-        text: "Apple",
+        text: "Apple", operation_id: "known", learning_language: "en", item_type: "word",
         mastered: true
       })
     ).resolves.toEqual({
-      canonicalText: "apple",
+      canonicalText: "apple", operationId: "known", learningLanguage: "en",
       itemType: "word",
       mastered: true
     });
     await expect(
       client.setLexicalMastery("access-1", {
-        text: "Take Care",
+        text: "Take Care", operation_id: "reset", learning_language: "en", item_type: "phrase",
         mastered: false
       })
     ).resolves.toEqual({
-      canonicalText: "take care",
+      canonicalText: "take care", operationId: "reset", learningLanguage: "en",
       itemType: "phrase",
       mastered: false
     });
+  });
+
+  test("rejects inconsistent vocabulary and mastery receipts before local confirmation", async () => {
+    const request = {
+      operation_id: "save", word: "CAFÉ", item_type: "word", learning_language: "en",
+      source_type: "browser_extension"
+    } as const;
+    const identity = { operation_id: "save", learning_language: "en", item_type: "word", canonical_text: "café" };
+    const receipt = {
+      ...identity, id: 1, status: "logged", lookup_count: 1,
+      first_looked_up_at: "2026-07-20T10:15:00Z", last_looked_up_at: "2026-07-20T10:15:00Z"
+    };
+    for (const mismatch of [
+      { operation_id: "another" }, { learning_language: "es" }, { item_type: "phrase" },
+      { canonical_text: "cafe" }, { lookup_count: 0 }
+    ]) {
+      const client = new LumoraAuthClient({
+        backendOrigin: "https://app.example.com", fetchImpl: async () => jsonResponse({ ...receipt, ...mismatch })
+      });
+      await expect(client.logVocabulary("access", request)).rejects.toMatchObject({ category: "protocol" });
+    }
+    const client = new LumoraAuthClient({
+      backendOrigin: "https://app.example.com", fetchImpl: async () => jsonResponse({ ...identity, mastered: false })
+    });
+    await expect(client.setLexicalMastery("access", {
+      text: request.word, operation_id: "save", learning_language: "en", item_type: "word", mastered: true
+    })).rejects.toMatchObject({ category: "protocol" });
   });
 
   test("looks up words and phrases through structured dictionary sources", async () => {
@@ -575,7 +601,7 @@ describe("LumoraAuthClient", () => {
       }
       expect(url).toBe(
         "https://app.example.com/api/dictionary/sources/lookup/take%20care" +
-          "?source_id=free_wiktextract_en&source_id=free_ecdict"
+          "?learning_language=en&source_id=free_wiktextract_en&source_id=free_ecdict"
       );
       return jsonResponse({
         word: "take care",
@@ -721,27 +747,29 @@ describe("LumoraAuthClient", () => {
   });
 
   test("loads highlight-state and respects 304", async () => {
+    const digest = "a".repeat(64);
+    const tag = `W/"highlight-state-v3-${digest}"`;
     const snapshotBody = {
-      schema_version: 2,
-      revision: "v2:sha256:abc",
+      schema_version: 3, learning_language: "en",
+      revision: `v3:sha256:${digest}`,
       generated_at: "2026-07-14T00:00:00Z",
       wordbook: { words: ["Apple"], phrases: ["take care"] },
       unfamiliar: { words: ["banana"], phrases: [] },
       mastered: { words: ["apple"], phrases: [] }
     };
     const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
-      expect(String(input)).toBe("https://app.example.com/api/learning/highlight-state");
+      expect(String(input)).toBe("https://app.example.com/api/learning/highlight-state?learning_language=en");
       const headers = new Headers(init?.headers);
-      if (headers.get("if-none-match") === 'W/"highlight-state-abc"') {
+      if (headers.get("if-none-match") === tag) {
         return new Response(null, {
           status: 304,
           headers: {
-            ETag: 'W/"highlight-state-abc"'
+            ETag: tag
           }
         });
       }
       return jsonResponse(snapshotBody, 200, {
-        ETag: 'W/"highlight-state-abc"'
+        ETag: tag
       });
     });
 
@@ -751,14 +779,14 @@ describe("LumoraAuthClient", () => {
     });
     const first = await client.getHighlightState("access-1");
     expect(first.notModified).toBe(false);
-    expect(first.etag).toBe('W/"highlight-state-abc"');
+    expect(first.etag).toBe(tag);
     expect(first.snapshot?.wordbook.words).toEqual(["apple"]);
     expect(first.snapshot?.mastered.words).toEqual(["apple"]);
 
-    const second = await client.getHighlightState("access-1", 'W/"highlight-state-abc"');
+    const second = await client.getHighlightState("access-1", tag);
     expect(second).toEqual({
       notModified: true,
-      etag: 'W/"highlight-state-abc"'
+      etag: tag
     });
 
     await client.getHighlightState("access-1", null, { bypassCache: true });
@@ -769,8 +797,8 @@ describe("LumoraAuthClient", () => {
 describe("highlight-state helpers", () => {
   test("parses snapshot and applies mastery precedence", () => {
     const snapshot = parseHighlightStateResponse({
-      schema_version: 2,
-      revision: "v2:sha256:xyz",
+      schema_version: 3, learning_language: "en",
+      revision: `v3:sha256:${"b".repeat(64)}`,
       generated_at: "2026-07-14T00:00:00Z",
       wordbook: { words: ["Book", "Learn"], phrases: ["take care"] },
       unfamiliar: { words: ["Learn"], phrases: ["figure out"] },
@@ -785,13 +813,13 @@ describe("highlight-state helpers", () => {
 
     const cache = buildHighlightSnapshotCache({
       identity: sessionIdentity("https://app.example.com", "1"),
-      etag: 'W/"highlight-state-xyz"',
+      etag: `W/"highlight-state-v3-${"b".repeat(64)}"`,
       snapshot,
       fetchedAt: "2026-07-14T00:00:01Z"
     });
     expect(publicHighlightCache(cache)).toMatchObject({
       identitySelected: true,
-      revision: "v2:sha256:xyz",
+      revision: `v3:sha256:${"b".repeat(64)}`,
       stale: false,
       counts: {
         effectiveHighlights: 3
@@ -801,48 +829,23 @@ describe("highlight-state helpers", () => {
   });
 
   test("rejects malformed snapshot bodies", () => {
-    expect(() => parseHighlightStateResponse({})).toThrow(LumoraApiError);
-    expect(() =>
-      parseHighlightStateResponse({
-        schema_version: 2,
-        revision: "v2:sha256:missing-mastered",
-        wordbook: { words: [], phrases: [] },
-        unfamiliar: { words: [], phrases: [] }
-      })
-    ).toThrow(/mastered/);
-    expect(() =>
-      parseHighlightStateResponse({
-        schema_version: 1,
-        revision: "sha256:legacy",
-        wordbook: { words: [], phrases: [] },
-        unfamiliar: { words: [], phrases: [] },
-        mastered: { words: [], phrases: [] }
-      })
-    ).toThrow(/unsupported/);
-    expect(() =>
-      parseHighlightStateResponse({
-        schema_version: 2,
-        revision: "sha256:missing-v2-namespace",
-        wordbook: { words: [], phrases: [] },
-        unfamiliar: { words: [], phrases: [] },
-        mastered: { words: [], phrases: [] }
-      })
-    ).toThrow(/unsupported/);
-    expect(() =>
-      parseHighlightStateResponse({
-        schema_version: 2,
-        revision: "v2:legacy-revision",
-        wordbook: { words: [], phrases: [] },
-        unfamiliar: { words: [], phrases: [] },
-        mastered: { words: [], phrases: [] }
-      })
-    ).toThrow(/unsupported/);
+    const entries = { words: [], phrases: [] };
+    const valid = {
+      schema_version: 3, learning_language: "en", revision: `v3:sha256:${"b".repeat(64)}`,
+      generated_at: "2026-07-14T00:00:00Z", wordbook: entries, unfamiliar: entries, mastered: entries
+    };
+    for (const invalid of [
+      {}, { ...valid, mastered: undefined }, { ...valid, learning_language: "es" },
+      { ...valid, schema_version: 2 }, { ...valid, revision: "v3:sha256:abc" },
+      { ...valid, wordbook: { words: [null], phrases: [] } },
+      { ...valid, wordbook: { words: ["take care"], phrases: [] } }
+    ]) expect(() => parseHighlightStateResponse(invalid)).toThrow(LumoraApiError);
   });
 
   test("builds content-script wordbook entries from snapshot", () => {
     const snapshot = parseHighlightStateResponse({
-      schema_version: 2,
-      revision: "v2:sha256:feed",
+      schema_version: 3, learning_language: "en",
+      revision: `v3:sha256:${"c".repeat(64)}`,
       generated_at: "2026-07-14T00:00:00Z",
       wordbook: { words: ["book"], phrases: ["take care"] },
       unfamiliar: { words: ["learn"], phrases: [] },
@@ -853,7 +856,7 @@ describe("highlight-state helpers", () => {
       stale: false
     });
     expect(wordbook).toMatchObject({
-      revision: "v2:sha256:feed",
+      revision: `v3:sha256:${"c".repeat(64)}`,
       source: "lumoralingo",
       stale: false
     });
@@ -1007,6 +1010,7 @@ describe("account lookup explanations", () => {
     ));
     const progress = vi.fn();
     await expect(makeClient(fetch).explainLookup("test-access", {
+      learningLanguage: "en",
       text: " take stock ", explanationLocale: "zh-CN", onProgress: progress
     })).resolves.toBe("A brief explanation.");
     expect(progress.mock.calls).toEqual([["A brief"], ["A brief explanation."]]);
@@ -1016,7 +1020,7 @@ describe("account lookup explanations", () => {
       method: "POST", credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer",
       headers: { accept: "text/event-stream; profile=lumora-context-stages-v1", authorization: "Bearer test-access" }
     });
-    expect(JSON.parse(String(init.body))).toEqual({ text: "take stock", stage: "brief", explanation_locale: "zh-CN" });
+    expect(JSON.parse(String(init.body))).toEqual({ learning_language: "en", text: "take stock", stage: "brief", explanation_locale: "zh-CN" });
   });
 
   test("streams text across UTF-8 and SSE frame boundaries, ending on done", async () => {
@@ -1035,6 +1039,7 @@ describe("account lookup explanations", () => {
     }), { headers: { "content-type": "text/event-stream; charset=utf-8" } }));
     const progress = vi.fn();
     await expect(makeClient(fetch).explainLookup("test-access", {
+      learningLanguage: "en",
       text: "seen", sentence: "I've seen it before." + " ".repeat(280) + "tail",
       explanationLocale: "fr-FR", onProgress: progress
     })).resolves.toBe("Déjà vu");
@@ -1050,7 +1055,7 @@ describe("account lookup explanations", () => {
   test("does not accept a partial stream as a completed explanation", async () => {
     const chunk = 'data: {"type":"chunk","content":"partial"}\n\n';
     const fetch = vi.fn(async () => new Response(chunk, { headers: { "content-type": "text/event-stream" } }));
-    const input = { text: "word", sentence: "A word in a sentence.", explanationLocale: "en-US" };
+    const input = { learningLanguage: "en" as const, text: "word", sentence: "A word in a sentence.", explanationLocale: "en-US" };
     await expect(makeClient(fetch).explainLookup("test-access", input)).rejects.toMatchObject({ category: "protocol" });
     fetch.mockResolvedValueOnce(new Response(
       chunk + 'data: {"type":"error","code":"word.explanation.empty"}\n\ndata: {"type":"done"}\n\n',
@@ -1063,7 +1068,7 @@ describe("account lookup explanations", () => {
 
   test("preserves the structured consent denial separately from other 403s", async () => {
     const fetch = vi.fn(async () => jsonResponse({ error: "ai.consent.required" }, 403));
-    const input = { text: "word", explanationLocale: "en-US" };
+    const input = { learningLanguage: "en" as const, text: "word", explanationLocale: "en-US" };
     await expect(makeClient(fetch).explainLookup("test-access", input)).rejects.toMatchObject({
       status: 403, code: "ai.consent.required"
     });
@@ -1087,6 +1092,7 @@ describe("account lookup explanations", () => {
       let receivedChunk!: (value: string) => void;
       const firstChunk = new Promise<string>((resolve) => { receivedChunk = resolve; });
       const task = makeClient(fetch, 50).explainLookup("test-access", {
+      learningLanguage: "en",
         text: "word", sentence: "A word in a sentence.", explanationLocale: "en-US",
         signal: controller.signal, onProgress: receivedChunk
       });

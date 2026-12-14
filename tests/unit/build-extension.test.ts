@@ -1,4 +1,7 @@
 import { access, readFile, readdir } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+import { ruleDigest } from "@lumoralingo/language-core";
+import ts from "typescript";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
@@ -21,6 +24,27 @@ import {
 import { extensionDistDir, extensionSourceDir } from "../../packages/test-harness/src/paths.js";
 
 const sourceManifestPath = fileURLToPath(new URL("../../apps/extension/src/manifest.json", import.meta.url));
+
+async function verifyOfflineLanguageRuntime() {
+  const withRules: string[] = [];
+  for (const file of (await readdir(extensionDistDir)).filter((name) => name.endsWith(".js"))) {
+    const script = await readFile(resolve(extensionDistDir, file), "utf8");
+    if (script.includes(ruleDigest)) withRules.push(file);
+    for (const { fileName: dependency } of ts.preProcessFile(script, true).importedFiles) {
+      expect(dependency, file).toMatch(/^\.\//);
+      await access(resolve(extensionDistDir, dependency));
+    }
+  }
+  expect(withRules.sort()).toEqual(["core-highlighter.js", "language-core.js"]);
+  const code = await readFile(resolve(extensionDistDir, "core-highlighter.js"), "utf8");
+  const world: { __OWH_CORE_HIGHLIGHTER__?: typeof import("../../packages/core-highlighter/src/index.js") } = {};
+  runInNewContext(code, world, { timeout: 1000 });
+  const core = world.__OWH_CORE_HIGHLIGHTER__!;
+  expect(core.languageCore.enabledLanguages).toEqual(["en"]);
+  expect(core.languageCore.resolveLanguageContext({ contentLanguage: "es" }).learningLanguage).toBeNull();
+  const matcher = core.buildHighlightMatcher({ words: [{ id: "one", surface: "CAFÉ" }] });
+  expect(core.findTextMatches("cafe\u0301", matcher)).toMatchObject([{ start: 0, end: 5, canonical: "café" }]);
+}
 
 describe("extension build modes", () => {
   test("test build defaults support automation", () => {
@@ -130,6 +154,7 @@ describe("extension build modes", () => {
       const sourceServiceWorker = await readFile(resolve(extensionSourceDir, "entries/service-worker.js"), "utf8");
 
       await buildExtension("test");
+      await verifyOfflineLanguageRuntime();
       const testContentScript = await readFile(resolve(extensionDistDir, "content-script.js"), "utf8");
       const testServiceWorker = await readFile(resolve(extensionDistDir, "service-worker.js"), "utf8");
       const testProviderSdk = await readFile(resolve(extensionDistDir, "provider-sdk.js"), "utf8");
@@ -186,6 +211,7 @@ describe("extension build modes", () => {
       expect(testBuildConfig).toMatch(/"buildId": "test-[0-9a-f]{16}"/);
 
       await buildExtension("prod");
+      await verifyOfflineLanguageRuntime();
       const prodContentScript = await readFile(resolve(extensionDistDir, "content-script.js"), "utf8");
       const prodManifest = JSON.parse(
         await readFile(resolve(extensionDistDir, "manifest.json"), "utf8")

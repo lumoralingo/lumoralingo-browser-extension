@@ -33,6 +33,20 @@ test.afterAll(async () => {
   await mockBackend?.close();
 });
 
+test("caption language changes invalidate overlays even when the same subtitle text stays on screen", async () => {
+  const page = await openYouTubeFixture();
+  const hits = page.locator("[data-owh-interaction-target='caption-highlight']");
+  await expect(hits).toHaveCount(2);
+  const caption = page.locator(".caption-window").first();
+  await caption.evaluate((node) => node.setAttribute("lang", "es"));
+  await expect(hits).toHaveCount(0);
+  await page.evaluate(() => { document.documentElement.lang = "es"; });
+  await caption.evaluate((node) => node.setAttribute("lang", "en-US"));
+  await expect(hits).toHaveCount(2);
+  expect(lookupRequestCount()).toBe(0);
+  await page.close();
+});
+
 test("caption hover pauses after intent without lookup and popup-open holds until close", async () => {
   const page = await openYouTubeFixture();
   const video = page.locator("#fixture-video");
@@ -1737,7 +1751,7 @@ test("a click selection expires when the same word only appears in unrelated new
 
 test("a caption add paints its saved checkmark before the canonical page rescan", async () => {
   await resetLocalWordbook();
-  await setExtensionStorage(context, { lumoraSession: null, lumoraHighlightCacheV2: null });
+  await setExtensionStorage(context, { lumoraSession: null, "lumoraHighlightCacheV3:en": null });
   const page = await openYouTubeFixture();
   const cdp = await context.newCDPSession(page);
   try {

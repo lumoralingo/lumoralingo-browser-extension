@@ -91,6 +91,11 @@ export interface RawTextRun {
 
 export interface CaptionMatchUnit {
   readonly snapshotUnitId: string;
+  readonly trackId?: string;
+  readonly contentLanguage?: string;
+  readonly contentRevision?: string;
+  readonly startTime?: number;
+  readonly endTime?: number;
   readonly windowOrdinal: number;
   readonly lineOrdinal: number;
   /** Exact line text joined by virtual newlines within one caption window. */

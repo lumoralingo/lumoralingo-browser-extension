@@ -1,3 +1,4 @@
+import { languageForHandle } from "../language-context.js";
 import {
   captionLookupActivationTolerance,
   captionLookupPointerupRejection
@@ -144,6 +145,8 @@ export function createCaptionLookupController(options) {
       mediaIdentity,
       stableMediaKey: mediaIdentity.stableMediaKey,
       payload: Object.freeze({
+        languageContext: languageForHandle(handle),
+        completeTokens: handle.completeTokens,
         wordId: handle.wordId ?? "",
         canonical: normalize(handle.canonical),
         matchedText: String(handle.matchedText ?? ""),
@@ -220,6 +223,8 @@ export function createCaptionLookupController(options) {
       actionSubject: null
     };
     const actionSubject = {
+      languageContext: operation.payload.languageContext,
+      completeTokens: operation.payload.completeTokens,
       lookupOrigin: "youtube-caption",
       wordId: operation.payload.wordId || undefined,
       canonical: operation.payload.canonical,

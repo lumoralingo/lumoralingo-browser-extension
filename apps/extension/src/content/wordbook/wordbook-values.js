@@ -1,5 +1,5 @@
-const TOKEN_RE = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
-const WORD_SURFACE_RE = /^[A-Za-z]+(?:['’\-][A-Za-z]+)*$/;
+import { identifyLexicalItem, tokenize } from "@lumoralingo/language-core";
+import { lexicalSelection } from "../language-context.js";
 
 export function createWordbookValueTools(options) {
   const normalize = options.normalize;
@@ -113,7 +113,7 @@ export function createWordbookValueTools(options) {
     const phrases = new Map();
     for (const entry of input.phrases ?? []) {
       const canonical = entryCanonical(entry);
-      if (!canonical || !canonical.includes(" ") || !entryIsHighlightable(entry)) {
+      if (!canonical || identifyLexicalItem(canonical).itemType !== "phrase" || !entryIsHighlightable(entry)) {
         continue;
       }
       phrases.set(canonical, {
@@ -129,16 +129,14 @@ export function createWordbookValueTools(options) {
   function fallbackFindTextMatches(text, matcher, options = {}) {
     const matches = [];
     const canonicalFilter = options.onlyCanonical ? normalize(options.onlyCanonical) : null;
-    TOKEN_RE.lastIndex = 0;
-    for (let match = TOKEN_RE.exec(text); match; match = TOKEN_RE.exec(text)) {
-      const token = match[0];
+    for (const match of tokenize(text)) {
+      const token = match.text;
       const vocabularyMatch = matcher?.words?.get(normalize(token));
       if (!vocabularyMatch || (canonicalFilter && normalize(vocabularyMatch.canonical) !== canonicalFilter)) {
         continue;
       }
       matches.push({
-        start: match.index,
-        end: match.index + token.length,
+        start: match.start, end: match.end,
         text: token,
         lowerText: normalize(token),
         wordId: vocabularyMatch.wordId,
@@ -146,13 +144,12 @@ export function createWordbookValueTools(options) {
         kind: vocabularyMatch.kind ?? "word"
       });
     }
-    TOKEN_RE.lastIndex = 0;
+
     return matches;
   }
 
   function isValidPhraseSurface(value) {
-    const words = String(value ?? "").trim().split(/\s+/u);
-    return words.length > 1 && words.every((word) => WORD_SURFACE_RE.test(word));
+    return lexicalSelection(value)?.itemType === "phrase";
   }
 
   function actionPolicyForState(canonical, origin, activeCanonicals, mastered, source) {

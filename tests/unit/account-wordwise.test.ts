@@ -99,7 +99,7 @@ function setup(stored: Record<string, unknown> = {}, readConfig?: () => Promise<
     set, contains, fetch, listeners,
     publicConfig: async () => workerServices.publicConfig(await getConfig()),
     generate: (input: { source?: string; lumoraSessionVersion?: string; items: typeof message.items } = message) =>
-      provider.generateInlineGlosses(input, { siteAllowed: () => store.siteEnabled })
+      provider.generateInlineGlosses({ ...input, learningLanguage: "en" }, { siteAllowed: () => store.siteEnabled })
   };
 }
 
@@ -124,7 +124,7 @@ describe("Word Wise provider routing", () => {
     const init = app.fetch.mock.calls[1][1];
     expect(init).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer", redirect: "error" });
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer access");
-    expect(JSON.parse(String(init?.body))).toEqual({ items: [{ id: item.id, term: item.term, context: item.context }] });
+    expect(JSON.parse(String(init?.body))).toEqual({ learning_language: "en", items: [{ id: item.id, term: item.term, context: item.context }] });
     expect(app.listeners.size).toBe(0);
   });
 

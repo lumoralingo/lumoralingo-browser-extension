@@ -73,6 +73,7 @@ export function createConfigurationController(options) {
     const wordbookSignal = Boolean(reconcileOptions.reloadWordbook) && (
       reason === "initialize" ||
       reason.includes("storage") ||
+      reason.includes("supported-content") ||
       transition.siteChanged ||
       transition.scopeChanged
     );

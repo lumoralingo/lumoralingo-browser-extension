@@ -1,3 +1,4 @@
+import { resolveContentLanguage } from "@lumoralingo/language-core";
 import type { TextMatch } from "../../core-highlighter/src/index.js";
 import type {
   AdapterRuntimeContext,
@@ -275,16 +276,9 @@ function createRawLineUnit(
 }
 
 function createRawWindowUnit(
-  lines: readonly HTMLElement[],
+  lineUnits: readonly CaptionMatchUnit[],
   windowOrdinal: number
-): { readonly unit: CaptionMatchUnit; readonly rawLines: readonly string[] } | null {
-  const lineUnits = lines
-    .map((line, lineOrdinal) => createRawLineUnit(line, windowOrdinal, lineOrdinal))
-    .filter((unit): unit is CaptionMatchUnit => unit !== null);
-  if (lineUnits.length === 0) {
-    return null;
-  }
-
+) {
   let rawText = "";
   const runs: RawTextRun[] = [];
   for (const lineUnit of lineUnits) {
@@ -308,7 +302,11 @@ function createRawWindowUnit(
 
   return Object.freeze({
     unit: Object.freeze({
-      snapshotUnitId: `window-${windowOrdinal}`,
+      snapshotUnitId: lineUnits[0].lineOrdinal ? `window-${windowOrdinal}:line-${lineUnits[0].lineOrdinal}` : `window-${windowOrdinal}`,
+      trackId: lineUnits[0].trackId,
+      contentLanguage: lineUnits[0].contentLanguage,
+      startTime: lineUnits[0].startTime,
+      endTime: lineUnits[0].endTime,
       windowOrdinal,
       lineOrdinal: lineUnits[0].lineOrdinal,
       rawText,
@@ -326,7 +324,7 @@ export function frameFingerprintForUnits(units: readonly CaptionMatchUnit[]): st
   return units
     .map(
       (unit) =>
-        `${unit.windowOrdinal}/${unit.lineOrdinal}/${lengthPrefixed(unit.rawText)}`
+        `${unit.windowOrdinal}/${unit.lineOrdinal}/${lengthPrefixed(unit.trackId ?? "")}/${unit.contentLanguage}/${lengthPrefixed(unit.rawText)}`
     )
     .join("|");
 }
@@ -351,16 +349,37 @@ export function parseCaptionFrame(
     return null;
   }
 
+  // The player UI's document language is not evidence for a subtitle track.
+  const video = playerRoot.querySelector?.("video");
+  const track = Array.from(video?.textTracks ?? []).find((entry) => entry.mode === "showing");
+  const activeCue = track?.activeCues?.[0];
   const matchUnits: CaptionMatchUnit[] = [];
   const contextWindows: string[][] = [];
   for (let windowOrdinal = 0; windowOrdinal < captionRoots.length; windowOrdinal += 1) {
     const lines = Array.from(locator.findVisualLines(captionRoots[windowOrdinal]));
-    const windowUnit = createRawWindowUnit(lines, windowOrdinal);
-    if (!windowUnit) {
-      continue;
+    const groups: CaptionMatchUnit[][] = [];
+    for (const [lineOrdinal, line] of lines.entries()) {
+      const unit = createRawLineUnit(line, windowOrdinal, lineOrdinal);
+      if (!unit) continue;
+      const tagged = line.closest?.("[lang], [srclang], [data-language]");
+      const rawTag = tagged && playerRoot.contains(tagged)
+        ? tagged.getAttribute("srclang") || tagged.getAttribute("data-language") || tagged.getAttribute("lang")
+        : track?.language;
+      const { contentLanguage } = resolveContentLanguage({ rawTag, text: unit.rawText });
+      const trackId = line.closest?.("[data-track-id]")?.getAttribute("data-track-id") ||
+        track?.id || track?.label || rawTag || "captions";
+      const previous = groups.at(-1)?.[0];
+      if (previous?.trackId !== trackId || previous?.contentLanguage !== contentLanguage) groups.push([]);
+      groups[groups.length - 1].push({
+        ...unit, trackId, contentLanguage, startTime: activeCue?.startTime ?? video?.currentTime,
+        endTime: activeCue?.endTime
+      });
     }
-    matchUnits.push(windowUnit.unit);
-    contextWindows.push(Array.from(windowUnit.rawLines));
+    for (const group of groups) {
+      const windowUnit = createRawWindowUnit(group, windowOrdinal);
+      matchUnits.push(windowUnit.unit);
+      contextWindows.push(Array.from(windowUnit.rawLines));
+    }
   }
   if (matchUnits.length === 0) {
     return null;
@@ -440,7 +459,11 @@ export class CaptionFrameRevisionController {
       revision,
       surfaceEpoch,
       frameFingerprint: parsed.frameFingerprint,
-      matchUnits: parsed.matchUnits,
+      matchUnits: Object.freeze(parsed.matchUnits.map((unit, index) => Object.freeze({
+        ...unit,
+        contentRevision: JSON.stringify([segmentId, revision, media.videoGeneration, media.mediaEpoch,
+          index, unit.trackId, unit.startTime]).slice(0, 256)
+      }))),
       contextText: parsed.contextText,
       surface: parsed.surface,
       media
@@ -744,7 +767,7 @@ class BrowserYouTubeCaptionSource implements YouTubeCaptionSource {
         childList: true,
         characterData: true,
         attributes: true,
-        attributeFilter: ["class", "style", "hidden", "aria-hidden", "aria-pressed"],
+        attributeFilter: ["class", "style", "hidden", "aria-hidden", "aria-pressed", "lang", "srclang", "data-language", "data-track-id"],
         subtree: true
       });
       observer = nextObserver;
@@ -874,11 +897,13 @@ class BrowserYouTubeCaptionSource implements YouTubeCaptionSource {
       boundPlayer = null;
       releaseClaims();
       tracker.clear();
+      context.media.video.textTracks?.removeEventListener?.("change", queueReconcile);
       context.signal.removeEventListener("abort", abort);
       context.page.signal.removeEventListener("abort", abort);
       listenerCount = 0;
     };
 
+    context.media.video.textTracks?.addEventListener?.("change", queueReconcile);
     context.signal.addEventListener("abort", abort, { once: true });
     context.page.signal.addEventListener("abort", abort, { once: true });
     listenerCount = 2;

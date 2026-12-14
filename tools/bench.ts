@@ -315,6 +315,7 @@ function enabledStorageFor(config: BenchmarkCaseConfig): Record<string, unknown>
 function importedWordListFixture(words: string[]): Record<string, unknown> {
   return {
     id: "imported-default",
+    learningLanguage: "en", contentLanguage: "en",
     name: "Benchmark Imported Words",
     importedAt: "2026-06-26T00:00:00.000Z",
     revision: "imported-benchmark",
@@ -337,6 +338,7 @@ function unknownWordListFixture(words: string[]): Record<string, unknown> {
 function localWordEntryFixture(word: string, source: "imported" | "unknown"): Record<string, unknown> {
   return {
     id: `${source}:${word}`,
+    learningLanguage: "en", ownerIdentity: null, kind: "word",
     surface: word,
     canonical: word,
     variants: [],

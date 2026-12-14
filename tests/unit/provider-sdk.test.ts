@@ -143,6 +143,18 @@ describe("provider-sdk HTTP provider", () => {
   });
 });
 
+test("English-only dictionary adapters do not send unsupported terms to English endpoints", async () => {
+  const requests: string[] = [];
+  const fetchImpl: typeof fetch = async (url) => {
+    requests.push(String(url));
+    return new Response("[]");
+  };
+  for (const createProvider of [createFreeDictionaryProvider, createDatamuseProvider]) {
+    await expect(createProvider(fetchImpl).lookup({ word: "pan", lang: "es" })).rejects.toThrow(/unsupported/i);
+  }
+  expect(requests).toEqual([]);
+});
+
 describe("provider-sdk Free Dictionary provider", () => {
   test("normalizes meanings, definitions, phonetic fallback, and examples", async () => {
     const requests: string[] = [];

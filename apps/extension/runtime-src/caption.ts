@@ -1,3 +1,4 @@
+import { resolveLanguageContext } from "@lumoralingo/language-core";
 import {
   normalizeSurface,
   tokenizeWithSpans,
@@ -640,7 +641,9 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
       hitboxElements: elements.hitboxes
     };
     let renderedRecord: RenderedMatch | null = null;
+    const context = resolveLanguageContext({ contentLanguage: unit.contentLanguage });
     const handle = new CaptionLookupTargetHandle({
+      languageContext: Object.freeze({ ...context, contentRevision: unit.contentRevision }),
       token: {
         source: "youtube-caption",
         interactionId,
@@ -656,7 +659,12 @@ export class RangeCaptionOverlayRenderer implements CaptionOverlayRenderer {
       matchKind: match.kind,
       contextText: frame.contextText,
       binding,
-      getActionPolicy: (canonical) => captionActionPolicy(this.options.getActionPolicy(canonical)),
+      getActionPolicy: (canonical) => {
+        const policy = captionActionPolicy(this.options.getActionPolicy(canonical));
+        return context.learningLanguage ? policy : {
+          ...policy, allowAddLearning: false, allowMarkKnown: false, allowMarkLearning: false
+        };
+      },
       isCurrent: () =>
         this.frame?.segmentId === frame.segmentId && this.frame.revision === frame.revision,
       onDispose: () => {
@@ -1296,7 +1304,7 @@ function setImportantStyles(element: HTMLElement, properties: Readonly<Record<st
 
 function matchContentSignature(unit: CaptionMatchUnit, match: TextMatch): string {
   return JSON.stringify([
-    unit.rawText,
+    unit.trackId, unit.contentLanguage, unit.rawText,
     match.start,
     match.end,
     match.text
@@ -1582,9 +1590,10 @@ export class SegmentCoordinatorImpl implements SegmentCoordinator {
         Object.freeze({
           unitId: unit.snapshotUnitId,
           matches: Object.freeze(
-            this.options.core
-              .findTextMatches(unit.rawText, this.matcher!.matcher)
-              .map((match) => Object.freeze({ ...match }))
+            resolveLanguageContext({ contentLanguage: unit.contentLanguage }).learningLanguage
+              ? this.options.core.findTextMatches(unit.rawText, this.matcher!.matcher)
+                  .map((match) => Object.freeze({ ...match }))
+              : []
           )
         })
       )

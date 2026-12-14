@@ -1,8 +1,10 @@
+import { resolveSelection, tokenize } from "@lumoralingo/language-core";
+
 export function createInteractionGeometry(options) {
   const state = options.state;
   const MAX_SELECTION_LOOKUP_CHARS = options.maxSelectionLookupChars;
   const SELECTION_LOOKUP_DEBOUNCE_MS = options.selectionLookupDebounceMs;
-  const TOKEN_RE = /[A-Za-z]+(?:['’-][A-Za-z]+)*/g;
+
   const LOOKUP_CONTEXT_MAX_CHARS = 280;
   const textSourceRuntime = options.textSourceRuntime;
   const popupAnchorRects = options.popupAnchorRects;
@@ -140,27 +142,20 @@ export function createInteractionGeometry(options) {
   }
 
   function tokenAtOffset(text, offset) {
-    TOKEN_RE.lastIndex = 0;
-    for (let match = TOKEN_RE.exec(text); match; match = TOKEN_RE.exec(text)) {
-      const start = match.index;
-      const end = match.index + match[0].length;
-      if (offset >= start && offset <= end) {
-        return {
-          text: match[0],
-          start,
-          end
-        };
-      }
+    // Caret hit tests can land on the trailing edge of the final glyph.
+    try {
+      const token = resolveSelection(text, offset);
+      if (token || offset === 0) return token;
+      const previous = resolveSelection(text, offset - 1);
+      return previous?.end === offset ? previous : null;
+    } catch {
+      return null;
     }
-    return null;
   }
 
   function isSingleToken(value) {
-    TOKEN_RE.lastIndex = 0;
-    const match = TOKEN_RE.exec(value);
-    const matched = Boolean(match && match.index === 0 && match[0].length === value.length);
-    TOKEN_RE.lastIndex = 0;
-    return matched;
+    const [token] = tokenize(value);
+    return Boolean(token && token.start === 0 && token.end === value.length);
   }
 
   function scheduleSelectionLookupTrigger(anchorPoint) {
@@ -176,10 +171,7 @@ export function createInteractionGeometry(options) {
   }
 
   function isLookupSelectionText(text) {
-    if (!text || text.length > MAX_SELECTION_LOOKUP_CHARS || !/[A-Za-z]/.test(text)) {
-      return false;
-    }
-    return isSingleToken(text) || /\s/.test(text);
+    return Boolean(text && text.length <= MAX_SELECTION_LOOKUP_CHARS && /\p{L}/u.test(text));
   }
 
   function normalizeSelectedText(value) {

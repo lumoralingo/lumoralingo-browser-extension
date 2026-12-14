@@ -443,6 +443,7 @@ export class InteractionTargetRegistryImpl implements InteractionTargetRegistry 
 }
 
 export interface CaptionLookupTargetHandleOptions {
+  readonly languageContext?: { contentLanguage: string; learningLanguage: string | null; contentRevision?: string };
   readonly token: Extract<TargetToken, { readonly source: "youtube-caption" }>;
   readonly wordId: string;
   readonly canonical: string;
@@ -475,6 +476,8 @@ export class CaptionLookupTargetHandle implements ElementLookupTargetHandle {
     this.contextText = options.contextText;
     this.binding = options.binding;
   }
+
+  get languageContext() { return this.options.languageContext; }
 
   get anchor() {
     return this.binding.anchor;
