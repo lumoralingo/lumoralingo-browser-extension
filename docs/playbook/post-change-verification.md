@@ -35,6 +35,14 @@ Keep authorization and API-key headers redacted in request artifacts. Playwright
 
 ## Release checks
 
+For a version bump, align `package.json`, `apps/extension/src/manifest.json`,
+`TEXT_SOURCE_RUNTIME_VERSION` in `apps/extension/runtime-src/index.ts` and
+`EXTENSION_VERSION` in `tools/package-extension.ts`. Update the runtime and
+caption version assertions, then regenerate benchmark evidence. The vendored
+language-core version is independent; see [vendor/README.md](../../vendor/README.md).
+Use a clean release directory if `artifacts/` or `reports/` also holds store
+artwork ZIPs: the completion audit requires every ZIP to match the package manifest.
+
 [CI](../../.github/workflows/ci.yml) runs `pnpm release:check`. It runs `pnpm verify`, saves benchmark history, audits the production build, validates the package and writes the completion audit. **Packaging replaces previous extension ZIPs and the package manifest in `artifacts/`.** Preserve any release you need before running it.
 
 ```sh

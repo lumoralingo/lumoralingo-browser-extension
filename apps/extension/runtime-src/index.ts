@@ -10,7 +10,7 @@ export * from "./route.js";
 export * from "./runtime.js";
 export * from "./scheduling.js";
 
-export const TEXT_SOURCE_RUNTIME_VERSION = "1.0.0";
+export const TEXT_SOURCE_RUNTIME_VERSION = "1.1.0";
 
 export const textSourceRuntimeApi = Object.freeze({
   classifyYouTubeRoute,

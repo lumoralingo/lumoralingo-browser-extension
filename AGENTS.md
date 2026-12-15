@@ -19,6 +19,8 @@ Recommended local checks:
 
 Run `pnpm test:e2e` and `pnpm bench` sequentially because both rebuild `apps/extension/dist`.
 
+Language-core updates: follow [vendor/README.md](vendor/README.md). Run `pnpm language:sync-extension` in the main repository, then commit this repository's archive and both dependency files together **before** the main change.
+
 Automation playbooks:
 
 - `docs/playbook/mv3-playwright-automation-pitfalls.md`: MV3 extension and Playwright automation pitfalls observed in this repo, including startup storage races, service worker storage setup, `worker.evaluate` serialization issues, selection trigger flakiness, DeepLX error classification, and the boundary between the internal mock backend and user-facing providers.

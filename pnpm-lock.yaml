@@ -24,8 +24,8 @@ importers:
         specifier: ^3.0.14
         version: 3.0.14(zod@4.6.6)
       '@lumoralingo/language-core':
-        specifier: file:vendor/lumoralingo-language-core-0.1.0-77098cded647.tgz
-        version: file:vendor/lumoralingo-language-core-0.1.0-77098cded647.tgz
+        specifier: file:vendor/lumoralingo-language-core-0.1.0-43711df3d887.tgz
+        version: file:vendor/lumoralingo-language-core-0.1.0-43711df3d887.tgz
       ai:
         specifier: ^7.0.37
         version: 7.0.37(zod@4.6.6)
@@ -272,8 +272,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@lumoralingo/language-core@file:vendor/lumoralingo-language-core-0.1.0-77098cded647.tgz':
-    resolution: {integrity: sha512-kMbx0n5pEJFCgtPMexWXeqyIicJ6ziqATTDsQ+fKeXD93a6sCSQ7fUQH+Kdm1VWhIODyzTyOusAD59ZNJ9OwKA==, tarball: file:vendor/lumoralingo-language-core-0.1.0-77098cded647.tgz}
+  '@lumoralingo/language-core@file:vendor/lumoralingo-language-core-0.1.0-43711df3d887.tgz':
+    resolution: {integrity: sha512-Xvc7dWfDx/PXJb6ElVoCNe532SggN8HvBF3o708QnBqppAXElCoM3LXmaQn8FYsCX1SHiN8mXqqN5lcDz0A5Gg==, tarball: file:vendor/lumoralingo-language-core-0.1.0-43711df3d887.tgz}
     version: 0.1.0
 
   '@napi-rs/wasm-runtime@1.1.6':
@@ -879,7 +879,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@lumoralingo/language-core@file:vendor/lumoralingo-language-core-0.1.0-77098cded647.tgz': {}
+  '@lumoralingo/language-core@file:vendor/lumoralingo-language-core-0.1.0-43711df3d887.tgz': {}
 
   '@napi-rs/wasm-runtime@1.1.6(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)':
     dependencies:

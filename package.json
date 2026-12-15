@@ -1,6 +1,6 @@
 {
   "name": "lumoralingo-browser-word-highlighter",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
@@ -40,7 +40,7 @@
     "@ai-sdk/google": "^4.0.24",
     "@ai-sdk/openai": "^4.0.20",
     "@ai-sdk/openai-compatible": "^3.0.14",
-    "@lumoralingo/language-core": "file:vendor/lumoralingo-language-core-0.1.0-77098cded647.tgz",
+    "@lumoralingo/language-core": "file:vendor/lumoralingo-language-core-0.1.0-43711df3d887.tgz",
     "ai": "^7.0.37"
   }
 }
