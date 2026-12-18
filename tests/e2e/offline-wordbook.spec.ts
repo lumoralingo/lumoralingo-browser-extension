@@ -75,6 +75,40 @@ test("imported word list highlights bench page without starting mock backend", a
   await page.close();
 });
 
+test("replacing the first article on a language-tagged page preserves sidebar highlights", async () => {
+  await setExtensionStorage(context, {
+    importedWordList: parseWordListText({ text: "consonants\ncontext", format: "txt" }).list
+  });
+  const page = await context.newPage();
+  try {
+    const url = `${benchSite.baseUrl}/practice-cards`;
+    await page.route(url, (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en-US"><body>
+        <article>Practice</article><nav>Consonants</nav><main><button>coat</button></main>
+      </body></html>`
+    }));
+    await page.goto(url);
+    const sidebar = page.locator("nav .owh-highlight");
+    await expect(sidebar).toHaveText("Consonants");
+    const original = await sidebar.elementHandle();
+    await page.evaluate(() => {
+      document.querySelector("button")!.addEventListener("click", (event) => {
+        if (!event.ctrlKey) return;
+        const card = document.createElement("article");
+        card.textContent = "context";
+        document.querySelector("article")!.replaceWith(card);
+      });
+    });
+    await page.getByRole("button", { name: "coat" }).click({ modifiers: ["Control"] });
+    await expect(page.locator("article .owh-highlight")).toHaveText("context");
+    // Waiting only for the final text would miss an unwrap and rewrap between frames.
+    expect(await sidebar.evaluate((node, before) => node === before, original)).toBe(true);
+  } finally {
+    await page.close();
+  }
+});
+
 test("offline Unicode matching retains original text and removes stale marks when the page language changes", async () => {
   await setExtensionStorage(context, {
     importedWordList: parseWordListText({ text: "ni\ncafé\npan", format: "txt" }).list

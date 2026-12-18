@@ -9,8 +9,8 @@ let documentDecision;
 let sampledRoot;
 let sampledRoute;
 
-// A replacement article or SPA navigation starts new evidence. Ordinary
-// mutations, including our own highlight wrappers, reuse the existing decision.
+// Only a root whose text supplied language evidence can invalidate the decision
+// when replaced. SPA navigation still starts a new page scope.
 export function articleChanged() {
   if (!sampledDocument) return false;
   return sampledRoot?.isConnected === false || sampledRoute !== sampledDocument.URL;
@@ -24,11 +24,12 @@ export function pageLanguage(doc = document) {
   const rawTag = doc.documentElement?.lang;
   if (sampledDocument !== doc || documentDecision?.rawLanguageTag !== (rawTag ?? null)) {
     sampledDocument = doc;
-    const root = doc.querySelector?.("article, main") ?? doc.body;
-    sampledRoot = root;
+    sampledRoot = normalizeTag(rawTag) === "und"
+      ? doc.querySelector?.("article, main") ?? doc.body
+      : undefined;
     sampledRoute = doc.URL;
     documentDecision = resolveContentLanguage({
-      rawTag, text: normalizeTag(rawTag) !== "und" ? undefined : root?.textContent?.slice(0, 12000)
+      rawTag, text: sampledRoot?.textContent?.slice(0, 12000)
     });
   }
   return resolveLanguageContext(documentDecision);
